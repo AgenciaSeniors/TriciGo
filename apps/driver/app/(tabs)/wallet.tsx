@@ -41,10 +41,12 @@ import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, u
 import { colors, cubanLight, cubanDark, darkColors, SCREEN_GUTTER } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 import { readDriverMovements, movementView, type DriverMovement } from '@/utils/driverMovements';
-import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, MOVEMENT_ROW_WORDS } from '@/utils/movementRow';
+import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, movementRowWords } from '@/utils/movementRow';
 import type { WalletMovementCursor, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -87,6 +89,7 @@ export default function WalletScreen() {
 
 function WalletView({ userId }: { userId?: string }) {
   const { t, i18n } = useTranslation('driver');
+  const assistant = useAssistantEntry();
   const averageCommission = useRecentCommission();
 
   // Cuban Modern palette — warm cream light / navy profundo dark
@@ -416,7 +419,7 @@ function WalletView({ userId }: { userId?: string }) {
             <Ionicons name={walletTxnIcon(view) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
           </View>
           <View style={MOVEMENT_ROW}>
-            <View style={MOVEMENT_ROW_WORDS}>
+            <View style={movementRowWords(fontScale)}>
               <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
                 {title}
               </Text>
@@ -650,7 +653,7 @@ function WalletView({ userId }: { userId?: string }) {
                       style={{
                         fontSize: 15,
                         fontWeight: '600',
-                        color: palette.accent.warm,
+                        color: palette.accent.warmText,
                         ...TABULAR,
                       }}
                     >
@@ -775,6 +778,8 @@ function WalletView({ userId }: { userId?: string }) {
                   )}
                 </Pressable>
               </Animated.View>
+
+              {assistant ? <AssistantCard title={t('assistant.entry_wallet')} character={assistant.character} style={{ marginBottom: 20 }} /> : null}
 
               {/* ── Stats row ──────────────────────────────────────── */}
               <Animated.View style={[sectionStyle(2), { flexDirection: 'row', gap: 12, marginBottom: 24 }]}>

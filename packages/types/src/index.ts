@@ -16,6 +16,7 @@ export * from './pricing';
 export * from './exchange-rate';
 export * from './chat';
 export * from './support';
+export * from './assistant';
 export * from './quest';
 export * from './payment';
 export * from './corporate';

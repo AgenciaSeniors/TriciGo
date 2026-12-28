@@ -35,6 +35,8 @@ function copyFragments(source: string, fileName: string): string[] {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false, kind);
   const out: string[] = [];
   const visit = (node: ts.Node) => {
+    // The Portuguese of a text in three languages ({ es, en, pt }).
+    if (ts.isPropertyAssignment(node) && !ts.isComputedPropertyName(node.name) && node.name.text === 'pt') return;
     if (
       ts.isStringLiteral(node) ||
       ts.isNoSubstitutionTemplateLiteral(node) ||
@@ -235,6 +237,8 @@ function offenders(): string[] {
     // The e-mail templates the Edge Functions render (TG-3). Not all of supabase/functions:
     // _shared/driver-contract.ts holds the Romanian contract ("actualizate" is Romanian).
     'supabase/functions/_shared/email-templates',
+    // What the driver assistant says (TG-38): its sentences, and the guides it reads.
+    'supabase/functions/driver-assistant',
   ];
   for (const root of codeRoots) {
     let files: string[];
@@ -296,6 +300,12 @@ describe('voseo detector', () => {
     ].join('\n');
     const found = copyFragments(src, 'snippet.tsx').flatMap(findVoseo);
     expect(found.sort()).toEqual(['podés', 'probá', 'volvé']);
+  });
+
+  it('does not take the Portuguese of a text in three languages for Spanish', () => {
+    // "enviá-lo" is Portuguese for "enviarlo".
+    const src = `const a = { es: 'Enviá tu foto', pt: 'Toque para enviá-lo', "pt": 'Vamos avisá-lo' };`;
+    expect(copyFragments(src, 'snippet.ts').flatMap(findVoseo)).toEqual(['enviá']);
   });
 });
 

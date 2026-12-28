@@ -60,7 +60,8 @@ import {
   fetchMultiStopRoute,
   deriveReceiptNo,
   driverFare,
-  paidMixed,
+  chargedMixed,
+  isCompanyChargeUnknown,
   rideCharge,
   rideFareBreakdown,
   rideFareRecord,
@@ -1023,9 +1024,10 @@ export const rideService = {
         quoteWaitCap(supabase),
       ]);
 
-    if (configResult.error) throw configResult.error;
+    // PGRST116: no row. The service has no active price, which is not a failure that passes (TG-100).
+    if (configResult.error && configResult.error.code !== 'PGRST116') throw configResult.error;
     const svcConfig = configResult.data as ServiceTypeConfig | null;
-    if (!svcConfig) throw new Error(`Service type config not found for ${params.service_type}`);
+    if (!svcConfig) throw new AppError(`Service type config not found for ${params.service_type}`, 'SERVICE_NOT_PRICED', 404);
     const pricingRules = rulesResult.data;
 
     // Find matching time-based rule (using pure function)
@@ -4183,7 +4185,7 @@ export const rideService = {
     const { data: _rideRaw, error: rideErr } = await supabase
       .from('rides')
       .select(
-        'id, status, customer_id, driver_id, service_type, payment_method, ' +
+        'id, status, customer_id, driver_id, service_type, payment_method, ride_mode, ' +
         'pickup_address, dropoff_address, ' +
         'final_fare_cup, estimated_fare_cup, discount_amount_cup, shared_ride_discount_cup, ' +
         'fare_raise_cup, fare_raise_pct, wait_time_charge_cup, wait_time_minutes, tip_amount, ' +
@@ -4226,7 +4228,7 @@ export const rideService = {
       distanceM: ride.actual_distance_m ?? ride.estimated_distance_m ?? 0,
       durationS: ride.actual_duration_s ?? ride.estimated_duration_s ?? 0,
       paymentMethod: ride.payment_method,
-      paid: paidMixed(ride),
+      paid: chargedMixed(ride),
       exchangeRateUsdCup: ride.exchange_rate_usd_cup != null ? Number(ride.exchange_rate_usd_cup) : null,
     };
 
@@ -4277,6 +4279,7 @@ export const rideService = {
         driverName: (driverUser?.full_name as string | null) ?? null,
         vehiclePlate,
         fare: rideFareBreakdown(ride, record),
+        companyChargeUnknown: isCompanyChargeUnknown(ride),
       };
     }
 

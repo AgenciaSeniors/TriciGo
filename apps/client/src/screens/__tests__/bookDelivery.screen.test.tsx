@@ -28,6 +28,9 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { themeStore } from '@/stores/theme.store';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import { painted, textElement } from './renderedContrast';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -203,6 +206,38 @@ describe('a delivery by bicycle', () => {
 });
 
 describe('rider books a delivery from the home screen', () => {
+  // TG-100: a dimmed vehicle still says its name and its price.
+  it.each([['light', cubanLight], ['dark', cubanDark]] as const)('every vehicle reads at 4.5:1 or more, also one that cannot take the package (%s)', async (mode, tokens) => {
+    try {
+      await openDeliveryToHotelNacional();
+      await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+      await fill({ length: '100' });
+      await waitFor(() => expect(isDisabled(getButton(/^Moto —/))).toBe(true), WAIT_MS);
+      const measured: string[] = [];
+      const measure = () => {
+        for (const name of [/^Moto —/, /^Triciclo$/]) {
+          const texts = Array.from(getButton(name).querySelectorAll<HTMLElement>('*')).filter((el) => !el.children.length && el.textContent);
+          expect(texts.map((el) => el.textContent).join(' ')).toMatch(/CUP/);
+          for (const el of texts) {
+            const p = painted(el, tokens.bg.paper);
+            if (p.ratio < 4.5) measured.push(`${el.textContent}: ${p.text} on ${p.background}, ${p.ratio.toFixed(2)}`);
+          }
+        }
+      };
+      measure();
+      await press(getButton(/^Triciclo$/));
+      measure();
+      // The chosen package category, on the same tint.
+      const category = getButton(/^Paquete pequeño$/);
+      await press(category);
+      const p = painted(textElement('Paquete pequeño'), tokens.bg.paper);
+      if (p.ratio < 4.5) measured.push(`${category.textContent}: ${p.text} on ${p.background}, ${p.ratio.toFixed(2)}`);
+      expect(measured).toEqual([]);
+    } finally {
+      themeStore.setState({ resolvedScheme: 'light' } as never);
+    }
+  }, 30000);
+
   it('keeps the package form and the request in the booking sheet, anchored at the bottom', async () => {
     await openDeliveryToHotelNacional();
     const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
@@ -317,6 +352,32 @@ describe('the delivery form and the keyboard on an iPhone', () => {
     } finally {
       (Platform as { OS: string }).OS = os;
       spy.mockRestore();
+    }
+  }, 30000);
+});
+
+// TG-100 round 2 (B3): the placeholders of the package form, painted on their
+// own field in each theme. In dark they used ink.subtle (#6B7F8F, 4.29:1 on
+// the #11172A field).
+describe.each([
+  ['light', cubanLight],
+  ['dark', cubanDark],
+] as const)('delivery form placeholders, %s theme', (mode, tokens) => {
+  it('every placeholder reads at 4.5:1 or more on its field', async () => {
+    themeStore.setState({ resolvedScheme: mode } as never);
+    try {
+      await openDeliveryToHotelNacional();
+      await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+      const fields = ['Nombre', 'Teléfono del destinatario', 'Descripción del paquete', 'Peso estimado (kg)', 'Largo (cm)', 'Instrucciones especiales (opcional)'];
+      for (const name of fields) {
+        const field = getField(name);
+        const placeholder = field.style.getPropertyValue('--placeholderTextColor');
+        expect(placeholder, `${name} has a placeholder colour`).not.toBe('');
+        const p = painted(field, tokens.bg.paper, placeholder);
+        expect(p.ratio, `${mode} ${name}: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      themeStore.setState({ resolvedScheme: 'light' } as never);
     }
   }, 30000);
 });
