@@ -4442,23 +4442,29 @@ function SelectingView({ openPicker, homePromoCode, keptSizes, pricedSelection }
     for (const [slug, est] of Object.entries(allFareEstimates ?? {})) prices[slug as ServiceTypeSlug] = est?.estimated_fare_cup;
     return prices;
   }, [allFareEstimates]);
-  const defaultDecision = lastService === undefined
+  // The automatic choice the rider already saw with a price in this booking. When its price fails (one more
+  // stop, a lost answer) it stays, with the reason: no other vehicle is chosen for them. When its price
+  // arrives, another trip decides again: what was the cheapest may cost far more there. Its own answer comes
+  // first, or the vehicle would depend on which price landed before.
+  const shownBefore = pricedSelection.current?.booking === promoBooking
+    && pricedSelection.current.service === draft.serviceType
+    && isDefaultableService(draft.serviceType)
+    && fitsPassengers(draft.serviceType, draft.passengerCount || 1)
+    && errorCode !== 'SERVICE_NOT_PRICED' && errorCode !== 'SERVICE_TYPE_INACTIVE';
+  const shownHasNoPrice = shownBefore && !defaultPrices[draft.serviceType];
+  const waitsForShown = shownHasNoPrice && pendingFares.includes(draft.serviceType);
+  const keepPricedSelection = shownHasNoPrice && !waitsForShown;
+  const defaultDecision = lastService === undefined || waitsForShown
     ? 'wait' as const
     : decideDefaultService({ prices: defaultPrices, pending: pendingFares, lastUsed: lastService, passengers: draft.passengerCount || 1 });
   const fareRoute = fareRouteOf(draft);
   const defaultKey = `${fareRoute}|${draft.passengerCount || 1}`;
   const [defaultDecidedFor, setDefaultDecidedFor] = useState<string | null>(null);
-  // Once shown with a price in this booking, an automatic choice belongs to the rider too.
-  // A failed quote (including one after adding a stop) must not choose another vehicle for them.
-  const keepPricedSelection = pricedSelection.current?.booking === promoBooking
-    && pricedSelection.current.service === draft.serviceType
-    && isDefaultableService(draft.serviceType)
-    && fitsPassengers(draft.serviceType, draft.passengerCount || 1)
-    && errorCode !== 'SERVICE_NOT_PRICED' && errorCode !== 'SERVICE_TYPE_INACTIVE';
   useEffect(() => {
     if (draft.serviceTypeChosen || defaultDecision === 'wait' || !allFareEstimates) return;
     if (defaultDecidedFor === defaultKey) return;
-    if (keepPricedSelection) { setDefaultDecidedFor(defaultKey); return; }
+    // It failed, so this trip is not decided yet: priced again, the answer decides like any other.
+    if (keepPricedSelection) return;
     if (defaultDecision) applyDefaultServiceType(defaultDecision);
     // Nothing that fits has a price and the selection has no room for everyone:
     // not a decision. The button offers to price the trip again.
