@@ -61,6 +61,16 @@ BEGIN
    (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
   UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
  END LOOP;
+ -- An app from before 00867 quotes with the weather of that moment, and that is Havana's in the whole country.
+ UPDATE public.weather_forecast_slots SET multiplier=1,pop=0; DELETE FROM public.weather_forecast_history;
+ PERFORM rehearsal.config('weather_surge_multiplier','1.7');
+ FOR p IN SELECT * FROM (VALUES('Matanzas, where it rains',mtz,3400),('Santiago','POINT(-75.82 20.02)'::geography,2000)) v(name,pickup,price) LOOP
+  v_ride_id:=rehearsal.book(p.pickup,3400,1.7); PERFORM public._reprice_scheduled_ride(v_ride_id);
+  PERFORM rehearsal.t('L7 the rain of the moment in the quote of an installed app, '||p.name,
+   (SELECT estimated_fare_cup=p.price FROM public.rides WHERE id=v_ride_id),(SELECT estimated_fare_cup::text FROM public.rides WHERE id=v_ride_id));
+  UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ END LOOP;
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); DELETE FROM public.weather_surge_history;
  UPDATE public.service_area_weather SET multiplier=1 WHERE area='matanzas';
  DELETE FROM public.weather_forecast_slots; DELETE FROM public.weather_forecast_history; DELETE FROM public.weather_area_forecast_history;
 END $before$;
@@ -201,6 +211,7 @@ DECLARE slot timestamptz; mtz geography:='POINT(-81.40 23.07)'; hav geography:='
 BEGIN
  IF to_regprocedure('public.get_weather_surge_at(double precision,double precision)') IS NULL THEN RETURN; END IF;
  PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('weather_surge_multiplier','1');
+ DELETE FROM public.weather_surge_history;  -- only the forecast is under test: L7 covers the rain of the moment
  UPDATE public.service_area_weather SET multiplier=1,manual_until=NULL WHERE area='matanzas';
  DELETE FROM public.weather_forecast_slots WHERE true; DELETE FROM public.weather_forecast_history WHERE true;
  DELETE FROM public.weather_area_forecast_slots WHERE true;

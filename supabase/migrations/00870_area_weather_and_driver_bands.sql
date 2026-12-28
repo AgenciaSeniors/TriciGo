@@ -289,7 +289,7 @@ SELECT pg_temp.area_patch('public._reprice_scheduled_ride(uuid)','94ddf5af83434b
  $old$public.get_weather_surge()$old$,
  $new$public.get_weather_surge_at(ST_Y(r.pickup_location::geometry),ST_X(r.pickup_location::geometry))$new$);
 
-SELECT pg_temp.area_patch('public.tg_rides_scheduled_quote()','5b78be52aafd29059434e89081621ed4','671cf0ac2168b5875c6f8956a851223a',
+SELECT pg_temp.area_patch('public.tg_rides_scheduled_quote()','d469928b47a3f152d7e1b199fb623530','d239bc542365e31a0791cd32785e74b9',
  $old$public.get_weather_forecast_surge(NEW.scheduled_at);
   declared := LEAST(3,GREATEST(1,COALESCE(NEW.surge_multiplier,1)));
   served := COALESCE((f->>'multiplier')::numeric,1);

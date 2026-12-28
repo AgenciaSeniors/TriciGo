@@ -13,6 +13,8 @@ A page or an app from before 00870 asks for the forecast without a place, and th
 - **Quotes already on a screen.** Until the migration every place was served Havana's forecast, so 00870 puts what it served in the history, once and for its hour, under `*`: it counts wherever the pickup is, outside every area too (L1, L2, L5, L6).
 - **Quotes after it.** Clients can no longer call that reader (L3). An older client gets no forecast and quotes the plain price; the rain of the hour of the ride is charged then, once, with its notice and free cancellation (L4).
 
+An app from before 00867 does not ask for the forecast at all: it quotes with the weather of that moment, and `get_weather_surge()` is Havana's for any pickup. 00867 keeps what it served for an hour and the booking accepts it in every place (L7).
+
 So an older client loses the forecast, in Havana too, until it is updated. Publish #2178 and this together and there is none.
 
 ## Isolated SQL rehearsal
