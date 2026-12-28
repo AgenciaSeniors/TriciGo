@@ -21,7 +21,6 @@ interface QuickReplyBarProps {
 export function QuickReplyBar({ replies, onPress, variant = 'light' }: QuickReplyBarProps) {
   if (replies.length === 0) return null;
 
-  const pillBg = variant === 'dark' ? 'bg-neutral-800' : 'bg-neutral-100';
   // TG-103: the brand orange (#f97316 is Tailwind's orange-500, not the brand's).
   const iconColor = colors.brand.orange;
 

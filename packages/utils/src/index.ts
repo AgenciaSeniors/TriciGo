@@ -3,7 +3,9 @@ export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
 export * from './vehicleRequirements';
+export * from './vehicleSeats';
 export * from './ride-config';
+export * from './bayStops';
 export * from './cuba-geo';
 export * from './geo';
 export * from './rideLength';
@@ -11,6 +13,8 @@ export * from './rideLength';
 // extracted from the driver hook so they're unit-testable without React Native.
 export * from './navigation';
 export * from './tripLeg';
+export * from './vehicleRoutes';
+export * from './vehicleRouteRules';
 export * from './fareCalculator';
 export * from './farePresentation';
 export * from './ledger';
@@ -27,6 +31,7 @@ export {
 } from './receipt-template';
 export { escapeHtml, serializeJsonLd, safeInternalPath } from './htmlSafety';
 export { supportPanelLink } from './supportPanelLink';
+export { openedDispute, driverDisputeRoute, riderDisputeRoute, DISPUTE_OPENED_EVENT, type OpenedDispute } from './disputePush';
 export { supportTicketId, supportTicketRoute, SUPPORT_TICKET_PUSH_TYPE } from './supportTicketPush';
 export { ticketAsksForRide, ticketRideLabel, ticketRidePlace, TICKET_RIDE_CATEGORIES, TICKET_RIDE_CHOICES } from './supportTicketForm';
 export { triggerHaptic, triggerSelection } from './haptics';
@@ -182,6 +187,8 @@ export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
 export { maxSharedOccupied, shareRideDiscount, type ShareRideTerms, type ShareRideDiscount } from './sharedRideDiscount';
 export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
+export { mapboxOrnaments, mapboxWebOrnaments, placeMapOrnaments, MAP_ORNAMENT_STRIP, type MapOrnamentCovers, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_HEIGHT, MAPBOX_LOGO_WIDTH, MAP_ORNAMENT_ROW_WIDTH, coverFromTops, homeMapCovers, sheetMaxForFreeStrip, type HomeSheetPlace, createMapboxWebMap, setWebMapOrnamentsInset } from './mapOrnaments';
+export type { MapOrnamentPosition, NativeMapOrnaments, MapCorner, WebMapOrnaments, WebMapboxConstructor, WebMapWithContainer, WebOrnamentCorners } from './mapOrnaments';
 export {
   MAP_THEME, MAP_ROUTE, MAP_PICKUP_SIZE, VEHICLE_MARKER_LENGTH, VEHICLE_ARTWORK_LENGTH,
   mapStyleFor, mapBasePaint, camelPaint, routeDashArray, vehicleIconSize,

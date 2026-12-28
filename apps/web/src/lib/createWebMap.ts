@@ -1,4 +1,12 @@
 import mapboxgl from 'mapbox-gl';
+import { createMapboxWebMap } from '@tricigo/utils/mapOrnaments';
+
+/**
+ * TG-8: every web map shows the Mapbox logo and the credits, folded in the "i"
+ * button, one in each bottom corner. lib/map/map.css keeps both corners over what
+ * covers the map (the panel of a ride).
+ */
+const CORNERS = { logo: 'bottom-left', attribution: 'bottom-right' } as const;
 
 export function createWebMap(
   options: mapboxgl.MapOptions,
@@ -7,7 +15,7 @@ export function createWebMap(
 ) {
   let map: mapboxgl.Map | undefined;
   try {
-    if (mapboxgl.supported()) map = new mapboxgl.Map(options);
+    if (mapboxgl.supported()) map = createMapboxWebMap(mapboxgl, options, CORNERS);
   } catch {
     // Context creation can throw even when the support probe passed.
   }

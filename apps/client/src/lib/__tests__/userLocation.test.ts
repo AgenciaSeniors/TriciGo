@@ -20,17 +20,30 @@ vi.mock('expo-location', () => ({
 }));
 
 const mockNote = vi.fn();
-vi.mock('@/stores/ride.store', () => ({ useRideStore: { getState: () => ({ noteLatestPosition: mockNote }) } }));
+const mockStore = { latestPosition: null as unknown, noteLatestPosition: mockNote, forgetLatestPosition: vi.fn() };
+const mockAppState = vi.hoisted(() => [] as Array<(state: string) => void>);
+vi.mock('@/stores/ride.store', () => ({ useRideStore: { getState: () => mockStore } }));
 vi.mock('expo-router', () => ({ useFocusEffect: vi.fn() }));
-vi.mock('react-native', () => ({ AppState: {}, Platform: { OS: 'android' } }));
+const mockPlatform = vi.hoisted(() => ({ OS: 'android' }));
+vi.mock('react-native', () => ({ AppState: { addEventListener: (_: string, listener: (state: string) => void) => { mockAppState.push(listener); } }, Platform: mockPlatform }));
 
 import { readCachedLocation, getFreshPosition, LAST_KNOWN_LOCATION_KEY } from '../userLocation';
 
 const HAVANA = { latitude: 23.1136, longitude: -82.3666 };
-const fix = (coords = HAVANA, ageMs = 0) => ({ coords, timestamp: Date.now() - ageMs });
+// Each measurement has its own date: two of the same millisecond are the same one for the app, and a fast
+// computer gave a test the one of the test before.
+let lastDate = 0;
+const fix = (coords = HAVANA, ahead = 0) => {
+  lastDate = Math.max(Date.now(), lastDate + 1);
+  return { coords, timestamp: lastDate + ahead };
+};
 
 beforeEach(() => {
+  // What the phone said in the test before is of another visit.
+  for (const state of ['background', 'active']) mockAppState[0]?.(state);
   vi.clearAllMocks();
+  mockStore.latestPosition = null;
+  mockPlatform.OS = 'android';
   mockSetItem.mockResolvedValue(undefined);
 });
 
@@ -65,30 +78,50 @@ describe('readCachedLocation', () => {
 });
 
 describe('getFreshPosition', () => {
-  it('prefers the OS last-known fix and never asks for a fresh one', async () => {
-    mockGetLastKnown.mockResolvedValue(fix());
-    await expect(getFreshPosition()).resolves.toEqual(HAVANA);
+  // TG-355: "Centrar en mi ubicación" took the pin to a position hours old.
+  it('takes the position the app asked for a moment ago, without waiting for another', async () => {
+    mockStore.latestPosition = { ...HAVANA, askedAt: performance.now() - 60_000 };
+    await expect(getFreshPosition()).resolves.toMatchObject(HAVANA);
     expect(mockGetCurrent).not.toHaveBeenCalled();
   });
 
-  it('falls back to a fresh fix when there is no last-known one', async () => {
-    mockGetLastKnown.mockResolvedValue(null);
+  it('measures one when that is older than two minutes, and never takes the one the phone had stored', async () => {
+    mockStore.latestPosition = { latitude: 20, longitude: -76, askedAt: performance.now() - 121_000 };
+    mockGetLastKnown.mockResolvedValue(fix({ latitude: 20, longitude: -76 }));
     mockGetCurrent.mockResolvedValue(fix());
     await expect(getFreshPosition()).resolves.toEqual(HAVANA);
-    expect(mockGetCurrent).toHaveBeenCalledTimes(1);
+    expect(mockGetLastKnown).not.toHaveBeenCalled();
   });
 
-  // TG-355: "Centrar en mi ubicación" took the pin to a position hours old.
-  it('asks the OS only for a recent fix', async () => {
-    mockGetLastKnown.mockResolvedValue(null);
+  // The pin went to a point of an hour ago, and confirming it there made it the rider's choice.
+  it('on an iPhone that answers with one that says it is of an hour ago, there is no position', async () => {
+    mockPlatform.OS = 'ios';
+    mockGetCurrent.mockResolvedValue({ coords: HAVANA, timestamp: Date.now() - 3_600_000 });
+    await expect(getFreshPosition()).resolves.toBeNull();
+    expect(mockSetItem).not.toHaveBeenCalled();
     mockGetCurrent.mockResolvedValue(fix());
-    await getFreshPosition();
-    expect(mockGetLastKnown).toHaveBeenCalledWith({ maxAge: 2 * 60_000 });
+    await expect(getFreshPosition()).resolves.toEqual(HAVANA);
+  });
+
+  // Codex, tenth review: its hour had gone back, and for an hour "Centrar" said there was no position. The map
+  // goes there; it is "Solicitar" that needs to know that it is new.
+  it.each([['an hour ahead', async () => fix(HAVANA, 3_600_000)], ['nothing', async () => null], ['an error', () => Promise.reject(new Error('no'))]])(
+    'on an iPhone that has %s stored, the one it measures is taken, and says nothing to "Solicitar"', async (_what, stored) => {
+      mockPlatform.OS = 'ios';
+      mockGetLastKnown.mockImplementation(stored);
+      mockGetCurrent.mockImplementation(async () => fix());
+      await expect(getFreshPosition()).resolves.toEqual(HAVANA);
+      expect(mockNote).not.toHaveBeenCalled();
+    });
+
+  // Its date can be the GPS's, with the phone an hour ahead of it.
+  it('on Android, whatever its date', async () => {
+    mockGetCurrent.mockResolvedValue(fix(HAVANA, -3_600_000));
+    await expect(getFreshPosition()).resolves.toEqual(HAVANA);
   });
 
   it('gives up after 15 s without a signal', async () => {
     vi.useFakeTimers();
-    mockGetLastKnown.mockResolvedValue(null);
     mockGetCurrent.mockReturnValue(new Promise(() => undefined));
     const answer = getFreshPosition();
     await vi.advanceTimersByTimeAsync(15_000);
@@ -97,40 +130,22 @@ describe('getFreshPosition', () => {
   });
 
   // Codex, first round of TG-355: "Solicitar" did not hear about the position the button had just read.
-  describe('tells where the phone is', () => {
-    const noted = () => mockNote.mock.calls.map(([reading]) => reading).filter(Boolean);
-
-    it('with the recent one it finds, at the time it was measured', async () => {
-      const recent = fix(HAVANA, 60_000);
-      mockGetLastKnown.mockResolvedValue(recent);
-      await getFreshPosition();
-      expect(noted()).toEqual([{ ...HAVANA, measuredAt: recent.timestamp }]);
-    });
-
-    it('with the one it measures, also when it comes after giving up', async () => {
-      vi.useFakeTimers();
-      let answer!: (pos: unknown) => void;
-      mockGetLastKnown.mockResolvedValue(null);
-      mockGetCurrent.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
-      const waited = getFreshPosition();
-      await vi.advanceTimersByTimeAsync(15_000);
-      await expect(waited).resolves.toBeNull();
-      expect(noted()).toEqual([]);
-      answer(fix());
-      await vi.advanceTimersByTimeAsync(0);
-      vi.useRealTimers();
-      expect(noted()).toEqual([{ ...HAVANA, measuredAt: expect.any(Number) }]);
-    });
-  });
-
-  it('a fix dated in the future is another clock\'s, of unknown age: it measures a new one', async () => {
-    mockGetLastKnown.mockResolvedValue(fix({ latitude: 20, longitude: -76 }, -3_600_000));
-    mockGetCurrent.mockResolvedValue(fix());
-    await expect(getFreshPosition()).resolves.toEqual(HAVANA);
+  it('tells where the phone is, also when the answer comes after giving up', async () => {
+    vi.useFakeTimers();
+    let answer!: (pos: unknown) => void;
+    mockGetCurrent.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const waited = getFreshPosition();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(waited).resolves.toBeNull();
+    expect(mockNote).not.toHaveBeenCalled();
+    answer(fix());
+    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    expect(mockNote.mock.calls).toEqual([[{ ...HAVANA, askedAt: expect.any(Number) }]]);
   });
 
   it('caches whatever it resolves so sibling views reuse it', async () => {
-    mockGetLastKnown.mockResolvedValue(fix());
+    mockGetCurrent.mockResolvedValue(fix());
     await getFreshPosition();
     expect(mockSetItem).toHaveBeenCalledWith(
       LAST_KNOWN_LOCATION_KEY,
@@ -139,20 +154,15 @@ describe('getFreshPosition', () => {
   });
 
   it('rejects a non-finite fix and does not cache it', async () => {
-    mockGetLastKnown.mockResolvedValue(null);
     mockGetCurrent.mockResolvedValue(fix({ latitude: NaN, longitude: -82.3 }));
     await expect(getFreshPosition()).resolves.toBeNull();
     expect(mockSetItem).not.toHaveBeenCalled();
   });
 
-  it('returns null when both position APIs come up empty', async () => {
-    mockGetLastKnown.mockResolvedValue(null);
+  it('returns null when the phone has no position, or its location is off', async () => {
     mockGetCurrent.mockResolvedValue(null);
     await expect(getFreshPosition()).resolves.toBeNull();
-  });
-
-  it('returns null when the location API throws', async () => {
-    mockGetLastKnown.mockRejectedValue(new Error('location services off'));
+    mockGetCurrent.mockRejectedValue(new Error('location services off'));
     await expect(getFreshPosition()).resolves.toBeNull();
   });
 });

@@ -130,6 +130,19 @@ describe('caseOpsService: disputes', () => {
     expect(q.eq).toHaveBeenCalledWith('status', 'pending');
   });
 
+  // 00857: both parties read ride_disputes, so the notes are in a table of the team.
+  it('reads the notes of a dispute from the table of the team', async () => {
+    const q = escalationQuery({ data: { notes: 'Pedir capturas' }, error: null });
+    mockFrom.mockReturnValueOnce(q);
+    await expect(caseOpsService.getDisputeNotes('d-1')).resolves.toBe('Pedir capturas');
+    expect(mockFrom).toHaveBeenCalledWith('ride_dispute_notes');
+    expect(q.eq).toHaveBeenCalledWith('dispute_id', 'd-1');
+    mockFrom.mockReturnValueOnce(escalationQuery({ data: null, error: null }));
+    await expect(caseOpsService.getDisputeNotes('d-1')).resolves.toBeNull();
+    mockFrom.mockReturnValueOnce(escalationQuery({ data: null, error: { code: '57014', message: 'x' } }));
+    await expect(caseOpsService.getDisputeNotes('d-1')).rejects.toMatchObject({ code: '57014' });
+  });
+
   it('reads no proposal while the table does not exist', async () => {
     mockFrom.mockReturnValueOnce(escalationQuery({ data: null, error: { code: 'PGRST205', message: 'Could not find the table' } }));
     await expect(caseOpsService.getPendingEscalation('d-1')).resolves.toBeNull();

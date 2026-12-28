@@ -12,7 +12,7 @@
 }
 ---
 
-1. En el inicio de la app, mira debajo de **Conectarme** con qué vehículo trabajas. Si hoy vas a usar otro, toca **Cambiar** antes de conectarte.
+1. En el inicio de la app, desliza el panel hacia arriba para ver con qué vehículo trabajas. Si hoy vas a usar otro, toca **Cambiar** antes de conectarte.
 2. Con internet, toca **Conectarme**. Si el teléfono te pide la ubicación, dale permiso, porque sin ella no puedes conectarte. Si antes la negaste, toca **Abrir Ajustes** cuando aparezca, activa el permiso y vuelve a la app.
 3. Espera a ver **Estás en línea**. Si aparece **Sin conexión · reintentando**, recupera el internet antes de contar con nuevas ofertas.
 

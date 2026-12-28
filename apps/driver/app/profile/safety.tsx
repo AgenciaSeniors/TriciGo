@@ -12,7 +12,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER, colors } from '@tricigo/theme';
 import { incidentService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { triggerHaptic, logger, cubaTimeZone, usablePosition } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
@@ -153,8 +153,8 @@ export default function DriverSafetyCenterScreen() {
   };
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('safety.title')}
@@ -220,17 +220,16 @@ export default function DriverSafetyCenterScreen() {
         {/* Safety Tips for Drivers */}
         <Card theme="light" variant="filled" padding="md" className="mb-3 bg-white">
           <Pressable
-            className="flex-row items-center justify-between"
+            className="flex-row items-center"
             onPress={() => setTipsExpanded(!tipsExpanded)}
           >
-            <View className="flex-row items-center">
-              <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
-                <Ionicons name="bulb-outline" size={20} color={midnightEmber.screen.text.tertiary} />
-              </View>
-              <Text variant="body" color="primary" className="font-semibold">
-                {t('safety.tips_title')}
-              </Text>
+            <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
+              <Ionicons name="bulb-outline" size={20} color={midnightEmber.screen.text.tertiary} />
             </View>
+            {/* TG-480: takes what is left and goes down a line, or large text pushes the arrow out of the card. */}
+            <Text variant="body" color="primary" className="font-semibold" style={{ flex: 1 }}>
+              {t('safety.tips_title')}
+            </Text>
             <Ionicons
               name={tipsExpanded ? 'chevron-up' : 'chevron-down'}
               size={20}
@@ -259,7 +258,7 @@ export default function DriverSafetyCenterScreen() {
             <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
               <Ionicons name="document-text-outline" size={20} color={midnightEmber.screen.text.tertiary} />
             </View>
-            <Text variant="body" className="font-semibold" style={{ color: midnightEmber.screen.text.primary }}>
+            <Text variant="body" className="font-semibold" style={{ flex: 1, color: midnightEmber.screen.text.primary }}>
               {t('safety.my_reports')}
             </Text>
           </View>

@@ -203,7 +203,7 @@ beforeEach(async () => {
   phoneSchemeStore.setState({ scheme: 'light' });
   nextTrip += 1;
   useDriverRideStore.setState({ activeTrip: { id: `trip-${nextTrip}` } as never });
-  useTripSheetStore.setState({ rideId: `trip-${nextTrip}`, height: 260 });
+  useTripSheetStore.setState({ rideId: `trip-${nextTrip}`, place: { px: 260 } });
   vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: 1 });
   // Under react-native-web in jsdom the phone always asks for less motion.
   vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
@@ -620,14 +620,14 @@ describe('the camera', () => {
     await advance(3000);
     const { paddingTop } = fakeMap.camera().padding as Record<string, number>;
     await setProps({ driverLocation: null });
-    await act(async () => useTripSheetStore.setState({ height: 420 }));
+    await act(async () => useTripSheetStore.setState({ place: { px: 420 } }));
     const { padding, ...rest } = fakeMap.camera();
     expect(padding).toMatchObject({ paddingBottom: 436 });
     // What was in the lower part of the free map stays there.
     expect((padding as Record<string, number>).paddingTop).toBeLessThan(paddingTop!);
     expect((padding as Record<string, number>).paddingTop).toBeGreaterThan(72);
     for (const key of ['centerCoordinate', 'bounds', 'zoomLevel']) expect(rest).not.toHaveProperty(key);
-    await act(async () => useTripSheetStore.setState({ height: 260 }));
+    await act(async () => useTripSheetStore.setState({ place: { px: 260 } }));
     expect(fakeMap.camera().padding, 'and back').toMatchObject({ paddingTop, paddingBottom: 276 });
   });
 
@@ -687,7 +687,7 @@ describe('the camera', () => {
       await fakeMap.loads();
       await setProps({ driverLocation: at(640, 400) });
       expect(fakeMap.view(), 'a position of the driver does not').toMatchObject(LOOKED);
-      await act(async () => useTripSheetStore.setState({ height: 420 }));
+      await act(async () => useTripSheetStore.setState({ place: { px: 420 } }));
       expect(fakeMap.view()).toMatchObject({ ...LOOKED, padding: { paddingBottom: 436 } });
       await setProps({ followMode: true });
       await advance(3000);
@@ -853,6 +853,73 @@ describe('the camera', () => {
     await press(button);
     expect(onRecenter).toHaveBeenCalledTimes(1);
     expect(fakeMap.camera().defaultSettings).toMatchObject({ padding: { paddingBottom: 376 } });
+  });
+});
+
+// TG-110: the sheet of the home opens at the height of what it shows and the driver can raise it. The
+// recenter button can sit on a tall sheet, so what is covered comes apart from its place.
+describe('the home map with its sheet', () => {
+  const PHONE = { width: 360, height: 800 };
+  const covered = (paddingBottom: number) => ({ recenterBottom: paddingBottom + 16, idleCameraPadding: { paddingTop: 84, paddingBottom } });
+  const LOOKED = { center: [-82.3912, 23.1183] as [number, number], zoom: 13.4, heading: 0, pitch: 0 };
+
+  it('keeps what the driver looks at in the middle of the map the sheet leaves, whatever its height', async () => {
+    await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', recenterBottom: 80 });
+    await fakeMap.loads();
+    await fakeMap.drags(LOOKED);
+    for (const paddingBottom of [314, 560, 314]) {
+      await setProps(covered(paddingBottom));
+      const { x, y } = fakeMap.onScreen({ longitude: LOOKED.center[0], latitude: LOOKED.center[1] }, PHONE);
+      expect(x).toBeCloseTo(PHONE.width / 2);
+      expect(y, `under the header and over a sheet of ${paddingBottom}`).toBeCloseTo((84 + PHONE.height - paddingBottom) / 2);
+      for (const key of ['centerCoordinate', 'bounds', 'zoomLevel']) expect(fakeMap.camera()).not.toHaveProperty(key);
+    }
+  });
+
+  it('a sheet that moves while the map goes to the driver does not stop it half way', async () => {
+    const map = createRef<RideMapViewRef>();
+    await renderMap({ driverLocation: null, vehicleType: 'moto', ref: map, ...covered(314) });
+    await fakeMap.loads();
+    await act(async () => map.current!.flyTo(PICKUP.latitude, PICKUP.longitude, 15));
+    await advance(200);
+    await setProps(covered(380));
+    expect(fakeMap.camera()).toMatchObject({ centerCoordinate: [PICKUP.longitude, PICKUP.latitude], zoomLevel: 15, padding: { paddingBottom: 380 } });
+    // Arrived: from here a new height moves only the margins, and the end of the journey is no order.
+    const orders = () => JSON.stringify(fakeMap.camera());
+    const last = orders();
+    await advance(1000);
+    expect(orders()).toBe(last);
+    await setProps(covered(314));
+    expect(fakeMap.camera()).toMatchObject({ padding: { paddingBottom: 314 } });
+    for (const key of ['centerCoordinate', 'zoomLevel']) expect(fakeMap.camera()).not.toHaveProperty(key);
+  });
+
+  // Found by the cross-review: the order that the sheet repeated kept the place of a journey already over,
+  // and each position of the driver wrote it over what a finger did after it.
+  it('another theme opens where a finger left the map, not on the last journey', async () => {
+    const map = createRef<RideMapViewRef>();
+    await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', ref: map, ...covered(314) });
+    await fakeMap.loads();
+    await act(async () => map.current!.flyTo(PICKUP.latitude, PICKUP.longitude, 15));
+    await advance(200);
+    await setProps(covered(380));
+    await advance(1400);
+    await fakeMap.drags(LOOKED);
+    await setProps({ driverLocation: at(40, 0), ...covered(380) });
+    await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+    expect(fakeMap.starts, 'another map').toBe(2);
+    expect(fakeMap.view()).toMatchObject({ ...LOOKED, padding: { paddingBottom: 380 } });
+  });
+
+  it('a sheet of the same height gives no order: a finger keeps the map', async () => {
+    await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', ...covered(314) });
+    await fakeMap.loads();
+    const orders = () => fakeMap.cameras.filter((stop) => 'padding' in stop).length;
+    const before = orders();
+    await fakeMap.drags(LOOKED);
+    await setProps({ driverLocation: at(40, 0), ...covered(314) });
+    expect(orders()).toBe(before);
+    expect(fakeMap.view()).toMatchObject({ ...LOOKED, padding: { paddingTop: 84, paddingBottom: 314 } });
   });
 });
 

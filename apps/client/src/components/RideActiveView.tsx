@@ -1,6 +1,6 @@
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard } from 'react-native';
+import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard, useWindowDimensions } from 'react-native';
 import { Motion } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -42,6 +42,7 @@ import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { ETABadge } from '@tricigo/ui/ETABadge';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { isLargeText } from '@tricigo/ui/largeText';
 import { CancelRideSheet } from '@/components/CancelRideSheet';
 import { FareSplitSheet } from '@/components/FareSplitSheet';
 import { SafetySheet } from '@/components/SafetySheet';
@@ -58,7 +59,7 @@ import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { pickRideEtaMinutes, rideEtaPhase, sameStops, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import { pickRideEtaMinutes, rideEtaPhase, sameStops, tripLeftGuessM, tunnelBetween, vehicleTripMinutes } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
@@ -71,8 +72,13 @@ const SOS_CORNER = { top: 12, right: 12, width: 56, height: 56 } as const;
 const ROUTE_ETA_MAX_DISTANCE_M = 300;
 const ROUTE_ETA_MAX_AGE_MS = 60_000;
 
+/** A line of the cost of a stop: label and amount. */
+const STOP_COST_ROW = { flexWrap: 'wrap', columnGap: 8 } as const;
+
 export function RideActiveView() {
   const { t } = useTranslation('rider');
+  // TG-480: in the sheet of a stop, «Confirmar» was cut in the middle at 200 %. One button to a line then.
+  const stopButtonsStack = isLargeText(useWindowDimensions().fontScale);
   const { shownAddress } = useShownAddress();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const insets = useSafeAreaInsets();
@@ -115,17 +121,18 @@ export function RideActiveView() {
   const {
     waypoints, all: waypointPoints, visible: visibleWaypoints, pending: pendingWaypointPoints, onMap: stopsOnMap, addStop, refetch: refetchStops,
   } = useRideActiveStops(activeRide?.id ?? null);
-  const { trip: tripRoute, approach: driverToPickupRoute, plannedDistanceM } = useRideLines({
+  const { trip: tripRoute, approach: driverToPickupRoute, plannedDistanceM, goesAround } = useRideLines({
     pickup: activeRide?.pickup_location ?? null,
     dropoff: activeRide?.dropoff_location ?? null,
     status: activeRide?.status ?? null,
     driver: driverPosition,
     stops: waypointPoints,
     pendingStops: pendingWaypointPoints,
+    service: activeRide?.service_type,
   });
   const routeCoordinates = tripRoute?.coordinates ?? null;
 
-  const { etaMinutes, etaPhase, etaStops, isCalculating } = useETA({
+  const { etaMinutes, etaPhase, etaStops, distanceRemainingM, carRouteForbidden, isCalculating } = useETA({
     driverLocation: driverPosition,
     pickupLocation: activeRide?.pickup_location ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
@@ -238,13 +245,17 @@ export function RideActiveView() {
   ], pendingWaypointPoints);
   const nextStop = activeRide?.status === 'in_progress' ? visibleWaypoints[0] : undefined;
   // Without a route, the same vehicle model as every other figure here (TG-107).
+  // Not across the bay for a vehicle that has to go round it (TG-89): the guess would be far too short.
   const nextStopGuess = driverPosition && nextStop && activeRide
+    && !(carRouteForbidden && tunnelBetween([driverPosition, nextStop].map((p) => ({ lat: p.latitude, lng: p.longitude })), activeRide.service_type))
     ? vehicleTripMinutes(tripLeftGuessM(driverPosition, [], nextStop), activeRide.service_type)
     : null;
   const nextStopMinutes = nextStop
     ? nextStop.arrived_at ? 0 : currentRouteETA?.nextStopMinutes ?? nextStopGuess
     : null;
-  const displayDistanceKm = currentRouteETA?.distanceKm ?? (
+  // TG-89: across the bay the minutes are of the way round, so the distance is too.
+  const aroundPickupKm = etaPhase === 'pickup' && carRouteForbidden && distanceRemainingM !== null ? distanceRemainingM / 1000 : null;
+  const displayDistanceKm = currentRouteETA?.distanceKm ?? aroundPickupKm ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)
       : null
@@ -443,6 +454,12 @@ export function RideActiveView() {
     | null
   >(null);
   const [estimatingStop, setEstimatingStop] = useState(false);
+  const stopQuote = useRef(0);
+  /** The answer still on its way is for a stop given up or already added: it changes nothing. */
+  const dropStopQuote = () => {
+    stopQuote.current += 1;
+    setEstimatingStop(false);
+  };
 
   const handleAddStop = async (address: string, location: GeoPoint) => {
     if (!activeRide) return;
@@ -463,6 +480,8 @@ export function RideActiveView() {
       return;
     }
     setEstimatingStop(true);
+    // Closing the sheet meanwhile gives this stop up: its cost opens nothing when it comes.
+    const quote = ++stopQuote.current;
     try {
       const existing = waypoints.map((w) => ({
         latitude: w.latitude,
@@ -475,36 +494,31 @@ export function RideActiveView() {
         existing,
         { pickup: activeRide.pickup_location, dropoff: activeRide.dropoff_location },
       );
+      if (quote !== stopQuote.current) return;
       // The single add-stop sheet swaps from search → confirm purely off
       // `pendingStop`. We intentionally keep `addStopVisible` as-is (no second
       // Modal opened/closed in the same tick) to avoid the present-while-
       // dismissing race RN has with two overlapping modals.
       setPendingStop({ address, location, extraDistanceKm, extraFareCup });
     } catch (err) {
+      if (quote !== stopQuote.current) return;
       // TG-397: with this stop the ride is too long. The search stays open for a closer one.
       if (isRideTooFarError(err)) {
         Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
         return;
       }
       logger.error('Failed to estimate waypoint addition', { error: String(err) });
-      // Fall back to adding without a fare preview rather than blocking the
-      // feature, but tell the user the preview is missing.
-      Toast.show({
-        type: 'info',
-        text1: t('ride.estimate_stop_failed', {
-          defaultValue: 'No pudimos calcular el costo extra. Puedes confirmar de todas formas.',
-        }),
-      });
-      // Without an estimate the sheet says so instead of showing "+0" next to
-      // a note that the amount is added (QA R8-09 review).
+      // Without the server's amount the sheet says so, never "+0" (QA R8-09 review), and does not add it.
       setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0, estimateFailed: true });
     } finally {
-      setEstimatingStop(false);
+      // Another stop may be on its way by now: its button stays off until its own answer.
+      if (quote === stopQuote.current) setEstimatingStop(false);
     }
   };
 
   const confirmAddStop = async () => {
     if (!activeRide || !pendingStop) return;
+    dropStopQuote();
     setAddingStop(true);
     try {
       const wp = await rideService.addWaypointToActiveRide(
@@ -732,7 +746,7 @@ export function RideActiveView() {
           setMapPickerVisible(false);
           handleAddStop(address, location);
         }}
-        onClose={() => setMapPickerVisible(false)}
+        onClose={() => { dropStopQuote(); setMapPickerVisible(false); }}
       />
     );
   }
@@ -1028,6 +1042,7 @@ export function RideActiveView() {
           // the live line starts at the driver (#1390 review).
           routeProgress={tripProgress.isActive ? tripProgress.routeTravelledFraction : null}
           routeCoordinates={routeCoordinates}
+          routeGoesAround={goesAround}
           driverToPickupRoute={driverToPickupRoute}
           {...stopsOnMap}
           // The camera keeps the driver and where they are going in view, from
@@ -1074,7 +1089,7 @@ export function RideActiveView() {
             }}
           >
             <View
-              className="flex-row items-center rounded-xl bg-white dark:bg-neutral-800"
+              className="flex-row items-center rounded-xl bg-white dark:bg-cuban-dark-elev1"
               style={{ gap: 8, paddingHorizontal: 12, paddingVertical: 8, flexShrink: 1, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } }}
             >
               {!positionTimeoutReached && <ActivityIndicator size="small" color={isDark ? '#A3A3A3' : '#525252'} />}
@@ -1683,7 +1698,7 @@ export function RideActiveView() {
                 {splits.map((split) => (
                   <View
                     key={split.id}
-                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-neutral-800"
+                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                   >
                     <View className="flex-1 mr-2">
                       <Text variant="bodySmall" numberOfLines={1}>
@@ -1760,7 +1775,7 @@ export function RideActiveView() {
       <BottomSheet
         visible={addStopVisible || !!pendingStop}
         avoidKeyboard
-        onClose={() => { setAddStopVisible(false); setPendingStop(null); }}
+        onClose={() => { dropStopQuote(); setAddStopVisible(false); setPendingStop(null); }}
       >
         {pendingStop ? (
           /* Confirm step — fare delta preview */
@@ -1776,14 +1791,26 @@ export function RideActiveView() {
               <View className="bg-surface-elev rounded-2xl p-4 mb-4">
                 <Text variant="caption" color="secondary" className="text-center">
                   {t('ride.stop_estimate_unavailable', {
-                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.',
+                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Vuelve a intentarlo para agregarla.',
                   })}
                 </Text>
+                <View style={{ marginTop: 12 }}>
+                  <Button
+                    title={t('common:retry')}
+                    variant="outline"
+                    size="md"
+                    onPress={() => { void handleAddStop(pendingStop.address, pendingStop.location); }}
+                    loading={estimatingStop}
+                    disabled={addingStop || estimatingStop}
+                    fullWidth
+                  />
+                </View>
               </View>
             ) : (
             <>
             <View className="bg-surface-elev rounded-2xl p-4 mb-4">
-              <View className="flex-row justify-between items-center mb-2">
+              {/* What it costs goes under its label, whole, when both do not fit in the line. */}
+              <View className="flex-row justify-between items-center mb-2" style={STOP_COST_ROW}>
                 <Text variant="caption" color="secondary">
                   {t('ride.extra_distance', { defaultValue: 'Distancia adicional' })}
                 </Text>
@@ -1794,7 +1821,7 @@ export function RideActiveView() {
                   +{pendingStop.extraDistanceKm.toFixed(1)} km
                 </Text>
               </View>
-              <View className="flex-row justify-between items-center">
+              <View className="flex-row justify-between items-center" style={STOP_COST_ROW}>
                 <Text variant="caption" color="secondary">
                   {t('ride.extra_fare', { defaultValue: 'Tarifa adicional estimada' })}
                 </Text>
@@ -1818,24 +1845,25 @@ export function RideActiveView() {
             {/* Each Button sits in a flex-1 View rather than relying on Button's
                 fullWidth (= w-full), so the two buttons share the row and never
                 overflow on a 320px screen. */}
-            <View className="flex-row gap-3">
-              <View className="flex-1">
+            <View style={{ flexDirection: stopButtonsStack ? 'column-reverse' : 'row', gap: 12 }}>
+              <View style={stopButtonsStack ? undefined : { flex: 1 }}>
                 <Button
                   title={t('common.cancel', { defaultValue: 'Cancelar' })}
                   variant="outline"
                   size="md"
-                  onPress={() => setPendingStop(null)}
+                  onPress={() => { dropStopQuote(); setPendingStop(null); }}
                   disabled={addingStop}
                   fullWidth
                 />
               </View>
-              <View className="flex-1">
+              <View style={stopButtonsStack ? undefined : { flex: 1 }}>
                 <Button
                   title={t('ride.confirm_add_stop', { defaultValue: 'Confirmar parada' })}
                   variant="primary"
                   size="md"
                   onPress={confirmAddStop}
                   loading={addingStop}
+                  disabled={estimatingStop || pendingStop.estimateFailed}
                   fullWidth
                 />
               </View>
@@ -1851,7 +1879,7 @@ export function RideActiveView() {
               autoFocus
               placeholder={t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
               onSelect={handleAddStop}
-              onPickOnMap={() => { setAddStopVisible(false); setMapPickerVisible(true); }}
+              onPickOnMap={() => { dropStopQuote(); setAddStopVisible(false); setMapPickerVisible(true); }}
             />
             {estimatingStop && (
               <View className="flex-row items-center justify-center mt-3">

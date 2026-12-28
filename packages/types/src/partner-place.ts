@@ -49,6 +49,8 @@ export interface PartnerPlace {
  */
 export interface PartnerDiscount {
   found: boolean;
+  /** The read got no answer: `found: false` is not "there is no partner place" then. */
+  unread?: boolean;
   place_id?: string;
   place_name?: string;
   discount_percent?: number;

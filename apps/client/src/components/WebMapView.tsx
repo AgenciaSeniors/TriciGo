@@ -9,7 +9,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } fr
 import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Text } from '@tricigo/ui/Text';
-import { MAP_ROUTE, type GeoPoint } from '@tricigo/utils';
+import { createMapboxWebMap, MAP_ROUTE, setWebMapOrnamentsInset, type GeoPoint } from '@tricigo/utils';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { DROP_SIZE } from '@/lib/dropShape';
@@ -54,6 +54,8 @@ interface WebMapViewProps {
   onMapClick?: (lngLat: { lng: number; lat: number }) => void;
   onCenterChanged?: (center: { lng: number; lat: number }) => void;
   showCenterPin?: boolean;
+  /** What the screen draws over the map's top edge: the logo and the "i", in that corner, go under it. */
+  topCover?: number;
 }
 
 // BUG-070: Run CSS injection once at module load instead of on every component mount
@@ -93,11 +95,16 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   onMapClick,
   onCenterChanged,
   showCenterPin = false,
+  topCover = 0,
 }: WebMapViewProps, ref) {
   const gl = getWebMapbox();
   const { t } = useTranslation('rider');
   const look = useWebMapStyle();
   const { theme, tokens, styleURL, attempt, onLoaded } = look;
+  // The map outlives the theme it was opened with: who hears that a style loaded is the one of now.
+  // Set in the same pass that asks for the style, before it (the effects run in order).
+  const onLoadedRef = useRef(onLoaded);
+  useEffect(() => { onLoadedRef.current = onLoaded; }, [onLoaded]);
   const reducedMotion = useReducedMotion();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import('mapbox-gl').Map | null>(null);
@@ -116,20 +123,21 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
 
   useEffect(() => {
     if (!gl || !mapContainerRef.current) return;
-    const map = new gl.Map({
+    // The Mapbox logo and the attribution stay on the map (Mapbox's terms). At the top: what the
+    // screens draw over this map (the address, the minutes) is in the middle of its bottom edge.
+    const map = createMapboxWebMap(gl, {
       container: mapContainerRef.current,
       style: styleURL,
       center,
       zoom,
       interactive,
-      attributionControl: false,
-    });
+    }, 'top-left');
     mapRef.current = map;
     loadedRef.current = false;
     map.on('style.load', () => {
       loadedRef.current = true;
       drawRef.current();
-      onLoaded();
+      onLoadedRef.current();
     });
     // The container gets its size after the first layout.
     map.on('load', () => map.resize());
@@ -143,6 +151,10 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     // One map, and another one to try again: what changes afterwards has its own effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gl, attempt]);
+
+  useEffect(() => {
+    if (mapRef.current) setWebMapOrnamentsInset(mapRef.current, 'top-left', topCover);
+  }, [topCover, gl, attempt]);
 
   const shownStyle = useRef({ styleURL, attempt });
   useEffect(() => {
@@ -272,7 +284,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
         ref={mapContainerRef}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
       />
-      <MapVeil key={`${styleURL}#${attempt}`} map={look} />
+      <MapVeil key={`veil-${look.load}`} map={look} />
       {showCenterPin && (
         <div
           data-testid="web-center-pin"

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type mapboxgl from 'mapbox-gl';
 import type { GeoPoint } from '@tricigo/utils';
 import { ALL_COVERS, boundsOf, coveredInsets, framePadding, MIN_VIEW_PX, PAGE_COVERS, standsOnTop, type Insets } from './camera';
+import { fitCorners } from './corners';
 import { RecenterControl } from './recenterControl';
 
 const MOVE_MS = 700;
@@ -63,6 +64,8 @@ function useCovered(frameRef: React.RefObject<HTMLElement | null>, onChange: () 
       const { top, bottom } = covered.current;
       box.style.setProperty('--map-covered-top', `${top}px`);
       box.style.setProperty('--map-covered-bottom', `${bottom}px`);
+      const canvas = box.querySelector<HTMLElement>('.map-canvas');
+      if (canvas) fitCorners(canvas);
       const next = [box.clientWidth, box.clientHeight, top, bottom].join();
       const changed = next !== size;
       size = next;

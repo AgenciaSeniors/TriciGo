@@ -44,18 +44,22 @@ export function useLogout() {
   const resetChat = useChatStore((s) => s.reset);
   const resetNotifications = useNotificationStore((s) => s.reset);
 
-  return useCallback(async () => {
-    await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
+  /** Whether they signed out: without an answer of the server, the session stays. */
+  return useCallback(async (): Promise<boolean> => {
+    // Whose session it is, also while its account could not be read (TG-501).
+    const account = () => { const { user, sessionUserId } = useAuthStore.getState(); return sessionUserId ?? user?.id; };
+    await removePushTokenBeforeLogout(account());
     try {
       await authService.signOut();
     } catch {
       // Keep the stores consistent with the session Supabase retained.
-      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
-      return;
+      restorePushRegistrationAfterLogoutFailure(account());
+      return false;
     }
     resetAuth();
     resetRide();
     resetChat();
     resetNotifications();
+    return true;
   }, [resetAuth, resetRide, resetChat, resetNotifications]);
 }

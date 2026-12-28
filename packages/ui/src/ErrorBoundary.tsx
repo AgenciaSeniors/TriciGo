@@ -37,7 +37,7 @@ function DefaultErrorScreen({ labels, onRetry }: { labels?: ErrorBoundaryLabels;
   const retry = labels?.retry ?? t('retry', { defaultValue: 'Reintentar' });
 
   return (
-    <View className="flex-1 justify-center items-center bg-white dark:bg-neutral-900 p-6">
+    <View className="flex-1 justify-center items-center bg-white dark:bg-cuban-dark-paper p-6">
       <View accessibilityElementsHidden className="w-20 h-20 rounded-full bg-primary-50 dark:bg-primary-500/15 items-center justify-center mb-4">
         <Ionicons name="warning-outline" size={40} color={colors.brand.orange} />
       </View>

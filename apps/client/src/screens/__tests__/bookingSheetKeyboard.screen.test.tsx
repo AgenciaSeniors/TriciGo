@@ -23,6 +23,7 @@ import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-te
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { setOnlineStatus } from '@tricigo/api';
+import { MAP_ORNAMENT_STRIP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -69,6 +70,8 @@ let fields: Map<Element, { top: number; height: number }>;
 let scrolled: number;
 let phone: number;
 let closedHeight: number;
+/** Where the card with the addresses ends. */
+let addressesEnd: number;
 let scrollTo: ReturnType<typeof vi.fn>;
 let listeners: Map<string, Set<(event: unknown) => void>>;
 const realState = (TextInput as unknown as { State: unknown }).State;
@@ -103,6 +106,7 @@ function fieldBox(field: Element): Box {
 function boxOf(el: HTMLElement): Box {
   const nowhere = { top: 0, bottom: 0 };
   if (el === sheet()?.parentElement) return { top: 0, bottom: phone };
+  if (el.getAttribute('data-testid') === 'address-bar') return { top: STATUS_BAR + 8, bottom: addressesEnd };
   if (!sheet()?.contains(el)) return nowhere;
   if (fields.has(el)) return fieldBox(el);
   const list = sheetList();
@@ -212,6 +216,7 @@ beforeEach(async () => {
   scrolled = 0;
   phone = PHONE;
   closedHeight = PHONE / 2;
+  addressesEnd = 0;
   scrollTo = vi.fn(({ y }: { y: number }) => { scrolled = y; });
   listeners = new Map();
   vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: (event: unknown) => void) => {
@@ -287,8 +292,29 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
     scrollToTheEndOfTheList(field);
     await focus(field);
     await keyboard('keyboardDidShow');
-    expect(sheetBox()).toEqual({ top, bottom: phone - KEYBOARD_HEIGHT });
+    // The Mapbox logo keeps its strip of map between them.
+    expect(sheetBox()).toEqual({ top: top + MAP_ORNAMENT_STRIP, bottom: phone - KEYBOARD_HEIGHT });
     await expectInView(field);
+  });
+
+  // The card is part of the screen again when the keyboard closes.
+  it.each([[PHONE, 96, true], [640, 96, true], [640, 214, false]])('on a phone of %i with the addresses down to %i the card stays on the keyboard: %s', async (height, cardEnds, stays) => {
+    phone = height;
+    closedHeight = phone / 2;
+    addressesEnd = cardEnds;
+    const field = await openPromoField();
+    const card = () => document.querySelector<HTMLElement>('[data-testid="address-bar"]');
+    await act(async () => { tellSize(card()!); });
+    await measured();
+    scrollToTheEndOfTheList(field);
+    await focus(field);
+    await keyboard('keyboardDidShow');
+    expect(card() !== null).toBe(stays);
+    expect(sheetBox().top - (stays ? cardEnds : STATUS_BAR)).toBeGreaterThanOrEqual(MAP_ORNAMENT_STRIP);
+    expect(sheetBox().bottom).toBe(phone - KEYBOARD_HEIGHT);
+    await expectInView(field);
+    await keyboard('keyboardDidHide');
+    expect(card()).not.toBeNull();
   });
 
   it('shows the next field whole when the rider taps it behind the fade', async () => {
@@ -304,7 +330,20 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
     await expectInView(next);
   });
 
-  it.each([PHONE, 569])('reveals just the hidden top when switching back on a %i point phone', async height => {
+  it('on a 569 point phone, where the list over the keyboard shows one field at a time, each one is whole when it is tapped', async () => {
+    phone = 569;
+    await openDelivery();
+    const [first, next] = [getField(DELIVERY_FIELDS[0]!), getField(DELIVERY_FIELDS[1]!)];
+    await focus(next);
+    await keyboard('keyboardDidShow');
+    for (const field of [next, first, next, first]) {
+      await focus(field);
+      await expectInView(field);
+    }
+  });
+
+  // On a phone where both fit.
+  it.each([PHONE, 620])('reveals just the hidden top when switching back on a %i point phone', async height => {
     phone = height;
     await openDelivery();
     const first = getField(DELIVERY_FIELDS[0]!);
@@ -409,7 +448,7 @@ describe('the booking sheet on an iPhone while the keyboard is open', { timeout:
     await act(async () => { listeners.get('keyboardWillShow')?.forEach((l) => l({ duration: 250, ...keyboardEvent() })); });
     await measured();
     expect(sheetBox().bottom).toBe(phone - KEYBOARD_HEIGHT);
-    expect(getComputedStyle(sheet()).maxHeight).toBe('50%');
+    expect(getComputedStyle(sheet()).maxHeight).toBe(`${phone / 2}px`);
     expect(document.querySelector('[data-testid="booking-sheet-underlay"]')).toBeNull();
     expect(scrollTo).not.toHaveBeenCalled();
   });

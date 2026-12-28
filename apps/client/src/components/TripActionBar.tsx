@@ -18,7 +18,7 @@ import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { borderRadius, colors, shadows } from '@tricigo/theme';
+import { borderRadius, colors, cubanDark, shadows } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 
 interface TripActionBarProps {
@@ -127,9 +127,9 @@ export function TripActionBar({
       style={{
         flexDirection: 'row',
         alignItems: 'stretch',
-        backgroundColor: isDark ? colors.neutral[900] : colors.brand.white,
+        backgroundColor: isDark ? cubanDark.bg.elev1 : colors.brand.white,
         borderBottomWidth: 1,
-        borderBottomColor: isDark ? colors.neutral[800] : colors.neutral[200],
+        borderBottomColor: isDark ? cubanDark.border : colors.neutral[200],
         paddingHorizontal: 8,
         // Lift the bar above the scrolling panel below it.
         shadowColor: shadows.md.shadowColor,

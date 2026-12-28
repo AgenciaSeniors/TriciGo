@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { reverseGeocode } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { startPickupFromGps, type LatLng } from '@/lib/pickupFromGps';
-import { lastKnownFix, noteNewFix } from '@/lib/latestPosition';
+import { askNow, lastKnownFix, noteNewFix } from '@/lib/latestPosition';
 
 const toLatLng = (pos: Location.LocationObject): LatLng => ({
   latitude: pos.coords.latitude,
@@ -41,15 +41,15 @@ export function usePickupFromGps(): void {
       watchFirstFix: (onFix) => {
         let subscription: Location.LocationSubscription | null = null;
         let stopped = false;
-        const askedAt = Date.now();
-        Location.watchPositionAsync(
-          // No "turn on location" dialog: the rider did not ask for this.
-          { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
-          (pos) => {
-            noteNewFix(pos, askedAt);
-            onFix(toLatLng(pos));
-          },
-        )
+        askNow()
+          .then((question) => Location.watchPositionAsync(
+            // No "turn on location" dialog: the rider did not ask for this.
+            { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
+            (pos) => {
+              noteNewFix(pos, question);
+              onFix(toLatLng(pos));
+            },
+          ))
           .then((sub) => {
             if (stopped) sub.remove();
             else subscription = sub;
@@ -74,7 +74,7 @@ export function usePickupFromGps(): void {
         const current = store.draft.pickup;
         if (!current) return;
         // A point the rider chose is not the phone's position for the next booking.
-        if (current.automatic) store.setPrefetchedPickup({ address, location: current.location });
+        if (current.chosenFor !== store.draft.bookingId) store.setPrefetchedPickup({ address, location: current.location });
         store.setEndpointAddress('pickup', address);
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

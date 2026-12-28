@@ -72,7 +72,7 @@ vi.mock('@expo/vector-icons', async () => {
 
 // Screen's SafeAreaView paints these through classes the stub drops; every
 // screen here also paints its paper on a panel over it.
-const SCREEN_PAGE: Record<Scheme, Rgba> = { dark: parseColor('#0d0d1a')!, light: parseColor('#FFFFFF')! };
+const SCREEN_PAGE: Record<Scheme, Rgba> = { dark: parseColor('#0a0e1a')!, light: parseColor('#FFFFFF')! };
 
 const USER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -185,7 +185,9 @@ describe.each(Object.entries(SCREENS))('%s', (_name, header) => {
       expect(schemes()).toEqual({ reactNative: 'light', nativewind: 'light' });
       const m = titleOnPage(title, nw, 'light');
       expect(hex(m.page)).toBe(hex(parseColor(cubanLight.bg.paper)!));
-      expect(hex(m.ink), m.why).toBe(hex(parseColor(colors.neutral[950])!));
+      // TG-104: the title is the brand title (ScreenTitle), in the cream page's own ink.
+      expect(hex(m.ink), m.why).toBe(hex(parseColor(cubanLight.ink.primary)!));
+      expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
       expect(hex(backButtonFace(nw, 'light').face)).toBe(hex(parseColor(colors.neutral[100])!));
     });
 

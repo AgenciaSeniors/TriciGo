@@ -20,7 +20,7 @@ import { useStuckRideAlerts } from '@/hooks/useStuckRideAlerts';
 const REASON_LABEL: Record<string, string> = {
   complete_blocked: 'El conductor intentó finalizar y el candado de distancia lo bloqueó (posible pin mal ubicado).',
   stationary_chat: 'Conductor detenido con el viaje abierto y chat activo entre las partes.',
-  dead_driver_app: 'La app del conductor dejó de responder después de recoger. El pasajero puede ir a bordo — requiere revisión humana.',
+  dead_driver_app: 'La app del conductor dejó de responder después de recoger. El pasajero puede ir a bordo. Hay que revisarlo.',
 };
 
 export function StuckRideBanner() {

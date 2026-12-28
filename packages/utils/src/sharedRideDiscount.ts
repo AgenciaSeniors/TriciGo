@@ -2,9 +2,9 @@
  * "Compartir viaje" (triciclo only): the discount the server gives, before the
  * ride exists (TG-106). The app and the web use this one (TG-36).
  *
- * The server computes it in tg_rides_validate_promo_discount (00559, unchanged
- * by the later patches):
- *   cap  = service_type_configs.max_passengers of triciclo_basico (4 when null)
+ * The server computes it in tg_rides_validate_promo_discount (00559; the seats
+ * since 00861, when a triciclo began to take 6 people and the discount did not):
+ *   cap  = get_platform_config_numeric('shared_ride_seats', 4), rounded, 2 to 8
  *   occ  = least(greatest(coalesce(seats_occupied, 1), 1), cap - 1)
  *   free = greatest(cap - occ, 0)
  *   pct  = get_platform_config_numeric('shared_ride_discount_per_seat_pct', 7)
@@ -17,7 +17,7 @@
 export interface ShareRideTerms {
   /** shared_ride_discount_per_seat_pct */
   pctPerSeat: number;
-  /** max_passengers of triciclo_basico */
+  /** shared_ride_seats: the seats the discount counts, not the people a triciclo takes */
   capacity: number;
 }
 

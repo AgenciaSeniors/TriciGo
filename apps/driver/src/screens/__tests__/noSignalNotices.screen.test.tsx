@@ -57,6 +57,7 @@ vi.mock('@tricigo/api', async (original) => {
     subscribeToWaypoints: vi.fn(() => ({ unsubscribe: vi.fn() })) } };
 });
 
+import { buttonDisabledColors } from '@tricigo/ui/Button';
 import { DriverTripView } from '@/components/DriverTripView';
 import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
@@ -217,6 +218,24 @@ describe('the offer card says why «Aceptar viaje» is off', () => {
     expectReadable(NO_SIGNAL, midnightEmber.map.bg.elevated);
     expectReadable(tr('home.offer_renewed', D), midnightEmber.map.bg.elevated);
   });
+
+  it('and it looks off: grey without signal, orange again when it comes back (TG-113)', async () => {
+    await backendFor(null).signIn({ id: USER });
+    const offer = row('searching', { driver_id: null, offer_expires_at: new Date(Date.now() + 60_000).toISOString() } as Partial<Ride>);
+    await renderScreen(() => <IncomingRideCard ride={offer as never} onAccept={vi.fn()} onReject={vi.fn()} onExpire={vi.fn()} driverCustomRateCup={null} serviceConfig={null} />);
+    const accept = () => getButton(tr('home.accept', D));
+    const fill = () => hex(parseColor(getComputedStyle(accept()).backgroundColor)!).toLowerCase();
+    expect(fill()).toBe(midnightEmber.accent[500].toLowerCase());
+    await signal(false);
+    const { dark } = buttonDisabledColors;
+    expect(accept().getAttribute('aria-disabled')).toBe('true');
+    expect(fill()).toBe(dark.fill.toLowerCase());
+    expect(getComputedStyle(accept()).boxShadow).toBe('');
+    expectReadable(tr('home.accept_full', D), dark.fill);
+    await signal(true);
+    expect(fill()).toBe(midnightEmber.accent[500].toLowerCase());
+    expect(accept().getAttribute('aria-disabled')).not.toBe('true');
+  });
 });
 
 describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in the sheet, not over the header', (scheme) => {
@@ -232,7 +251,7 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
   beforeEach(() => { look.scheme = scheme; });
 
   /** A close left without an answer by a trip that is no longer on the screen. */
-  async function homeWithPendingClose() {
+  async function homeWithPendingClose({ offShift = false } = {}) {
     const trip = row('arrived_at_destination');
     await backendFor(trip).signIn({ id: USER });
     useDriverRideStore.getState().setActiveTrip(trip);
@@ -242,6 +261,7 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
     await settle();
     await tripView.unmount();
     await act(async () => { useDriverRideStore.setState({ activeTrip: null }); });
+    if (offShift) useDriverStore.setState({ isOnline: false });
     await renderScreen(HomeScreen);
     await settle();
   }
@@ -256,6 +276,18 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
     await signal(false);
     expectReadable(NO_SIGNAL, paper);
     for (const el of queryAllByText(NO_SIGNAL)) expect(inSheet(el)).toBe(true);
+  });
+
+  // TG-110 m3 R2: off shift the line under «Conectarme» is the home's one connection notice, also
+  // with a pending close whose «Consultar estado» is off for the same reason.
+  it('off shift, a pending close and no signal: «Necesitas conexión» once, under «Conectarme»', async () => {
+    await homeWithPendingClose({ offShift: true });
+    const line = tr('trip.close_pending_ride', { ...D, code: RIDE.slice(0, 8), status: PENDING_CLOSE });
+    expectReadable(line, paper);
+    await signal(false);
+    expect(timesOnScreen(NO_SIGNAL)).toBe(1);
+    expectReadable(NO_SIGNAL, paper);
+    expect(getButton(tr('trip.check_close', D)).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('no signal and nothing pending: Home does not ask for a connection to go on', async () => {
@@ -379,9 +411,10 @@ describe.each(['es', 'en', 'pt'] as const)('the header pill in %s: off shift, on
     expect(name, `home.${state} in ${lang}`).toBeTruthy();
     return name;
   };
-  /** The sheet has its own status pill; the header's is the one that is a live region with a name. */
+  /** The sheet has its own status pill; the header's is the one that is a live region named after a state. */
   const pill = () => {
-    const found = document.querySelectorAll<HTMLElement>('[aria-live="polite"][aria-label]');
+    const names = (['online', 'offline', 'reconnecting'] as const).map(nameOf);
+    const found = [...document.querySelectorAll<HTMLElement>('[aria-live="polite"][aria-label]')].filter((el) => names.includes(el.getAttribute('aria-label')!));
     expect(found).toHaveLength(1);
     return found[0]!;
   };
@@ -536,7 +569,7 @@ describe('the header pill off shift: its shape and its dot (TG-389)', () => {
   it('without words it is a circle like the language button, with the dot in the middle', () => {
     const box = getComputedStyle(pill());
     const language = getComputedStyle(document.querySelector<HTMLElement>('[data-icon="Ionicons:globe-outline"]')!.parentElement!);
-    expect([box.minWidth, box.minHeight]).toEqual([language.width, language.height]);
+    expect([box.minWidth, box.height]).toEqual([language.width, language.height]);
     expect(parseFloat(box.borderTopLeftRadius)).toBe(parseFloat(language.width) / 2);
     // Nothing in it makes it wider than that.
     const inside = 10 + parseFloat(box.paddingLeft) + parseFloat(box.paddingRight) + 2 * parseFloat(box.borderLeftWidth);

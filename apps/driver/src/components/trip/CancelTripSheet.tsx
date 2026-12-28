@@ -22,10 +22,11 @@
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, TextInput } from 'react-native';
+import { Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { buttonDisabledColors } from '@tricigo/ui/Button';
+import { onKeyboardShown, revealFocusedField, type ShownKeyboard } from '@tricigo/ui/useRevealFocusedField';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
@@ -107,6 +108,18 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
     recheck.current = null;
   };
   useEffect(() => stopRecheck, []);
+
+  // iOS: the sheet shows the note from its start, and with large text the driver wrote its third line
+  // behind the keyboard (TG-150). It is shown whole when the keyboard opens and each time it grows.
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const keyboard = useRef<ShownKeyboard | null>(null);
+  const showNote = () => {
+    if (keyboard.current) revealFocusedField(keyboard.current, scrollRef.current, contentRef.current, 12, 0);
+  };
+  useEffect(() => (visible && Platform.OS === 'ios'
+    ? onKeyboardShown((shown) => { keyboard.current = shown; showNote(); })
+    : undefined), [visible]);
 
   const label = (code: CancellationReasonCode) =>
     t(DRIVER_REASON_LABELS[code].labelKey, { defaultValue: DRIVER_REASON_LABELS[code].defaultLabel });
@@ -212,7 +225,8 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
     // reason without seeing the text nor "Cancelar viaje" (TG-12; on iOS, TG-150). It scrolls, so a large
     // text or a short window reaches every reason.
     <BottomSheet visible={visible} onClose={close} avoidKeyboard panelColor={c.map.bg.elevated}>
-      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scrollRef} style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <View ref={contentRef} collapsable={false}>
         {!reason ? (
           <>
             <Text variant="h4" style={{ color: c.map.text.primary, marginBottom: 4 }}>
@@ -296,6 +310,7 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
               onChangeText={(v) => setNote(v.slice(0, DRIVER_CANCEL_NOTE_MAX))}
               maxLength={DRIVER_CANCEL_NOTE_MAX}
               multiline
+              onContentSizeChange={showNote}
               accessibilityLabel={t('trip.cancel_note_label', { defaultValue: 'Qué pasó' })}
               placeholder={required
                 ? t('trip.cancel_note_placeholder_required', { defaultValue: 'Cuéntanos qué pasó' })
@@ -303,6 +318,8 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
               placeholderTextColor={c.map.text.tertiary}
               style={{
                 minHeight: 72,
+                // From here the note scrolls inside, and follows the cursor by itself.
+                maxHeight: 160,
                 borderRadius: c.radius.card,
                 borderWidth: 1,
                 borderColor: c.map.line.hairline,
@@ -352,6 +369,7 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
             </Pressable>
           </>
         )}
+        </View>
       </ScrollView>
     </BottomSheet>
   );

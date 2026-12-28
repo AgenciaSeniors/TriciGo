@@ -8,6 +8,7 @@
 // for the previous number does not block the new one (#1291).
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -20,7 +21,7 @@ import {
   queryAllButtons,
   renderScreen,
   screenText,
-  typeInto,
+  typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
@@ -30,6 +31,7 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { buttonDisabledColors } from '@tricigo/ui/Button';
 import LoginScreen from '../../../app/(auth)/login';
 
 const PHONE_FIELD = 'Número de teléfono';
@@ -280,5 +282,57 @@ describe('driver login: integrated phone prefix (TG-104)', { timeout: 30_000 }, 
     expect(field.style.paddingTop).toBe('0px');
     expect(document.querySelector('[data-icon="Ionicons:flag"]')).toBeNull();
     expect(screenText()).not.toContain('🇨🇺');
+  });
+});
+
+// TG-483: the photo runs behind the status bar, whose icons are white. Once the page
+// scrolls, a band of the sky's colour has to be there, or they are white on white.
+describe('driver login: the photo of the header', () => {
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+
+  it('fills the header behind the logo, and is not something to stop at', async () => {
+    await renderScreen(LoginScreen);
+
+    const photo = byId('login-photo');
+    // React Native puts the pixels of the file under the style of an Image: with only one of the
+    // two sizes, the photo came out three times larger on a phone. jsdom has no such default.
+    expect([photo.style.width, photo.style.height]).toEqual(['100%', '100%']);
+    const box = photo.parentElement!;
+    expect([box.style.position, box.style.left, box.style.right, box.style.bottom]).toEqual(['absolute', '0px', '0px', '0px']);
+    const header = box.parentElement!;
+    expect(header.style.paddingBottom).toBe('38.5%');
+    expect(photo.getAttribute('aria-label')).toBeNull();
+    expect(header.textContent).toContain(tr('auth.driver_tagline'));
+  });
+
+  // The keyboard opened by itself and covered "Enviar código", Google and Apple on an iPhone 17.
+  it('opens with every way in to choose from, and no keyboard over them', async () => {
+    await renderScreen(LoginScreen);
+    await waitFor(() => expect(document.querySelector('input')).not.toBeNull());
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  // The page is always dark, whatever the phone's theme: the button that waits for a number was a light grey.
+  it('the button that waits for a number is dark like the page', async () => {
+    await renderScreen(LoginScreen);
+    const send = getButton(tr('auth.send_code'));
+    expect(isDisabled(send)).toBe(true);
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(buttonDisabledColors.dark.fill.slice(at, at + 2), 16));
+    expect(getComputedStyle(send).backgroundColor).toBe(`rgb(${r}, ${g}, ${b})`);
+  });
+
+  it('gives the status bar the colour of the sky only after scrolling', async () => {
+    await renderScreen(LoginScreen);
+    const band = byId('login-status-bar');
+    expect(getComputedStyle(band).backgroundColor).toBe('rgb(2, 2, 16)');
+    expect(Number(band.style.opacity)).toBe(0);
+
+    const scroller = band.previousElementSibling as HTMLElement;
+    await act(async () => {
+      Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 200 });
+      scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    expect(Number(band.style.opacity)).toBe(1);
   });
 });

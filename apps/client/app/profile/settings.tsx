@@ -255,7 +255,7 @@ export default function SettingsScreen() {
         [
           { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
           {
-            text: t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' }),
+            text: t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' }),
             onPress: openPhoneSettings,
           },
         ],
@@ -382,7 +382,7 @@ export default function SettingsScreen() {
                 title={
                   phonePermission.canAsk
                     ? t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })
-                    : t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+                    : t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' })
                 }
                 variant="outline"
                 size="sm"

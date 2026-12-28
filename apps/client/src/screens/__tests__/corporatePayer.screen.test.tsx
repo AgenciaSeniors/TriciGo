@@ -328,7 +328,7 @@ describe('why the company would not pay, before asking', { timeout: 30_000 }, ()
     companies.push(company('Hostal Vista'));
     await open();
     await waitFor(() => getButton('Hostal Vista'));
-    await act(async () => { useRideStore.setState({ motoReplacement: { guestRequired: true, pausedBooking: null } }); });
+    await act(async () => { useRideStore.setState({ motoReplacement: { id: 1, guestRequired: true, pausedBooking: null } }); });
     expect(queryAllButtons('Hostal Vista')).toHaveLength(0);
     getButton('Efectivo');
 
@@ -567,6 +567,51 @@ describe('a code and a company', { timeout: 30_000 }, () => {
     await press(getButton('Aplicar'));
     await waitFor(() => getButton(DISCOUNTED));
   };
+
+  it('keeps the home code for Personal, without a discount or a code on the company request', async () => {
+    companies.push(company('Hostal Vista'));
+    backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([]));
+    backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => json({ found: false }));
+    backend.onPath('/rest/v1/rpc/get_active_promotions', () => json([{
+      id: PROMO, code: 'HOME10', type: 'percentage_discount', discount_percent: 10, discount_fixed_cup: null,
+      title_es: 'Promoción de prueba', body_es: null, image_url: null, valid_until: null,
+    }]));
+    const checks = () => backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/validate_promo_code')).length;
+
+    await renderScreen(HomeScreen);
+    await press((await waitFor(() => getByText('Buscar dirección o lugar…'))).closest('[role="search"]') as HTMLElement);
+    await press(await waitFor(() => getByText('Hotel Nacional')));
+    await waitFor(() => getButton(DISCOUNTED));
+    expect(store().promoEntry.origin).toBe('home');
+    const personalChecks = checks();
+    expect(personalChecks).toBeGreaterThan(0);
+
+    await pay('Hostal Vista');
+    await waitFor(() => getButton(PAID_BY_ME));
+    expect(store().promoCode).toBe('HOME10');
+    expect(screenText()).toContain('El código HOME10 es solo para los viajes que pagas tú.');
+    expect(document.querySelector('[data-testid="fare-promo-line"]')).toBeNull();
+    expect(document.querySelector('[data-testid="promo-check-failed-line"]')).toBeNull();
+    expect(checks()).toBe(personalChecks);
+
+    await pay('Personal');
+    await waitFor(() => getButton(DISCOUNTED));
+    // Keeping its origin also keeps TG-355's rule for a larger discount of the place.
+    expect(store().promoEntry.origin).toBe('home');
+    expect(store().promoCode).toBe('HOME10');
+    const restoredChecks = checks();
+    expect(restoredChecks).toBeGreaterThan(personalChecks);
+
+    await pay('Hostal Vista');
+    await waitFor(() => getButton(PAID_BY_ME));
+    await ask();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({
+      payment_method: 'corporate', corporate_account_id: companies[0]!.id,
+      estimated_fare_cup: 1250, promo_code_id: null, discount_amount_cup: 0,
+    });
+    expect(checks()).toBe(restoredChecks);
+  });
 
   it('the company pays the whole price, and the code waits for a ride the rider pays', async () => {
     companies.push(company('Hostal Vista'));

@@ -237,7 +237,7 @@ describe('status inks in className (TG-100)', () => {
   it.each([
     ['packages/ui/src/FareBreakdownCard.tsx', ['#92400E', '#1E40AF'], ['#FFF7ED', '#EFF6FF']],
     ['apps/client/app/profile/saved-locations.tsx', ['#065F46'], ['#F0FDF4']],
-    ['apps/driver/src/components/OfflineBanner.tsx', ['#1A1A1A'], ['#CA8A04']],
+    // The driver's offline notice is navy with the theme's inks: driverOfflinePalette.screen.test.tsx measures it drawn.
   ])('the fixed inks of %s read on their box', (file, expected, boxes) => {
     const fixed = texts.filter((ink) => ink.file === file && ink.inline).flatMap((ink) =>
       behind(ink.around, 'dark')!.map((surface) => ({ surface, inks: ink.inline!.dark })));

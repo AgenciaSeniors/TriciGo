@@ -10,6 +10,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { walletService } from '@tricigo/api/services/wallet';
 import { isVersionOutdated } from '@tricigo/utils';
+import { useCoverHome } from '@/stores/homeCover.store';
 
 // Latest published store version, maintained by the admin from
 // Settings → Platform Config after each store release (mig 00499).
@@ -34,6 +35,8 @@ export function UpdateAvailableSheet() {
   // SafeAreaView — pad the CTAs clear of the home indicator / gesture bar.
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
+  // TG-110 m3 B5: a Modal over the home: the auto-navigation countdown waits under it.
+  useCoverHome('update-available', visible);
   const openingCovers = useOpeningCovers();
 
   useEffect(() => {

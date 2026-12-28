@@ -14,20 +14,22 @@ import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { contactWasErased } from '../contactWasErased';
 import { formatAdminDate } from '@/lib/formatDate';
-import { CORPORATE_ROLE_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
+import { BusinessPlaces } from '@/components/BusinessPlaces';
+import { BusinessStaff } from '@/components/BusinessStaff';
 import { FleetReview } from '@/components/FleetReview';
+import { PageTitle } from '@/components/panel/PageTitle';
 import type {
   CorporateAccount,
   CorporateAccountStatus,
-  CorporateEmployeeWithUser,
   CorporateRide,
 } from '@tricigo/types';
 
 const statusClasses: Record<CorporateAccountStatus, string> = {
-  pending: 'bg-yellow-100 text-yellow-800',
-  approved: 'bg-green-100 text-green-800',
-  suspended: 'bg-red-100 text-red-800',
+  pending: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
+  approved: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  suspended: 'bg-red-500/10 text-red-700 dark:text-red-400',
   rejected: 'bg-surface-sunken text-ink-muted',
 };
 
@@ -48,7 +50,6 @@ function BusinessDetail({ id }: { id: string }) {
 
   const [account, setAccount] = useState<CorporateAccount | null>(null);
   const [hasFleet, setHasFleet] = useState(false);
-  const [employees, setEmployees] = useState<CorporateEmployeeWithUser[]>([]);
   const [rides, setRides] = useState<CorporateRide[]>([]);
   const [balance, setBalance] = useState<{ available: number; held: number }>({ available: 0, held: 0 });
   const [loading, setLoading] = useState(true);
@@ -98,16 +99,14 @@ function BusinessDetail({ id }: { id: string }) {
     if (!id) return;
     setLoading(true);
     try {
-      const [acc, emps, rds, bal, withFleet] = await Promise.all([
+      const [acc, rds, bal, withFleet] = await Promise.all([
         corporateService.getAccount(id),
-        corporateService.getEmployees(id, 0, 50),
         corporateService.getCorporateRides(id, 0, 20),
         walletService.getCorporateBalance(id),
         fleetService.getAccountIdsWithFleet([id]),
       ]);
       setAccount(acc);
       setHasFleet(withFleet.has(id));
-      setEmployees(emps);
       setRides(rds);
       setBalance(bal);
       setCommissionInput(
@@ -243,16 +242,14 @@ function BusinessDetail({ id }: { id: string }) {
       <AdminBreadcrumb items={[{ label: t('sidebar.businesses'), href: '/businesses' }, { label: account.name }]} />
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-3">
-            {account.name}
-            {!outdated && (
-              <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusClasses[account.status]}`}>
-                {getStatusLabel('corporate', account.status, t)}
-              </span>
-            )}
-          </h1>
+          <PageTitle eyebrow={t('panel_texts.eyebrow_business')}>{account.name}</PageTitle>
+          {!outdated && (
+            <span className={`mt-2 inline-block rounded-full px-2 py-1 text-xs font-medium ${statusClasses[account.status]}`}>
+              {getStatusLabel('corporate', account.status, t)}
+            </span>
+          )}
         </div>
 
         {/* Actions */}
@@ -310,7 +307,7 @@ function BusinessDetail({ id }: { id: string }) {
       {/* Info cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Contact */}
-        <div className="bg-surface-elevated border-line rounded-xl p-5">
+        <div className="admin-card p-5">
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.contact', { defaultValue: 'Contacto' })}</h3>
           {!outdated && account.contact_phone && <p className="font-medium">{account.contact_phone}</p>}
           {!outdated && account.contact_email && <p className="text-sm text-ink-muted">{account.contact_email}</p>}
@@ -324,7 +321,7 @@ function BusinessDetail({ id }: { id: string }) {
         </div>
 
         {/* Wallet */}
-        <div className="bg-surface-elevated border-line rounded-xl p-5">
+        <div className="admin-card p-5">
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.wallet_title')}</h3>
           <p className="text-2xl font-bold">{formatTriciCoin(balance.available)}</p>
           <p className="text-xs text-ink-muted">{t('businesses.held', { defaultValue: 'Retenido' })}: {formatTriciCoin(balance.held)}</p>
@@ -348,7 +345,7 @@ function BusinessDetail({ id }: { id: string }) {
         </div>
 
         {/* Policies */}
-        <div className="bg-surface-elevated border-line rounded-xl p-5">
+        <div className="admin-card p-5">
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.policy_title')}</h3>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
@@ -374,7 +371,7 @@ function BusinessDetail({ id }: { id: string }) {
       </div>
 
       {/* Commission override */}
-      <div className="bg-surface-elevated border-line rounded-xl p-5">
+      <div className="admin-card p-5">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h3 className="text-sm font-medium text-ink-muted mb-1">{t('businesses.variable_commission', { defaultValue: 'Comisión variable' })}</h3>
@@ -417,53 +414,19 @@ function BusinessDetail({ id }: { id: string }) {
           flagged. A fleet request sent from the app is only flagged once
           approved, and its drivers have to be reviewed before that. */}
       {(account.is_fleet_owner || hasFleet) && (
-        <div className="bg-surface-elevated border-line rounded-xl p-5">
-          <h3 className="text-sm font-medium text-ink-muted mb-3">Flota — conductores</h3>
+        <div className="admin-card p-5">
+          <h3 className="text-sm font-medium text-ink-muted mb-3">{t('panel_texts.fleet_drivers')}</h3>
           <FleetReview corporateAccountId={account.id} canReview={can('fleets.review')} />
         </div>
       )}
 
-      {/* Employees */}
-      <div className="bg-surface-elevated border-line rounded-xl p-5">
-        <h3 className="text-sm font-medium text-ink-muted mb-3">
-          {t('businesses.employees_title')} ({employees.length})
-        </h3>
-        {employees.length === 0 ? (
-          <p className="text-sm text-ink-subtle">{t('businesses.no_employees', { defaultValue: 'Sin empleados' })}</p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-ink-muted">
-                <th className="pb-2">{t('common.name', { defaultValue: 'Nombre' })}</th>
-                <th className="pb-2">{t('common.phone', { defaultValue: 'Teléfono' })}</th>
-                <th className="pb-2">{t('common.role', { defaultValue: 'Rol' })}</th>
-                <th className="pb-2">{t('common.status', { defaultValue: 'Estado' })}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {employees.map((emp) => (
-                <tr key={emp.id} className="border-b last:border-0">
-                  <td className="py-2">{emp.users?.full_name ?? '-'}</td>
-                  <td className="py-2 text-ink-muted">{emp.users?.phone ?? '-'}</td>
-                  <td className="py-2">
-                    <span className={`px-2 py-0.5 rounded text-xs ${emp.role === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>
-                      {labelFor(t, CORPORATE_ROLE_LABEL, emp.role)}
-                    </span>
-                  </td>
-                  <td className="py-2">
-                    <span className={`px-2 py-0.5 rounded text-xs ${emp.is_active ? 'bg-green-100 text-green-700' : 'bg-surface-sunken text-ink-muted'}`}>
-                      {emp.is_active ? t('common.active', { defaultValue: 'Activo' }) : t('common.inactive', { defaultValue: 'Inactivo' })}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <BusinessPlaces key={`places:${adminUserId}`} accountId={id} />
+
+      {/* The key of the request above is its sibling: two equal keys keep the first one on the page. */}
+      <BusinessStaff key={`staff:${adminUserId}`} accountId={id} />
 
       {/* Recent corporate rides */}
-      <div className="bg-surface-elevated border-line rounded-xl p-5">
+      <div className="admin-card p-5">
         <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.rides_title')}</h3>
         {rides.length === 0 ? (
           <p className="text-sm text-ink-subtle">{t('businesses.no_rides', { defaultValue: 'Sin viajes corporativos' })}</p>
@@ -584,7 +547,7 @@ function BusinessRequestDetails({ details, pending, onRetry }: { details: Reques
   if (details && details !== 'failed' && 'resolution' in details) {
     const date = formatAdminDate(details.resolved_at);
     return (
-      <section className="bg-surface-elevated border-line rounded-xl p-5 text-sm">
+      <section className="admin-card p-5 text-sm">
         <h3 className="text-base font-medium mb-3">{t('businesses.request.title')}</h3>
         <p data-testid="request-decision">
           {details.resolved_by_name
@@ -601,7 +564,7 @@ function BusinessRequestDetails({ details, pending, onRetry }: { details: Reques
   if (!pending && !details) return null;
   const form = details && details !== 'failed' && 'contact_name' in details ? details : null;
   return (
-    <section className="bg-surface-elevated border-line rounded-xl p-5">
+    <section className="admin-card p-5">
       <h3 className="font-medium mb-3">{t('businesses.request.title')}</h3>
       {details === undefined ? (
         <p role="status">{t('businesses.request.loading')}</p>

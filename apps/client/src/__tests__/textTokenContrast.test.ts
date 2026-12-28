@@ -304,11 +304,11 @@ describe('TG-100 component surfaces', () => {
 
   it('measures the NETOPIA footer on its fixed dark header color in either theme', () => {
     const source = readFileSync(join(REPO, 'apps/driver/src/components/NetopiaCheckout.tsx'), 'utf8');
-    const header = /const PALETTE = \{\s*bg: '[^']+',\s*header: '(#[0-9a-f]{6})'/.exec(source)?.[1];
-    expect(header).toBeDefined();
+    expect(source).toMatch(/const PALETTE = \{[^}]*\bheader: cubanDark\.bg\.elev1,/);
+    const header = cubanDark.bg.elev1;
     expect(source).toContain('footerText: { color: colors.neutral[400]');
-    expect(contrast(colors.neutral[400], header!)).toBeGreaterThanOrEqual(AA);
-    expect(contrast(colors.neutral[400], header!)).toBeGreaterThan(contrast('#9A9A9A', header!));
+    expect(contrast(colors.neutral[400], header)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.neutral[400], header)).toBeGreaterThan(contrast('#9A9A9A', header));
   });
 });
 

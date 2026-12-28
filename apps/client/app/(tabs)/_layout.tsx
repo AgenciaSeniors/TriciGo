@@ -29,7 +29,7 @@ export default function TabLayout() {
           ? { display: 'none' }
           : {
               backgroundColor: isDark ? cubanDark.bg.paper : colors.background.primary,
-              borderTopColor: isDark ? darkColors.border.default : colors.neutral[200],
+              borderTopColor: isDark ? cubanDark.border : colors.neutral[200],
               paddingBottom: 8 + insets.bottom,
               paddingTop: 8,
               height: tabBarHeight(flowStep, route.name, insets.bottom),
@@ -60,6 +60,8 @@ export default function TabLayout() {
         name="rides"
         options={{
           title: t('rides_history.title'),
+          // The page's title does not fit in the bar in Portuguese ("Minhas viagens").
+          tabBarLabel: t('tabs.rides'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="car" size={size} color={color} />
           ),

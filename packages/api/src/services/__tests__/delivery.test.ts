@@ -311,3 +311,33 @@ describe('deliveryService.getOfferPackage', () => {
     expect(await deliveryService.getOfferPackage(RIDE)).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// getDeliveryBusinessByToken (00844): who sends a shipment of a business
+// ---------------------------------------------------------------------------
+describe('deliveryService.getDeliveryBusinessByToken', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('gives the name of the shop', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [{ business_name: 'La Casa' }], error: null });
+    expect(await deliveryService.getDeliveryBusinessByToken('t')).toEqual({ name: 'La Casa' });
+    expect(mockRpc).toHaveBeenCalledWith('get_delivery_business_by_token', { p_token: 't' });
+  });
+
+  it('a business without a name is still a business', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [{ business_name: null }], error: null });
+    expect(await deliveryService.getDeliveryBusinessByToken('t')).toEqual({ name: null });
+  });
+
+  it('is null for any other delivery, and before the function exists', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [], error: null });
+    expect(await deliveryService.getDeliveryBusinessByToken('t')).toBeNull();
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+    expect(await deliveryService.getDeliveryBusinessByToken('t')).toBeNull();
+  });
+
+  it('a failed read is not an answer', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'timeout' } });
+    await expect(deliveryService.getDeliveryBusinessByToken('t')).rejects.toThrow('timeout');
+  });
+});

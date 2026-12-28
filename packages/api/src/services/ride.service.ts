@@ -38,6 +38,7 @@ import type { PackageCategory, PaymentMethod, RideStatus, ServiceTypeSlug, Vehic
 import {
   cubaTimeZone,
   haversineDistance,
+  stopsMayGoRoundBay,
   rideTooFarCause,
   usablePosition,
   plausibleRoute,
@@ -79,13 +80,14 @@ import { currentCallerId, requireCallerId } from './_caller';
 import { corporateService } from './corporate.service';
 import { corporatePreCheckRejection, corporateServerRejection } from './_corporate-rides';
 import { notificationService } from './notification.service';
-import { validate, createRideSchema } from '../schemas';
+import { validate, createRideSchema, uuidSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, AuthError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
+import { quoteRoutes, readFlagAhead } from '../vehicleRoutes';
 import { isMissingRpc } from './_ops-rpc';
 
 /** The parts of a PostgREST error createRide reads. */
@@ -104,6 +106,8 @@ const pendingBookings = new Map<string, {
   waypointIds: string[];
   /** Sent through create_ride_with_delivery: a saved ride has its package details and stops. */
   atomic?: boolean;
+  /** The promotion of each request sent under this id: a lost one can still be the one saved. */
+  promosSent?: (string | null)[];
 }>();
 
 /** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
@@ -119,11 +123,15 @@ function bookingDraftText(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined';
 }
 
-/** The fields of a booking the sheet recomputes when it refreshes the price. */
+/**
+ * The fields of a booking the sheet recomputes when it refreshes the price. The promotion is one of
+ * them (TG-84): a code stops being sent when a partner place gives more, and it is refused as already
+ * used once the ride whose answer was lost is saved. As part of the key, either booked a second ride.
+ */
 const QUOTE_FIELDS = [
   'estimated_fare_cup', 'estimated_distance_m', 'estimated_duration_s', 'base_fare_cup',
   'per_km_rate_cup', 'per_minute_rate_cup', 'min_fare_cup', 'surge_multiplier',
-  'stops_surcharge_cup', 'pricing_rule_id', 'discount_amount_cup', 'insurance_premium_cup',
+  'stops_surcharge_cup', 'pricing_rule_id', 'promo_code_id', 'discount_amount_cup', 'insurance_premium_cup',
 ] as const;
 
 /** A booking draft without its quote: what the rider chose. */
@@ -288,6 +296,8 @@ export interface CreateRideParams {
   share_ride?: boolean;
   /** Seats the rider occupies (incl. themselves); drives the free-seat discount. */
   declared_passengers?: number;
+  /** How many people travel, the rider included. Stored on passenger rides only (TG-478). */
+  passenger_count?: number;
   delivery_details?: {
     package_description: string;
     recipient_name: string;
@@ -614,7 +624,8 @@ async function fetchFinishedRideDriver(
  * inserts the stops. Asked to the server (preview_stops_surcharge, the formula
  * of _waypoint_pricing) so the quote is the price charged; while 00633 is not
  * applied, the same formula on the device, with straight lines that can differ
- * from the server's by a few pesos.
+ * from the server's by a few pesos. Not across the bay: there that is the price of the tunnel
+ * (TG-89), so without an answer there is no price.
  */
 async function previewStopsSurcharge(args: {
   serviceType: ServiceTypeSlug;
@@ -646,6 +657,7 @@ async function previewStopsSurcharge(args: {
     ...args.stops.map((stop) => ({ latitude: stop.lat, longitude: stop.lng })),
     args.dropoff,
   ];
+  assertStopsPricedHere(points, args.serviceType);
   let pathM = 0;
   for (let i = 0; i < points.length - 1; i++) pathM += haversineDistance(points[i]!, points[i + 1]!);
   const extraRoadM = Math.max(pathM - haversineDistance(args.pickup, args.dropoff), 0) * 1.3;
@@ -655,6 +667,8 @@ async function previewStopsSurcharge(args: {
 
 /** Driver-side refusals of driver_cancel_ride (00726), as AppError codes the app turns into text. */
 const DRIVER_CANCEL_ERRORS: Record<string, string> = {
+  // TG-447: after pickup a shipment of the business pilot is not canceled, it is reported.
+  parcel_on_board: 'PARCEL_ON_BOARD',
   note_required: 'DRIVER_CANCEL_NOTE_REQUIRED',
   note_too_long: 'DRIVER_CANCEL_NOTE_TOO_LONG',
   invalid_reason: 'DRIVER_CANCEL_INVALID_REASON',
@@ -790,6 +804,20 @@ function parseCancelRideResult(data: unknown): CancelRideResult {
   };
 }
 
+/** What the stops cost could not be read. getErrorMessage says it in the rider's language. */
+function stopsPriceUnavailable(): AppError {
+  return new AppError('stops_price_unavailable', 'STOPS_PRICE_UNAVAILABLE', 400);
+}
+
+const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** TG-89: the device cannot price a stop that may take the vehicle round the bay. */
+function assertStopsPricedHere(points: GeoPoint[], service: string | null | undefined): void {
+  if (stopsMayGoRoundBay(points.map((p) => ({ lat: p.latitude, lng: p.longitude })), service)) {
+    throw stopsPriceUnavailable();
+  }
+}
+
 /** RIDE_TOO_FAR: over the longest ride TriciGo does. getErrorMessage says it in the rider's language. */
 function rideTooFarError(cause: RideTooFarCause): AppError {
   return new AppError('ride_too_far', 'RIDE_TOO_FAR', 400, { max_km: RIDE_CONFIG.MAX_DISTANCE_M / 1000, cause });
@@ -842,6 +870,9 @@ function afterOtherStops<T>(rideId: string, add: () => Promise<T>): Promise<T> {
 
 /** respondDriverArrival: the saved answer, or `legacy` when the server has no request UUIDs. */
 export type RiderArrivalResponse = { legacy: true } | ({ legacy: false } & ArrivalAnswerResult);
+
+/** Why the server refuses a promo code: every reason of validate_promo_code (00684) that is about the code. */
+const PROMO_REFUSALS: ReadonlySet<string> = new Set(['invalid', 'expired', 'max_uses', 'already_used', 'phone_required', 'first_ride_only']);
 
 export const rideService = {
   /**
@@ -936,6 +967,8 @@ export const rideService = {
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
     const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
+    // TG-89: with the rest, so the quote does not wait for the switch after the route.
+    readFlagAhead(allRoutePoints, params.service_type);
     const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums, waitCap] =
       await Promise.all([
         supabase
@@ -1061,10 +1094,12 @@ export const rideService = {
     // keeps the larger duration (plausibleRoute, @tricigo/utils). The fare only
     // grows from such an answer, never shrinks. A plausible route is unchanged.
     const toGeo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng });
-    const route = routeResult ? plausibleRoute(routeResult, allRoutePoints.map(toGeo)) : null;
-    const directRoute = directRouteResult
-      ? plausibleRoute(directRouteResult, [toGeo(allRoutePoints[0]!), toGeo(allRoutePoints[allRoutePoints.length - 1]!)])
-      : null;
+    // TG-89: the router answers for a car. A vehicle that may not use the bay tunnel is quoted the
+    // way round it, when vehicle_routes_enabled is on; otherwise this is the same route.
+    const ends = [allRoutePoints[0]!, allRoutePoints[allRoutePoints.length - 1]!];
+    const forVehicle = await quoteRoutes(routeResult, directRouteResult, allRoutePoints, params.service_type);
+    const route = forVehicle.route ? plausibleRoute(forVehicle.route, allRoutePoints.map(toGeo)) : null;
+    const directRoute = forVehicle.directRoute ? plausibleRoute(forVehicle.directRoute, ends.map(toGeo)) : null;
 
     let roadDistance: number;
     let displayDuration: number;
@@ -1268,6 +1303,8 @@ export const rideService = {
         ...(zone && zoneSetFare
           ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
+        ...(forVehicle.notice ? { vehicle_route: forVehicle.notice } : {}),
+        quoted_route: forVehicle.quoted,
         ...(pricingBand ? { pricing_band: pricingBand } : {}),
         ...(waitTerms ? { wait_terms: waitTerms } : {}),
       };
@@ -1309,6 +1346,15 @@ export const rideService = {
      * throws BOOKING_CHANGED; the caller has already told the rider to confirm again.
      */
     stillConfirmed?: () => boolean;
+    /**
+     * Told before each write, or when an earlier write is recovered, with the ride id (TG-355).
+     */
+    onSend?: (rideId: string) => void;
+    /**
+     * An earlier request of this same scheduled ride was saved, with another promotion than the one
+     * sent now: the ride returned is that one, as it was confirmed the first time (TG-84).
+     */
+    onEarlierBookingKept?: () => void;
   }): Promise<Ride> {
     // Validate coordinates are within Cuba (skipped in demo mode for testing abroad).
     //
@@ -1373,7 +1419,17 @@ export const rideService = {
     const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
-    const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
+    const promoNow = validParams.promo_code_id ?? null;
+    let recovered = previous ? await this.getRideById(previous.id, user.id) : null;
+    // That ride was made, or called off, since: what is asked for now is another one.
+    if (recoveryKey && recovered && ['completed', 'canceled', 'disputed'].includes(recovered.status)) {
+      if (pendingBookings.get(recoveryKey) === previous) pendingBookings.delete(recoveryKey);
+      previous = undefined;
+      recovered = null;
+    }
+    const promosBefore = scheduledKey ? previous?.promosSent ?? [] : [];
+    let savedBefore = !!recovered; // surely by an earlier request
+    let savedBySome = false; // by this request or an earlier one: the answer to this one was lost
     // A retry of the same confirmation resumes the interrupted request with its quote and
     // stops. A draft changed since (destination, contact, payment, price) never takes the
     // earlier one's place (TG-10 review v4, B1).
@@ -1400,7 +1456,8 @@ export const rideService = {
       params: validParams,
       waypointIds: (validParams.waypoints ?? []).map(() => newBookingId()),
     } : undefined;
-    const bookingId = booking?.id;
+    // Every ride goes with an id, so a refused request can tell whether that ride is saved (TG-499).
+    const bookingId = booking?.id ?? newBookingId();
 
     // 00633: a quote with stops includes the detour surcharge the server adds
     // when the stops are inserted below. The ride is created without it, so
@@ -1435,7 +1492,7 @@ export const rideService = {
     // insert is retried WITHOUT them on the precise PostgREST error for
     // those columns; any other missing column still fails loudly.
     const rideRow: Record<string, unknown> = {
-        ...(bookingId && { id: bookingId }),
+        id: bookingId,
         ...(guest && guestRideFields({ name: validParams.passenger_name!, phone: validParams.passenger_phone! })),
         customer_id: user.id,
         service_type: validParams.service_type,
@@ -1468,6 +1525,11 @@ export const rideService = {
         // trigger (00347) — never trusted from the client.
         shared_ride: validParams.share_ride ?? false,
         shared_ride_seats_occupied: validParams.share_ride ? (validParams.declared_passengers ?? 1) : null,
+        // TG-478: how many people the driver picks up. It was never sent, so every ride
+        // said 1. A shared ride asks for the same number as the seats the rider takes.
+        ...(validParams.ride_mode !== 'cargo' && {
+          passenger_count: (validParams.share_ride ? validParams.declared_passengers : validParams.passenger_count) ?? 1,
+        }),
         pickup_notes: trimNotes(validParams.pickup_notes),
         dropoff_notes: trimNotes(validParams.dropoff_notes),
         status: 'searching' as RideStatus,
@@ -1500,10 +1562,12 @@ export const rideService = {
         if (recoveryKey && booking && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
         throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
       }
+      options?.onSend?.(bookingId);
     };
     // A ride that is already saved is followed, whatever changed meanwhile: forgetting it here booked
     // it a second time on the next tap.
     if (!recovered) confirmBeforeWrite();
+    else if (!draftChanged) options?.onSend?.(bookingId);
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;
@@ -1523,6 +1587,7 @@ export const rideService = {
         const pending = pendingBookings.get(recoveryKey);
         if (pending && pending !== booking) throw new NetworkError();
         pendingBookings.set(recoveryKey, booking);
+        booking.promosSent = [...(booking.promosSent ?? []), promoNow];
       }
       const stopsWithIds = waypointRows.map((wp, index) => ({
         ...(booking && { id: booking.waypointIds[index] }),
@@ -1586,20 +1651,28 @@ export const rideService = {
           ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
         }
       }
-      if (recoveryKey && bookingId && error) {
-        if (isPostgrestTransportError(error) || (previous && error.code === '23505')) {
-          const existing = await this.getRideById(bookingId, user.id).catch(() => undefined);
-          if (existing) {
-            data = existing;
-            error = null;
-            // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
-            if (deliveryParams && insertedAtomically) deliverySaved = true;
-          } else if (error.code === '23505') {
-            if (existing === undefined || error.message.includes('"rides_pkey"')) throw new NetworkError();
-            if (pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
-          }
-        } else if (pendingBookings.get(recoveryKey) === booking) {
-          pendingBookings.delete(recoveryKey);
+      if (error) {
+        // One call can reach the server more than once: Android sends it again when the connection drops
+        // (TG-499). The first copy books the ride and the next ones are refused because of it: its id,
+        // the active ride, too many requests in a row. So a refusal asks for that id before it is an error.
+        const unanswered = isPostgrestTransportError(error);
+        const taken = error.code === '23505' || error.message === 'customer_has_active_ride';
+        const existing = (unanswered ? recoveryKey : taken || error.code === 'P0001')
+          ? await this.getRideById(bookingId, user.id).catch(() => undefined) : null;
+        if (existing) {
+          // Meeting its own id: an earlier request got there first. With any other answer it can be this one.
+          if (error.code === '23505') savedBefore = true;
+          else savedBySome = true;
+          data = existing;
+          error = null;
+          // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
+          if (deliveryParams && insertedAtomically) deliverySaved = true;
+        } else if (!unanswered) {
+          // Nobody could say whether it is saved: its id stays for the next try. Without it, a scheduled
+          // ride refused for too many requests in a row was booked twice (review of #2168, R1).
+          const unknown = existing === undefined && (taken || error.message === 'ride_rate_limited');
+          if (unknown || (taken && error.message.includes('"rides_pkey"'))) throw new NetworkError();
+          if (recoveryKey && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
         }
       }
     }
@@ -1778,7 +1851,7 @@ export const rideService = {
         // no se aplicó en prod, el INSERT falla con "columna desconocida"
         // y el catch externo deja todo en best-effort (sin romper el ride).
         await supabase.from('ride_pricing_snapshots').insert({
-          ...(bookingId && { id: bookingId }),
+          id: bookingId,
           ride_id: rideData.id,
           snapshot_type: 'estimate',
           base_fare: validParams.base_fare_cup,
@@ -1904,6 +1977,10 @@ export const rideService = {
     // The earlier request was saved, and is now whole, but it is not the draft just
     // confirmed: the screens open the active ride and say so (TG-10 review v4, B1).
     if (earlierBookingKept) throw new AppError('customer_has_active_ride', 'CUSTOMER_HAS_ACTIVE_RIDE', 409);
+    // When the answer was lost now too, the promotion the ride was saved with says whose it is.
+    const promoKept = (data as Ride | null)?.promo_code_id ?? null;
+    if (promoKept !== promoNow && promosBefore.some((promo) => promo !== promoNow)
+      && (savedBefore || (savedBySome && promosBefore.includes(promoKept)))) options?.onEarlierBookingKept?.();
     return bookedRide;
   },
 
@@ -2712,6 +2789,11 @@ export const rideService = {
     paymentMethod?: PaymentMethod;
     dateFrom?: string;
     dateTo?: string;
+    /**
+     * An answer without a list (null, an empty body) is an error instead of no rides. For a caller
+     * that decides something from "no rides" (TG-84: the home's first-booking promotion).
+     */
+    requireList?: boolean;
   }): Promise<Ride[]> {
     const supabase = getSupabaseClient();
     const page = params.page ?? 0;
@@ -2767,6 +2849,7 @@ export const rideService = {
     };
     const { data, error } = await readRideWithGuest(read);
     if (error) throw error;
+    if (params.requireList && !Array.isArray(data)) throw new Error('ride history: the answer had no list');
     // Geography columns come back as WKB hex. "¿Volver a [destino]?" hands
     // dropoff_location to the ride draft, so it must be a GeoPoint (R3-01).
     return (data ?? []).map((r) => transformRideCoordinates(r as Record<string, unknown>));
@@ -2977,6 +3060,11 @@ export const rideService = {
    * function does not exist), fallback al flujo legacy de query
    * directa a `promotions` — sigue funcionando porque la policy
    * vieja `promo_select` aún existe pre-migración.
+   *
+   * `valid: false` is a refusal of the code, for one of the reasons in PROMO_REFUSALS. Any other
+   * answer (no body, another shape, a reason we do not know, no session) says nothing about the code
+   * and throws, like a call that failed: the app takes the home's code out of the field when it is
+   * refused (TG-84).
    */
   async validatePromoCode(params: {
     code: string;
@@ -2996,39 +3084,29 @@ export const rideService = {
       p_fare_amount: params.fareAmount,
     });
 
-    if (!rpcError && rpcData && typeof rpcData === 'object') {
-      const result = rpcData as {
-        valid?: boolean;
-        promotion_id?: string;
-        code?: string;
-        type?: Promotion['type'];
-        discount_amount?: number;
-        error?: string;
-      };
-      if (result.valid) {
+    if (!rpcError) {
+      const result = (rpcData ?? {}) as Record<string, unknown>;
+      const { promotion_id: id, discount_amount: discount, error: reason } = result;
+      if (result.valid === true && uuidSchema.safeParse(id).success && typeof discount === 'number' && Number.isFinite(discount) && discount >= 0) {
         return {
           valid: true,
           // Minimal Promotion stub — callers only need id + code + type.
-          promotion: {
-            id: result.promotion_id!,
-            code: result.code!,
-            type: result.type!,
-          } as Promotion,
-          discountAmount: result.discount_amount ?? 0,
+          promotion: { id: id as string, code: result.code, type: result.type } as Promotion,
+          discountAmount: discount,
         };
       }
-      return {
-        valid: false,
-        discountAmount: 0,
-        error: result.error ?? 'invalid',
-      };
+      if (result.valid === false && typeof reason === 'string' && PROMO_REFUSALS.has(reason)) {
+        return { valid: false, discountAmount: 0, error: reason };
+      }
+      throw new Error(`validate_promo_code: the code was not checked (${typeof reason === 'string' && reason.trim() ? reason : 'unexpected answer'})`);
     }
 
-    // Tolerate missing RPC (migration 00321 not yet applied).
+    // Tolerate missing RPC (migration 00321 not yet applied). This one: a helper it calls that is
+    // missing (42883) is a failed check, not a server without the function.
     const isMissingFn =
-      rpcError?.code === 'PGRST202' ||
-      /function .* does not exist|could not find the function/i.test(rpcError?.message ?? '');
-    if (rpcError && !isMissingFn) {
+      rpcError.code === 'PGRST202' ||
+      /function (?:public\.)?validate_promo_code\b.* does not exist|could not find the function (?:public\.)?validate_promo_code\b/i.test(rpcError.message ?? '');
+    if (!isMissingFn) {
       throw rpcError;
     }
 
@@ -3079,44 +3157,49 @@ export const rideService = {
   },
 
   /**
-   * 00665: the promotion linked to the code the user registered with, or null.
-   * The server applies it to the next ride anyway; this only lets the booking
-   * screens show it. Never throws: any error is null; the function missing
-   * before the migration (PGRST202) is silent, any other error is logged.
+   * 00665: the promotion linked to the code the user registered with. Null only
+   * when the server says there is none: an empty list (the function missing before
+   * the migration, PGRST202, counts: that server applies none). Throws when it could
+   * not be read, an answer with no list included, so a caller that puts another
+   * promotion in its place can tell the two apart.
+   */
+  async readMySignupPromotion(): Promise<SignupPromotion | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_my_signup_promotion');
+    if (error) {
+      // This function missing, and no other one: a helper it calls that is missing is a failed read.
+      if (error.code === 'PGRST202' || /could not find the function (public\.)?get_my_signup_promotion\b/i.test(error.message ?? '')) return null;
+      logger.warn('get_my_signup_promotion_failed', { error: error.message });
+      throw error;
+    }
+    if (Array.isArray(data) && data.length === 0) return null;
+    const row = (Array.isArray(data) ? data[0] : null) as {
+      code?: unknown;
+      type: Promotion['type'];
+      discount_percent: number | string | null;
+      discount_fixed_cup: number | string | null;
+      first_ride_only: boolean | null;
+      valid_until: string | null;
+      signup_code: string;
+    } | null;
+    if (typeof row?.code !== 'string' || !row.code.trim()) throw new Error('get_my_signup_promotion: unexpected answer');
+    return {
+      code: row.code,
+      type: row.type,
+      discountPercent: row.discount_percent == null ? null : Number(row.discount_percent),
+      discountFixedCup: row.discount_fixed_cup == null ? null : Number(row.discount_fixed_cup),
+      firstRideOnly: row.first_ride_only === true,
+      validUntil: row.valid_until ?? null,
+      signupCode: row.signup_code,
+    };
+  },
+
+  /**
+   * readMySignupPromotion for a screen that only shows it: never throws, and a
+   * read that failed is null too. The server applies it to the next ride anyway.
    */
   async getMySignupPromotion(): Promise<SignupPromotion | null> {
-    try {
-      const supabase = getSupabaseClient();
-      const { data, error } = await supabase.rpc('get_my_signup_promotion');
-      if (error) {
-        if (error.code !== 'PGRST202' && !/could not find the function/i.test(error.message ?? '')) {
-          logger.warn('get_my_signup_promotion_failed', { error: error.message });
-        }
-        return null;
-      }
-      if (!Array.isArray(data) || data.length === 0) return null;
-      const row = data[0] as {
-        code?: string;
-        type: Promotion['type'];
-        discount_percent: number | string | null;
-        discount_fixed_cup: number | string | null;
-        first_ride_only: boolean | null;
-        valid_until: string | null;
-        signup_code: string;
-      };
-      if (!row?.code) return null;
-      return {
-        code: row.code,
-        type: row.type,
-        discountPercent: row.discount_percent == null ? null : Number(row.discount_percent),
-        discountFixedCup: row.discount_fixed_cup == null ? null : Number(row.discount_fixed_cup),
-        firstRideOnly: row.first_ride_only === true,
-        validUntil: row.valid_until ?? null,
-        signupCode: row.signup_code,
-      };
-    } catch {
-      return null;
-    }
+    return rideService.readMySignupPromotion().catch(() => null);
   },
 
   /**
@@ -3555,17 +3638,11 @@ export const rideService = {
   },
 
   /**
-   * Estimate the fare/distance delta of inserting a new waypoint into
-   * an active ride. Purely a preview — does not mutate the ride.
+   * What one more stop adds to a ride in course, before adding it. It does not change the ride.
    *
-   * Uses haversine legs against the ride's pickup/dropoff and any
-   * existing waypoints; the per-km rate comes from service_type_configs
-   * (same source as getLocalFareEstimate). No network route is fetched
-   * to keep the preview fast; the real route recalc happens after the
-   * waypoint lands and Mapbox re-runs the directions.
-   *
-   * I3 ride-flow review: drivers and riders need to see the incremental
-   * cost before committing the stop.
+   * The amount is the server's (00386): the same `_waypoint_pricing` that charges the stop. Without
+   * a whole answer there is no amount, STOPS_PRICE_UNAVAILABLE: the phone may not know yet the stops
+   * the ride has, and a sum without them came out far below the charge (review of #2128).
    *
    * With `ends`, a stop that takes the ride over the longest one TriciGo does
    * is refused with RIDE_TOO_FAR (TG-397), as when the ride is priced.
@@ -3574,79 +3651,19 @@ export const rideService = {
     rideId: string,
     latitude: number,
     longitude: number,
-    /**
-     * Existing waypoint coords (in visit order) that the caller has in
-     * local state. We use the last one — if empty, we fall back to the
-     * ride's pickup coords. Passed in rather than re-fetched to avoid
-     * having to parse PostGIS GEOGRAPHY on the client.
-     */
+    /** The stops the screen knows, in visit order: only for the longest ride. */
     existingWaypointsLatLng: Array<{ latitude: number; longitude: number }> = [],
     ends?: { pickup: GeoPoint; dropoff: GeoPoint },
-  ): Promise<{ extraDistanceKm: number; extraFareCup: number; newTotalCup?: number }> {
+  ): Promise<{ extraDistanceKm: number; extraFareCup: number; newTotalCup: number }> {
     assertStopFits(usableEnds(ends), existingWaypointsLatLng, { latitude, longitude });
-    const supabase = getSupabaseClient();
-
-    // Server-authoritative preview (mig 00386): the same `_waypoint_pricing`
-    // helper the trigger uses to PERSIST the new fare, so the "+$Y" shown here
-    // == the increase actually charged. Falls back to the local estimate below
-    // if the RPC isn't deployed yet (migration not applied to prod).
-    try {
-      const { data, error } = await supabase.rpc('estimate_waypoint_surcharge_preview', {
-        p_ride_id: rideId,
-        p_lat: latitude,
-        p_lng: longitude,
-      });
-      if (!error && data && typeof data === 'object' && !('error' in (data as object))) {
-        const d = data as { extra_distance_km?: number; extra_fare_cup?: number; new_total_cup?: number };
-        return {
-          extraDistanceKm: Number(d.extra_distance_km ?? 0),
-          extraFareCup: Number(d.extra_fare_cup ?? 0),
-          newTotalCup: d.new_total_cup != null ? Number(d.new_total_cup) : undefined,
-        };
-      }
-    } catch {
-      // RPC missing or failed → fall through to the local estimate below.
-    }
-
-    const { data: ride, error: rideErr } = await supabase
-      .from('rides')
-      .select('service_type, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng')
-      .eq('id', rideId)
-      .maybeSingle();
-    if (rideErr) throw rideErr;
-    if (!ride) throw new Error('Ride not found');
-
-    const lastStop = existingWaypointsLatLng.length > 0
-      ? existingWaypointsLatLng[existingWaypointsLatLng.length - 1]!
-      : { latitude: ride.pickup_lat as number, longitude: ride.pickup_lng as number };
-
-    const dropoff = {
-      latitude: ride.dropoff_lat as number,
-      longitude: ride.dropoff_lng as number,
-    };
-    const newStop = { latitude, longitude };
-
-    // Extra haversine distance = (last→new) + (new→dropoff) − (last→dropoff)
-    const oldLegM = haversineDistance(lastStop, dropoff);
-    const newLegM =
-      haversineDistance(lastStop, newStop) +
-      haversineDistance(newStop, dropoff);
-    const extraStraightM = Math.max(0, newLegM - oldLegM);
-    const extraRoadM = estimateRoadDistance(extraStraightM);
-    const extraDistanceKm = Math.round((extraRoadM / 1000) * 100) / 100;
-
-    // Pull the per-km rate for this service so we can price the detour. On or
-    // off: the ride exists, and the server charges the stop either way (00816).
-    const { data: svc } = await supabase
-      .from('service_type_configs')
-      .select('per_km_rate_cup')
-      .eq('slug', ride.service_type)
-      .maybeSingle();
-
-    const perKm = (svc?.per_km_rate_cup as number | undefined) ?? 0;
-    const extraFareCup = Math.round((extraRoadM / 1000) * perKm);
-
-    return { extraDistanceKm, extraFareCup };
+    const answer = await Promise.resolve(getSupabaseClient().rpc('estimate_waypoint_surcharge_preview', {
+      p_ride_id: rideId,
+      p_lat: latitude,
+      p_lng: longitude,
+    })).then(({ data, error }) => (error ? null : data as Record<string, unknown> | null), () => null);
+    const [extraDistanceKm, extraFareCup, newTotalCup] = [answer?.extra_distance_km, answer?.extra_fare_cup, answer?.new_total_cup];
+    if (!isAmount(extraDistanceKm) || !isAmount(extraFareCup) || !isAmount(newTotalCup)) throw stopsPriceUnavailable();
+    return { extraDistanceKm, extraFareCup, newTotalCup };
   },
 
   /** The id of a stop about to be added, to keep for every try (addWaypointToActiveRide). createRide does the same. */
@@ -4061,29 +4078,31 @@ export const rideService = {
   /**
    * TG-106: the terms the server uses for "Compartir viaje" (00559), so the
    * booking can say how much it saves before the ride exists:
-   * `shared_ride_discount_per_seat_pct` (a public platform_config key) and the
-   * triciclo's `max_passengers`. Read like get_platform_config_numeric and the
-   * trigger read them: a missing or non-numeric setting is 7 and a missing
-   * capacity is 4, the server's own fallbacks. `null` when a read fails, and
-   * for a setting of 0 or less or a capacity under 2 (sharing saves nothing,
-   * or the server adds to the fare): the booking then shows no amount and
-   * subtracts nothing.
+   * `shared_ride_discount_per_seat_pct` and `shared_ride_seats` (00861), both
+   * public platform_config keys. The seats are not the triciclo's
+   * `max_passengers`: a triciclo takes 6 people and the discount still counts 4
+   * seats. Read like get_platform_config_numeric and the trigger read them: a
+   * missing or non-numeric setting is 7 and 4, and the seats are rounded and
+   * kept between 2 and 8. `null` when a read fails, and for a discount of 0 or
+   * less (sharing saves nothing, or the server adds to the fare): the booking
+   * then shows no amount and subtracts nothing.
    */
   async getShareRideTerms(): Promise<{ pctPerSeat: number; capacity: number } | null> {
     const supabase = getSupabaseClient();
     try {
-      const [cfg, svc] = await Promise.all([
+      const [cfg, seats] = await Promise.all([
         supabase.from('platform_config').select('value').eq('key', 'shared_ride_discount_per_seat_pct').maybeSingle(),
-        supabase.from('service_type_configs').select('max_passengers').eq('slug', 'triciclo_basico').maybeSingle(),
+        supabase.from('platform_config').select('value').eq('key', 'shared_ride_seats').maybeSingle(),
       ]);
-      if (cfg.error || svc.error) return null;
-      const raw = (cfg.data as { value?: unknown } | null)?.value;
-      let pctPerSeat = 7;
-      if (typeof raw === 'number' && Number.isFinite(raw)) pctPerSeat = raw;
-      else if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw.trim()))) pctPerSeat = Number(raw.trim());
-      const cap = (svc.data as { max_passengers?: unknown } | null)?.max_passengers;
-      const capacity = typeof cap === 'number' && Number.isFinite(cap) ? cap : 4;
-      if (pctPerSeat <= 0 || capacity < 2) return null;
+      if (cfg.error || seats.error) return null;
+      const numberOr = (row: unknown, fallback: number): number => {
+        const raw = (row as { value?: unknown } | null)?.value;
+        const n = typeof raw === 'string' && raw.trim() !== '' ? Number(raw.trim()) : raw;
+        return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+      };
+      const pctPerSeat = numberOr(cfg.data, 7);
+      const capacity = Math.min(8, Math.max(2, Math.round(numberOr(seats.data, 4))));
+      if (pctPerSeat <= 0) return null;
       return { pctPerSeat, capacity };
     } catch {
       return null;

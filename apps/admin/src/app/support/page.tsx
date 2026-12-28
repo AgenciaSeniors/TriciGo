@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Headphones, Send } from 'lucide-react';
+import { ArrowLeft, Headphones, Send } from 'lucide-react';
 import { caseOpsService, supportService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { PersonCell } from '@/components/data/PersonCell';
@@ -62,6 +62,16 @@ export default function SupportPage() {
   const historyReadRef = useRef(0);
   // Replies the server confirmed while this page is mounted, per ticket id.
   const confirmedRef = useRef(new Map<string, TicketMessage[]>());
+  // TG-155: a tray read that started before a confirmed write on a ticket (a reply or a status
+  // change) keeps the status that write set (knownStatusRef). statusRevision above decides a
+  // late reply; this count only guards the tray.
+  const statusWritesRef = useRef(new Map<string, number>());
+  const knownStatusRef = useRef(new Map<string, TicketStatus>());
+  // The tray keeps only its newest answer, and a reload reads the tab active when it runs.
+  const listGenRef = useRef(0);
+  const statusFilterRef = useRef<Filter>('open');
+  statusFilterRef.current = statusFilter;
+  const writesOf = (ticketId: string) => statusWritesRef.current.get(ticketId) ?? 0;
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const draft = selected ? drafts[selected.id] ?? '' : '';
@@ -93,25 +103,37 @@ export default function SupportPage() {
   }, [t]);
 
   const fetchTickets = useCallback(async () => {
+    const gen = ++listGenRef.current;
+    const filter = statusFilterRef.current;
+    const started = new Map(statusWritesRef.current);
     setLoading(true);
     setError(null);
     try {
       const data = await supportService.getAllTickets({
-        status: statusFilter === 'all' ? undefined : statusFilter,
+        status: filter === 'all' ? undefined : filter,
         limit: 100,
       });
-      setTickets(data);
+      if (listGenRef.current !== gen) return;
+      // A ticket changed since this read started keeps the status that change set.
+      setTickets(data.map((ticket) => {
+        const known = knownStatusRef.current.get(ticket.id);
+        if (known && writesOf(ticket.id) !== (started.get(ticket.id) ?? 0)) return { ...ticket, status: known };
+        knownStatusRef.current.set(ticket.id, ticket.status);
+        return ticket;
+      }));
     } catch (err) {
+      if (listGenRef.current !== gen) return;
       setTickets([]);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (listGenRef.current === gen) setLoading(false);
     }
-  }, [statusFilter, t]);
+  }, []);
 
+  // Reload the tray whenever the tab changes; fetchTickets reads the tab from statusFilterRef.
   useEffect(() => {
     void fetchTickets();
-  }, [fetchTickets]);
+  }, [fetchTickets, statusFilter]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -121,6 +143,7 @@ export default function SupportPage() {
   useEffect(() => () => {
     selectionRef.current = { id: null, rev: selectionRef.current.rev + 1 };
     historyReadRef.current += 1;
+    listGenRef.current += 1;
   }, []);
 
   const loadHistory = useCallback(async (ticketId: string) => {
@@ -170,10 +193,13 @@ export default function SupportPage() {
     };
   }, [openTicketDetail, showToast, t]);
 
-  const setTicketStatus = (ticketId: string, status: TicketStatus) => {
+  // Called only after a confirmed write (reply or status change).
+  const setTicketStatus = useCallback((ticketId: string, status: TicketStatus) => {
+    statusWritesRef.current.set(ticketId, (statusWritesRef.current.get(ticketId) ?? 0) + 1);
+    knownStatusRef.current.set(ticketId, status);
     setTickets((prev) => prev.map((x) => (x.id === ticketId ? { ...x, status } : x)));
     setSelected((prev) => (prev?.id === ticketId ? { ...prev, status } : prev));
-  };
+  }, []);
 
   // One guard for Enter and the button: the ticket on screen, with its own text, once at a time.
   const handleReply = async () => {
@@ -183,6 +209,9 @@ export default function SupportPage() {
     if (!text.trim() || sendingRef.current.has(ticketId)) return;
     const rev = selectionRef.current.rev;
     const revision = statusRevision.current.get(ticketId);
+    const subject = selected.subject;
+    // A confirmation or error for a ticket that is no longer on screen names it.
+    const elsewhere = () => selectionRef.current.id !== ticketId;
     sendingRef.current.add(ticketId);
     setSendingIds(new Set(sendingRef.current));
     try {
@@ -210,9 +239,14 @@ export default function SupportPage() {
           void loadHistory(ticketId);
         }
       }
-      showToast('success', t('support.toast_sent', { defaultValue: 'Respuesta enviada' }));
+      showToast('success', elsewhere()
+        ? t('support.toast_sent_to', { subject, defaultValue: 'Respuesta enviada a «{{subject}}»' })
+        : t('support.toast_sent', { defaultValue: 'Respuesta enviada' }));
     } catch (err) {
-      showToast('error', opsErrorMessage(err, t));
+      const reason = opsErrorMessage(err, t);
+      showToast('error', elsewhere()
+        ? t('support.toast_send_failed_to', { subject, reason, defaultValue: 'No se envió la respuesta a «{{subject}}»: {{reason}}' })
+        : reason);
     } finally {
       sendingRef.current.delete(ticketId);
       setSendingIds(new Set(sendingRef.current));
@@ -222,6 +256,7 @@ export default function SupportPage() {
   const handleStatusChange = async (ticketId: string, newStatus: TicketStatus) => {
     const shown = tickets.find((x) => x.id === ticketId)?.status ?? selected?.status;
     if (!shown) return;
+    const filterAtStart = statusFilterRef.current;
     try {
       await caseOpsService.updateTicket(ticketId, newStatus, shown);
       statusRevision.current.set(ticketId, (statusRevision.current.get(ticketId) ?? 0) + 1);
@@ -232,7 +267,8 @@ export default function SupportPage() {
       if (isOpsStaleError(err)) {
         // Only the ticket the stale answer was about leaves the detail.
         if (selectionRef.current.id === ticketId) selectTicket(null);
-        void fetchTickets();
+        // A tab change since the click already loaded the new tab; reload only the tab still shown.
+        if (statusFilterRef.current === filterAtStart) void fetchTickets();
       }
     }
   };
@@ -243,10 +279,10 @@ export default function SupportPage() {
         <div className="space-y-3 p-4">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="flex items-center gap-3 rounded-xl bg-surface-sunken p-3">
-              <div className="h-9 w-9 animate-pulse rounded-xl bg-surface-elevated" />
+              <div className="h-9 w-9 animate-pulse rounded-xl bg-line-strong" />
               <div className="flex-1 space-y-1.5">
-                <div className="h-3 w-3/4 animate-pulse rounded bg-surface-elevated" />
-                <div className="h-2.5 w-1/3 animate-pulse rounded bg-surface-elevated" />
+                <div className="h-3 w-3/4 animate-pulse rounded bg-line-strong" />
+                <div className="h-2.5 w-1/3 animate-pulse rounded bg-line-strong" />
               </div>
             </div>
           ))}
@@ -272,7 +308,7 @@ export default function SupportPage() {
           <DataEmptyState
             icon={Headphones}
             title={t('support.empty_title', { defaultValue: 'Sin tickets' })}
-            body={t('support.empty_body', { defaultValue: 'Nada pendiente en este alcance. Buen trabajo.' })}
+            body={t(`support.empty_${statusFilter}`)}
           />
         </div>
       );
@@ -354,7 +390,8 @@ export default function SupportPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-        <div className="admin-card overflow-hidden lg:col-span-2">
+        {/* TG-155: on a phone the tray and the open ticket take turns; from lg up they sit side by side. */}
+        <div data-testid="support-tray" className={`admin-card overflow-hidden lg:col-span-2 ${selected ? 'hidden lg:block' : ''}`}>
           <div className="border-b border-line px-4 py-2.5">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('support.tray_eyebrow', { defaultValue: 'Bandeja' })}
@@ -363,10 +400,10 @@ export default function SupportPage() {
               {t('support.tray_title', { defaultValue: 'Tickets' })} ({tickets.length})
             </h2>
           </div>
-          <div className="max-h-[660px] overflow-y-auto">{renderList()}</div>
+          <div className="overflow-y-auto lg:max-h-[660px]">{renderList()}</div>
         </div>
 
-        <div className="admin-card lg:col-span-3">
+        <div data-testid="support-detail" className={`admin-card lg:col-span-3 ${selected ? '' : 'hidden lg:block'}`}>
           {!selected ? (
             <div className="flex min-h-[480px] items-center justify-center p-6">
               <DataEmptyState
@@ -376,8 +413,18 @@ export default function SupportPage() {
               />
             </div>
           ) : (
-            <div className="flex h-[660px] flex-col">
-              <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
+            // On a phone the ticket is as tall as it is and the page scrolls: in a fixed height, text at
+            // 200 % left the conversation without room.
+            <div className="flex flex-col lg:h-[660px]">
+              <button
+                type="button"
+                onClick={() => selectTicket(null)}
+                className="flex items-center gap-1.5 border-b border-line px-4 py-2.5 text-left text-[12.5px] font-medium text-primary-700 dark:text-primary-400 lg:hidden"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('panel_phone.back_to_tray', { defaultValue: 'Volver a la bandeja' })}
+              </button>
+              <div className="flex flex-wrap items-start gap-3 border-b border-line px-4 py-4 sm:px-5">
                 {/* Asks for its longest word: the status goes below when they do not fit side by side. */}
                 <div className="max-w-full flex-1">
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
@@ -424,7 +471,7 @@ export default function SupportPage() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-5 py-4">
+              <div data-testid="ticket-messages" className="flex-1 px-5 py-4 lg:overflow-y-auto">
                 <div className="flex flex-col gap-3">
                   {history.status === 'loading' && (
                     <p className="py-6 text-center text-[12.5px] text-ink-subtle">

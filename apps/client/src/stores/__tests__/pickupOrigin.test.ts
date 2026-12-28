@@ -1,7 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// TG-355: the pickup remembers whether the app wrote it from a GPS reading or the rider chose it, and
-// what the phone measures later never changes it.
+// TG-355: a point proves the booking in which the rider chose it. Later positions never change it.
 
 vi.mock('i18next', () => ({ default: { t: (key: string) => key } }));
 vi.mock('expo-notifications', () => ({
@@ -25,63 +24,161 @@ const pickup = () => store().draft.pickup;
 
 beforeEach(() => store().resetAll());
 
+const chosen = () => pickup()?.chosenFor === store().draft.bookingId;
+type Ride = NonNullable<Parameters<ReturnType<typeof store>['setActiveRide']>[0]>;
+const ride = (id: string) => ({ id, status: 'searching', payment_method: 'cash',
+  pickup_address: 'Prado', pickup_location: CAPITOLIO, dropoff_location: HOTEL_NACIONAL, dropoff_address: 'Hotel Nacional',
+}) as unknown as Ride;
+const choose = () => store().setPickup('Prado', CAPITOLIO);
+afterEach(() => { useRideStore.setState({ trackingRideSlots: false }); });
+
 describe('where the pickup comes from', () => {
-  it('is marked when the app writes it, and not when the rider chooses it', () => {
+  it('only a choice or confirmation carries proof of this booking', () => {
     store().setAutomaticPickup('Prado', CAPITOLIO);
-    expect(pickup()).toEqual({ address: 'Prado', location: CAPITOLIO, automatic: true });
-    // The same point, confirmed on the map.
-    store().setPickup('Prado', CAPITOLIO);
     expect(pickup()).toEqual({ address: 'Prado', location: CAPITOLIO });
+    choose();
+    expect(pickup()).toEqual({ address: 'Prado', location: CAPITOLIO, chosenFor: store().draft.bookingId });
   });
 
-  it('"Cambiar a Moto" keeps the mark of the booking the ride came from', () => {
-    const ride = {
-      id: 'r1', status: 'canceled', payment_method: 'cash', requester_rides_along: true,
-      pickup_location: CAPITOLIO, pickup_address: 'Prado', dropoff_location: HOTEL_NACIONAL, dropoff_address: 'Hotel Nacional',
-    } as unknown as Parameters<ReturnType<typeof store>['startMotoReplacement']>[0];
-    store().setAutomaticPickup('Prado', CAPITOLIO);
-    store().startMotoReplacement(ride);
-    expect(pickup()?.automatic).toBe(true);
-
+  it('"Cambiar a Moto" needs proof from its ride, whatever the booking on screen says', () => {
+    choose();
+    store().startMotoReplacement(ride('r1'));
+    expect(chosen()).toBe(false);
     store().resetAll();
-    store().setPickup('Prado', CAPITOLIO);
-    store().startMotoReplacement(ride);
-    expect(pickup()).toMatchObject({ address: 'Prado', location: CAPITOLIO });
-    expect(pickup()?.automatic).toBeUndefined();
+    store().setAutomaticPickup('Prado', CAPITOLIO);
+    store().startMotoReplacement(ride('r1'), [], true);
+    expect(chosen()).toBe(true);
   });
 
-  it('stays marked when only its street or its note changes', () => {
+  it.each([false, true])('keeps its choice when only its street or note changes: %s', (choosePickup) => {
     store().setAutomaticPickup('23.1352, -82.3599', CAPITOLIO);
+    if (choosePickup) choose();
+    const original = pickup()?.chosenFor;
     store().setEndpointAddress('pickup', 'Prado e/ Dragones y San José');
     store().setPickupNotes('Portón verde');
-    expect(pickup()).toMatchObject({ address: 'Prado e/ Dragones y San José', notes: 'Portón verde', automatic: true });
+    expect(pickup()).toMatchObject({ address: 'Prado e/ Dragones y San José', notes: 'Portón verde' });
+    expect(pickup()?.chosenFor).toBe(original);
+    expect(chosen()).toBe(choosePickup);
   });
 
-  it('travels with the point when the two are swapped', () => {
+  it('the proof travels with both points when they are swapped', () => {
     store().setAutomaticPickup('Prado', CAPITOLIO);
     store().setDropoff('Hotel Nacional', HOTEL_NACIONAL);
     store().swapPickupDropoff();
-    expect(pickup()?.automatic).toBeUndefined();
+    expect(chosen()).toBe(true);
     store().swapPickupDropoff();
-    expect(pickup()).toMatchObject({ location: CAPITOLIO, automatic: true });
+    expect(chosen()).toBe(false);
+    expect(pickup()?.location).toEqual(CAPITOLIO);
+  });
+});
+
+describe('a choice is good for one booking', () => {
+  it.each([['one ride at a time', false], ['several', true]])('spent before its ride exists: %s', (_, trackingRideSlots) => {
+    useRideStore.setState({ trackingRideSlots });
+    choose();
+    store().setDropoff('Hotel Nacional', HOTEL_NACIONAL);
+    const original = store().draft.bookingId;
+    store().spendBooking();
+    expect(store().draft.bookingId).not.toBe(original);
+    expect(chosen()).toBe(false);
+    store().swapPickupDropoff();
+    expect(chosen()).toBe(false);
+    store().setActiveRide(ride('r1'));
+    store().setActiveRide(null);
+    choose();
+    expect(chosen()).toBe(true);
+  });
+
+  // Codex, twelfth review: the refusal of the first request changed the booking of the second one, already chosen.
+  it('two requests on their way each spend their own choice, and nothing gives one back', () => {
+    choose();
+    const first = store().draft.bookingId;
+    store().spendBooking(first);
+    choose();
+    const second = store().draft.bookingId;
+    expect(chosen()).toBe(true);
+    store().spendBooking(second);
+    expect(chosen()).toBe(false);
+    expect(new Set([first, second, store().draft.bookingId]).size).toBe(3);
+  });
+
+  it('a booking on hold keeps its own while other rides come and go', () => {
+    useRideStore.setState({ trackingRideSlots: true });
+    store().setFlowStep('selecting');
+    choose();
+    const original = store().draft.bookingId;
+    store().replaceActiveRides({ r1: ride('r1') });
+    store().selectRide('r1');
+    store().dismissRide('r1');
+    expect(store().bookingStep).toBe('selecting');
+    expect(store().draft.bookingId).toBe(original);
+    expect(chosen()).toBe(true);
+  });
+
+  it('a recovered request consumes its own paused booking, leaving the replacement chosen', () => {
+    useRideStore.setState({ trackingRideSlots: true });
+    store().setFlowStep('selecting');
+    choose();
+    const original = store().draft.bookingId;
+    store().startMotoReplacement(ride('deportiva'), [], true);
+    const replacement = store().draft.bookingId;
+    const spent = store().spendBooking(original);
+    expect(store().draft.bookingId).toBe(replacement);
+    expect(chosen()).toBe(true);
+    expect(store().motoReplacement?.pausedBooking?.draft.bookingId).toBe(spent);
+    store().finishMotoReplacement();
+    expect(chosen()).toBe(false);
+  });
+
+  it.each<[string, () => void]>([
+    ['in the list', () => store().replaceActiveRides({ r1: ride('r1') })],
+    ['on screen', () => store().setActiveRide(ride('r1'))],
+  ])('a lost answer stays spent when its ride shows up %s', (_where, showUp) => {
+    useRideStore.setState({ trackingRideSlots: true });
+    store().setFlowStep('selecting');
+    choose();
+    store().spendBooking();
+    store().setEndpointAddress('pickup', 'Prado e/ Dragones y San José');
+    expect(chosen()).toBe(false);
+    showUp();
+    expect(store().bookingStep).toBe('selecting');
+    expect(chosen()).toBe(false);
+  });
+
+  it('a paused booking carries its id, spent', () => {
+    useRideStore.setState({ trackingRideSlots: true });
+    store().setFlowStep('selecting');
+    choose();
+    const spent = store().spendBooking();
+    store().startMotoReplacement({ ...ride('deportiva'), pickup_address: 'Neptuno' }, [], true);
+    const replacement = store().draft.bookingId;
+    expect(replacement).not.toBe(spent);
+    expect(store().motoReplacement?.pausedBooking?.draft.bookingId).toBe(spent);
+    store().replaceActiveRides({ r1: ride('r1') });
+    expect(pickup()).toMatchObject({ address: 'Neptuno' });
+    expect(store().draft.bookingId).toBe(replacement);
+    expect(chosen()).toBe(true);
+    store().finishMotoReplacement();
+    expect(pickup()).toMatchObject({ address: 'Prado' });
+    expect(store().draft.bookingId).toBe(spent);
+    expect(chosen()).toBe(false);
   });
 });
 
 describe('the latest position', () => {
   it('keeps the newest measurement and never touches the pickup', () => {
     store().setAutomaticPickup('Prado', CAPITOLIO);
-    const now = Date.now();
-    const newest = { ...HOTEL_NACIONAL, measuredAt: now };
+    const newest = { ...HOTEL_NACIONAL, askedAt: 90_000 };
     store().noteLatestPosition(newest);
-    store().noteLatestPosition({ ...CAPITOLIO, measuredAt: now - 60_000 });
+    store().noteLatestPosition({ ...CAPITOLIO, askedAt: 30_000 });
     store().noteLatestPosition(null);
     expect(store().latestPosition).toEqual(newest);
     expect(pickup()?.location).toEqual(CAPITOLIO);
   });
 
-  it('is forgotten with the account', () => {
-    store().noteLatestPosition({ ...CAPITOLIO, measuredAt: Date.now() });
-    store().resetAll();
+  it.each(['resetAll', 'forgetLatestPosition'] as const)('is forgotten with %s: the account, or a time the app was away', (forget) => {
+    store().noteLatestPosition({ ...CAPITOLIO, askedAt: 1 });
+    store()[forget]();
     expect(store().latestPosition).toBeNull();
   });
 });

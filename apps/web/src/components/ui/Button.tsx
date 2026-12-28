@@ -69,9 +69,14 @@ export function IconButton({ icon, label, busy, onClick }: { icon: IconName; lab
  * A link that looks like a button: it goes somewhere. An anchor of the page
  * stays a plain link, so the keyboard goes on from where the page scrolled to.
  */
-export function ButtonLink({ href, look, small, wide, children }: Look & { href: string; children: ReactNode }) {
+export function ButtonLink({ href, look, small, wide, newTab, children }: Look & {
+  href: string;
+  /** Opens another tab. Only for an address outside the site. */
+  newTab?: boolean;
+  children: ReactNode;
+}) {
   const props = { href, className: classes({ look, small, wide }), style: fit(small) };
   return href.startsWith('/')
     ? <Link {...props}>{children}</Link>
-    : <a {...props}>{children}</a>;
+    : <a {...props} {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a>;
 }

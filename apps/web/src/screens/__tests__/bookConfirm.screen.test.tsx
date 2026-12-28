@@ -151,7 +151,7 @@ describe('a price that moves a little while it is being asked for', () => {
     await waitFor(() => expect(getRequestButton().textContent).toContain('3,600 CUP'), WAIT_MS);
     backend.onPath('/rest/v1/rpc/validate_promo_code', async () => {
       await held;
-      return json({ valid: true, promotion: { id: 'a1b2c3d4-1111-4111-8111-111111111111', code: 'DIEZ' }, discount_amount: 420 });
+      return json({ valid: true, promotion_id: 'a1b2c3d4-1111-4111-8111-111111111111', code: 'DIEZ', discount_amount: 420 });
     });
     minFare = 4200;
     await press(getRequestButton());

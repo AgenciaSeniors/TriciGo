@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Text } from '@tricigo/ui/Text';
-import { HAVANA_CENTER, MAP_THEME, reverseGeocode } from '@tricigo/utils';
+import { createMapboxWebMap, HAVANA_CENTER, MAP_THEME, reverseGeocode } from '@tricigo/utils';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { useWebMapStyle } from '@/hooks/useWebMapStyle';
 import { ensureMapboxCSS, getWebMapbox, paintBase, webPins } from '@/lib/webMap';
@@ -29,6 +29,10 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   const { t } = useTranslation('rider');
   const look = useWebMapStyle();
   const { theme, tokens, styleURL, attempt, onLoaded } = look;
+  // The map outlives the theme it was opened with: who hears that a style loaded is the one of now.
+  // Set in the same pass that asks for the style, before it (the effects run in order).
+  const onLoadedRef = useRef(onLoaded);
+  useEffect(() => { onLoadedRef.current = onLoaded; }, [onLoaded]);
   const reducedMotion = useReducedMotion();
   const themeRef = useRef(theme);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -40,19 +44,19 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   useEffect(() => {
     if (!mapboxgl || !containerRef.current || mapRef.current) return;
     ensureMapboxCSS();
-    const map = new mapboxgl.Map({
+    // The Mapbox logo and the attribution stay on the map (Mapbox's terms). Nothing is over this card.
+    const map = createMapboxWebMap(mapboxgl, {
       container: containerRef.current,
       style: styleURL,
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
-      attributionControl: false,
-    });
+    }, 'bottom-left');
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('load', () => map.resize());
     // Also after the theme changes: the new style brings Mapbox's own colours.
     map.on('style.load', () => {
       paintBase(map, themeRef.current);
-      onLoaded();
+      onLoadedRef.current();
     });
     mapRef.current = map;
 
@@ -153,7 +157,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   return (
     <View style={{ height, borderRadius: 16, overflow: 'hidden', marginBottom: 16, borderWidth: selectMode ? 2 : 1, borderColor: selectMode ? tokens.route.center : tokens.base.roadEdge }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <MapVeil key={`${styleURL}#${attempt}`} map={look} />
+      <MapVeil key={`veil-${look.load}`} map={look} />
     </View>
   );
 }
