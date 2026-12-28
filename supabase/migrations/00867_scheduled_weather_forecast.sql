@@ -71,6 +71,21 @@ SELECT cron.schedule('prune-weather-forecast-history', '* * * * *', $cron$
   DELETE FROM public.weather_forecast_history WHERE served_until < now() - interval '60 minutes';
 $cron$);
 
+-- What the public reader served lately: what the writer or the switch put away, and what is still in its
+-- slot. A forecast that runs out of its 12 hours is put away by nobody, so the slot itself has to be read.
+CREATE OR REPLACE FUNCTION public._weather_forecast_served()
+RETURNS TABLE(slot_start timestamptz, multiplier numeric, served_until timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS $fn$
+  SELECT h.slot_start, h.multiplier, h.served_until FROM public.weather_forecast_history h
+  UNION ALL
+  SELECT s.slot_start, s.multiplier, LEAST(now(), s.fetched_at + interval '12 hours')
+    FROM public.weather_forecast_slots s
+   WHERE s.pop >= 0.5 AND s.multiplier > 1
+     AND NOT EXISTS (SELECT 1 FROM public.platform_config WHERE key = 'weather_surge_enabled'
+                     AND lower(trim(both '"' FROM value::text)) = 'false')
+$fn$;
+REVOKE ALL ON FUNCTION public._weather_forecast_served() FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.get_weather_forecast_surge(p_at timestamptz)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
@@ -116,6 +131,7 @@ $cron$);
 DO $fn$ DECLARE r record; actual text; BEGIN
  FOR r IN SELECT * FROM (VALUES
   ('public.tg_weather_forecast_history()','be3698852b79599230a5d1340404dfc2'),
+  ('public._weather_forecast_served()','24669e5bffb5dc1fada194605cb913da'),
   ('public.get_weather_forecast_surge(timestamptz)','a8eb5be50ce80c47494ff397a9c610a4')) x(fn,hash) LOOP
   SELECT md5(replace(prosrc,chr(13),'')) INTO actual FROM pg_proc WHERE oid=to_regprocedure(r.fn);
   IF actual IS DISTINCT FROM r.hash THEN RAISE EXCEPTION '00867: % unexpected created body (%)',r.fn,actual; END IF;

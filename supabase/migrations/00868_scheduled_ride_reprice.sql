@@ -17,7 +17,7 @@ BEGIN
   IF v IS DISTINCT FROM r.hash THEN RAISE EXCEPTION '00868: % has unknown body (%)',r.fn,v; END IF;
  END LOOP;
  IF to_regprocedure('public.get_weather_forecast_surge(timestamptz)') IS NULL
-    OR to_regclass('public.weather_forecast_history') IS NULL THEN
+    OR to_regprocedure('public._weather_forecast_served()') IS NULL THEN
   RAISE EXCEPTION '00868: apply 00867 first';
  END IF;
 END $guard$;
@@ -91,7 +91,7 @@ BEGIN
   -- 00868: a refresh cannot erase the surcharge a quote already included. The writer,
   -- not the client, supplies the historical values; expired or invented values keep LEAST.
   IF declared <> served THEN
-    SELECT h.slot_start INTO history_slot FROM public.weather_forecast_history h
+    SELECT h.slot_start INTO history_slot FROM public._weather_forecast_served() h
      WHERE h.slot_start <= NEW.scheduled_at AND NEW.scheduled_at < h.slot_start + interval '3 hours'
        AND h.multiplier = declared AND h.served_until >= now() - interval '60 minutes'
        AND h.served_until <= now() ORDER BY h.slot_start DESC LIMIT 1;
@@ -549,7 +549,7 @@ END $fn$;
 DO $fn$ DECLARE r record; actual text; BEGIN
  FOR r IN SELECT * FROM (VALUES
   ('public.tg_rides_scheduled_price_guard()','650300923a1cd9bcdbb8d59f0c74d9a2'),
-  ('public.tg_rides_scheduled_quote()','fa14c1d0da6ad72da9ca24fcadf1dbdd'),
+  ('public.tg_rides_scheduled_quote()','5b78be52aafd29059434e89081621ed4'),
   ('public._scheduled_price_cancel_free(public.rides)','b09d478562260d67f487620031a99af3'),
   ('public._reprice_scheduled_ride(uuid)','94ddf5af83434b0bfb9c5621729b428f'),
   ('public._scheduled_reprice_failed(uuid,text)','6dc8306b6ffb19be91a38d35be8105d1'),

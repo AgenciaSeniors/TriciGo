@@ -690,7 +690,7 @@ END $fn$;
 DO $fn$
 #variable_conflict use_variable
 DECLARE id uuid; live_id uuid; slot timestamptz; at_time timestamptz:=now()-interval '1 minute';
- answer jsonb; live_price integer; recent_price integer; floor integer; prune text;
+ answer jsonb; live_price integer; recent_price integer; floor integer; prune text; c record;
 BEGIN
  IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
  PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('test_fx','1000');
@@ -760,7 +760,9 @@ BEGIN
  PERFORM rehearsal.t('FH9 clients cannot read or forge served multipliers',
   NOT has_table_privilege('anon','public.weather_forecast_history','SELECT')
   AND NOT has_table_privilege('authenticated','public.weather_forecast_history','INSERT')
-  AND NOT has_function_privilege('authenticated','public.tg_weather_forecast_history()','EXECUTE'));
+  AND NOT has_function_privilege('authenticated','public.tg_weather_forecast_history()','EXECUTE')
+  AND NOT has_function_privilege('anon','public._weather_forecast_served()','EXECUTE')
+  AND NOT has_function_privilege('authenticated','public._weather_forecast_served()','EXECUTE'));
  -- History for another forecast hour is not a credential for this one.
  DELETE FROM public.weather_forecast_history;
  INSERT INTO public.weather_forecast_history VALUES(slot+interval '3 hours',1.7,now());
@@ -768,7 +770,26 @@ BEGIN
  PERFORM rehearsal.t('FH10 the served multiplier is bound to its hour',
   (SELECT server_forecast_surge=1 AND repriced_fare_cup=2000 FROM public.scheduled_ride_quotes WHERE ride_id=id));
  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
- DELETE FROM public.weather_forecast_history;
+
+ -- A forecast that runs out of its 12 hours with no writer: nobody touches the slot, so no trigger puts it away.
+ FOR c IN SELECT * FROM (VALUES
+   ('FH11 a forecast that ran out a minute ago charges the rain once',interval '12 hours 1 minute',0.5,true,1.7,3400),
+   ('FH12 one that ran out more than an hour ago keeps the conservative fallback',interval '13 hours 1 second',0.5,true,1,5780),
+   ('FH13 one that never reached the surcharge proves nothing',interval '12 hours 1 minute',0.4,true,1,5780),
+   ('FH14 nor does one of a forecast that is switched off',interval '12 hours 1 minute',0.5,false,1,5780)) v(name,age,pop,enabled,surge,price) LOOP
+  DELETE FROM public.weather_forecast_slots;
+  PERFORM rehearsal.config('weather_surge_enabled',to_jsonb(c.enabled)); DELETE FROM public.weather_forecast_history;
+  INSERT INTO public.weather_forecast_slots VALUES(slot,1.7,c.pop,'rain','centro','[501]',now()-c.age);
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(3400,1.7,at_time);
+  -- The rain of the hour of the ride, whatever the switch said at booking.
+  PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('weather_surge_multiplier','1.7');
+  PERFORM public._reprice_scheduled_ride(id);
+  PERFORM rehearsal.t(c.name,
+   (SELECT server_forecast_surge=c.surge AND repriced_fare_cup=c.price FROM public.scheduled_ride_quotes WHERE ride_id=id),
+   (SELECT server_forecast_surge||' / '||repriced_fare_cup FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ END LOOP;
+ DELETE FROM public.weather_forecast_slots; DELETE FROM public.weather_forecast_history;
 END $fn$;
 
 -- A price notice describes the current payable fare, not the reprice audit or its original direction.
