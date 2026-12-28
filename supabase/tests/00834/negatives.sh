@@ -7,6 +7,7 @@ want=$(db -c "$MD5") || { echo "could not read the body"; exit 2; }
 refuses() {
   local out rc=0
   out=$(db -1 -c "SET SESSION AUTHORIZATION postgres" -c "$2" -c "SELECT 'changed'" -f "$MIG" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run $1 (psql exited $rc)" >&2; exit 2; }
   [ "$rc" -eq 3 ] || ko "$1: it must stop" "psql exited $rc"
   case "$out" in *changed*"$3"*) ;; *) ko "$1: it must say why" "$out" ;; esac
 }
@@ -26,7 +27,12 @@ refuses 'N5 it has the default permissions' "DO \$e\$ DECLARE f text := pg_get_f
 TMP="$(mktemp -d)" || { echo "no temporary folder"; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
 db -c "$(edit 'chr(10)' 'chr(13) || chr(10)')" >/dev/null || { echo "could not save the body with CRLF"; exit 2; }
-[ "$(db -c "$MD5")" != "$want" ] || { echo "the body was not saved with CRLF"; exit 2; }
+now=$(db -c "$MD5") || { echo "could not read the body"; exit 2; }
+[ "$now" != "$want" ] || { echo "the body was not saved with CRLF"; exit 2; }
 sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
-db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || ko 'N6 a CRLF copy applies' "$(cat "$TMP/err")"
-[ "$(db -c "$MD5")" = "$want" ] || ko 'N6 a CRLF copy leaves the same body'
+# psql exits 3 when the copy raised an error; any other failure is of the connection or of the machine.
+rc=0; db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { cat "$TMP/err" >&2; echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+[ "$rc" -eq 0 ] || ko 'N6 a CRLF copy applies' "$(cat "$TMP/err")"
+now=$(db -c "$MD5") || { echo "could not read what the CRLF copy left"; exit 2; }
+[ "$now" = "$want" ] || ko 'N6 a CRLF copy leaves the same body'

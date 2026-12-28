@@ -58,9 +58,9 @@ if [ "$MIG" != none ]; then
     ndb -c "$2" >/dev/null || { echo "could not sabotage for $1"; exit 2; }
     local out
     if out=$(ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" 2>&1); then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'the migration applied')" >/dev/null
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'the migration applied')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
     elif ! grep -q -- "$3" <<< "$out"; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'other error')" >/dev/null
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'other error')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
       echo "$out" | grep -m1 ERROR
     fi
   }
@@ -81,13 +81,16 @@ if [ "$MIG" != none ]; then
     "fare floor above a band minimum"
   # CRLF copy (a migration pasted from Windows): it must apply and land the same rates.
   if fresh; then
-    crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
-    if ! ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$crlf" >/dev/null 2>&1; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy applies', NULL)" >/dev/null
-    elif [ "$(ndb -c "SELECT string_agg(min_fare_cup::text, ',' ORDER BY time_window_start) FROM public.pricing_rules WHERE service_type = 'triciclo_basico' AND is_active")" != "3587,1701,1701,2930" ]; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy lands the same minimums', NULL)" >/dev/null
+    # Removed on every way out: the checks below can stop the script with exit 2.
+    crlf="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
+    rc=0; ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$crlf" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+    got1=""; [ "$rc" -ne 0 ] || got1=$(ndb -c "SELECT string_agg(min_fare_cup::text, ',' ORDER BY time_window_start) FROM public.pricing_rules WHERE service_type = 'triciclo_basico' AND is_active") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+    if [ "$rc" -ne 0 ]; then
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy applies', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
+    elif [ "${got1//$'\r'/}" != "3587,1701,1701,2930" ]; then
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy lands the same minimums', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
     fi
-    rm -f "$crlf"
   else
     echo "could not build $NDB"; exit 2
   fi

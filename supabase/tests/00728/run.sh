@@ -57,9 +57,16 @@ if [ "$MIG" != none ]; then
       -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" -c "CREATE DATABASE \"$NEG\"" >/dev/null || { echo "could not create $NEG"; exit 2; }
     neg -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($NEG)"; exit 2; }
   }
-  fail() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null; }
-  applies() { neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1; }
-  VARIANT="$(mktemp)"
+  fail() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
+  # Only an error the server raised counts as refused (psql exits 3): anything else, and the check could not run.
+  applies() {
+    local rc=0
+    neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $1 (psql exited $rc)" >&2; exit 2; }
+    return "$rc"
+  }
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  VARIANT="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$VARIANT"' EXIT
 
   fresh
   neg -c "SET ROLE anon; UPDATE public.spatial_ref_sys SET proj4text = '+proj=longlat +ellps=intl +no_defs' WHERE srid = 4326" >/dev/null \
@@ -71,7 +78,9 @@ if [ "$MIG" != none ]; then
   if ! applies "$VARIANT"; then
     fail 'N2 a CRLF copy applies'
   else
-    st=$(neg -c "SET ROLE postgres; SELECT public.check_spatial_ref_sys() ->> 'status'") || st=error
+    st=$(neg -c "SET ROLE postgres; SELECT public.check_spatial_ref_sys() ->> 'status'"); rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not read what the CRLF copy left (psql exited $rc)" >&2; exit 2; }
+    [ "$rc" -eq 0 ] || st=error
     st=${st//$'\r'/}
     [ "$st" = ok ] || fail "N2 after a CRLF apply the watchdog says ok (got $st)"
   fi
@@ -99,7 +108,6 @@ if [ "$MIG" != none ]; then
   perl -pe "print \"GRANT INSERT ON public.spatial_ref_sys_baseline TO anon;\n\" if /^-- ── Self-checks/" "$MIG" > "$VARIANT"
   variant 'N10 the migration aborts when anon can write the backup'
 
-  rm -f "$VARIANT"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".

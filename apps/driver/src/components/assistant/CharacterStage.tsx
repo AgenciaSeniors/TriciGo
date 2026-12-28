@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View, type ImageStyle } from 'react-native';
 import type { AssistantCharacter } from '@tricigo/types';
 import { useMotionLevel } from '@tricigo/ui/motion';
-import { BODY_RATIO, LOOKS, type CharacterLook } from './looks';
+import { BODY_RATIO, bodyBox, LOOKS, type CharacterLook } from './looks';
 import { SkyFade } from './parts';
 
 export type StageMode = 'arrive' | 'talk' | 'idle' | 'think' | 'glad' | 'serious';
@@ -98,7 +98,7 @@ export function CharacterStage({ character, mode, height, label, onArrived }: {
         {arriving ? (
           <Arrival look={look} width={width} height={height} onArrived={onArrived} />
         ) : (
-          <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', left: 0, right: 0, top: (look.up * width) / 360, aspectRatio: BODY_RATIO }}>
+          <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', ...bodyBox(look, width, height), aspectRatio: BODY_RATIO }}>
             {(['talk', 'think', 'glad', 'serious'] as const).map((name) => (
               <Image key={name} source={look.pictures[name]} fadeDuration={0} style={[StyleSheet.absoluteFill, styles.fill, { opacity: name === pose ? 1 : 0 }]} />
             ))}
