@@ -25,14 +25,18 @@ const scheduled=definition('supabase/migrations/00868_scheduled_ride_reprice.sql
 const quote=definition('supabase/migrations/00868_scheduled_ride_reprice.sql','tg_rides_scheduled_quote');
 const manual=definition('supabase/migrations/00775_tg168_afternoon_per_km_and_manual_rain_surge.sql','set_manual_rain_surge');
 fs.writeFileSync(dir+'live-bodies.sql','-- Exact business and manual-button input definitions.\n'+[b,issue,manual].map(d=>d.text).join('\n\n')+'\n');
+const quoteEnd='FROM public.weather_forecast_history h';
+const quoteFrom=quote.body.slice(quote.body.indexOf('public.get_weather_forecast_surge(NEW.scheduled_at)'),quote.body.indexOf(quoteEnd)+quoteEnd.length);
 const patches=[
  ['issue_business_quote(uuid,uuid,text,double precision,double precision,double precision,double precision,integer,integer,text)',issue,
   'public._business_quote_fare(p_service_type, p_distance_m, p_duration_s)',
   'public._business_quote_fare(p_service_type, p_distance_m, p_duration_s, p_pickup_lat, p_pickup_lng)'],
  ['_reprice_scheduled_ride(uuid)',scheduled,'public.get_weather_surge()',
   'public.get_weather_surge_at(ST_Y(r.pickup_location::geometry),ST_X(r.pickup_location::geometry))'],
- ['tg_rides_scheduled_quote()',quote,'public.get_weather_forecast_surge(NEW.scheduled_at)',
-  'public.get_weather_forecast_surge(NEW.scheduled_at,ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry))'],
+ // One fence: the forecast and the history that vouches for it move to the pickup's area together.
+ ['tg_rides_scheduled_quote()',quote,quoteFrom,change(change(quoteFrom,'public.get_weather_forecast_surge(NEW.scheduled_at)',
+  'public.get_weather_forecast_surge(NEW.scheduled_at,ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry))'),
+  'public.weather_forecast_history h','public._weather_forecast_history_at(ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry)) h')],
 ];
 const hashes=[];
 const after=hash(change(b.body,'public.get_weather_surge()','public.get_weather_surge_at(p_lat,p_lng)'));
@@ -96,7 +100,7 @@ GRANT EXECUTE ON FUNCTION public.issue_business_quote(uuid,uuid,text,double prec
 -- CRLF copies must leave exactly the same bodies, including SQL-language functions.
 DO $normalize$ DECLARE r record; BEGIN
  FOR r IN SELECT oid FROM pg_proc WHERE pronamespace='public'::regnamespace
-  AND proname IN ('_service_area_at','get_weather_surge_at','get_weather_forecast_surge','set_manual_rain_surge','get_area_weather_status','get_area_driver_band')
+  AND proname IN ('_service_area_at','get_weather_surge_at','get_weather_forecast_surge','tg_weather_area_forecast_history','_weather_forecast_history_at','set_manual_rain_surge','get_area_weather_status','get_area_driver_band')
   AND position(chr(13) IN prosrc)>0 LOOP
   EXECUTE replace(pg_get_functiondef(r.oid),chr(13),'');
  END LOOP;

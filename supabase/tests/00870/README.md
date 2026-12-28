@@ -4,6 +4,12 @@
 
 Apply in this order: 00867, 00868, 00870, deploy `sync-weather`, `sync-weather-forecast` and `track-competitor-prices`, then publish the web/admin/apps. No base tariff or dispatch behavior changes here.
 
+## Rain that was already in the quote
+
+00867 keeps for an hour the multipliers Havana served, so a forecast that changes between the quote and the booking does not charge the rain twice. `weather_area_forecast_history` does the same for every other area, with the same rules (likely rain only, the 12 hour deadline, the switch, one hour of life and a job that prunes it every minute). The booking asks `_weather_forecast_history_at` with the pickup, so what Havana served is not a credential in Matanzas, and the other way round. Cases H1 to H13 of `tests.sql`.
+
+Known limit, only for the minutes of the release: a web page opened before 00870 quotes a Matanzas pickup with Havana's forecast. That multiplier is not in the area's history, so the booking keeps the conservative fallback: the price never falls, and it can carry both rains.
+
 ## Isolated SQL rehearsal
 
 Use a disposable local Postgres 17 cluster with PostGIS, the same permissions as the template, and `PGBIN`, `PGHOST`, `PGPORT`, `PGUSER` pointing only to that cluster.
@@ -23,7 +29,7 @@ Rebuild the input fixtures and patches without a database, from the repository r
 node supabase/tests/00870/build-fixtures.mjs
 ```
 
-Every JavaScript replacement which could contain SQL dollar quotes uses a callback. The migration patches the live body only behind an exact normalized md5 fence. Unknown definitions abort the migration. The issuer baseline (b4517fda223850d03160e34d0855fb77) is derived from the unchanged 00846 definition; production was not contacted and must be checked before applying. The business helper's old signature is dropped in the same transaction as the new caller and grants.
+Every JavaScript replacement which could contain SQL dollar quotes uses a callback. The migration patches the live body only behind an exact normalized md5 fence. Unknown definitions abort the migration. The issuer baseline (b4517fda223850d03160e34d0855fb77) is derived from the unchanged 00846 definition. Read in production on 2026-12-28 (read only): `_business_quote_fare`, `issue_business_quote` and `get_weather_surge` have the bodies this migration expects. Check them again right before applying. The business helper's old signature is dropped in the same transaction as the new caller and grants.
 
 ## Expected body hashes
 
@@ -32,7 +38,7 @@ Every JavaScript replacement which could contain SQL dollar quotes uses a callba
 | `_business_quote_fare` (new signature includes pickup before `p_at`) | `6cc37c7564022a01db0a30bd9145d336` | `f19ef60a1d0bcf134a9ea5af00868114` |
 | `issue_business_quote` | `b4517fda223850d03160e34d0855fb77` | `06e9b4846c9f3dc277e309f1f0d152a0` |
 | `_reprice_scheduled_ride` | `94ddf5af83434b0bfb9c5621729b428f` | `fd24a752f7274345ea8c2d26cbe1d846` |
-| `tg_rides_scheduled_quote` | `2d0fb1de949f32c03c823e8d94d39f9a` | `aaa272784e9dfeb7c5a751ac5c6f9dcc` |
+| `tg_rides_scheduled_quote` | `fa14c1d0da6ad72da9ca24fcadf1dbdd` | `9065a06e89e81bdee86ca71056bd7293` |
 
 `get_weather_surge()` stays `f34b488d5a039c39c77c12aaefb212ed`. No new body is generated for `complete_ride_and_pay` or `tg_rides_validate_estimated_fare`: the former honors the estimate snapshot or the ride's declared multiplier first; the latter mentions weather only in a comment.
 

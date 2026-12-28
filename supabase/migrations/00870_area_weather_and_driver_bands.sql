@@ -33,6 +33,19 @@ CREATE TABLE IF NOT EXISTS public.weather_area_forecast_slots (
  fetched_at timestamptz NOT NULL,
  PRIMARY KEY (area,slot_start)
 );
+-- 00867 keeps for an hour the rain Havana served, so a quote read just before a refresh is not
+-- charged twice. Each other area keeps its own: what one area served says nothing about another.
+CREATE TABLE IF NOT EXISTS public.weather_area_forecast_history (
+ area text NOT NULL REFERENCES public.service_areas(slug),
+ slot_start timestamptz NOT NULL,
+ multiplier numeric(3,2) NOT NULL CHECK (multiplier > 1 AND multiplier <= 3),
+ served_until timestamptz NOT NULL,
+ PRIMARY KEY (area,slot_start,multiplier)
+);
+CREATE INDEX IF NOT EXISTS weather_area_forecast_history_expiry ON public.weather_area_forecast_history(served_until);
+ALTER TABLE public.weather_area_forecast_history ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.weather_area_forecast_history FROM PUBLIC,anon,authenticated;
+GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.weather_area_forecast_history TO service_role;
 ALTER TABLE public.service_areas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.service_area_weather ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.weather_area_forecast_slots ENABLE ROW LEVEL SECURITY;
@@ -95,6 +108,59 @@ EXCEPTION WHEN OTHERS THEN RETURN n;
 END $fn$;
 REVOKE ALL ON FUNCTION public.get_weather_forecast_surge(timestamptz,double precision,double precision) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_weather_forecast_surge(timestamptz,double precision,double precision) TO anon,authenticated,service_role;
+
+-- The same rules as tg_weather_forecast_history (00867), with the area.
+CREATE OR REPLACE FUNCTION public.tg_weather_area_forecast_history()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO public,pg_catalog AS $fn$
+DECLARE last_served timestamptz;
+BEGIN
+ IF TG_TABLE_NAME='platform_config' THEN
+  IF NEW.key<>'weather_surge_enabled' OR lower(NEW.value #>> '{}') IS DISTINCT FROM 'false' THEN RETURN NULL; END IF;
+  IF TG_OP='UPDATE' THEN
+   IF lower(OLD.value #>> '{}')='false' THEN RETURN NULL; END IF;
+  END IF;
+  -- Turning the surcharge off: these values were being served until now.
+  INSERT INTO public.weather_area_forecast_history(area,slot_start,multiplier,served_until)
+  SELECT area,slot_start,multiplier,LEAST(now(),fetched_at+interval '12 hours')
+   FROM public.weather_area_forecast_slots WHERE pop>=0.5 AND multiplier>1
+    AND fetched_at+interval '12 hours'>=now()-interval '60 minutes'
+  ON CONFLICT (area,slot_start,multiplier) DO UPDATE
+   SET served_until=GREATEST(weather_area_forecast_history.served_until,excluded.served_until);
+  RETURN NULL;
+ END IF;
+ -- A stale slot stopped being served at its deadline, not when the writer came back.
+ last_served:=LEAST(now(),OLD.fetched_at+interval '12 hours');
+ IF OLD.pop>=0.5 AND OLD.multiplier>1 AND last_served>=now()-interval '60 minutes'
+  AND NOT EXISTS(SELECT 1 FROM public.platform_config WHERE key='weather_surge_enabled' AND lower(value #>> '{}')='false') THEN
+  INSERT INTO public.weather_area_forecast_history(area,slot_start,multiplier,served_until)
+  VALUES(OLD.area,OLD.slot_start,OLD.multiplier,last_served)
+  ON CONFLICT (area,slot_start,multiplier) DO UPDATE
+   SET served_until=GREATEST(weather_area_forecast_history.served_until,excluded.served_until);
+ END IF;
+ DELETE FROM public.weather_area_forecast_history WHERE served_until<now()-interval '60 minutes';
+ RETURN NULL;
+END $fn$;
+REVOKE ALL ON FUNCTION public.tg_weather_area_forecast_history() FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE TRIGGER weather_area_forecast_history
+ AFTER UPDATE OR DELETE ON public.weather_area_forecast_slots
+ FOR EACH ROW EXECUTE FUNCTION public.tg_weather_area_forecast_history();
+CREATE OR REPLACE TRIGGER weather_area_forecast_history_on_disable
+ AFTER INSERT OR UPDATE OF value ON public.platform_config
+ FOR EACH ROW EXECUTE FUNCTION public.tg_weather_area_forecast_history();
+SELECT cron.schedule('prune-weather-area-forecast-history','* * * * *',$cron$
+ DELETE FROM public.weather_area_forecast_history WHERE served_until < now() - interval '60 minutes';
+$cron$);
+
+-- What the pickup's own area served lately. Outside every area there is nothing.
+CREATE OR REPLACE FUNCTION public._weather_forecast_history_at(p_lat double precision,p_lng double precision)
+RETURNS TABLE(slot_start timestamptz,multiplier numeric,served_until timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO public,pg_catalog AS $fn$
+ WITH a AS (SELECT public._service_area_at(p_lat,p_lng) AS slug)
+ SELECT h.slot_start,h.multiplier,h.served_until FROM a JOIN public.weather_forecast_history h ON a.slug='habana'
+ UNION ALL
+ SELECT h.slot_start,h.multiplier,h.served_until FROM a JOIN public.weather_area_forecast_history h ON h.area=a.slug
+$fn$;
+REVOKE ALL ON FUNCTION public._weather_forecast_history_at(double precision,double precision) FROM PUBLIC,anon,authenticated,service_role;
 
 -- The original one-argument function is unchanged and continues to mean Havana.
 CREATE OR REPLACE FUNCTION public.set_manual_rain_surge(p_hours integer,p_area text)
@@ -203,9 +269,21 @@ SELECT pg_temp.area_patch('public._reprice_scheduled_ride(uuid)','94ddf5af83434b
  $old$public.get_weather_surge()$old$,
  $new$public.get_weather_surge_at(ST_Y(r.pickup_location::geometry),ST_X(r.pickup_location::geometry))$new$);
 
-SELECT pg_temp.area_patch('public.tg_rides_scheduled_quote()','2d0fb1de949f32c03c823e8d94d39f9a','aaa272784e9dfeb7c5a751ac5c6f9dcc',
- $old$public.get_weather_forecast_surge(NEW.scheduled_at)$old$,
- $new$public.get_weather_forecast_surge(NEW.scheduled_at,ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry))$new$);
+SELECT pg_temp.area_patch('public.tg_rides_scheduled_quote()','fa14c1d0da6ad72da9ca24fcadf1dbdd','9065a06e89e81bdee86ca71056bd7293',
+ $old$public.get_weather_forecast_surge(NEW.scheduled_at);
+  declared := LEAST(3,GREATEST(1,COALESCE(NEW.surge_multiplier,1)));
+  served := COALESCE((f->>'multiplier')::numeric,1);
+  -- 00868: a refresh cannot erase the surcharge a quote already included. The writer,
+  -- not the client, supplies the historical values; expired or invented values keep LEAST.
+  IF declared <> served THEN
+    SELECT h.slot_start INTO history_slot FROM public.weather_forecast_history h$old$,
+ $new$public.get_weather_forecast_surge(NEW.scheduled_at,ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry));
+  declared := LEAST(3,GREATEST(1,COALESCE(NEW.surge_multiplier,1)));
+  served := COALESCE((f->>'multiplier')::numeric,1);
+  -- 00868: a refresh cannot erase the surcharge a quote already included. The writer,
+  -- not the client, supplies the historical values; expired or invented values keep LEAST.
+  IF declared <> served THEN
+    SELECT h.slot_start INTO history_slot FROM public._weather_forecast_history_at(ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry)) h$new$);
 
 DROP FUNCTION IF EXISTS public._business_quote_fare(text,integer,integer,timestamptz);
 REVOKE ALL ON FUNCTION public.issue_business_quote(uuid,uuid,text,double precision,double precision,double precision,double precision,integer,integer,text) FROM PUBLIC,anon,authenticated;
@@ -214,7 +292,7 @@ GRANT EXECUTE ON FUNCTION public.issue_business_quote(uuid,uuid,text,double prec
 -- CRLF copies must leave exactly the same bodies, including SQL-language functions.
 DO $normalize$ DECLARE r record; BEGIN
  FOR r IN SELECT oid FROM pg_proc WHERE pronamespace='public'::regnamespace
-  AND proname IN ('_service_area_at','get_weather_surge_at','get_weather_forecast_surge','set_manual_rain_surge','get_area_weather_status','get_area_driver_band')
+  AND proname IN ('_service_area_at','get_weather_surge_at','get_weather_forecast_surge','tg_weather_area_forecast_history','_weather_forecast_history_at','set_manual_rain_surge','get_area_weather_status','get_area_driver_band')
   AND position(chr(13) IN prosrc)>0 LOOP
   EXECUTE replace(pg_get_functiondef(r.oid),chr(13),'');
  END LOOP;

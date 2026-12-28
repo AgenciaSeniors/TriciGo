@@ -138,15 +138,97 @@ BEGIN
  FOR fn IN SELECT * FROM tg33_fixture.unchanged LOOP
   PERFORM rehearsal.t('U1 unchanged '||fn.fn,(SELECT md5(prosrc)=fn.hash FROM pg_proc WHERE oid=fn.fn::regprocedure));
  END LOOP;
- PERFORM rehearsal.t('U2 no CRLF in new bodies',NOT EXISTS(SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN('_service_area_at','get_weather_surge_at','get_area_driver_band') AND position(chr(13) IN prosrc)>0));
+ PERFORM rehearsal.t('U2 no CRLF in new bodies',NOT EXISTS(SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN('_service_area_at','get_weather_surge_at','get_area_driver_band','tg_weather_area_forecast_history','_weather_forecast_history_at') AND position(chr(13) IN prosrc)>0));
 END $tests$;
+
+-- TG-90's rule, per area: a forecast that changes between the quote and the booking never
+-- charges the rain twice, and only what the pickup's own area served counts.
+DO $history$
+DECLARE slot timestamptz; mtz geography:='POINT(-81.40 23.07)'; hav geography:='POINT(-82.38 23.10)'; v_ride_id uuid; prune text;
+BEGIN
+ IF to_regprocedure('public.get_weather_surge_at(double precision,double precision)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('weather_surge_multiplier','1');
+ UPDATE public.service_area_weather SET multiplier=1,manual_until=NULL WHERE area='matanzas';
+ DELETE FROM public.weather_forecast_slots WHERE true; DELETE FROM public.weather_forecast_history WHERE true;
+ DELETE FROM public.weather_area_forecast_slots WHERE true;
+ IF to_regclass('public.weather_area_forecast_history') IS NOT NULL THEN DELETE FROM public.weather_area_forecast_history WHERE true; END IF;
+ slot:=date_bin(interval '3 hours',now()+interval '10 minutes','2000-01-01'::timestamptz);
+ INSERT INTO public.weather_forecast_slots VALUES(slot,1,0,'clear','centro','[]',now());
+ INSERT INTO public.weather_area_forecast_slots VALUES('matanzas',slot,1.7,0.5,'rain','cardenas','[]',now());
+ -- The writer's own upsert, after the rider read 1.7.
+ INSERT INTO public.weather_area_forecast_slots VALUES('matanzas',slot,1,0,'clear','cardenas','[]',now())
+  ON CONFLICT(area,slot_start) DO UPDATE SET multiplier=excluded.multiplier,pop=excluded.pop,condition=excluded.condition,fetched_at=excluded.fetched_at;
+ UPDATE public.service_area_weather SET multiplier=1.7 WHERE area='matanzas';
+ v_ride_id:=rehearsal.book(mtz,3400,1.7);
+ PERFORM rehearsal.t('H1 a Matanzas quote keeps the rain it was served',
+  (SELECT server_forecast_surge=1.7 AND forecast_slot=slot FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ PERFORM public._reprice_scheduled_ride(v_ride_id);
+ PERFORM rehearsal.t('H2 rain in Matanzas is charged once',(SELECT estimated_fare_cup=3400 FROM public.rides WHERE id=v_ride_id),
+  (SELECT estimated_fare_cup::text FROM public.rides WHERE id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ -- What Matanzas served says nothing about Havana.
+ v_ride_id:=rehearsal.book(hav,3400,1.7);
+ PERFORM rehearsal.t('H3 the rain of Matanzas is not a credential in Havana',
+  (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ -- And the other way round, with Havana's own rule still working through the patched trigger.
+ UPDATE public.weather_forecast_slots SET multiplier=2,pop=0.8 WHERE slot_start=slot;
+ UPDATE public.weather_forecast_slots SET multiplier=1,pop=0 WHERE slot_start=slot;
+ v_ride_id:=rehearsal.book(hav,4000,2);
+ PERFORM rehearsal.t('H4 Havana keeps its own served rain',
+  (SELECT server_forecast_surge=2 AND forecast_slot=slot FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ v_ride_id:=rehearsal.book(mtz,4000,2);
+ PERFORM rehearsal.t('H5 the rain of Havana is not a credential in Matanzas',
+  (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ -- A pickup outside every area has neither forecast nor history.
+ v_ride_id:=rehearsal.book('POINT(-75.82 20.02)',3400,1.7);
+ PERFORM rehearsal.t('H6 outside the areas an invented multiplier stays out',
+  (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ IF to_regclass('public.weather_area_forecast_history') IS NULL THEN
+  PERFORM rehearsal.t('H7 served rain is kept per area',false); RETURN;
+ END IF;
+ PERFORM rehearsal.t('H7 served rain is kept per area',(SELECT count(*)=1 AND min(area)='matanzas' AND min(multiplier)=1.7 FROM public.weather_area_forecast_history));
+ -- An hour later it no longer counts, and the job removes it.
+ UPDATE public.weather_area_forecast_history SET served_until=now()-interval '60 minutes 1 second' WHERE true;
+ v_ride_id:=rehearsal.book(mtz,3400,1.7);
+ PERFORM rehearsal.t('H8 rain served more than an hour ago keeps the fallback',
+  (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ SELECT command INTO prune FROM cron.job WHERE jobname='prune-weather-area-forecast-history';
+ EXECUTE COALESCE(prune,'SELECT 1');
+ PERFORM rehearsal.t('H9 the job prunes the area history',NOT EXISTS(SELECT 1 FROM public.weather_area_forecast_history));
+ -- Unlikely rain was never charged; stale rain stopped being served at its deadline.
+ UPDATE public.weather_area_forecast_slots SET multiplier=1.7,pop=0.49 WHERE area='matanzas';
+ UPDATE public.weather_area_forecast_slots SET multiplier=1.7,pop=0.8,fetched_at=now()-interval '13 hours 1 second' WHERE area='matanzas';
+ UPDATE public.weather_area_forecast_slots SET multiplier=1,pop=0,fetched_at=now() WHERE area='matanzas';
+ PERFORM rehearsal.t('H10 only rain that was served enters the history',NOT EXISTS(SELECT 1 FROM public.weather_area_forecast_history));
+ -- The switch: what was served until now counts; what is written while it is off does not.
+ UPDATE public.weather_area_forecast_slots SET multiplier=1.7,pop=0.8 WHERE area='matanzas';
+ PERFORM rehearsal.config('weather_surge_enabled','false');
+ PERFORM rehearsal.t('H11 turning the surcharge off keeps what was just served',
+  (SELECT count(*)=1 AND min(multiplier)=1.7 FROM public.weather_area_forecast_history));
+ UPDATE public.weather_area_forecast_slots SET multiplier=2.2 WHERE area='matanzas';
+ UPDATE public.weather_area_forecast_slots SET multiplier=1 WHERE area='matanzas';
+ PERFORM rehearsal.config('weather_surge_enabled','true');
+ PERFORM rehearsal.t('H12 a value written while it was off never counts',NOT EXISTS(SELECT 1 FROM public.weather_area_forecast_history WHERE multiplier=2.2));
+ PERFORM rehearsal.t('H13 clients cannot read, forge or run it',
+  NOT has_table_privilege('anon','public.weather_area_forecast_history','SELECT')
+  AND NOT has_table_privilege('authenticated','public.weather_area_forecast_history','INSERT')
+  AND has_table_privilege('service_role','public.weather_area_forecast_history','INSERT')
+  AND NOT has_function_privilege('authenticated','public._weather_forecast_history_at(double precision,double precision)','EXECUTE')
+  AND NOT has_function_privilege('authenticated','public.tg_weather_area_forecast_history()','EXECUTE'));
+END $history$;
 
 SET ROLE authenticated;
 DO $access$
 DECLARE t text; ok boolean;
 BEGIN
  IF to_regclass('public.service_areas') IS NULL THEN RETURN; END IF;
- FOREACH t IN ARRAY ARRAY['service_areas','service_area_weather','weather_area_forecast_slots'] LOOP
+ FOREACH t IN ARRAY ARRAY['service_areas','service_area_weather','weather_area_forecast_slots','weather_area_forecast_history'] LOOP
+  IF to_regclass('public.'||t) IS NULL THEN PERFORM rehearsal.t('P1 '||t||' exists',false); CONTINUE; END IF;
   ok:=false;
   BEGIN EXECUTE 'SELECT count(*) FROM public.'||quote_ident(t); EXCEPTION WHEN insufficient_privilege THEN ok:=true; END;
   PERFORM rehearsal.t('P1 client cannot read '||t,ok);
