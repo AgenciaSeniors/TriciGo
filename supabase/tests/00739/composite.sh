@@ -20,7 +20,7 @@ M739="$M/00739_scheduled_rides_search_at_their_time.sql"
 M781="$M/00781_cargo_only_mode_and_bicycle_dispatch.sql"
 M740="$M/00740_scheduled_rides_search_early.sql"
 B740="$DIR/../00740"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 OWNER=(-1 -c "SET SESSION AUTHORIZATION postgres" -c "SET search_path = ''")

@@ -43,7 +43,7 @@ fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 if [ "$MIG" != none ]; then
-  NEG="${DB}_neg"; TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
+  NEG="${DB}_neg"; TMP="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$TMP" "$TMP.out"' EXIT
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
   ko() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null || { echo "could not record: $1"; exit 2; }; }
   fresh() {
@@ -90,10 +90,12 @@ if [ "$MIG" != none ]; then
   if apply "$MIG"; then ko "X6 the trigger it stands on is off and it goes on"; elif ! grep -q "00861: missing or disabled trigger" "$TMP.out"; then ko "X6 it stops for another reason"; fi
   fresh
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
-  apply "$TMP" || ko "X3 the CRLF copy does not apply"
-  [ "$(neg -c "$BODIES")" = "$(db -c "$BODIES")" ] || ko "X3 the CRLF copy leaves other bodies"
+  rc=0; apply "$TMP" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || ko "X3 the CRLF copy does not apply"
+  got=$(neg -c "$BODIES") && want=$(db -c "$BODIES") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+  [ "$got" = "$want" ] || ko "X3 the CRLF copy leaves other bodies"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
-  rm -f "$TMP.out"
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }

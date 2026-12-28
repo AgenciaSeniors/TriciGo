@@ -319,7 +319,7 @@ export function InvitationCodeForm({ token, emailMasked, onSettled }: Invitation
   }
 
   return (
-    <div className="space-y-3 border-t border-line pt-5 text-[15px] leading-relaxed text-ink-muted">
+    <div className="space-y-3 border-t border-line pt-5 text-15 leading-relaxed text-ink-muted">
       {closedBy ? null : done ? (
         !notice && (
           <p role="status" aria-live="polite">

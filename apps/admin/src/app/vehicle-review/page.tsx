@@ -73,19 +73,19 @@ export default function VehicleReviewPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('vehicle_review.page_eyebrow')}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('vehicle_review.title')}
           </h1>
-          <p className="mt-0.5 max-w-[80ch] text-[12.5px] text-ink-muted">{t('vehicle_review.description')}</p>
+          <p className="mt-0.5 max-w-[80ch] text-12.5 text-ink-muted">{t('vehicle_review.description')}</p>
         </div>
         <button
           type="button"
           onClick={() => void load(cards !== null)}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-wait disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 py-1.5 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-wait disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           {t('vehicle_review.reload')}
@@ -93,7 +93,7 @@ export default function VehicleReviewPage() {
       </div>
 
       {cards !== null && cards.length > 0 && (
-        <div className="flex flex-wrap gap-2 text-[12px]">
+        <div className="flex flex-wrap gap-2 text-12">
           <span className="rounded-full bg-amber-500/10 px-2.5 py-1 font-medium text-amber-800 dark:text-amber-400">
             {t('vehicle_review.summary_pending', { n: counts.pending })}
           </span>

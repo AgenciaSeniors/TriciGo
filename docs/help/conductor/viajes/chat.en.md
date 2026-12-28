@@ -18,7 +18,7 @@
 
 ## If the message does not go out
 
-A clock next to your message means it has not been sent yet. If you lose your connection, keep the chat open: the message goes out on its own when the signal returns. If you close the chat first, open it again so it can be sent.
+A clock next to your message means it has not been sent yet. If you lose your connection, the message is kept on your phone and goes out on its own when the signal returns, even if you close the chat.
 
 One check means the message was sent. Two mean the passenger opened the chat, but you will see the second one when you come back to it.
 

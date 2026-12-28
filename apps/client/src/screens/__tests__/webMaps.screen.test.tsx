@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import { act, createElement, useState, type ComponentType } from 'react';
 import { Platform } from 'react-native';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen } from '@tricigo/screen-test/dom';
+import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { mapBasePaint, mapStyleFor, routeDashArray, MAP_ROUTE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
 import { contrast, parseColour } from './colour';
 
@@ -258,5 +258,37 @@ describe('the saved places on the web', () => {
     expect(discs).toEqual([pickup.disc, route.center, pickup.disc].map((c) => parseColour(c).join()));
     expect(markers.map((m) => m.options.element.textContent)).toEqual(['C', 'T', 'G']);
     for (const { options: { element } } of markers) expect(contrast(element.style.color, element.style.background)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+// Codex, ninth review of TG-355: the map told its style had loaded to the theme it was opened with, so
+// with another one the veil stayed over the map for good.
+describe.each([
+  ['the ride', () => WebMapView, { pickup: CAPITOLIO, dropoff: HOTEL_NACIONAL }],
+  ['the saved places', () => SavedMap, { locations: [{ label: 'Casa', address: 'Calle 23', ...CAPITOLIO }] }],
+] as const)('%s on the web, when the theme changes', (_name, view, props) => {
+  const veil = () => document.querySelector('[data-testid="map-veil"]');
+  const uncovered = () => waitFor(() => expect(veil()).toBeNull());
+
+  it('is covered until the new style loads, and not after', async () => {
+    await render(view(), props);
+    await load();
+    await uncovered();
+    for (const scheme of ['dark', 'light'] as const) {
+      await theme(scheme);
+      expect(map().style).toBe(mapStyleFor(scheme));
+      expect(veil()).not.toBeNull();
+      await load();
+      await uncovered();
+    }
+    expect(maps).toHaveLength(1);
+  });
+
+  it('is uncovered too when the theme changes before the first style loads', async () => {
+    await render(view(), props);
+    await theme('dark');
+    await load();
+    await uncovered();
+    expect(paint('land')).toMatchObject({ 'background-color': MAP_THEME.dark.base.land });
   });
 });

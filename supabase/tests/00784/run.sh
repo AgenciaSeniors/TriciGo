@@ -58,13 +58,17 @@ if [ "$MIG" != none ]; then
   want=$(db -c "$VIEWDEF") || { echo "could not read the view"; exit 2; }
 
   fresh
-  CRLF="$(mktemp)"
+  # Removed on every way out, also when the run is interrupted before the rm below.
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF"' EXIT
   sed 's/$/\r/' "$MIG" > "$CRLF"
   for pass in 1 2; do
-    neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1 || ko "N1 a CRLF copy applies (pass $pass)"
+    rc=0; neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+    [ "$rc" -eq 0 ] || ko "N1 a CRLF copy applies (pass $pass)"
   done
   rm -f "$CRLF"
-  [ "$(neg -c "$VIEWDEF")" = "$want" ] || ko 'N1 a CRLF copy leaves the same view'
+  got=$(neg -c "$VIEWDEF") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+  [ "$got" = "$want" ] || ko 'N1 a CRLF copy leaves the same view'
 
   fresh
   neg -c "SET search_path = pg_catalog; CREATE OR REPLACE VIEW public.panel_ride_search WITH (security_invoker = true, security_barrier = true) AS $(neg -c "SET search_path = pg_catalog; SELECT replace(pg_get_viewdef('public.panel_ride_search'::regclass), 'c.id = r.customer_id', 'c.id = r.customer_id AND true')")" >/dev/null || { echo "could not change the view ($NEG)"; exit 2; }

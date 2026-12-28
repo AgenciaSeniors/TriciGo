@@ -230,7 +230,7 @@ export default function MotoDeportivaPage() {
   }, [subscribers, filter]);
 
   const removeBtnCls =
-    'whitespace-nowrap rounded-full border border-red-500/40 px-3 py-1 text-[12px] text-red-700 hover:bg-red-500/10 dark:text-red-400';
+    'whitespace-nowrap rounded-full border border-red-500/40 px-3 py-1 text-12 text-red-700 hover:bg-red-500/10 dark:text-red-400';
 
   const pilotColumns: DataColumn<MotoDeportivaPilot>[] = [
     {
@@ -284,7 +284,7 @@ export default function MotoDeportivaPage() {
   ];
 
   const inputCls =
-    'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none';
+    'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none';
 
   const tiles: { label: string; value: string; sub?: string; note?: string }[] = metrics
     ? [
@@ -319,7 +319,7 @@ export default function MotoDeportivaPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('moto_deportiva.eyebrow', { defaultValue: 'Sistema · servicios' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
@@ -328,19 +328,19 @@ export default function MotoDeportivaPage() {
       </div>
 
       {unavailable && (
-        <div role="status" className="admin-card p-5 text-[13px] text-ink-muted">
+        <div role="status" className="admin-card p-5 text-13 text-ink-muted">
           {t('moto_deportiva.unavailable', { defaultValue: 'Moto Deportiva no está disponible todavía en esta base de datos.' })}
         </div>
       )}
       {loadError && (
-        <div role="alert" className="admin-card p-5 text-[13px] text-red-700 dark:text-red-400">
+        <div role="alert" className="admin-card p-5 text-13 text-red-700 dark:text-red-400">
           {loadError}
         </div>
       )}
 
       {overview && (
-        <section className="admin-card flex flex-col gap-3 p-5">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <section className="admin-card flex flex-col gap-3 p-[20px]">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('moto_deportiva.state_title', { defaultValue: 'Estado' })}
           </p>
           <div className="flex flex-wrap items-center gap-3">
@@ -348,7 +348,7 @@ export default function MotoDeportivaPage() {
               type="button"
               disabled={busy}
               onClick={() => setToggleOpen(true)}
-              className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-2.5 text-[14px] font-semibold text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 rounded-full bg-ink px-[24px] py-2.5 text-14 font-semibold text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Bike className="h-4 w-4" />
               {active ? t('moto_deportiva.deactivate', { defaultValue: 'Desactivar' }) : t('moto_deportiva.activate', { defaultValue: 'Activar' })}
@@ -358,7 +358,7 @@ export default function MotoDeportivaPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => setCardOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full border border-line px-5 py-2.5 text-[14px] font-semibold text-ink transition-colors hover:bg-surface-sunken disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-full border border-line px-[20px] py-2.5 text-14 font-semibold text-ink transition-colors hover:bg-surface-sunken disabled:opacity-50"
               >
                 {cardVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 {cardVisible
@@ -366,29 +366,29 @@ export default function MotoDeportivaPage() {
                   : t('moto_deportiva.show_card', { defaultValue: 'Poner tarjeta en la app' })}
               </button>
             )}
-            <span className={`rounded-full px-3 py-1 text-[12.5px] font-medium ${STATUS_TONE[overview.status] ?? STATUS_TONE.off}`}>
+            <span className={`rounded-full px-3 py-1 text-12.5 font-medium ${STATUS_TONE[overview.status] ?? STATUS_TONE.off}`}>
               {statusLabel(overview.status)}
             </span>
             {!cardVisible && (
-              <span className={`rounded-full px-3 py-1 text-[12.5px] font-medium ${STATUS_TONE.off}`}>
+              <span className={`rounded-full px-3 py-1 text-12.5 font-medium ${STATUS_TONE.off}`}>
                 {t('moto_deportiva.card_hidden_badge', { defaultValue: 'Tarjeta quitada de la app' })}
               </span>
             )}
-            <span className="text-[12.5px] text-ink-muted">
+            <span className="text-12.5 text-ink-muted">
               {t('moto_deportiva.last_notice', {
                 defaultValue: 'Último aviso: {{when}}',
                 when: overview.last_notice_at ? formatAdminDate(overview.last_notice_at) : '—',
               })}
             </span>
           </div>
-          <p className="text-[12.5px] text-ink-muted">
+          <p className="text-12.5 text-ink-muted">
             {t('moto_deportiva.help', {
               defaultValue:
                 'Activada: se puede pedir mientras el piloto está conectado. Desactivada: no aparece disponible aunque el piloto esté conectado.',
             })}
           </p>
           {cardSwitchAvailable && (
-            <p className="text-[12.5px] text-ink-muted">
+            <p className="text-12.5 text-ink-muted">
               {t('moto_deportiva.card_help', {
                 defaultValue:
                   'Quitar tarjeta: la Moto Deportiva desaparece de la app y de la web, no se puede pedir y no salen avisos. Las personas suscritas siguen suscritas.',
@@ -419,7 +419,7 @@ export default function MotoDeportivaPage() {
             <button
               type="submit"
               disabled={busy || !phone.trim()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface hover:opacity-90 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" /> {t('moto_deportiva.add', { defaultValue: 'Agregar' })}
             </button>
@@ -456,14 +456,14 @@ export default function MotoDeportivaPage() {
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-title-lg font-semibold text-ink">{t('moto_deportiva.metrics', { defaultValue: 'Métricas' })}</h2>
-          <div className="inline-flex gap-1" role="group" aria-label={t('moto_deportiva.period', { defaultValue: 'Período' })}>
+          <div className="inline-flex max-w-full flex-wrap gap-1" role="group" aria-label={t('moto_deportiva.period', { defaultValue: 'Período' })}>
             {PERIODS.map((d) => (
               <button
                 key={d}
                 type="button"
                 aria-pressed={days === d}
                 onClick={() => setDays(d)}
-                className={`rounded-full border px-3 py-1 text-[12px] ${days === d ? 'border-ink bg-ink text-surface' : 'border-line text-ink hover:bg-surface-sunken'}`}
+                className={`rounded-full border px-3 py-1 text-12 ${days === d ? 'border-ink bg-ink text-surface' : 'border-line text-ink hover:bg-surface-sunken'}`}
               >
                 {t('moto_deportiva.days', { defaultValue: '{{count}} días', count: d })}
               </button>
@@ -476,15 +476,15 @@ export default function MotoDeportivaPage() {
           <div className={TILE_GRID}>
             {tiles.map((tile) => (
               <div key={tile.label} className="admin-card flex flex-col gap-0.5 p-4">
-                <p className="text-[12px] text-ink-muted">{tile.label}</p>
+                <p className="text-12 text-ink-muted">{tile.label}</p>
                 <p className="font-display text-page font-semibold tracking-[-0.02em] text-ink">{tile.value}</p>
-                {tile.sub && <p className="text-[12px] text-ink-muted">{tile.sub}</p>}
-                {tile.note && <p className="text-[11.5px] text-ink-subtle">{tile.note}</p>}
+                {tile.sub && <p className="text-12 text-ink-muted">{tile.sub}</p>}
+                {tile.note && <p className="text-11.5 text-ink-subtle">{tile.note}</p>}
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-[12.5px] text-ink-muted">
+          <p className="text-12.5 text-ink-muted">
             {t('moto_deportiva.metrics_unavailable', { defaultValue: 'Las métricas no están disponibles todavía.' })}
           </p>
         )}

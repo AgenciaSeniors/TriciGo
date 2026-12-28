@@ -167,12 +167,17 @@ if [ "$MIG" != "none" ]; then
   N="$BIN/psql $CONN -d $NEG -qAt -v ON_ERROR_STOP=1"
   WANT=$($P -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public._campaign_segment_user_ids(text,text,uuid)'::regprocedure")
   build "$NEG"
-  CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  if $N -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1 && $N -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF"' EXIT; sed 's/$/\r/' "$MIG" > "$CRLF"
+  for again in 1 2; do
+    rc=0; $N -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1 || rc=$?; check_rc "$rc" "the CRLF copy"
+    [ "$rc" -eq 0 ] || break
+  done
+  if [ "$rc" -eq 0 ]; then
     ok "N1 a CRLF copy applies twice"
   else ko "N1 a CRLF copy applies twice" "it did not"; fi
   rm -f "$CRLF"
-  GOT=$($N -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public._campaign_segment_user_ids(text,text,uuid)'::regprocedure")
+  rc=0; GOT=$($N -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public._campaign_segment_user_ids(text,text,uuid)'::regprocedure") || rc=$?
+  check_rc "$rc" "what the CRLF copy left"
   [ "$GOT" = "$WANT" ] && ok "N2 a CRLF copy leaves the same body" || ko "N2 a CRLF copy leaves the same body" "$GOT <> $WANT"
 
   build "$NEG" no777

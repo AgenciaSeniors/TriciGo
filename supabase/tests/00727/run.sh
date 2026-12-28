@@ -57,7 +57,7 @@ if [ "$MIG" != none ]; then
   kept=$(pre -c "SELECT value::text FROM public.platform_config WHERE key = 'sms_routes'") || { echo "could not read $PRE"; exit 2; }
   kept=${kept//$'\r'/}
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$PRE\" WITH (FORCE)" >/dev/null 2>&1
-  [ "$kept" = '{"default": ["d7"]}' ] || db -c "INSERT INTO rehearsal._t_fail VALUES ('T4 a route table set before the migration is kept', NULL)" >/dev/null
+  [ "$kept" = '{"default": ["d7"]}' ] || db -c "INSERT INTO rehearsal._t_fail VALUES ('T4 a route table set before the migration is kept', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }

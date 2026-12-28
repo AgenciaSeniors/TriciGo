@@ -44,21 +44,25 @@ fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 if [ "$MIG" != none ]; then
-  NEG="${DB}_neg"; TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
+  NEG="${DB}_neg"; TMP="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$TMP"' EXIT
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
   ko() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null || { echo "could not record: $1"; exit 2; }; }
-  there() { neg -c "SELECT count(*) FROM pg_proc WHERE proname = 'check_driver_eligibility'" | tr -d '\r'; }
+  there() { local n; n=$(neg -c "SELECT count(*) FROM pg_proc WHERE proname = 'check_driver_eligibility'") || return; printf '%s' "${n//$'\r'/}"; }
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" -c "CREATE DATABASE \"$NEG\"" >/dev/null || { echo "could not create $NEG"; exit 2; }
   neg -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($NEG)"; exit 2; }
   # Each case breaks one condition in the transaction of the migration, so a refusal undoes both.
   refuses() {
-    if neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1; then
+    local rc=0 left
+    neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run $1 (psql exited $rc)" >&2; exit 2; }
+    if [ "$rc" -eq 0 ]; then
       ko "$1 does not stop the migration"
     elif ! grep -q "$3" "$TMP"; then
       ko "$1 stops it for another reason"
     fi
-    [ "$(there)" = 1 ] || { ko "$1: the rule is gone after a refusal"; }
+    left=$(there) || { echo "could not read what $1 left" >&2; exit 2; }
+    [ "$left" = 1 ] || ko "$1: the rule is gone after a refusal"
   }
   refuses "N1 an unknown body" "DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.check_driver_eligibility(uuid)'::regprocedure), '-5000', '-9000'); END \$d\$" \
     "has a body nobody reviewed"
@@ -69,8 +73,11 @@ if [ "$MIG" != none ]; then
   refuses "N5 a cron without a name that runs it" "INSERT INTO cron.job (jobname, command) VALUES (NULL, 'SELECT public.check_driver_eligibility(id) FROM public.driver_profiles')" \
     "is still run by the cron number"
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
-  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || ko "N4 the CRLF copy does not apply"
-  [ "$(there)" = 0 ] || ko "N4 the CRLF copy leaves the rule"
+  rc=0; neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || ko "N4 the CRLF copy does not apply"
+  got=$(there) || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+  [ "$got" = 0 ] || ko "N4 the CRLF copy leaves the rule"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
