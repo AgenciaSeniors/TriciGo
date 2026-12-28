@@ -102,6 +102,49 @@ BEGIN
   INSERT INTO rehearsal._t_fail VALUES ('H9 a forecast that ran out alone was served until its deadline',NULL);
  END IF;
 END $t$;
+-- The weather of the moment, which apps from before 00867 put in the price of a scheduled ride.
+DO $t$
+DECLARE ok boolean;
+BEGIN
+ IF to_regprocedure('public._weather_surge_served()') IS NULL THEN
+  INSERT INTO rehearsal._t_fail VALUES ('M0 what the current weather served is kept',NULL); RETURN;
+ END IF;
+ DELETE FROM public.weather_surge_history;
+ IF EXISTS (SELECT 1 FROM public._weather_surge_served()) THEN INSERT INTO rehearsal._t_fail VALUES ('M1 without rain there is nothing',NULL); END IF;
+ -- The writer's own upsert: rain, more rain, and none.
+ INSERT INTO public.platform_config VALUES('weather_surge_multiplier','1.7') ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+ INSERT INTO public.platform_config VALUES('weather_surge_multiplier','2.2') ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+ INSERT INTO public.platform_config VALUES('weather_surge_multiplier','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+ IF (SELECT array_agg(multiplier ORDER BY multiplier) FROM public._weather_surge_served()) IS DISTINCT FROM ARRAY[1.7,2.2] THEN
+  INSERT INTO rehearsal._t_fail SELECT 'M2 each value is kept when the next one is written',string_agg(multiplier::text,',') FROM public._weather_surge_served(); END IF;
+ -- Rain by hand, turned off by hand: the panel writes the same key.
+ DELETE FROM public.weather_surge_history;
+ INSERT INTO public.platform_config VALUES('weather_manual_surge_until',to_jsonb(now()+interval '2 hours')) ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+ INSERT INTO public.platform_config VALUES('weather_manual_surge_until','null') ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+ IF (SELECT array_agg(multiplier) FROM public._weather_surge_served()) IS DISTINCT FROM ARRAY[1.7] THEN
+  INSERT INTO rehearsal._t_fail VALUES ('M3 rain by hand is kept when it is turned off',NULL); END IF;
+ -- The switch: what was served until then counts, what is written while it is off does not.
+ DELETE FROM public.weather_surge_history;
+ UPDATE public.platform_config SET value='1.7' WHERE key='weather_surge_multiplier';
+ UPDATE public.platform_config SET value='false' WHERE key='weather_surge_enabled';
+ UPDATE public.platform_config SET value='2.2' WHERE key='weather_surge_multiplier';
+ UPDATE public.platform_config SET value='1' WHERE key='weather_surge_multiplier';
+ UPDATE public.platform_config SET value='true' WHERE key='weather_surge_enabled';
+ IF (SELECT array_agg(multiplier) FROM public._weather_surge_served()) IS DISTINCT FROM ARRAY[1.7] THEN
+  INSERT INTO rehearsal._t_fail SELECT 'M4 a value written while it is off was never served',string_agg(multiplier::text,',') FROM public._weather_surge_served(); END IF;
+ UPDATE public.weather_surge_history SET served_until=now()-interval '60 minutes 1 second';
+ EXECUTE (SELECT command FROM cron.job WHERE jobname='prune-weather-forecast-history');
+ IF EXISTS (SELECT 1 FROM public.weather_surge_history) THEN INSERT INTO rehearsal._t_fail VALUES ('M5 the job prunes it too',NULL); END IF;
+ -- Its history can fail; the weather is written anyway.
+ BEGIN
+  UPDATE public.platform_config SET value='1.7' WHERE key='weather_surge_multiplier';
+  ALTER TABLE public.weather_surge_history RENAME TO weather_surge_history_gone;
+  UPDATE public.platform_config SET value='1.3' WHERE key='weather_surge_multiplier';
+  ok:=public.get_weather_surge()=1.3; RAISE EXCEPTION 'undo';
+ EXCEPTION WHEN OTHERS THEN
+  IF ok IS NOT TRUE THEN INSERT INTO rehearsal._t_fail VALUES ('M6 a failed history never stops the weather',SQLERRM); END IF;
+ END;
+END $t$;
 SET ROLE anon;
 DO $t$
 BEGIN
@@ -118,6 +161,14 @@ BEGIN
  BEGIN
   PERFORM 1 FROM public._weather_forecast_served();
   INSERT INTO rehearsal._t_fail VALUES ('H10 anonymous read of what was served denied',NULL);
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM 1 FROM public.weather_surge_history;
+  INSERT INTO rehearsal._t_fail VALUES ('M7 anonymous read of the weather history denied',NULL);
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM 1 FROM public._weather_surge_served();
+  INSERT INTO rehearsal._t_fail VALUES ('M8 anonymous read of the weather served denied',NULL);
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $t$;
 RESET ROLE;
