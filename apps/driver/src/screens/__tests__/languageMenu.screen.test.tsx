@@ -12,6 +12,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getButton, getByText, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
+import { phoneSchemeStore } from '@/stores/theme.store';
+import { cubanDark, midnightEmberScreen } from '@tricigo/theme';
+import { painted } from './renderedContrast';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 const D = { ns: 'driver' };
@@ -46,7 +49,10 @@ async function closes() {
 }
 
 afterEach(async () => {
-  await act(async () => { await i18n.changeLanguage('es'); });
+  await act(async () => {
+    phoneSchemeStore.setState({ scheme: 'light' });
+    await i18n.changeLanguage('es');
+  });
 });
 
 describe('the language menu', () => {
@@ -69,6 +75,23 @@ describe('the language menu', () => {
       for (let box: Element = element; box !== modal; box = box.parentElement!) {
         expect(getComputedStyle(box).position, box.className).not.toBe('absolute');
       }
+    }
+  });
+
+  it.each(['round', 'pill', 'compact'] as const)('follows the phone without resetting the open menu (%s)', async (variant) => {
+    phoneSchemeStore.setState({ scheme: 'dark' });
+    await open(variant);
+    const panel = document.querySelector('[data-testid="bottom-sheet-panel"]')!;
+    for (const scheme of ['dark', 'light', 'dark'] as const) {
+      await act(async () => { phoneSchemeStore.setState({ scheme }); });
+      expect(document.querySelector('[data-testid="bottom-sheet-panel"]')).toBe(panel);
+      const surface = scheme === 'dark' ? cubanDark.bg.paper : midnightEmberScreen.bg.surface;
+      for (const name of [tr('onboarding.language', D), ...NAMES]) {
+        const result = painted(getByText(name), midnightEmberScreen.bg.surface);
+        expect(result.background).toBe(surface.toLowerCase());
+        expect(result.ratio).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(option(NAMES[0]!).getAttribute('aria-checked')).toBe('true');
     }
   });
 
