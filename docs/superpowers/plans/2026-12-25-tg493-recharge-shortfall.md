@@ -82,8 +82,8 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 - **What the wallet has when the recharge is returned.** 00639 takes it whatever it is, a gift included, and this does
   not change. What arrives afterwards is not touched.
 - **A recharge somebody else pays** (tricigo.com/recargar, or an admin). It arrives whole. Taking part of it would mean
-  telling the payer about the debt of another person. **Eduardo decides** whether that should change: today it is also
-  a way to recharge without covering what is owed.
+  telling the payer about the debt of another person. Decision of Eduardo (2026-12-26): it stays like this, although it
+  is also a way to recharge without covering what is owed.
 - The PDF receipt keeps saying what was credited, which is the whole recharge: the deduction is its own movement.
 - There is no button to forgive it.
 
