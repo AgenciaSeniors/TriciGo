@@ -63,6 +63,16 @@ ON CONFLICT (slug) DO NOTHING;
 INSERT INTO public.service_area_weather(area) SELECT slug FROM public.service_areas ON CONFLICT DO NOTHING;
 INSERT INTO public.platform_config(key,value) VALUES('area_driver_bands','[5,10,25]'::jsonb) ON CONFLICT DO NOTHING;
 
+-- Until this moment every pickup was served Havana's forecast. A quote already on a screen keeps that rain for
+-- its hour, so it is not charged again at booking. Only the first time: the reader by pickup does not exist yet.
+INSERT INTO public.weather_area_forecast_history(area,slot_start,multiplier,served_until)
+SELECT a.slug,h.slot_start,h.multiplier,max(h.served_until)
+ FROM public.service_areas a CROSS JOIN public._weather_forecast_served() h
+ WHERE a.slug<>'habana' AND h.served_until>=now()-interval '60 minutes'
+  AND to_regprocedure('public.get_weather_forecast_surge(timestamptz,double precision,double precision)') IS NULL
+ GROUP BY 1,2,3
+ON CONFLICT DO NOTHING;
+
 CREATE OR REPLACE FUNCTION public._service_area_at(p_lat double precision,p_lng double precision)
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO public,extensions,pg_catalog AS $fn$
  SELECT a.slug FROM public.service_areas a
@@ -108,6 +118,9 @@ EXCEPTION WHEN OTHERS THEN RETURN n;
 END $fn$;
 REVOKE ALL ON FUNCTION public.get_weather_forecast_surge(timestamptz,double precision,double precision) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_weather_forecast_surge(timestamptz,double precision,double precision) TO anon,authenticated,service_role;
+-- The reader without a place says Havana's forecast for any pickup. A page or an app from before this migration
+-- quotes without the forecast from now on; the rain of the hour of the ride is charged then, once.
+REVOKE ALL ON FUNCTION public.get_weather_forecast_surge(timestamptz) FROM PUBLIC,anon,authenticated;
 
 -- The same rules as tg_weather_forecast_history (00867), with the area.
 CREATE OR REPLACE FUNCTION public.tg_weather_area_forecast_history()

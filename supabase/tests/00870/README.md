@@ -8,7 +8,12 @@ Apply in this order: 00867, 00868, 00870, deploy `sync-weather`, `sync-weather-f
 
 00867 keeps for an hour the multipliers Havana served, so a forecast that changes between the quote and the booking does not charge the rain twice. `weather_area_forecast_history` does the same for every other area, with the same rules (likely rain only, the 12 hour deadline, the switch, one hour of life and a job that prunes it every minute). The booking asks `_weather_forecast_served_at` with the pickup, so what Havana served is not a credential in Matanzas, and the other way round. It reads the history and the slots, each slot until its own 12 hours: a forecast that runs out with no new one is put in the history by nobody. Cases H1 to H17 of `tests.sql`.
 
-Known limit, only for the minutes of the release: a web page opened before 00870 quotes a Matanzas pickup with Havana's forecast. That multiplier is not in the area's history, so the booking keeps the conservative fallback: the price never falls, and it can carry both rains.
+A page or an app from before 00870 asks for the forecast without a place, and that is Havana's for any pickup. Two things keep the rain from being charged twice there:
+
+- **Quotes already on a screen.** Until the migration every area was served Havana's forecast, so 00870 puts what it served in the history of each area, once, for its hour (L1, L2, L5).
+- **Quotes after it.** Clients can no longer call that reader (L3). An older client gets no forecast and quotes the plain price; the rain of the hour of the ride is charged then, once, with its notice and free cancellation (L4).
+
+So an older client loses the forecast, in Havana too, until it is updated. Publish #2178 and this together and there is none.
 
 ## Isolated SQL rehearsal
 

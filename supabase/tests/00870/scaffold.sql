@@ -26,6 +26,10 @@ GRANT EXECUTE ON FUNCTION public.issue_business_quote(uuid,uuid,text,double prec
 \ir legacy-counter.sql
 ALTER TABLE public.driver_profiles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own_driver ON public.driver_profiles FOR SELECT TO authenticated USING(user_id=auth.uid());
+-- What every pickup is served until 00870, Matanzas included: Havana's forecast. Two slots, in case the hour turns.
+INSERT INTO public.weather_forecast_slots
+ SELECT date_bin(interval '3 hours',now()+interval '10 minutes','2000-01-01'::timestamptz)+n*interval '3 hours',1.7,0.8,'rain','centro','[]',now()
+ FROM generate_series(0,1) n;
 CREATE TABLE tg33_fixture.unchanged AS SELECT oid::regprocedure::text AS fn,md5(prosrc) AS hash FROM pg_proc
  WHERE oid IN ('public.get_weather_surge()'::regprocedure,'public.count_online_drivers(integer)'::regprocedure,
  'public.complete_ride_and_pay(uuid,uuid,integer,integer)'::regprocedure,'public.tg_rides_validate_estimated_fare()'::regprocedure,

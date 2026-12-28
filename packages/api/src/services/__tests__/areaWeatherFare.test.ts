@@ -1,7 +1,7 @@
 // TG-33: real supabase-js transport, exact pickup keys and migration compatibility.
 import { createClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const server = { requests: [] as Array<{ name: string; body: Record<string, unknown> }>, missing: false, failure: false };
+const server = { requests: [] as Array<{ name: string; body: Record<string, unknown> }>, missing: false, failure: false, closed: false };
 const client = createClient('https://area-fare.test', 'test', {
  auth: { persistSession: false, autoRefreshToken: false },
  global: { fetch: async (input, init) => {
@@ -18,6 +18,9 @@ const client = createClient('https://area-fare.test', 'test', {
    if (spatial && (server.missing || server.failure)) {
     status = server.missing ? 404 : 503;
     data = { code: server.missing ? 'PGRST202' : 'PGRST000', message: 'unavailable' };
+   } else if (!spatial && server.closed) {
+    status = 403;
+    data = { code: '42501', message: 'permission denied for function get_weather_forecast_surge' };
    } else {
     const factor = spatial ? body.p_lat === 22.784 ? 1.7 : 1 : 2;
     data = forecast ? { source: 'forecast', multiplier: factor, potential_multiplier: factor, pop: 0.8, condition: 'rain' } : factor;
@@ -36,7 +39,7 @@ import { rideService } from '../ride.service';
 let step = 0;
 beforeEach(() => {
  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 28, 12, ++step) });
- server.requests = []; server.missing = false; server.failure = false;
+ server.requests = []; server.missing = false; server.failure = false; server.closed = false;
 });
 afterEach(() => vi.useRealTimers());
 const trip = (lat: number, forecast: boolean) => ({ service_type: 'moto_standard' as const,
@@ -66,6 +69,12 @@ describe('pickup weather in the quote', () => {
   expect(quote.surge_multiplier).toBe(2);
   const last = server.requests.find(r => r.name === (forecast ? 'get_weather_forecast_surge' : 'get_weather_surge') && !('p_lat' in r.body));
   expect(last?.body).toEqual(forecast ? { p_at: '2026-12-29T12:30:00Z' } : {});
+ });
+ it('quotes without the forecast when the reader without a place is closed (00870)', async () => {
+  server.missing = true; server.closed = true;
+  const quote = await rideService.getLocalFareEstimate(trip(22.784, true));
+  expect(quote.surge_multiplier).toBe(1);
+  expect(quote.estimated_fare_cup).toBe(1000);
  });
  it.each([false, true])('does not substitute Havana after a network error (forecast %s)', async forecast => {
   server.failure = true;
