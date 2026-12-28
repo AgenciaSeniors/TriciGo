@@ -274,6 +274,23 @@ describe('a session that answers late', () => {
     expect(screenText()).toBe('MX');
     expect(card().payment).toEqual({ billingCountry: 'MX' });
   });
+
+  it('does not take away what the server answered after that read was asked', async () => {
+    const { answer, change, card } = await mount();
+    await answer(0, '+5350000001');
+    await change();
+    await act(async () => card().refused('UY'));
+    await answer(1, '+34600000001');
+    expect(card()).toMatchObject({ country: 'UY', payment: { billingCountryShown: 'UY' }, changed: true });
+    // A renewed token with the phone of that read says nothing new either.
+    await change();
+    await answer(2, '+34600000001');
+    expect(card()).toMatchObject({ country: 'UY', changed: true });
+    // A phone the session says from then on is newer.
+    await change();
+    await answer(3, '+12025550140');
+    expect(card()).toMatchObject({ country: 'US', payment: { billingCountryShown: 'US' }, changed: false });
+  });
 });
 
 describe('what the server answers of the country', () => {

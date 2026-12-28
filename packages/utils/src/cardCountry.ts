@@ -106,6 +106,8 @@ export function useCardCountry(
   const newest = useRef(latest);
   const [answered, setAnswered] = useState<{ accountId: string | null | undefined; phone: string | null; code: string | null } | null>(null);
   const lastRead = useRef(0);
+  // The reads asked before the server answered.
+  const readsBefore = useRef(0);
   useEffect(() => {
     if (!accountId) return undefined;
     const read = async () => {
@@ -116,6 +118,8 @@ export function useCardCountry(
       if (turn !== lastRead.current) return;
       newest.current = { accountId, phone };
       setLatest(newest.current);
+      // What this one says is older than what the server answered: that stays until the session says another phone.
+      if (turn <= readsBefore.current) setAnswered((now) => (now && now.accountId === accountId ? { ...now, phone } : now));
     };
     void read();
     const stop = onSessionChange(() => { void read(); });
@@ -143,6 +147,7 @@ export function useCardCountry(
     // A country chosen while the server answered stays: `country` looks at it first.
     // It is newer than what the session has said until now, also while it was paying.
     refused: useCallback((code: string | null) => {
+      readsBefore.current = lastRead.current;
       setAnswered({ accountId, phone: newest.current?.accountId === accountId ? newest.current?.phone ?? null : null, code });
     }, [accountId]),
     changed: !byHand && !!fromServer?.code,
