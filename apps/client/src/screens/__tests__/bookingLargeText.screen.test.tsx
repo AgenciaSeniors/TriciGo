@@ -4,8 +4,8 @@
 // itself was measured with Yoga, the engine that lays out the app (see the pull request).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { Dimensions } from 'react-native';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { AccessibilityInfo, Dimensions, Platform } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, isDisabled, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import en from '@tricigo/i18n/locales/en/rider.json';
@@ -117,13 +117,17 @@ const LETTER = 7.7;
 
 /** What the server says of the sport motorbike: null leaves its row out. */
 let moto: { status: string; waiting: boolean } | null;
+/** The TriciCoin balance: null, no wallet yet. */
+let balance: number | null;
 
 beforeEach(async () => {
   online.value = true;
   moto = null;
+  balance = null;
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/wallet_accounts', (req) => balance === null ? emptyRestResponse(req) : restRowsResponse(req, [{ balance, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null }]));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
   backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json(moto));
   backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => json(JSON.stringify(req.body).includes(PLACE.name) ? [PLACE] : []));
@@ -222,6 +226,58 @@ it('keeps the answer to a request beside the button at 200 percent, with the pas
   expect(list.contains(notice)).toBe(true);
   expect(list.scrollTop).toBe(300);
 }, 30_000);
+
+// With large text every notice goes in the list, so the sheet took any booking for a short one:
+// VoiceOver said there was not enough balance with cash chosen, and stayed quiet when it was true.
+describe('VoiceOver at 200 percent: a short balance is said when it is true', () => {
+  const real = Platform.OS;
+  const said = () => vi.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mock.calls.filter(([words]) => words === es.ride.wallet_short_msg);
+  const list = () => document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const notice = () => document.querySelector('[data-testid="booking-sheet-notice"]');
+  beforeEach(() => {
+    vi.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mockClear();
+    (Platform as { OS: string }).OS = 'ios';
+  });
+  afterEach(() => { (Platform as { OS: string }).OS = real; });
+
+  it('says nothing with cash', async () => {
+    await openSheet(2, 320);
+    expect(useRideStore.getState().draft.paymentMethod).toBe('cash');
+    expect(notice()).toBeNull();
+    expect(said()).toHaveLength(0);
+  }, 30_000);
+
+  it('says nothing with a balance that covers the ride', async () => {
+    balance = 5000;
+    await openSheet(2, 320);
+    list().scrollTop = 300;
+    await press(getButton('TriciCoin'));
+    await waitFor(() => getButton(/^Solicitar viaje .*TriciCoin/));
+    expect(notice()).toBeNull();
+    expect(said()).toHaveLength(0);
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
+  it('says a real one once and brings it into view, and again only if it comes back', async () => {
+    await openSheet(2, 320);
+    list().scrollTop = 300;
+    await press(getButton('TriciCoin'));
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(said()).toHaveLength(1);
+    expect(list().scrollTop).toBe(0);
+    list().scrollTop = 300;
+    await act(async () => { useRideStore.setState({ promoCode: 'A1' }); });
+    expect(said()).toHaveLength(1);
+    expect(list().scrollTop).toBe(300);
+
+    await press(getButton(es.ride.wallet_short_pay_cash));
+    await waitFor(() => expect(notice()).toBeNull());
+    expect(said()).toHaveLength(1);
+    await press(getButton('TriciCoin'));
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(said()).toHaveLength(2);
+  }, 30_000);
+});
 
 /** The row of a vehicle, and the part of it that holds the name. */
 function rowOf(vehicle: string) {

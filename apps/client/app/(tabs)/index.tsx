@@ -4896,17 +4896,19 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
     : 144;
   // The notice comes in at the start of the list, and the ways to pay are further down: it is brought
   // into view once, when the keyboard is out of the way. Afterwards the list is the rider's to move.
+  // With large text the list is the place of every notice: that says nothing of there being one.
   const onKeyboard = sheetBottom > 0;
+  const shortInList = walletShort && noticeInList;
   const noticeSeen = useRef(false);
   useEffect(() => {
-    if (!noticeInList) { noticeSeen.current = false; return; }
+    if (!shortInList) { noticeSeen.current = false; return; }
     if (onKeyboard || noticeSeen.current) return;
     noticeSeen.current = true;
     sheetListRef.current?.scrollTo({ y: 0, animated: true });
     sheetListRef.current?.flashScrollIndicators();
     // Android reads the notice as it appears. VoiceOver goes from the ways to pay to the button without passing it.
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(walletShortText, { queue: true });
-  }, [noticeInList, onKeyboard, sheetListRef, walletShortText]);
+  }, [shortInList, onKeyboard, sheetListRef, walletShortText]);
   const walletNotice = walletShort ? (
     <View testID="booking-sheet-notice" onLayout={(e) => setWalletNoticeHeight(e.nativeEvent.layout.height)} style={{ flexShrink: 0, marginBottom: noticeInList ? 8 : 0 }}>
       <WalletShortNotice
