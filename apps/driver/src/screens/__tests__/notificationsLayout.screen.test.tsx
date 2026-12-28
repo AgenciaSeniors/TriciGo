@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { contrastRatio, headerTop, readSharedHeader, sideMargin } from '@tricigo/screen-test/brand-layout';
@@ -53,6 +54,18 @@ beforeEach(async () => {
   useNotificationStore.getState().setUnreadCount(3);
 });
 afterEach(() => { scheme.current = 'light'; });
+
+it('at 320 points and large text puts the time below the title so whole words fit', async () => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  rows = () => json([{ ...ROW, title: 'Viaje completado' }]);
+  try {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado: Detalle'));
+    expect(row.style.flexWrap).toBe('wrap');
+    expect((row.lastElementChild as HTMLElement).style.flexBasis).toBe('100%');
+    expect(getComputedStyle(getByText('Viaje completado')).whiteSpace).not.toBe('nowrap');
+  } finally { dimensions.mockRestore(); }
+});
 
 describe.each([0, 47, 59])('driver inbox layout with a %i pt top inset (TG-104)', (top) => {
   it('puts the header, the filters, the labels and the cards on the 20 pt gutter, at the common height', async () => {

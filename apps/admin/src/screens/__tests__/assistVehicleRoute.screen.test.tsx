@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, isDisabled, press, renderScreen, screenText, selectOption, waitFor } from '@tricigo/screen-test/dom';
 import { rideAssistService, rideService } from '@tricigo/api';
 import * as api from '@tricigo/api';
+import { installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 vi.mock('@tricigo/api', async (original) => ({ ...(await original<object>()), isVehicleRoutesOn: vi.fn() }));
 
@@ -25,8 +26,12 @@ let vehicleRoute: { status: 'avoided' | 'unavoidable'; place: string } | undefin
 
 let quotedM = 19412;
 let change: ReturnType<typeof vi.spyOn>;
+let backend: FakeSupabase;
 
 beforeEach(() => {
+  api.resetVehicleRoutes();
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ value: false }]));
   quotedM = 19412;
   vi.mocked(api.isVehicleRoutesOn).mockReset().mockResolvedValue(false);
   vi.spyOn(rideService, 'getRideById').mockReset().mockResolvedValue({ estimated_distance_m: 3653 } as never);
@@ -34,6 +39,19 @@ beforeEach(() => {
   vi.spyOn(rideService, 'getLocalFareEstimate').mockImplementation((async () => ({
     estimated_fare_cup: 12081, estimated_distance_m: quotedM, ...(vehicleRoute ? { vehicle_route: vehicleRoute } : {}),
   })) as never);
+});
+
+it('reads on opening without calculating, and an off answer adds no quote or distance read', async () => {
+  vehicleRoute = undefined;
+  await renderScreen(Panel);
+  await waitFor(() => expect(backend.requests.filter((r) => r.path.includes('vehicle_routes_enabled'))).toHaveLength(1));
+  expect(rideService.getLocalFareEstimate).not.toHaveBeenCalled();
+  await selectOption(document.querySelector('select')!, 'triciclo_basico');
+  await press(getButton('Calcular precio'));
+  await waitFor(() => expect(isDisabled(getButton('Calcular precio'))).toBe(false));
+  expect(rideService.getLocalFareEstimate).toHaveBeenCalledTimes(1);
+  expect(rideService.getRideById).not.toHaveBeenCalled();
+  expect(backend.requests.filter((r) => r.path.includes('vehicle_routes_enabled'))).toHaveLength(1);
 });
 
 it.each([

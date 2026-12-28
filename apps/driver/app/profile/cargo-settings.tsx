@@ -259,7 +259,7 @@ export default function CargoSettingsScreen() {
                     >
                       <Text
                         variant="bodySmall"
-                        style={{ color: selected ? midnightEmber.accent[500] : midnightEmber.screen.text.tertiary }}
+                        style={{ color: selected ? colors.link.onLight : midnightEmber.screen.text.tertiary }}
                       >
                         {label}
                       </Text>

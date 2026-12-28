@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Linking, Modal } from 'react-native';
+import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Linking, Modal, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
@@ -47,6 +47,7 @@ const SIDES = ['left', 'right'] as const;
 // OAuth `authService.signInWithApple` stays for the web app only.
 
 export default function LoginScreen() {
+  const { fontScale } = useWindowDimensions();
   const { t } = useTranslation('common');
   // The legal-viewer Modal below is full-screen and does not inherit any
   // SafeAreaView — its header needs the real top inset (Dynamic Island).
@@ -224,6 +225,7 @@ export default function LoginScreen() {
               placeholder={
                 DEMO_MODE
                   ? '999999999'
+                  : fontScale > 1.3 ? t('auth.phone_placeholder_short', { defaultValue: '5XXXXXXX' })
                   : t('rider:auth.phone_placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })
               }
               keyboardType="phone-pad"

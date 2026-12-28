@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Animated, Linking, Modal } from 'react-native';
+import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Animated, Linking, Modal, useWindowDimensions } from 'react-native';
 import { Motion } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as AppleAuthentication from 'expo-apple-authentication';
@@ -42,6 +42,7 @@ const SIDES = ['left', 'right'] as const;
 // OAuth `authService.signInWithApple` stays for the web app only.
 
 export default function LoginScreen() {
+  const { fontScale } = useWindowDimensions();
   const { t } = useTranslation('common');
   // The legal-viewer Modal below is full-screen and does not inherit any
   // SafeAreaView — its header needs the real top inset (Dynamic Island).
@@ -240,7 +241,7 @@ export default function LoginScreen() {
 
             {/* The prefix and digits share the same field. */}
             <Input
-              placeholder={td('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
+              placeholder={fontScale > 1.3 ? t('auth.phone_placeholder_short', { defaultValue: '5XXXXXXX' }) : td('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
               keyboardType="phone-pad"
               phoneCountryCode="+53"
               value={phone}

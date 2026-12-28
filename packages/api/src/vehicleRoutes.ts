@@ -213,28 +213,47 @@ export function readFlagAhead(points: RoutePoint[], service: string | null | und
   if (tunnelBetween(points, service)) void isVehicleRoutesOn();
 }
 
-let flag: { until: number; value: Promise<boolean> } | null = null;
+let flag: { until: number; value: Promise<boolean>; quoted: boolean } | null = null;
+let lastFlagAnswer = false;
 
 /**
- * The switch (`feature_flags`), kept for 5 minutes. No row is off. An error, or no answer in 3
- * seconds, is off too, whatever the server said before: turning it off has to reach everybody. It
- * is asked again in 30 seconds.
+ * The switch (`feature_flags`), kept for 5 minutes. A missing row is off; an error or a timeout
+ * keeps the last successful answer of this session. A quote waits at most 3 seconds and retries
+ * after 30 seconds without an answer. Only the newest read can retain a late answer.
  */
 export function isVehicleRoutesOn(): Promise<boolean> {
+  if (freshFlag()) {
+    flag!.quoted = true;
+    return flag!.value;
+  }
+  return startFlagRead(true);
+}
+
+/** Read on opening a booking surface, without waiting or repricing any displayed quote. */
+export function warmVehicleRoutes(): void {
+  if (!freshFlag()) void startFlagRead(false);
+}
+
+function freshFlag(): boolean {
   const now = Date.now();
-  if (flag && now < flag.until && flag.until - now <= FLAG_TTL_MS) return flag.value;
-  const mine = { until: now + FLAG_TTL_MS, value: Promise.resolve(false) };
+  return flag !== null && now < flag.until && flag.until - now <= FLAG_TTL_MS;
+}
+
+function startFlagRead(quoted: boolean): Promise<boolean> {
+  const mine = { until: Date.now() + FLAG_TTL_MS, value: Promise.resolve(lastFlagAnswer), quoted };
   flag = mine;
   const answer = readFlag().then((on) => {
     if (flag === mine) { // also when it comes late: it counts from then on
+      lastFlagAnswer = on;
       mine.value = Promise.resolve(on);
       mine.until = Date.now() + FLAG_TTL_MS;
     }
-    return on;
+    return lastFlagAnswer;
   });
   mine.value = within(FLAG_WAIT_MS, answer).catch(() => {
-    mine.until = Date.now() + FLAG_RETRY_MS;
-    return false;
+    // Opening alone must not postpone the first quote's retry after a failed warm-up.
+    if (flag === mine) mine.until = mine.quoted ? Date.now() + FLAG_RETRY_MS : 0;
+    return lastFlagAnswer;
   });
   return mine.value;
 }
@@ -262,5 +281,6 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
 /** For tests: forget the switch and the routes. */
 export function resetVehicleRoutes(): void {
   flag = null;
+  lastFlagAnswer = false;
   aroundCache.clear();
 }
