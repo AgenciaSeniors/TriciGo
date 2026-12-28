@@ -18,7 +18,8 @@ BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
 NEG="${DB}_neg"
-TMP="$(mktemp)"; CRLF="$(mktemp)"; trap 'rm -f "$TMP" "$CRLF"' EXIT
+COPIES="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }; trap 'rm -rf "$COPIES"' EXIT
+TMP="$COPIES/out"; CRLF="$COPIES/crlf.sql"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
 ko() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null || { echo "could not record: $1"; exit 2; }; }
@@ -57,7 +58,7 @@ PAID="SELECT rehearsal.balance('ana') || '/' || rehearsal.balance('carla') || '/
 # one, with the same key, is seen waiting for it; then it commits. FILE is a migration applied in
 # between, with the first still open. One gift has to be made and paid, and both have to return it.
 two_sessions() {
-  local name="$1" run="$2" first second
+  local name="$1" run="$2" first second seen
   "$run" -c "SELECT rehearsal.fresh()" >/dev/null || { echo "could not prepare $name"; exit 2; }
   "$run" -c "BEGIN" -c "$ONE" -c "DO \$w\$ BEGIN
       FOR i IN 1..200 LOOP
@@ -69,16 +70,22 @@ two_sessions() {
     END \$w\$" -c "COMMIT" >"$TMP" 2>&1 &
   first=$!
   for _ in $(seq 1 100); do
-    [ "$("$run" -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE 'DO %' AND state = 'active'")" = 1 ] && break
+    seen=$("$run" -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE 'DO %' AND state = 'active'") || { echo "could not see the first session of $name" >&2; exit 2; }
+    [ "$seen" = 1 ] && break
+    kill -0 "$first" 2>/dev/null || break  # it ended on its own: the wait below says why
     sleep 0.05
   done
   if [ $# -eq 3 ]; then
-    "$run" -1 -c "SET SESSION AUTHORIZATION postgres" -f "$3" >/dev/null || ko "$name: the migration does not apply with a gift open"
+    local rc=0; "$run" -1 -c "SET SESSION AUTHORIZATION postgres" -f "$3" >/dev/null || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+    [ "$rc" -eq 0 ] || ko "$name: the migration does not apply with a gift open"
   fi
   second=$(PGAPPNAME=second "$run" -c "$ONE") || { echo "could not run the second session of $name"; exit 2; }
   wait "$first" || { echo "could not run the first session of $name: $(cat "$TMP")"; exit 2; }
-  [ "$("$run" -c "$PAID")" = 0/10000/1 ] || ko "$name: it is paid once"
-  [ "$second" = "$("$run" -c "SELECT min(id::text) FROM public.wallet_transfers")" ] || ko "$name: the second call returns the gift of the first"
+  local paid gift
+  paid=$("$run" -c "$PAID") && gift=$("$run" -c "SELECT min(id::text) FROM public.wallet_transfers") || { echo "could not read what $name left" >&2; exit 2; }
+  [ "$paid" = 0/10000/1 ] || ko "$name: it is paid once"
+  [ "$second" = "$gift" ] || ko "$name: the second call returns the gift of the first"
 }
 two_sessions "R1 two calls at once with the same key" db
 
@@ -94,12 +101,16 @@ if [ "$MIG" != none ]; then
   applied=0
   refuses() {
     [ "$applied" = 0 ] || return 0
-    if neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1; then
+    local rc=0 now
+    neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run $1 (psql exited $rc)" >&2; exit 2; }
+    if [ "$rc" -eq 0 ]; then
       ko "$1 does not stop the migration"; applied=1
     elif ! grep -q "$3" "$TMP"; then
       ko "$1 stops it for another reason"
     fi
-    [ "$applied" = 1 ] || [ "$(neg -c "$BODIES")" = "$before" ] || ko "$1: the refused migration left something behind"
+    now=$(neg -c "$BODIES") || { echo "could not read what $1 left" >&2; exit 2; }
+    [ "$applied" = 1 ] || [ "$now" = "$before" ] || ko "$1: the refused migration left something behind"
   }
   for fn in send_gift recharge_driver_quota; do
     refuses "P1 an unknown body of $fn" "DO \$d\$ DECLARE d text; BEGIN
@@ -126,7 +137,8 @@ if [ "$MIG" != none ]; then
     neg -c "CREATE SCHEMA rehearsal; GRANT USAGE ON SCHEMA rehearsal TO PUBLIC" -f "$DIR/helpers.sql" >/dev/null || { echo "could not prepare R2"; exit 2; }
     sed 's/\r$//; s/$/\r/' "$MIG" > "$CRLF"
     two_sessions "R2 the migration lands while the first call is open" neg "$CRLF"
-    [ "$(neg -c "$BODIES")" = "$(db -c "$BODIES")" ] || ko "P3 the CRLF copy leaves other bodies"
+    got=$(neg -c "$BODIES") && want=$(db -c "$BODIES") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+    [ "$got" = "$want" ] || ko "P3 the CRLF copy leaves other bodies"
   fi
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi

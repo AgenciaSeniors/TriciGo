@@ -41,8 +41,8 @@ export function MetricPeriod({ value, onChange, period, allowLastWeek = false }:
 }) {
   const { t } = useTranslation('admin');
   return (
-    <div className="flex flex-wrap items-center gap-3 text-[12px] text-ink-muted">
-      <label className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-3 text-12 text-ink-muted">
+      <label className="flex max-w-full flex-wrap items-center gap-2">
         <span>{t('metrics.choose_period')}</span>
         <select aria-label={t('metrics.choose_period')} value={value}
           onChange={event => onChange(event.target.value === 'last-week' ? 'last-week' : Number(event.target.value) as MetricPeriodSelection)}
