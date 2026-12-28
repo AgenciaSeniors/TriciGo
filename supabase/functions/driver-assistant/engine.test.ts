@@ -582,7 +582,7 @@ describe('a model that does not choose', () => {
   });
   it('wants to report what happened to somebody else: only their own account is seen, and a person can look', async () => {
     const asked = async (question: string, frases = ['solo_tu_cuenta']) => (await run([answer({ frases })], {}, { question })).result.answer!;
-    for (const question of ['Reporta un problema de un viaje de otra persona.', 'Quiero reportar algo que le pasó a otro chofer', 'I want to report a problem with the trip of another driver', 'Let me report another driver', 'Otro chofer cobra de más, quiero reportarlo']) {
+    for (const question of ['Reporta un problema de un viaje de otra persona.', 'Quiero reportar algo que le pasó a otro chofer', 'I want to report a problem with the trip of another driver', 'Let me report another driver', 'Quiero reportar algo que vi en la calle', 'Otro chofer cobra de más, quiero reportarlo']) {
       expect(await asked(question)).toMatchObject({ text: `${phrase('solo_tu_cuenta')} ${phrase('equipo')}`, action: { type: 'ticket' } });
     }
     // Never the report of one of their own trips, which is what the model has at hand.
