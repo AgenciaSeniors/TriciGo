@@ -62,10 +62,11 @@ graded them; a person has not:
 - What Qwen did not answer well had no sentence to choose, or two rules that it mixed up. The sentences `horario`,
   `tarjetas`, `recibes`, `invitacion`, `no_sorteo`, `licencia`, `paquetes` and `objeto` came from there.
 
-Those changes were tried with Qwen the same day (0.23 USD): the 90 questions, and 18 of them again after
-correcting two of the new rules. Taking the last answer to each: 87 good and 3 weak (which province comes next, where
-the form of payment is seen, open my documents), none about something else. The other 72 have not been asked with the
-final wording of the rules.
+Those changes were tried with Qwen the same day (0.43 USD in all). The 90 questions with the final wording, in one run:
+84 good and 6 that are not. Two of the six had been good in the run before: "can you ask for the review now?", which it
+answered without reading the account, and "do I have to upload the licence?". The others: which province comes next, whether
+there are passengers in every province, "open my documents", and a sentence out of place about inviting somebody.
+**One run is not exact:** a third of the answers changed from one run to the next, almost all of them for another good one.
 
 To ask them again (Eduardo approves the amount each time; the whole evaluation has a ceiling of 5 USD):
 
