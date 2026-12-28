@@ -1,5 +1,5 @@
 import type { ImageSourcePropType } from 'react-native';
-import type { AssistantCharacter, AssistantScreen } from '@tricigo/types';
+import type { AssistantAction, AssistantCharacter, AssistantScreen } from '@tricigo/types';
 import type { AssistantHeadlineKind, AssistantQuestionKey } from '@tricigo/utils';
 
 /** Left, top, width and height of a patch, as fractions of the body picture. */
@@ -34,6 +34,20 @@ export interface CharacterLook {
 
 /** Width over height of the body pictures, and of the picture of the four. */
 export const BODY_RATIO = 720 / 907;
+/** How much of the end of the picture is under the sheet with the words. */
+export const SHEET_OVER = 22;
+/** Where the four heads start, on a 360-point phone. */
+const CROWN = 47;
+/**
+ * Where the body goes. With big letters the picture is low: the body gets smaller from the top of the head, and the
+ * sheet does not hide the mouth.
+ */
+export function bodyBox({ up, mouth }: CharacterLook, width: number, height: number) {
+  const point = width / 360;
+  const chin = ((mouth[1] + mouth[3]) * width) / BODY_RATIO + up * point;
+  const scale = Math.max(0.4, Math.min(1, (height - SHEET_OVER - 8 - CROWN * point) / (chin - CROWN * point)));
+  return { left: (width * (1 - scale)) / 2, top: (CROWN - (CROWN - up) * scale) * point, width: width * scale };
+}
 export const STREET = { source: require('../../../assets/assistant/piquera.webp') as ImageSourcePropType, ratio: 3 };
 
 export const LOOKS: Record<AssistantCharacter, CharacterLook> = {
@@ -183,3 +197,10 @@ export const SCREEN_KEYS: Record<AssistantScreen, string> = {
   vehicles: 'assistant.go_vehicles',
   connect: 'assistant.go_connect',
 };
+const CARD_KEYS: Record<Exclude<AssistantAction['type'], 'navigate'>, string> = {
+  ticket: 'assistant.go_ticket',
+  review: 'assistant.go_review',
+  incident: 'common:web.report_problem',
+};
+/** What an answer offered, for when its button is no longer there. */
+export const offeredKey = (action: AssistantAction) => (action.type === 'navigate' ? SCREEN_KEYS[action.screen] : CARD_KEYS[action.type]);

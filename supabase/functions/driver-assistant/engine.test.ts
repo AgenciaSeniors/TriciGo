@@ -152,6 +152,12 @@ describe('what a driver reads is ours, whatever the model writes', () => {
     expect(await below([answer({ frases: ['abajo', 'comision.1'] })])).toBe('Paga la comisión de cada viaje.');
     expect(await below([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['abajo'] })])).toBe(phrase('abajo'));
   });
+  it('says also how it reads once the button is gone, and only when it talks about it', async () => {
+    const chosen = async (...frases: string[]) => (await run([answer({ frases, accion: 'ticket' })])).result.answer!;
+    expect(await chosen('equipo', 'confirmar')).toMatchObject({ text: `${phrase('equipo')} ${phrase('confirmar')}`, withoutButton: phrase('equipo') });
+    expect((await chosen('confirmar')).withoutButton).toBe('');
+    expect(await chosen('equipo')).not.toHaveProperty('withoutButton');
+  });
   it('only says that it could not read when it could not', async () => {
     const read = (value: unknown) => run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['no_veo', 'comision.1'] })], { mi_saldo: value });
     expect((await read({ balanceTriciCoin: 5 })).result.answer!.text).toBe('Paga la comisión de cada viaje.');
