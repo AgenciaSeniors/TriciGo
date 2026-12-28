@@ -7,34 +7,43 @@ set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$DIR/../../.."
 MIG="$ROOT/supabase/migrations/00856_moto_deportiva_sport_motos.sql"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
+trap 'rm -rf "$TMP"' EXIT
 rc=0
+# rehearse <run.sh> <migration>: what it said, in $out, and its exit code. 2 is that it could not run, which
+# says nothing of the migration. Call it directly, never inside $( ), where exit only leaves the subshell.
+rehearse() {
+  local code=0
+  out=$(bash "$1" "$2" 2>&1) || code=$?
+  [ "$code" -ne 2 ] || { echo "$out" >&2; exit 2; }
+  return "$code"
+}
 sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
-bash "$DIR/run.sh" "$TMP/crlf.sql" >/dev/null 2>&1 && echo "PASS N1 CRLF copy" || { echo "FAIL N1 CRLF copy"; rc=1; }
+rehearse "$DIR/run.sh" "$TMP/crlf.sql" && echo "PASS N1 CRLF copy" || { echo "FAIL N1 CRLF copy"; rc=1; }
 
 # N2: another body of get_moto_deportiva_status -> the patch refuses it.
 mkdir -p "$TMP/n2"; cp "$DIR"/run.sh "$DIR"/tests.sql "$TMP/n2/"
 sed 's/v_status := public._moto_deportiva_raw_status();/v_status := public._moto_deportiva_raw_status(); -- drift/' "$DIR/scaffold.sql" > "$TMP/n2/scaffold.sql"
-out=$(bash "$TMP/n2/run.sh" "$MIG" 2>&1)
+rehearse "$TMP/n2/run.sh" "$MIG"
 echo "$out" | grep -q "FAIL migration" && echo "PASS N2 unknown body refused" || { echo "FAIL N2: $out" | head -3; rc=1; }
 
 # N3: _md_driver_allowed opened to clients -> the final check refuses it.
 mkdir -p "$TMP/n3"; cp "$DIR"/run.sh "$DIR"/tests.sql "$TMP/n3/"
 { cat "$DIR/scaffold.sql"; echo "GRANT EXECUTE ON FUNCTION public._md_driver_allowed(uuid, text) TO authenticated;"; } > "$TMP/n3/scaffold.sql"
-out=$(bash "$TMP/n3/run.sh" "$MIG" 2>&1)
+rehearse "$TMP/n3/run.sh" "$MIG"
 echo "$out" | grep -q "FAIL migration" && echo "PASS N3 open helper refused" || { echo "FAIL N3: $out" | head -3; rc=1; }
 
 # N4: PR #2160 (00855) went first and left its own notify_ride_status_change -> still applies.
 mkdir -p "$TMP/n4"; cp "$DIR"/run.sh "$DIR"/tests.sql "$TMP/n4/"
 cat "$DIR/scaffold.sql" "$DIR/pr2160-notify.sql" > "$TMP/n4/scaffold.sql"
-out=$(bash "$TMP/n4/run.sh" "$MIG" 2>&1)
+rehearse "$TMP/n4/run.sh" "$MIG"
 echo "$out" | tail -1 | grep -q "^PASS" && echo "PASS N4 body of PR 2160 accepted" || { echo "FAIL N4: $out" | tail -3; rc=1; }
 
 # refused <name> <what the error says> <SQL added to the scaffold>
 refused() {
   local dir="$TMP/$1"; mkdir -p "$dir"; cp "$DIR"/run.sh "$DIR"/tests.sql "$dir/"
   { cat "$DIR/scaffold.sql"; echo "$3"; } > "$dir/scaffold.sql"
-  out=$(bash "$dir/run.sh" "$MIG" 2>&1)
+  rehearse "$dir/run.sh" "$MIG"
   if echo "$out" | grep -q "$2" && echo "$out" | grep -q "FAIL migration (pass 1)"; then echo "PASS $1"; else echo "FAIL $1: $(echo "$out" | tail -3)"; rc=1; fi
 }
 # N5: the functions this migration creates, already there with another body.
