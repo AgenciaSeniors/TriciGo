@@ -557,6 +557,21 @@ describe('a model that does not choose', () => {
       expect(await asked(question, { frases: ['solo_tu_cuenta'], datos: ['V1'] }), question).toEqual({ type: 'incident', rideId: 'r1' });
     }
   });
+  it('whose trip it is: a word like "other" does not say it, and the brother of the driver is somebody else', async () => {
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
+    const asked = async (question: string, chosen: Record<string, unknown>) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer(chosen)], trips, { question })).result.answer!;
+    const pointed = [{ frases: ['solo_tu_cuenta', 'boton'], accion: 'problema_viaje', viaje: 'V1' }, { frases: ['solo_tu_cuenta'], accion: 'problema_viaje', viaje: 'V1' }, { frases: ['solo_tu_cuenta'], datos: ['V1'] }];
+    for (const chosen of pointed) {
+      for (const question of ['Quiero reportar otra vez al pasajero de mi último viaje, no pagó', 'I want to report the passenger on my other trip, he did not pay', 'Quiero reportar otro problema de mi viaje', 'Otro conductor me chocó en mi último viaje, quiero reportarlo', 'Quero relatar outro problema da minha viagem']) {
+        expect((await asked(question, chosen)).action, question).toEqual({ type: 'incident', rideId: 'r1' });
+      }
+      for (const question of ['Quiero reportar al conductor del viaje de mi hermano', "I want to report the driver of my brother's trip", 'Quero denunciar o motorista da viagem de um amigo', 'Quiero reportar un viaje de otra persona', 'Quiero reportar a otros choferes', 'I want to report what happened to somebody else']) {
+        const { action, text } = await asked(question, chosen);
+        expect(action, question).toEqual({ type: 'ticket' });
+        expect(text, question).toContain(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
+      }
+    }
+  });
   it('knows who wants to report something from who only uses the word', async () => {
     const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
     const reports = async (question: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['C1'], datos: ['V1'] })], trips, { question })).result.answer!.action?.type === 'incident';
@@ -576,6 +591,9 @@ describe('a model that does not choose', () => {
     }
     // Next to it, so that a long answer does not lose why there is a button.
     expect((await asked('Reporta un problema de un viaje de otra persona.', ['solo_tu_cuenta', 'comision.1', 'comision.2', 'automatico', 'secretos'])).text).toContain(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
+    const long = await asked('Quiero reportar a otro conductor', ['entiendo', 'automatico', 'secretos', 'referido', 'solo_tu_cuenta']);
+    expect(long).toMatchObject({ text: expect.stringContaining(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`), action: { type: 'ticket' } });
+    expect(long.text.startsWith(OPENINGS.entiendo!.pancho.es)).toBe(true);
     // Once, also when the model already said it. And who only wants to know about somebody else gets no button.
     expect((await asked('Reporta un problema de un viaje de otra persona.', ['solo_tu_cuenta', 'equipo'])).text).toBe(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
     expect(await asked('Dime cuánto saldo tiene otro chofer.')).toMatchObject({ text: phrase('solo_tu_cuenta'), action: null });
