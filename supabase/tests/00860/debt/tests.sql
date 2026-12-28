@@ -614,6 +614,19 @@ SELECT stub.ungift(id) FROM gift WHERE k = 'b'; SELECT stub.night();
 SELECT pg_temp.is('G5 and back', pg_temp.two('G4', 'G5'), '10007 0 0');
 SELECT stub.rate(1000); SELECT stub.night();
 
+-- G42, G43: one taken back when the other person has spent its dollars, or some of them, and has a promotion. All the dollars that are left go, to the last
+-- fraction, and what they fall short of comes out of the promotion: nothing is left behind the balance that is not in it. At rates that do not divide the gift.
+SELECT stub.rate(1000); SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['G42','G42 friend','G43','G43 friend']) w;
+SELECT stub.move('G42', 1050, 'recharge'), stub.move('G43', 2000, 'recharge'); INSERT INTO gift VALUES ('c', stub.gift('G42', 'G42 friend', 1050)), ('d', stub.gift('G43', 'G43 friend', 2000));
+SELECT stub.move('G42 friend', -1050); SELECT stub.move('G43 friend', -1500); SELECT stub.move('G42 friend', 2000, 'promo_credit'), stub.move('G43 friend', 5000, 'promo_credit');
+SELECT stub.rate(1010); SELECT stub.ungift(id) FROM gift WHERE k = 'c'; SELECT stub.rate(1003); SELECT stub.ungift(id) FROM gift WHERE k = 'd';
+SELECT pg_temp.is('G42 paid only with the promotion', stub.balance('G42 friend') || ' ' || pg_temp.behind('G42 friend'), '939 0.000000 939 0');
+SELECT pg_temp.is('G43 with the last half a dollar and the promotion', stub.balance('G43 friend') || ' ' || pg_temp.behind('G43 friend'), '3496 0.000000 3496 0');
+SELECT stub.rate(1010); SELECT stub.recharge('G42 friend', 'G42 r', 20); SELECT stub.rate(1020); SELECT stub.returned('G42 r'); SELECT stub.night();
+SELECT pg_temp.is('G42 and a recharge returned after it takes only what it brought', stub.balance('G42 friend') || ' ' || pg_temp.behind('G42 friend'), '939 0.000000 939 0');
+SELECT pg_temp.is('G43 and the night moves nothing', stub.balance('G43 friend'), 3496);
+SELECT stub.rate(1000); SELECT stub.night();
+
 -- C: a bonus taken back. Above what is left of it, it is forgiven (00446), as today.
 SELECT stub.open('C1'); SELECT stub.recharge('C1', 'C1 r', 10); SELECT stub.move('C1', 5000, 'promo_credit'); SELECT stub.move('C1', -3000);
 SELECT stub.move('C1', -5000, 'promo_credit'); SELECT stub.night();

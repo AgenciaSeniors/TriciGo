@@ -55,7 +55,7 @@ if [ "$MIG" != none ]; then
   stops() { # <what happened> <movements before the migration>
     # Each movement in its own transaction, as they happen: with -c they would all have the same time.
     fresh; db <<< "SELECT stub.open('H1'), stub.open('H2', 'corporate_cash'); $2" >/dev/null || exit 2
-    err=$(apply "$MIG" 2>&1) && { echo "FAIL H0 it ran with $1"; FAILED=1; }
+    err=$(apply "${3:-$MIG}" 2>&1) && { echo "FAIL H0 it ran with $1"; FAILED=1; }
     case "$err" in *"before 00860"*) ;; *) echo "FAIL H0 $1 stopped for another reason: $err"; FAILED=1;; esac
     nothing_behind "H0 $1"
   }
@@ -64,11 +64,18 @@ if [ "$MIG" != none ]; then
   demo="UPDATE public.wallet_accounts SET id = '33aadd2c-1cef-4f31-9296-85bc84bb1068', balance = 100 WHERE user_id = stub.id('H1');
     INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, created_at) SELECT stub.id('demo ' || i), 'demo ' || i, 'adjustment', 'posted', '2026-06-29 06:07:50.819479+00' FROM generate_series(1, 2) i;
     INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after, created_at) SELECT stub.id('demo ' || i), '33aadd2c-1cef-4f31-9296-85bc84bb1068', i * 50, 777, '2026-06-29 06:07:50.819479+00' FROM generate_series(1, 2) i; UPDATE public.wallet_accounts SET balance = 777 WHERE user_id = stub.id('H1');"
-  stops "a debt of the demo driver, after what was looked at" "$demo SELECT stub.move('H1', -1500)"
-  stops "a recharge returned to the demo driver, after it" "$demo SELECT stub.recharge('H1', 'H1 r', 50); SELECT stub.returned('H1 r')"
+  # In the file, with the history of this one instead of the real one.
+  looked="$(printf '50 777,100 777' | md5sum | cut -c1-32) 777"
+  sed "s/0a8f8a5456973424192b1caca213c2fa 325722/$looked/" "$MIG" > "$TMP/demo.sql"
+  grep -q "$looked" "$TMP/demo.sql" || { echo "FAIL H0 the file does not say what was looked at in the demo driver"; FAILED=1; }
+  stops "a debt of the demo driver, after what was looked at" "$demo SELECT stub.move('H1', -1500)" "$TMP/demo.sql"
+  stops "the demo driver below zero, with no movement after it" "$demo UPDATE public.wallet_accounts SET balance = -12000 WHERE user_id = stub.id('H1')" "$TMP/demo.sql"
+  stops "the demo driver with one TriciCoin that no movement brought" "$demo UPDATE public.wallet_accounts SET balance = 778 WHERE user_id = stub.id('H1')" "$TMP/demo.sql"
+  stops "the demo driver with another history" "$demo" "$MIG"
+  stops "a recharge returned to the demo driver, after it" "$demo SELECT stub.recharge('H1', 'H1 r', 50); SELECT stub.returned('H1 r')" "$TMP/demo.sql"
   fresh; db <<< "SELECT stub.open('H1'); $demo SELECT stub.move('H1', -77)" >/dev/null || exit 2
   # And here the file runs twice in one session, as when it is pasted twice in the same window.
-  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" -f "$MIG" >/dev/null 2>"$TMP/twice" || { echo "FAIL H7 the demo driver as it was, and twice in one session: $(tail -n 3 "$TMP/twice")"; FAILED=1; }
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP/demo.sql" -f "$TMP/demo.sql" >/dev/null 2>"$TMP/twice" || { echo "FAIL H7 the demo driver as it was, and twice in one session: $(tail -n 3 "$TMP/twice")"; FAILED=1; }
   stops "a driver below zero" "SELECT stub.move('H1', -1)"
   stops "a company whose debt a recharge covered" "SELECT stub.move('H2', -50000); SELECT stub.recharge('H2', 'H2 r', 60)"
   stops "a debt that a night forgave" "SELECT stub.move('H1', -50000); SELECT stub.night()"
@@ -109,6 +116,16 @@ if [ "$MIG" != none ]; then
   done
   fresh; apply "$MIG" >/dev/null 2>&1 || { echo "FAIL H8 the migration"; exit 1; }
   db <<< "$owes ALTER TABLE public.wallet_accounts ALTER COLUMN debt_cup DROP NOT NULL, ALTER COLUMN debt_cup DROP DEFAULT;" >/dev/null || exit 2; half "debt_cup without NOT NULL"
+  # Everything there, and one piece that is not as the file makes it, with the same name.
+  for how in "a column of its table|ALTER TABLE public.gift_debt_payments RENAME COLUMN debt_paid_cup TO amount" \
+             "a check that checks nothing|ALTER TABLE public.wallet_accounts DROP CONSTRAINT chk_debt_cup_nonneg, ADD CONSTRAINT chk_debt_cup_nonneg CHECK (true)" \
+             "a check that looks at nothing of before|ALTER TABLE public.wallet_accounts DROP CONSTRAINT chk_debt_cup_nonneg, ADD CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0) NOT VALID" \
+             "its table without the key|ALTER TABLE public.gift_debt_payments DROP CONSTRAINT gift_debt_payments_pkey" \
+             "the body of a function|CREATE OR REPLACE FUNCTION public._recharge_shortfall(p_user_id uuid) RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS 'SELECT 0'" \
+             "its trigger off|ALTER TABLE public.ledger_transactions DISABLE TRIGGER trg_ledger_says_its_rate"; do
+    fresh; apply "$MIG" >/dev/null 2>&1 || { echo "FAIL H8 the migration"; exit 1; }
+    db -c "${how#*|}" >/dev/null || exit 2; db <<< "SELECT stub.open('H1')" >/dev/null || exit 2; half "${how%%|*}"
+  done
   cuts=0
   while IFS=: read -r line title; do
     case "$title" in *"── A."*|*"── Checks"*) continue;; esac  # before A there is nothing, and at the checks there is all
@@ -118,7 +135,7 @@ if [ "$MIG" != none ]; then
   done < <(grep -n '^-- ── ' "$MIG" | tr -d '\r')
   check "H8 the sections it was cut at" "$cuts" 9
   # The same debt once somebody looked at it: the file says what backs the wallet and what the recharge paid.
-  sed "s/c_settled constant jsonb := jsonb_build_object(/&stub.id('H1 wallet'), 'infinity', /; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet'); UPDATE public.ledger_transactions SET metadata = metadata || '{\"debt_paid_cup\": 1500}' WHERE id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('H1 r'));/" "$MIG" > "$TMP/settled.sql"
+  sed "s/c_settled constant jsonb := jsonb_build_object(/&stub.id('H1 wallet'), jsonb_build_object('until', 'infinity', 'looked', pg_temp.m00860_looked(stub.id('H1 wallet'), 'infinity')), /; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet'); UPDATE public.ledger_transactions SET metadata = metadata || '{\"debt_paid_cup\": 1500}' WHERE id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('H1 r'));/" "$MIG" > "$TMP/settled.sql"
   for rate in 950 1050; do
     fresh; db <<< "SELECT stub.open('H1'); UPDATE public.wallet_accounts SET id = stub.id('H1 wallet') WHERE user_id = stub.id('H1'); SELECT stub.move('H1', 1500, 'recharge'); $stale SELECT stub.recharge('H1', 'H1 r', 60); SELECT stub.looked_at()" >/dev/null || exit 2
     apply "$TMP/settled.sql" >/dev/null || { echo "FAIL H1 the settled wallet still stops it"; FAILED=1; }

@@ -27,7 +27,7 @@ listed() { # <file>
   sed "/^      LEFT JOIN (VALUES\r*$/r $TMP/rows" "$1" > "$TMP/listed.sql"; echo "$TMP/listed.sql"
 }
 # As postgres, the scaffold's owner, which is not a superuser (as in production).
-apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$(listed "$1")"; }
+apply() { local file; file=$(listed "$1") || return 2; db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$file"; }
 # A value from the database, without carriage returns. A failed read stops the script.
 value() { local out; out=$(db -c "$1") || { echo "could not read: $1" >&2; exit 2; }; printf '%s' "${out//$'\r'/}"; }
 check() { [ "$2" = "$3" ] || { echo "FAIL $1: got '$2', want '$3'"; FAILED=1; }; }
