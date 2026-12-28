@@ -508,15 +508,31 @@ describe('who pays changes while the ride is being asked for', { timeout: 30_000
     expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ text1: CHANGED }));
   });
 
-  it('the default of Settings that arrives after the tap does not stop a ride the rider pays', async () => {
+  // TG-355: what goes out is what the sheet says. A default that lands after the tap changes it.
+  it('the default of Settings that arrives after the tap: the rider confirms the ride they pay again', async () => {
     await open();
     const asking = hold('/auth/v1/user', whoIsAsking);
     await ask();
     await asking.reached();
     await act(async () => { store().applyDefaultPaymentMethod('tricicoin'); });
     await asking.release();
+    await waitFor(() => expect(store().error).toBe('Cambiaste el viaje. Revisa y confirma de nuevo.'));
+    await settled();
+    expect(inserts()).toHaveLength(0);
+    expect(store().draft.paymentMethod).toBe('tricicoin');
+  });
+
+  it('it does not stop a ride the company pays', async () => {
+    companies.push(company('Hostal Vista'));
+    await open();
+    await pay('Hostal Vista');
+    const asking = hold('/auth/v1/user', whoIsAsking);
+    await ask();
+    await asking.reached();
+    await act(async () => { store().applyDefaultPaymentMethod('tricicoin'); });
+    await asking.release();
     await waitFor(() => expect(inserts()).toHaveLength(1));
-    expect(inserts()[0]!.body).toMatchObject({ payment_method: 'cash', corporate_account_id: null });
+    expect(inserts()[0]!.body).toMatchObject({ payment_method: 'corporate', corporate_account_id: companies[0]!.id });
   });
 
   it('a refusal of the company before is not said of the one there is now', async () => {
