@@ -274,6 +274,23 @@ describe('a session that answers late', () => {
     expect(screenText()).toBe('MX');
     expect(card().payment).toEqual({ billingCountry: 'MX' });
   });
+
+  it('does not take away what the server answered after that read was asked', async () => {
+    const { answer, change, card } = await mount();
+    await answer(0, '+5350000001');
+    await change();
+    await act(async () => card().refused('UY'));
+    await answer(1, '+34600000001');
+    expect(card()).toMatchObject({ country: 'UY', payment: { billingCountryShown: 'UY' }, changed: true });
+    // A renewed token with the phone of that read says nothing new either.
+    await change();
+    await answer(2, '+34600000001');
+    expect(card()).toMatchObject({ country: 'UY', changed: true });
+    // A phone the session says from then on is newer.
+    await change();
+    await answer(3, '+12025550140');
+    expect(card()).toMatchObject({ country: 'US', payment: { billingCountryShown: 'US' }, changed: false });
+  });
 });
 
 describe('what the server answers of the country', () => {
@@ -393,6 +410,28 @@ describe('two accounts on the same phone', () => {
     expect(screenText()).toBe('none');
     await as('dora');
     expect(screenText()).toBe('none');
+  });
+
+  it('a notice of the first one that was already on its way does not take the country of the second one', async () => {
+    const phones: Record<string, string> = { ana: '+5350000001', beto: '+12025550140' };
+    let session = 'ana';
+    // As authService does: the phone of an account that is no longer the one of the session is nobody's.
+    const confirmedPhone = async (id: string) => (id === session ? phones[id]! : null);
+    const listeners: (() => void)[] = [];
+    const onSessionChange = (listener: () => void) => { listeners.push(listener); return () => {}; };
+    let enter: (id: string) => void = () => {};
+    function Recharge() {
+      const [account, setAccount] = useState('ana');
+      enter = setAccount;
+      return createElement('p', null, useCardCountry(account, confirmedPhone, onSessionChange, false).country ?? 'none');
+    }
+    await renderScreen(Recharge);
+    expect(screenText()).toBe('CU');
+    session = 'beto';
+    await act(async () => enter('beto'));
+    expect(screenText()).toBe('US');
+    await act(async () => listeners[0]!());
+    expect(screenText()).toBe('US');
   });
 });
 
