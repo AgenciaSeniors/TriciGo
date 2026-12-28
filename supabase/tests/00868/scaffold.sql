@@ -183,8 +183,13 @@ REVOKE ALL ON FUNCTION public.cancel_ride(uuid,text),public.cancel_ride(uuid,tex
 GRANT EXECUTE ON FUNCTION public.cancel_ride(uuid,text),public.cancel_ride(uuid,text,public.ride_status,uuid,timestamptz),
  public.cancel_scheduled_ride(uuid,text),public.admin_offer_ride_to_driver(uuid,uuid),public.admin_assign_ride_to_driver(uuid,uuid,text) TO authenticated,service_role;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO authenticated,service_role;
-REVOKE ALL ON public.weather_forecast_slots,public.weather_forecast_history FROM anon,authenticated;
+REVOKE ALL ON public.weather_forecast_slots,public.weather_forecast_history,public.weather_surge_history FROM anon,authenticated;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated,service_role;
 INSERT INTO public.platform_config VALUES('scheduled_search_lead_min','20'),('weather_surge_multiplier','1'),('test_fx','1000');
 SET check_function_bodies=on;
+-- Booked before the migration, with the rain of that moment inside its price.
+INSERT INTO public.rides(id,customer_id,service_type,pickup_location,dropoff_location,estimated_distance_m,estimated_duration_s,
+  estimated_fare_cup,estimated_fare_trc,surge_multiplier,is_scheduled,scheduled_at,exchange_rate_usd_cup)
+ VALUES('e0000000-0000-4000-8000-000000000868','a0000000-0000-4000-8000-000000000002','moto_standard','POINT(-82.3597 23.1352)','POINT(-82.3830 23.1415)',3200,700,
+  3400,3400,1.7,true,now()+interval '2 days',1000);
 RESET SESSION AUTHORIZATION;

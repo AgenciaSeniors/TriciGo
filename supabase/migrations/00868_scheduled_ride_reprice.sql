@@ -54,6 +54,15 @@ COMMENT ON COLUMN public.rides.scheduled_quoted_fare_cup IS '00868: payable quot
 COMMENT ON COLUMN public.rides.scheduled_repriced_fare_cup IS '00868: payable quote at search opening, after discounts; server owned.';
 COMMENT ON COLUMN public.rides.scheduled_price_rose IS '00868: a rise reached the notice threshold; cancellation remains free until pickup.';
 
+-- A ride booked before this migration was quoted with the weather of that moment: its multiplier is in its price.
+-- Only the first time, and under the lock on rides that the columns above took.
+INSERT INTO public.scheduled_ride_quotes(ride_id,quoted_fare_cup,quoted_discount_cup,declared_surge,server_forecast_surge,exchange_rate_usd_cup)
+SELECT r.id,r.estimated_fare_cup,COALESCE(r.discount_amount_cup,0),s.surge,s.surge,r.exchange_rate_usd_cup
+ FROM public.rides r CROSS JOIN LATERAL (SELECT LEAST(3,GREATEST(1,COALESCE(r.surge_multiplier,1))) AS surge) s
+ WHERE r.is_scheduled AND r.scheduled_at IS NOT NULL AND r.status='searching' AND r.driver_id IS NULL
+  AND NOT COALESCE(r.scheduled_notified,false) AND to_regprocedure('public.tg_rides_scheduled_quote()') IS NULL
+ON CONFLICT DO NOTHING;
+
 INSERT INTO public.platform_config(key,value) VALUES('scheduled_reprice_notice_pct','10'::jsonb) ON CONFLICT DO NOTHING;
 ALTER TABLE public.scheduled_ride_notices DROP CONSTRAINT IF EXISTS scheduled_ride_notices_kind_check;
 ALTER TABLE public.scheduled_ride_notices ADD CONSTRAINT scheduled_ride_notices_kind_check
@@ -95,7 +104,11 @@ BEGIN
      WHERE h.slot_start <= NEW.scheduled_at AND NEW.scheduled_at < h.slot_start + interval '3 hours'
        AND h.multiplier = declared AND h.served_until >= now() - interval '60 minutes'
        AND h.served_until <= now() ORDER BY h.slot_start DESC LIMIT 1;
-    IF FOUND THEN served := declared; END IF;
+    IF FOUND THEN served := declared;
+    -- An app from before 00867 quotes with the weather of that moment, which belongs to no hour.
+    ELSIF EXISTS (SELECT 1 FROM public._weather_surge_served() w WHERE w.multiplier = declared
+       AND w.served_until >= now() - interval '60 minutes' AND w.served_until <= now()) THEN served := declared;
+    END IF;
   END IF;
   INSERT INTO public.scheduled_ride_quotes(ride_id,quoted_fare_cup,quoted_discount_cup,declared_surge,
     server_forecast_surge,forecast_slot,exchange_rate_usd_cup)
@@ -549,7 +562,7 @@ END $fn$;
 DO $fn$ DECLARE r record; actual text; BEGIN
  FOR r IN SELECT * FROM (VALUES
   ('public.tg_rides_scheduled_price_guard()','650300923a1cd9bcdbb8d59f0c74d9a2'),
-  ('public.tg_rides_scheduled_quote()','5b78be52aafd29059434e89081621ed4'),
+  ('public.tg_rides_scheduled_quote()','d469928b47a3f152d7e1b199fb623530'),
   ('public._scheduled_price_cancel_free(public.rides)','b09d478562260d67f487620031a99af3'),
   ('public._reprice_scheduled_ride(uuid)','94ddf5af83434b0bfb9c5621729b428f'),
   ('public._scheduled_reprice_failed(uuid,text)','6dc8306b6ffb19be91a38d35be8105d1'),

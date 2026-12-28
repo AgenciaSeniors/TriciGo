@@ -36,6 +36,12 @@ multiplier while current, history permits neither a smaller fare nor an unserved
 FH8 compares that attempted underpayment in both paths and checks both floors.
 This change does not claim to recompute the device's entire route tariff in SQL.
 
+An app installed before 00867 quotes a scheduled ride with the weather of that moment, so its price
+already has that rain. 00867 keeps for an hour what `get_weather_surge()` served, in `weather_surge_history`
+(a trigger before each write of its four settings, plus rain declared by hand that ran out by itself), and
+booking accepts that value too, for any hour. CW1-CW9 book, reprice and charge it once. A ride booked before
+00868 gets its quote row from the migration, with its own multiplier (CW0).
+
 FH1-FH10 cover rollover booking, the real snapshot/completion/510 CUP commission on 3400 CUP,
 forged and expired values, retention, server-only access and binding to the forecast hour.
 NM1-NM6 use the real support vehicle-change body, check current inbox and actual push contents,
@@ -77,7 +83,7 @@ opening later still uses that later weather. Eleven negative md5 tests, reapplic
 | Created function | md5 |
 | --- | --- |
 | tg_rides_scheduled_price_guard() | 650300923a1cd9bcdbb8d59f0c74d9a2 |
-| tg_rides_scheduled_quote() | 5b78be52aafd29059434e89081621ed4 |
+| tg_rides_scheduled_quote() | d469928b47a3f152d7e1b199fb623530 |
 | _scheduled_price_cancel_free(public.rides) | b09d478562260d67f487620031a99af3 |
 | _reprice_scheduled_ride(uuid) | 94ddf5af83434b0bfb9c5621729b428f |
 | _scheduled_reprice_failed(uuid,text) | 6dc8306b6ffb19be91a38d35be8105d1 |

@@ -36,5 +36,38 @@ BEGIN
  DO UPDATE SET schedule=excluded.schedule, command=excluded.command;
  RETURN 1;
 END $$;
+-- The weather of the moment, as in production (md5 f34b488d5a039c39c77c12aaefb212ed).
+CREATE FUNCTION public.get_platform_config_numeric(p_key text, p_default numeric) RETURNS numeric LANGUAGE sql STABLE AS $$
+ SELECT COALESCE((SELECT (value #>> '{}')::numeric FROM public.platform_config WHERE key = p_key), p_default) $$;
+CREATE OR REPLACE FUNCTION public.get_weather_surge()
+ RETURNS numeric
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  v_enabled TEXT;
+  v_mult NUMERIC;
+  v_until TIMESTAMPTZ;
+BEGIN
+  SELECT (value #>> '{}') INTO v_enabled FROM platform_config WHERE key = 'weather_surge_enabled';
+  IF v_enabled IS NOT NULL AND lower(v_enabled) = 'false' THEN
+    RETURN 1.0;
+  END IF;
+  v_mult := get_platform_config_numeric('weather_surge_multiplier', 1.0);
+  -- 00775 (TG-168): rain declared by hand in the panel, until the time it was given. The higher
+  -- multiplier wins. A value that is not a time counts as off.
+  BEGIN
+    SELECT (value #>> '{}')::timestamptz INTO v_until FROM platform_config WHERE key = 'weather_manual_surge_until';
+  EXCEPTION WHEN OTHERS THEN
+    v_until := NULL;
+  END;
+  IF v_until IS NOT NULL AND v_until > now() THEN
+    v_mult := GREATEST(COALESCE(v_mult, 1.0),
+                       COALESCE(get_platform_config_numeric('weather_manual_surge_multiplier', 1.7), 1.0));
+  END IF;
+  RETURN LEAST(GREATEST(COALESCE(v_mult, 1.0), 1.0), 3.0);
+END;
+$fn$;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql AS $$ SELECT 'test-only'::text $$;
 RESET ROLE;

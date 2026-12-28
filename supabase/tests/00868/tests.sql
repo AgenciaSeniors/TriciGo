@@ -727,6 +727,7 @@ BEGIN
   (SELECT server_forecast_surge=1 AND repriced_fare_cup=3400 FROM public.scheduled_ride_quotes WHERE ride_id=id));
  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
  UPDATE public.weather_forecast_history SET served_until=now()-interval '60 minutes 1 second';
+ DELETE FROM public.weather_surge_history;  -- here and below, only the forecast is under test: CW covers the rain of the moment
  id:=rehearsal.book(3400,1.7,at_time); PERFORM rehearsal.config('weather_surge_multiplier','1.7');
  PERFORM public._reprice_scheduled_ride(id);
  PERFORM rehearsal.t('FH6 a multiplier last served more than an hour ago keeps the conservative fallback',
@@ -764,7 +765,7 @@ BEGIN
   AND NOT has_function_privilege('anon','public._weather_forecast_served()','EXECUTE')
   AND NOT has_function_privilege('authenticated','public._weather_forecast_served()','EXECUTE'));
  -- History for another forecast hour is not a credential for this one.
- DELETE FROM public.weather_forecast_history;
+ DELETE FROM public.weather_forecast_history; DELETE FROM public.weather_surge_history;
  INSERT INTO public.weather_forecast_history VALUES(slot+interval '3 hours',1.7,now());
  id:=rehearsal.book(2000,1.7,at_time); PERFORM public._reprice_scheduled_ride(id);
  PERFORM rehearsal.t('FH10 the served multiplier is bound to its hour',
@@ -780,7 +781,7 @@ BEGIN
   DELETE FROM public.weather_forecast_slots;
   PERFORM rehearsal.config('weather_surge_enabled',to_jsonb(c.enabled)); DELETE FROM public.weather_forecast_history;
   INSERT INTO public.weather_forecast_slots VALUES(slot,1.7,c.pop,'rain','centro','[501]',now()-c.age);
-  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(3400,1.7,at_time);
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); DELETE FROM public.weather_surge_history; id:=rehearsal.book(3400,1.7,at_time);
   -- The rain of the hour of the ride, whatever the switch said at booking.
   PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('weather_surge_multiplier','1.7');
   PERFORM public._reprice_scheduled_ride(id);
@@ -790,6 +791,65 @@ BEGIN
   UPDATE public.rides SET status='canceled' WHERE rides.id=id;
  END LOOP;
  DELETE FROM public.weather_forecast_slots; DELETE FROM public.weather_forecast_history;
+END $fn$;
+
+-- An app installed before 00867 quotes a scheduled ride with the weather of that moment, not with the forecast.
+-- That rain is in its price too, so it comes out before the rain of the hour of the ride goes in.
+DO $fn$
+#variable_conflict use_variable
+DECLARE id uuid; answer jsonb; at_time timestamptz:=now()-interval '1 minute'; c record; kept boolean;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('test_fx','1000'); PERFORM rehearsal.config('weather_surge_enabled','true');
+ PERFORM rehearsal.config('weather_surge_multiplier','1.7');
+ PERFORM public._reprice_scheduled_ride('e0000000-0000-4000-8000-000000000868');
+ PERFORM rehearsal.t('CW0 a ride booked before the migration is charged the rain once',
+  (SELECT estimated_fare_cup=3400 FROM public.rides WHERE rides.id='e0000000-0000-4000-8000-000000000868'),
+  (SELECT estimated_fare_cup::text FROM public.rides WHERE rides.id='e0000000-0000-4000-8000-000000000868'));
+ UPDATE public.rides SET status='canceled' WHERE rides.id='e0000000-0000-4000-8000-000000000868';
+
+ id:=rehearsal.book(3400,1.7,at_time); PERFORM public.activate_scheduled_rides(); answer:=rehearsal.finish(id);
+ PERFORM rehearsal.t('CW1 the rain of the moment of the quote is charged once, with its commission',
+  (SELECT final_fare_cup=3400 FROM public.rides WHERE rides.id=id)
+  AND EXISTS(SELECT 1 FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id=e.transaction_id
+             WHERE t.reference_id=id AND e.amount=510),
+  (SELECT final_fare_cup::text FROM public.rides WHERE rides.id=id));
+
+ -- before: what happens between the quote and the booking. later: the rain at the hour of the ride.
+ FOR c IN SELECT * FROM (VALUES
+   ('CW2 it stopped raining between the quote and the booking','stopped',1.7,1.7,1.7,3400),
+   ('CW3 and at the hour of the ride it does not rain','stopped',1.7,1,1.7,2000),
+   ('CW4 it stopped more than an hour ago','old',1.7,1.7,1,5780),
+   ('CW5 rain declared by hand that ran out a minute ago','manual',1.7,1.7,1.7,3400),
+   ('CW6 rain declared by hand that ran out more than an hour ago','manual old',1.7,1.7,1,5780),
+   ('CW7 rain that a switched off surcharge never served','off',1.7,1.7,1,5780),
+   ('CW8 a multiplier that nobody served','raining',3,1.7,1,5780)) v(name,before,declared,later,surge,price) LOOP
+  DELETE FROM public.platform_config WHERE key='weather_manual_surge_until';
+  PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('weather_surge_multiplier','1');
+  IF to_regclass('public.weather_surge_history') IS NOT NULL THEN DELETE FROM public.weather_surge_history; END IF;
+  IF c.before='off' THEN PERFORM rehearsal.config('weather_surge_enabled','false'); END IF;
+  IF c.before IN ('stopped','old','off','raining') THEN PERFORM rehearsal.config('weather_surge_multiplier','1.7'); END IF;
+  IF c.before IN ('stopped','old') THEN PERFORM rehearsal.config('weather_surge_multiplier','1'); END IF;
+  IF c.before='old' AND to_regclass('public.weather_surge_history') IS NOT NULL THEN
+   UPDATE public.weather_surge_history SET served_until=now()-interval '60 minutes 1 second';
+  END IF;
+  IF c.before='manual' THEN PERFORM rehearsal.config('weather_manual_surge_until',to_jsonb(now()-interval '1 minute')); END IF;
+  IF c.before='manual old' THEN PERFORM rehearsal.config('weather_manual_surge_until',to_jsonb(now()-interval '61 minutes')); END IF;
+  id:=rehearsal.book(3400,c.declared,at_time);
+  PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('weather_surge_multiplier',to_jsonb(c.later));
+  PERFORM public._reprice_scheduled_ride(id);
+  PERFORM rehearsal.t(c.name,
+   (SELECT server_forecast_surge=c.surge AND repriced_fare_cup=c.price FROM public.scheduled_ride_quotes WHERE ride_id=id),
+   (SELECT server_forecast_surge||' / '||repriced_fare_cup FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ END LOOP;
+ DELETE FROM public.platform_config WHERE key='weather_manual_surge_until';
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); DELETE FROM public.weather_surge_history;
+ PERFORM rehearsal.t('CW9 clients cannot read or forge what the weather served',
+  NOT has_table_privilege('anon','public.weather_surge_history','SELECT')
+  AND NOT has_table_privilege('authenticated','public.weather_surge_history','INSERT')
+  AND NOT has_function_privilege('authenticated','public._weather_surge_served()','EXECUTE')
+  AND NOT has_function_privilege('authenticated','public.tg_weather_surge_history()','EXECUTE'));
 END $fn$;
 
 -- A price notice describes the current payable fare, not the reprice audit or its original direction.
