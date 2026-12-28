@@ -120,16 +120,21 @@ function DocumentTile({
   doc,
   url,
   required,
+  onPicture,
 }: {
   label: string;
   doc: Doc | undefined;
   /** undefined while signing, null when it could not be signed. */
   url: string | null | undefined;
   required: boolean;
+  /** The picture of this link is on the screen. */
+  onPicture?: (url: string) => void;
 }) {
   const { t } = useTranslation('admin');
   const rejectionReason = doc && 'rejection_reason' in doc && !doc.is_verified ? doc.rejection_reason : null;
   const rejected = !!rejectionReason;
+  // A signed link can still lead to no picture (the file is gone, the link expired). A new link tries again.
+  const [failed, setFailed] = useState<string | null>(null);
   const state = !doc
     ? { text: t('vehicle_review.doc_missing'), tone: required ? TONE.rejected : TONE.muted }
     : doc.is_verified
@@ -151,7 +156,7 @@ function DocumentTile({
         <Clock className="h-4 w-4 animate-spin" aria-hidden="true" />
       </div>
     );
-  } else if (url === null) {
+  } else if (url === null || url === failed) {
     preview = (
       <div className="flex h-24 items-center justify-center rounded-md bg-red-500/5 text-11 text-red-700 dark:text-red-400">
         {t('vehicle_review.doc_load_error')}
@@ -175,7 +180,13 @@ function DocumentTile({
   } else {
     preview = (
       <a href={url} target="_blank" rel="noopener noreferrer" className="block">
-        <img src={url} alt={label} className="h-24 w-full rounded-md object-cover transition-opacity hover:opacity-80" />
+        <img
+          src={url}
+          alt={label}
+          onLoad={() => onPicture?.(url)}
+          onError={() => setFailed(url)}
+          className="h-24 w-full rounded-md object-cover transition-opacity hover:opacity-80"
+        />
       </a>
     );
   }
@@ -216,6 +227,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   const [sportBusy, setSportBusy] = useState(false);
   const [sportRejecting, setSportRejecting] = useState(false);
   const [sportReason, setSportReason] = useState('');
+  const [photoShown, setPhotoShown] = useState<string | null>(null);
 
   const docs = useMemo(() => newestByType(card.documents), [card.documents]);
   const photo = docs.get('vehicle_photo');
@@ -300,9 +312,11 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   };
 
   // The server approves the mark only with a photo of the moto (vehicle_photo_missing), and nobody approves
-  // one they cannot see: while it is being signed, or when it could not be.
+  // one they cannot see: until the picture is on the card, or when it could not be opened. A PDF has no
+  // picture here, only its link.
   const sportPhotoMissing = !photo;
-  const sportPhotoSeen = !!urlOf(photo);
+  const photoUrl = urlOf(photo);
+  const sportPhotoSeen = !!photo && !!photoUrl && (isPdf(photo) || photoShown === photoUrl);
   const sportReviewable = !removed && card.sport_status === 'pending' && card.review_status === 'approved';
   const decideSport = async (decision: 'approve' | 'reject') => {
     const text = sportReason.trim();
@@ -460,7 +474,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
         {t('vehicle_review.documents')}
       </p>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.5rem,40%)),1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.5rem,30%)),1fr))]">
-        <DocumentTile label={t('vehicle_review.doc_vehicle_photo')} doc={photo} url={urlOf(photo)} required />
+        <DocumentTile label={t('vehicle_review.doc_vehicle_photo')} doc={photo} url={urlOf(photo)} required onPicture={setPhotoShown} />
         {!isBicycle && (
           <DocumentTile
             label={card.has_plate ? t('vehicle_review.doc_vehicle_registration') : t('vehicle_review.doc_vehicle_registration_no_plate')}

@@ -10,7 +10,7 @@
 // and a role without drivers.review sees no action.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton,
@@ -317,6 +317,17 @@ describe('panel: vehicle review queue', () => {
       review_status: 'approved', plate_confirmed: true, review_token: 'token-9', sport_status: 'pending',
     });
     let sportReviews: FakeRequest[];
+    /** The browser's answer for the photo of the moto: jsdom downloads no picture. */
+    const photoAnswers = async (event: 'load' | 'error') => {
+      const picture = await settle(() => {
+        const img = cardOf('Moto M900900').querySelector('img');
+        if (!img) throw new Error('the photo is not on the card yet');
+        return img;
+      });
+      await act(async () => { picture.dispatchEvent(new Event(event)); });
+    };
+    const approveButton = () => buttonIn(cardOf('Moto M900900'), a('vehicle_review.sport_approve'))!;
+    const rejectButton = () => buttonIn(cardOf('Moto M900900'), a('vehicle_review.sport_reject'))!;
     beforeEach(() => {
       sportReviews = [];
       backend.onPath('/rest/v1/rpc/ops_review_vehicle_sport', (req) => {
@@ -335,6 +346,7 @@ describe('panel: vehicle review queue', () => {
       expect(card.textContent).toContain(a('vehicle_review.sport_review_hint'));
       expect(screenText()).toContain(a('vehicle_review.summary_sport_one', { count: 1 }));
 
+      await photoAnswers('load');
       queue = [];
       await press(buttonIn(card, a('vehicle_review.sport_approve'))!);
       await settle(() => expect(screenText()).toContain(a('vehicle_review.toast_sport_approved')));
@@ -380,12 +392,42 @@ describe('panel: vehicle review queue', () => {
       expect(buttonIn(cardOf('Moto M900900'), a('vehicle_review.sport_reject'))!.hasAttribute('disabled')).toBe(false);
     });
 
+    it('waits until the photo is on the screen', async () => {
+      queue = [sportCard()];
+      await renderScreen(Page);
+      await settle(() => expect(cardOf('Moto M900900').querySelector('img')).not.toBeNull());
+      expect(approveButton().hasAttribute('disabled')).toBe(true);
+      expect(rejectButton().hasAttribute('disabled')).toBe(false);
+      await photoAnswers('load');
+      expect(approveButton().hasAttribute('disabled')).toBe(false);
+    });
+
+    it('a photo with a signed link that does not load is not approved, and says so', async () => {
+      queue = [sportCard()];
+      await renderScreen(Page);
+      await photoAnswers('error');
+      expect(cardOf('Moto M900900').textContent).toContain(a('vehicle_review.doc_load_error'));
+      expect(approveButton().hasAttribute('disabled')).toBe(true);
+      await press(approveButton());
+      expect(sportReviews).toHaveLength(0);
+      expect(rejectButton().hasAttribute('disabled')).toBe(false);
+    });
+
+    it('a photo saved as a PDF opens in another tab, so its link is enough', async () => {
+      const card = sportCard();
+      queue = [{ ...card, documents: card.documents.map((d) => ({ ...d, storage_path: `${d.storage_path}.pdf` })) }];
+      await renderScreen(Page);
+      await settle(() => expect(cardOf('Moto M900900').textContent).toContain(a('vehicle_review.doc_open')));
+      expect(approveButton().hasAttribute('disabled')).toBe(false);
+    });
+
     it('says what the server answers when the photo went away', async () => {
       queue = [sportCard()];
       backend.onPath('/rest/v1/rpc/ops_review_vehicle_sport', () => json({ error: 'vehicle_photo_missing' }));
       await renderScreen(Page);
       await settle(() => cardOf('Moto M900900'));
       expect(cardOf('Moto M900900').textContent).not.toContain(a('vehicle_review.sport_photo_missing'));
+      await photoAnswers('load');
       await press(buttonIn(cardOf('Moto M900900'), a('vehicle_review.sport_approve'))!);
       await settle(() => expect(screenText()).toContain(a('ops_errors.vehicle_photo_missing')));
     });
