@@ -14,7 +14,7 @@ BEGIN
 END $$;
 -- A page or an app from before 00870 asks for the forecast without a place, and that is Havana's.
 DO $before$
-DECLARE v_ride_id uuid; mtz geography:='POINT(-81.40 23.07)'; j jsonb;
+DECLARE v_ride_id uuid; mtz geography:='POINT(-81.40 23.07)'; j jsonb; p record;
 BEGIN
  IF to_regprocedure('public.get_weather_surge_at(double precision,double precision)') IS NULL THEN RETURN; END IF;
  -- Quoted before the migration: 2,000 and the rain of Havana. It rains in Matanzas at its hour.
@@ -31,7 +31,19 @@ BEGIN
  -- The second application of the migration does not give it another hour: the rows are of the first one.
  PERFORM rehearsal.t('L2 what Havana served is put away once',
   (SELECT count(*)=2 AND bool_and(h.xmin=(SELECT a.xmin FROM public.service_areas a WHERE a.slug='habana'))
-   FROM public.weather_area_forecast_history h WHERE h.area='matanzas'));
+   FROM public.weather_area_forecast_history h));
+ -- Outside every area there is no surcharge at the hour of the ride, so the rain of the quote comes out.
+ FOR p IN SELECT * FROM (VALUES('Santiago','POINT(-75.82 20.02)'::geography),('just outside Matanzas','POINT(-81.40 22.781)'::geography)) v(name,pickup) LOOP
+  v_ride_id:=rehearsal.book(p.pickup,3400,1.7); PERFORM public._reprice_scheduled_ride(v_ride_id);
+  UPDATE public.rides SET driver_id='d0000000-0000-4000-8000-000000000001',status='in_progress',pickup_at=now()-interval '10 minutes' WHERE id=v_ride_id;
+  PERFORM set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000001',true);
+  j:=public.complete_ride_and_pay(v_ride_id,'d0000000-0000-4000-8000-000000000001',3200,600);
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  PERFORM rehearsal.t('L6 a quote from before the migration in '||p.name||' ends at its price without rain',
+   (SELECT final_fare_cup=2000 FROM public.rides WHERE id=v_ride_id)
+   AND EXISTS(SELECT 1 FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id=e.transaction_id WHERE t.reference_id=v_ride_id AND e.amount=300),
+   (SELECT final_fare_cup::text FROM public.rides WHERE id=v_ride_id));
+ END LOOP;
  -- From the migration on, that reader is closed to clients: they quote without the forecast, never with Havana's.
  PERFORM rehearsal.t('L3 clients read the forecast only with the pickup',
   NOT has_function_privilege('anon','public.get_weather_forecast_surge(timestamptz)','EXECUTE')
@@ -43,10 +55,12 @@ BEGIN
   (SELECT estimated_fare_cup::text FROM public.rides WHERE id=v_ride_id));
  UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
  UPDATE public.weather_area_forecast_history SET served_until=now()-interval '60 minutes 1 second' WHERE true;
- v_ride_id:=rehearsal.book(mtz,3400,1.7);
- PERFORM rehearsal.t('L5 an hour later what Havana served says nothing of Matanzas',
-  (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
- UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ FOR p IN SELECT * FROM (VALUES('Matanzas',mtz),('Santiago','POINT(-75.82 20.02)'::geography)) v(name,pickup) LOOP
+  v_ride_id:=rehearsal.book(p.pickup,3400,1.7);
+  PERFORM rehearsal.t('L5 an hour later what Havana served says nothing of '||p.name,
+   (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+  UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ END LOOP;
  UPDATE public.service_area_weather SET multiplier=1 WHERE area='matanzas';
  DELETE FROM public.weather_forecast_slots; DELETE FROM public.weather_forecast_history; DELETE FROM public.weather_area_forecast_history;
 END $before$;

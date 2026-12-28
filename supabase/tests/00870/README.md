@@ -10,7 +10,7 @@ Apply in this order: 00867, 00868, 00870, deploy `sync-weather`, `sync-weather-f
 
 A page or an app from before 00870 asks for the forecast without a place, and that is Havana's for any pickup. Two things keep the rain from being charged twice there:
 
-- **Quotes already on a screen.** Until the migration every area was served Havana's forecast, so 00870 puts what it served in the history of each area, once, for its hour (L1, L2, L5).
+- **Quotes already on a screen.** Until the migration every place was served Havana's forecast, so 00870 puts what it served in the history, once and for its hour, under `*`: it counts wherever the pickup is, outside every area too (L1, L2, L5, L6).
 - **Quotes after it.** Clients can no longer call that reader (L3). An older client gets no forecast and quotes the plain price; the rain of the hour of the ride is charged then, once, with its notice and free cancellation (L4).
 
 So an older client loses the forecast, in Havana too, until it is updated. Publish #2178 and this together and there is none.

@@ -35,8 +35,9 @@ CREATE TABLE IF NOT EXISTS public.weather_area_forecast_slots (
 );
 -- 00867 keeps for an hour the rain Havana served, so a quote read just before a refresh is not
 -- charged twice. Each other area keeps its own: what one area served says nothing about another.
+-- '*' is not an area: it is what every place was served until this migration.
 CREATE TABLE IF NOT EXISTS public.weather_area_forecast_history (
- area text NOT NULL REFERENCES public.service_areas(slug),
+ area text NOT NULL,
  slot_start timestamptz NOT NULL,
  multiplier numeric(3,2) NOT NULL CHECK (multiplier > 1 AND multiplier <= 3),
  served_until timestamptz NOT NULL,
@@ -63,12 +64,13 @@ ON CONFLICT (slug) DO NOTHING;
 INSERT INTO public.service_area_weather(area) SELECT slug FROM public.service_areas ON CONFLICT DO NOTHING;
 INSERT INTO public.platform_config(key,value) VALUES('area_driver_bands','[5,10,25]'::jsonb) ON CONFLICT DO NOTHING;
 
--- Until this moment every pickup was served Havana's forecast. A quote already on a screen keeps that rain for
--- its hour, so it is not charged again at booking. Only the first time: the reader by pickup does not exist yet.
+-- Until this moment every pickup in the country was served Havana's forecast. The booking recognizes that rain in a
+-- quote already on a screen, for its hour, wherever the pickup is. Only the first time: the reader by pickup does
+-- not exist yet.
 INSERT INTO public.weather_area_forecast_history(area,slot_start,multiplier,served_until)
-SELECT a.slug,h.slot_start,h.multiplier,max(h.served_until)
- FROM public.service_areas a CROSS JOIN public._weather_forecast_served() h
- WHERE a.slug<>'habana' AND h.served_until>=now()-interval '60 minutes'
+SELECT '*',h.slot_start,h.multiplier,max(h.served_until)
+ FROM public._weather_forecast_served() h
+ WHERE h.served_until>=now()-interval '60 minutes'
   AND to_regprocedure('public.get_weather_forecast_surge(timestamptz,double precision,double precision)') IS NULL
  GROUP BY 1,2,3
 ON CONFLICT DO NOTHING;
@@ -165,14 +167,14 @@ SELECT cron.schedule('prune-weather-area-forecast-history','* * * * *',$cron$
 $cron$);
 
 -- What the pickup's own area served lately, with the rules of _weather_forecast_served (00867): what was put
--- away, and each slot until its own deadline. Outside every area there is nothing.
+-- away, and each slot until its own deadline. Outside every area there is only what was served before this migration.
 CREATE OR REPLACE FUNCTION public._weather_forecast_served_at(p_lat double precision,p_lng double precision)
 RETURNS TABLE(slot_start timestamptz,multiplier numeric,served_until timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO public,pg_catalog AS $fn$
  WITH a AS (SELECT public._service_area_at(p_lat,p_lng) AS slug)
  SELECT h.slot_start,h.multiplier,h.served_until FROM a JOIN public._weather_forecast_served() h ON a.slug='habana'
  UNION ALL
- SELECT h.slot_start,h.multiplier,h.served_until FROM a JOIN public.weather_area_forecast_history h ON h.area=a.slug
+ SELECT h.slot_start,h.multiplier,h.served_until FROM a JOIN public.weather_area_forecast_history h ON h.area IN (a.slug,'*')
  UNION ALL
  SELECT s.slot_start,s.multiplier,LEAST(now(),s.fetched_at+interval '12 hours') FROM a JOIN public.weather_area_forecast_slots s ON s.area=a.slug
   WHERE s.pop>=0.5 AND s.multiplier>1
