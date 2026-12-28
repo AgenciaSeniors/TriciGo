@@ -6,7 +6,7 @@ Apply in this order: 00867, 00868, 00870, deploy `sync-weather`, `sync-weather-f
 
 ## Rain that was already in the quote
 
-00867 keeps for an hour the multipliers Havana served, so a forecast that changes between the quote and the booking does not charge the rain twice. `weather_area_forecast_history` does the same for every other area, with the same rules (likely rain only, the 12 hour deadline, the switch, one hour of life and a job that prunes it every minute). The booking asks `_weather_forecast_history_at` with the pickup, so what Havana served is not a credential in Matanzas, and the other way round. Cases H1 to H13 of `tests.sql`.
+00867 keeps for an hour the multipliers Havana served, so a forecast that changes between the quote and the booking does not charge the rain twice. `weather_area_forecast_history` does the same for every other area, with the same rules (likely rain only, the 12 hour deadline, the switch, one hour of life and a job that prunes it every minute). The booking asks `_weather_forecast_served_at` with the pickup, so what Havana served is not a credential in Matanzas, and the other way round. It reads the history and the slots, each slot until its own 12 hours: a forecast that runs out with no new one is put in the history by nobody. Cases H1 to H17 of `tests.sql`.
 
 Known limit, only for the minutes of the release: a web page opened before 00870 quotes a Matanzas pickup with Havana's forecast. That multiplier is not in the area's history, so the booking keeps the conservative fallback: the price never falls, and it can carry both rains.
 
@@ -38,7 +38,7 @@ Every JavaScript replacement which could contain SQL dollar quotes uses a callba
 | `_business_quote_fare` (new signature includes pickup before `p_at`) | `6cc37c7564022a01db0a30bd9145d336` | `f19ef60a1d0bcf134a9ea5af00868114` |
 | `issue_business_quote` | `b4517fda223850d03160e34d0855fb77` | `06e9b4846c9f3dc277e309f1f0d152a0` |
 | `_reprice_scheduled_ride` | `94ddf5af83434b0bfb9c5621729b428f` | `fd24a752f7274345ea8c2d26cbe1d846` |
-| `tg_rides_scheduled_quote` | `fa14c1d0da6ad72da9ca24fcadf1dbdd` | `9065a06e89e81bdee86ca71056bd7293` |
+| `tg_rides_scheduled_quote` | `5b78be52aafd29059434e89081621ed4` | `671cf0ac2168b5875c6f8956a851223a` |
 
 `get_weather_surge()` stays `f34b488d5a039c39c77c12aaefb212ed`. No new body is generated for `complete_ride_and_pay` or `tg_rides_validate_estimated_fare`: the former honors the estimate snapshot or the ride's declared multiplier first; the latter mentions weather only in a comment.
 

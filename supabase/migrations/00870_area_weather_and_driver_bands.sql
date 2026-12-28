@@ -151,16 +151,21 @@ SELECT cron.schedule('prune-weather-area-forecast-history','* * * * *',$cron$
  DELETE FROM public.weather_area_forecast_history WHERE served_until < now() - interval '60 minutes';
 $cron$);
 
--- What the pickup's own area served lately. Outside every area there is nothing.
-CREATE OR REPLACE FUNCTION public._weather_forecast_history_at(p_lat double precision,p_lng double precision)
+-- What the pickup's own area served lately, with the rules of _weather_forecast_served (00867): what was put
+-- away, and each slot until its own deadline. Outside every area there is nothing.
+CREATE OR REPLACE FUNCTION public._weather_forecast_served_at(p_lat double precision,p_lng double precision)
 RETURNS TABLE(slot_start timestamptz,multiplier numeric,served_until timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO public,pg_catalog AS $fn$
  WITH a AS (SELECT public._service_area_at(p_lat,p_lng) AS slug)
- SELECT h.slot_start,h.multiplier,h.served_until FROM a JOIN public.weather_forecast_history h ON a.slug='habana'
+ SELECT h.slot_start,h.multiplier,h.served_until FROM a JOIN public._weather_forecast_served() h ON a.slug='habana'
  UNION ALL
  SELECT h.slot_start,h.multiplier,h.served_until FROM a JOIN public.weather_area_forecast_history h ON h.area=a.slug
+ UNION ALL
+ SELECT s.slot_start,s.multiplier,LEAST(now(),s.fetched_at+interval '12 hours') FROM a JOIN public.weather_area_forecast_slots s ON s.area=a.slug
+  WHERE s.pop>=0.5 AND s.multiplier>1
+   AND NOT EXISTS(SELECT 1 FROM public.platform_config WHERE key='weather_surge_enabled' AND lower(value #>> '{}')='false')
 $fn$;
-REVOKE ALL ON FUNCTION public._weather_forecast_history_at(double precision,double precision) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public._weather_forecast_served_at(double precision,double precision) FROM PUBLIC,anon,authenticated,service_role;
 
 -- The original one-argument function is unchanged and continues to mean Havana.
 CREATE OR REPLACE FUNCTION public.set_manual_rain_surge(p_hours integer,p_area text)
@@ -269,21 +274,21 @@ SELECT pg_temp.area_patch('public._reprice_scheduled_ride(uuid)','94ddf5af83434b
  $old$public.get_weather_surge()$old$,
  $new$public.get_weather_surge_at(ST_Y(r.pickup_location::geometry),ST_X(r.pickup_location::geometry))$new$);
 
-SELECT pg_temp.area_patch('public.tg_rides_scheduled_quote()','fa14c1d0da6ad72da9ca24fcadf1dbdd','9065a06e89e81bdee86ca71056bd7293',
+SELECT pg_temp.area_patch('public.tg_rides_scheduled_quote()','5b78be52aafd29059434e89081621ed4','671cf0ac2168b5875c6f8956a851223a',
  $old$public.get_weather_forecast_surge(NEW.scheduled_at);
   declared := LEAST(3,GREATEST(1,COALESCE(NEW.surge_multiplier,1)));
   served := COALESCE((f->>'multiplier')::numeric,1);
   -- 00868: a refresh cannot erase the surcharge a quote already included. The writer,
   -- not the client, supplies the historical values; expired or invented values keep LEAST.
   IF declared <> served THEN
-    SELECT h.slot_start INTO history_slot FROM public.weather_forecast_history h$old$,
+    SELECT h.slot_start INTO history_slot FROM public._weather_forecast_served() h$old$,
  $new$public.get_weather_forecast_surge(NEW.scheduled_at,ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry));
   declared := LEAST(3,GREATEST(1,COALESCE(NEW.surge_multiplier,1)));
   served := COALESCE((f->>'multiplier')::numeric,1);
   -- 00868: a refresh cannot erase the surcharge a quote already included. The writer,
   -- not the client, supplies the historical values; expired or invented values keep LEAST.
   IF declared <> served THEN
-    SELECT h.slot_start INTO history_slot FROM public._weather_forecast_history_at(ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry)) h$new$);
+    SELECT h.slot_start INTO history_slot FROM public._weather_forecast_served_at(ST_Y(NEW.pickup_location::geometry),ST_X(NEW.pickup_location::geometry)) h$new$);
 
 DROP FUNCTION IF EXISTS public._business_quote_fare(text,integer,integer,timestamptz);
 REVOKE ALL ON FUNCTION public.issue_business_quote(uuid,uuid,text,double precision,double precision,double precision,double precision,integer,integer,text) FROM PUBLIC,anon,authenticated;
@@ -292,7 +297,7 @@ GRANT EXECUTE ON FUNCTION public.issue_business_quote(uuid,uuid,text,double prec
 -- CRLF copies must leave exactly the same bodies, including SQL-language functions.
 DO $normalize$ DECLARE r record; BEGIN
  FOR r IN SELECT oid FROM pg_proc WHERE pronamespace='public'::regnamespace
-  AND proname IN ('_service_area_at','get_weather_surge_at','get_weather_forecast_surge','tg_weather_area_forecast_history','_weather_forecast_history_at','set_manual_rain_surge','get_area_weather_status','get_area_driver_band')
+  AND proname IN ('_service_area_at','get_weather_surge_at','get_weather_forecast_surge','tg_weather_area_forecast_history','_weather_forecast_served_at','set_manual_rain_surge','get_area_weather_status','get_area_driver_band')
   AND position(chr(13) IN prosrc)>0 LOOP
   EXECUTE replace(pg_get_functiondef(r.oid),chr(13),'');
  END LOOP;

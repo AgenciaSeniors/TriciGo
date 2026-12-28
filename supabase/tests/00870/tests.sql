@@ -138,7 +138,7 @@ BEGIN
  FOR fn IN SELECT * FROM tg33_fixture.unchanged LOOP
   PERFORM rehearsal.t('U1 unchanged '||fn.fn,(SELECT md5(prosrc)=fn.hash FROM pg_proc WHERE oid=fn.fn::regprocedure));
  END LOOP;
- PERFORM rehearsal.t('U2 no CRLF in new bodies',NOT EXISTS(SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN('_service_area_at','get_weather_surge_at','get_area_driver_band','tg_weather_area_forecast_history','_weather_forecast_history_at') AND position(chr(13) IN prosrc)>0));
+ PERFORM rehearsal.t('U2 no CRLF in new bodies',NOT EXISTS(SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN('_service_area_at','get_weather_surge_at','get_area_driver_band','tg_weather_area_forecast_history','_weather_forecast_served_at') AND position(chr(13) IN prosrc)>0));
 END $tests$;
 
 -- TG-90's rule, per area: a forecast that changes between the quote and the booking never
@@ -214,11 +214,37 @@ BEGIN
  UPDATE public.weather_area_forecast_slots SET multiplier=1 WHERE area='matanzas';
  PERFORM rehearsal.config('weather_surge_enabled','true');
  PERFORM rehearsal.t('H12 a value written while it was off never counts',NOT EXISTS(SELECT 1 FROM public.weather_area_forecast_history WHERE multiplier=2.2));
+ -- A forecast that runs out of its 12 hours alone is put away by nobody, and it was served until then.
+ DELETE FROM public.weather_area_forecast_slots WHERE area='matanzas'; DELETE FROM public.weather_area_forecast_history;
+ INSERT INTO public.weather_area_forecast_slots(area,slot_start,multiplier,pop,condition,point,codes,fetched_at)
+  VALUES('matanzas',slot,1.7,0.8,'rain','centro','[501]',now()-interval '12 hours 1 minute');
+ v_ride_id:=rehearsal.book(mtz,3400,1.7);
+ PERFORM rehearsal.t('H14 a Matanzas forecast that ran out a minute ago still counts',
+  (SELECT server_forecast_surge=1.7 AND forecast_slot=slot FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ v_ride_id:=rehearsal.book(hav,3400,1.7);
+ PERFORM rehearsal.t('H15 and not in Havana',
+  (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ DELETE FROM public.weather_area_forecast_slots WHERE area='matanzas'; DELETE FROM public.weather_area_forecast_history;
+ INSERT INTO public.weather_area_forecast_slots(area,slot_start,multiplier,pop,condition,point,codes,fetched_at)
+  VALUES('matanzas',slot,1.7,0.8,'rain','centro','[501]',now()-interval '13 hours 1 second');
+ v_ride_id:=rehearsal.book(mtz,3400,1.7);
+ PERFORM rehearsal.t('H16 one that ran out more than an hour ago does not',
+  (SELECT server_forecast_surge=1 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
+ -- Havana's own, through the patched trigger.
+ DELETE FROM public.weather_forecast_slots WHERE slot_start=slot; DELETE FROM public.weather_forecast_history;
+ INSERT INTO public.weather_forecast_slots VALUES(slot,1.7,0.8,'rain','centro','[501]',now()-interval '12 hours 1 minute');
+ v_ride_id:=rehearsal.book(hav,3400,1.7);
+ PERFORM rehearsal.t('H17 a Havana forecast that ran out a minute ago still counts',
+  (SELECT server_forecast_surge=1.7 FROM public.scheduled_ride_quotes WHERE ride_id=v_ride_id));
+ UPDATE public.rides SET status='canceled' WHERE id=v_ride_id;
  PERFORM rehearsal.t('H13 clients cannot read, forge or run it',
   NOT has_table_privilege('anon','public.weather_area_forecast_history','SELECT')
   AND NOT has_table_privilege('authenticated','public.weather_area_forecast_history','INSERT')
   AND has_table_privilege('service_role','public.weather_area_forecast_history','INSERT')
-  AND NOT has_function_privilege('authenticated','public._weather_forecast_history_at(double precision,double precision)','EXECUTE')
+  AND NOT has_function_privilege('authenticated','public._weather_forecast_served_at(double precision,double precision)','EXECUTE')
   AND NOT has_function_privilege('authenticated','public.tg_weather_area_forecast_history()','EXECUTE'));
 END $history$;
 
