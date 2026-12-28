@@ -1,25 +1,32 @@
-# TG-35 · Cash recharge points for drivers
+# TG-35 · Driver recharges at a support point
 
-[D18, 20 December 2026](https://edua56621636.atlassian.net/browse/TG-35?focusedCommentId=13320)
-limits the pilot to one authorized location with an accountable operator,
-approved hours, documented cash custody, supervised reversals, a digital
-receipt for the driver and daily reconciliation. No location or operator
-has been designated. Commission, recharge limits and activation remain
-separate decisions. The pilot remains disabled.
-The baseline for this follow-up is master `757db753`.
+[Eduardo's decisions, 26 December](https://edua56621636.atlassian.net/browse/TG-35?focusedCommentId=15295)
+update [D18](https://edua56621636.atlassian.net/browse/TG-35?focusedCommentId=13320).
+One support point accepts **cash and bank transfers in CUP**. The support
+attendant confirms receipt. Drivers pay no fee, so 5,000 CUP buys a 5,000 CUP
+credit. Staff compensation is separate. There are no commercial amount
+limits per transaction, person, point or day. This is an explicit pilot
+policy, never a fallback for missing configuration. Use the same USD
+backing as card recharges. The pilot remains off. Repository baseline
+for these checks: master `5cc67c04d`.
 
-## Pilot acceptance before any cash is taken
+## Acceptance before collection
 
-- Each point must have an approved operator, custody and handover procedure,
-  schedule, fee schedule, limits and accounting terms. An absent rule means
-  do not collect cash. Missing values must not become zero fees or unlimited
-  capacity. A quote alone is never evidence of a credit.
+- Require an authorized location, hours, documented custody, a verified
+  receiving account and an assigned daily reviewer. The attendant must
+  see a settled incoming transfer on the receiving side. A screenshot,
+  pending transfer, quote or sender message is insufficient.
+- Check a fresh server rate before taking cash or issuing instructions.
+  Persist the applied rate, observation time and rounded backing with
+  the posting. If the rate expires before funds arrive, keep the payment
+  pending, reconcile it and require confirmation of fresh terms. Never
+  credit a stale rate or take the same payment again.
 - For an unknown outcome after cash was already handed over, retain the
   original reference and issue a pending acknowledgment. Staff look up
   the same reference. A missing network response does not prove rejection.
   Do not ask for a second payment or represent the pending state as paid.
 - A confirmed digital receipt identifies the point, immutable reference,
-  server timestamp, gross CUP, applied fee and credited amount, with the
+  server timestamp, channel, gross CUP, applied fee and credited amount, with the
   currency explicit. The receipt contains no full phone number or balance.
   A delivery retry must display the same receipt. A reversal must reference
   the original transaction and have a separate record.
@@ -45,45 +52,52 @@ approved review process before writing a migration. No wallet was queried.
 
 - Identify the pilot point, responsible person, hours and location safety
   rules. Decide how a point hands over cash and who signs off differences.
-- Set minimum, per-operation and daily caps, fee payer and recipient,
-  whether limits include fees, and the business-day cutoff. Keep a point
-  disabled if any required parameter is missing. Never default to unlimited.
-- Cash collection is in CUP. Confirm the wallet backing separately. For fixed CUP,
-  verify the unbacked split survives revaluation. For an anchored credit,
-  specify backing, confirmed server rate, acceptable age and rounding.
-  Record the applied rate and integer amounts. Reject an unavailable or
-  stale rate before accepting cash. Never silently switch policies.
+- Designate the receiving bank account and an independent daily reviewer.
+  Keep account details out of the repository. Verify the bank's stable
+  transaction identifier, its uniqueness scope and canonical representation
+  before accepting transfers. Agree the business-day cutoff, bank exceptions,
+  rate freshness and rounding against the current card flow.
+- Without caps a typo or compromised account could create a large credit.
+  Require a final amount and recipient confirmation and auditable receipts.
+  An alert for unusually large collections is a proposal, not a blocking rule.
 - Approve the accounting counterpart, shortage handling, reversal authority,
   record retention and treatment of cash accepted before a lost response.
 
 ## Proposed flow and review boundaries
 
-1. **Identify.** Bind an authenticated attendant to one active point with
-   an independently revocable membership. Keep this capability separate
-   from admin and operator. Derive the caller on the server. Limit exact
+1. **Identify.** Grant only the designated support attendant a separate
+   recharge capability at the active point. Revoke it independently.
+   Operator status alone grants no posting right. The capability grants
+   no adjustments, withdrawals, reversals or approval of the daily close.
+   Derive the caller on the server. Limit exact
    confirmed-phone resolution to the transaction, rate-limit it and show
    minimal masked confirmation. Never provide a directory, balances or
    phone numbers in logs. Bind a short-lived reference to the intended
    driver, point and attendant. Recheck confirmation, eligibility, account
    status and self-credit at posting, including multi-role users.
-2. **Quote before taking cash.** The server validates integer CUP against
-   the active rules and returns an expiring quote with gross, fee, credit,
+2. **Quote before collection.** The server validates integer CUP against
+   the active rules and returns an expiring quote with channel, gross, zero fee, credit, rate,
    policy version, currency and operation reference. Persist the reference
    across retries and reconnects. A changed quote needs confirmation.
    If the point cannot validate the quote, stop collection. If it already
    holds cash and status is unknown, record the exception and resolve the
    same operation before accepting another payment.
 3. **Post once.** In one server transaction authorize the caller, lock
-   point and membership against revocation, then claim the unique operation
-   and its point/day capacity. Use a consistent lock order including the
-   wallet and recheck the quote and limits under lock. Derive day from
-   server time in America/Havana if the local cutoff is approved. Test
-   midnight, DST and concurrent attendants. A committed replay from the
-   authorized caller returns the original receipt even after quote expiry.
-   Reject a reused key with different terms. Never consume a second allowance.
+   point and membership against revocation and claim the operation key.
+   For a transfer also claim a unique bank transaction key scoped to the
+   receiving account and bank, across all days, points and attendants.
+   Keep this claim after a reversal. Two distinct operations can never
+   spend one transfer. Store the bank key privately. Expose only the
+   internal receipt reference to the driver.
+   Lock the wallet in a consistent order. Recheck the quote, server rate,
+   amount, currency, channel and confirmed destination before posting.
+   Derive the business day from server time. Test midnight and DST.
+   An authorized replay of a committed operation with identical terms
+   returns its original receipt even after quote expiry. Reject changed
+   terms or a second operation against the same transfer.
 4. **Record.** Select tricicoin server-side. Use a reviewed posting RPC
    with a unique ledger transaction linked to the operation, ledger entries,
-   approved counterpart, anchor directives and immutable point cash entry.
+   approved counterpart, anchor directives and immutable channel entry.
    No direct balance writes. Before coding, verify the sanctioned posting
    path maintains the cached balance as well as the anchor. The anchor
    trigger alone does not prove that. Link an admin_actions audit entry to
@@ -96,9 +110,12 @@ approved review process before writing a migration. No wallet was queried.
    refreshes on focus and shows the receipt for that account. Display only
    active points with approved addresses and hours in app and web. Keep
    existing recharge available when the new feature is absent or disabled.
-6. **Reconcile.** Compare each point/day's immutable cash movements, signed
-   handovers, counted closing cash and transaction references. Separate
-   gross cash, fees, net credit, refunds and unsettled exceptions. Flag
+6. **Reconcile.** Match receipts to ledger entries and collections by
+   channel, operation, amount, point and day. Only cash changes the till.
+   Opening cash plus cash received less signed handovers must match the
+   physical count. Independently match settled transfers to the bank
+   statement by stable bank key and amount. Missing reports, unapplied
+   funds, pending transfers and discrepancies prevent daily close. Flag
    orphaned, duplicated and mismatched references even if totals match.
    Freeze closed periods. Use linked compensating entries for authorized
    reversals, preserving the original terms. A shortage or insufficient
@@ -111,7 +128,7 @@ approved review process before writing a migration. No wallet was queried.
   SECURITY DEFINER entry point with a fixed safe search path, qualified
   objects and explicit caller, ownership and role checks. Revoke PUBLIC
   and anon execution. New tables need RLS and explicit least-privilege
-  grants. No direct client writes to cash, limits, audit or ledger rows.
+  grants. No direct client writes to collections, bank claims, audit or ledger rows.
 - Gate point administration and reconciliation through panel route lists,
   capability checks and RPC authorization. Exercise all four panel roles,
   point membership, a different point and a deactivated attendant. Test
@@ -125,18 +142,28 @@ approved review process before writing a migration. No wallet was queried.
 - Publish point listings and coordinate TG-32 help only after operational
   approval. Keep passenger credits out of the first driver operation.
 
+## Proposed implementation files after plan approval
+
+- Start with a new numbered migration and its matching `supabase/tests/<number>/`
+  rehearsal. Never edit an applied migration. Confirm the ledger and
+  exchange-rate functions against the authorized baseline before coding.
+- Put the restricted operation in a dedicated service under
+  `packages/api/src/services/`. Cover panel access in
+  `packages/utils/src/adminPanelAccess.ts`, the new point route under
+  `apps/admin/src/app/` and the server-side role checks together.
+- Verify the receipt in `apps/driver/app/(tabs)/wallet.tsx` and recovery
+  on return from `apps/driver/app/wallet/recharge.tsx`. Leave card intents
+  and dispatch unchanged. Test a disabled point and a failed receipt read.
+
 ## Synthetic reconciliation example
 
-Synthetic integer CUP cash only. Fees and credit amounts are deliberately
-absent. This example tests cash custody and receipt references, without
-setting commercial terms. Opening cash 200, two completed
-operations of 1,000 and 350, one rejected attempt, handover 900.
-A retransmission of the first receipt must leave closing cash at 650.
-A count of 640 is a shortage of 10. A duplicate or missing posting must
-be detected separately from the cash count.
+Two cash sales (1,000 and 350 CUP), opening cash 200 and handover 900
+leave 650 in the drawer. A settled transfer for 5,000 adds a separate
+5,000 credit and leaves the drawer unchanged. Even when totals match,
+a reused bank transaction or misclassified sale must fail reconciliation.
 
-The fixture models completed sales and one signed cash handover only.
-A verified empty day has two explicit empty reports, zero handover and
+The fixture compares completed sales with cash and settled bank entries.
+A verified empty day requires explicit empty reports, zero handover and
 the opening cash still in the till. A missing report cannot establish
 zero activity. A negative receipt cannot stand in for a supervised
 reversal. Pending cases or reversals require separate reconciliation
@@ -174,7 +201,7 @@ const matches = (report, movements, cash, handedOver) => {
     const [ref, amount] = movement
     if (typeof ref !== 'string' || !ref.trim() || seen.has(ref) ||
         !Number.isSafeInteger(amount) || amount <= 0 ||
-        !rows.some(row => row?.ref === ref && row.gross === amount)) return false
+        !rows.some(row => row?.ref === ref && row.gross === amount && !Object.hasOwn(row, 'bankRef'))) return false
     seen.add(ref)
     till += amount
     if (!Number.isSafeInteger(till)) return false
@@ -182,6 +209,40 @@ const matches = (report, movements, cash, handedOver) => {
   return till - handedOver === cash
 }
 
+// One receiving account. Keys are canonical identifiers from the bank.
+// prior includes settled claims before this period, even if reversed.
+function transfersMatch(sales, statement, prior, cashRefs) {
+  if (!Array.isArray(sales) || !Array.isArray(statement) ||
+      sales.length !== statement.length) return false
+  const operations = new Set(cashRefs)
+  const claimed = new Set(prior)
+  for (const sale of sales) {
+    const { ref, bankRef, gross, credit } = sale ?? {}
+    if (![ref, bankRef].every(k => typeof k === 'string' && k && k.trim() === k) ||
+        operations.has(ref) || claimed.has(bankRef) ||
+        !Number.isSafeInteger(gross) || gross <= 0 || gross !== credit ||
+        !statement.some(row => row?.settled === true &&
+          row.bankRef === bankRef && row.gross === gross)) return false
+    operations.add(ref)
+    claimed.add(bankRef)
+  }
+  return true
+}
+const wire = { ref: 'T1', bankRef: 'X', gross: 5000, credit: 5000 }
+const entry = { bankRef: 'X', gross: 5000, settled: true }
+const check = (sales, bank, prior = []) =>
+  transfersMatch(sales, bank, prior, receipts.map(row => row.ref))
+assert.ok(check([wire], [entry]))
+assert.ok(check([], []))
+assert.ok(!check([], null))
+assert.ok(!check([wire], [entry], ['X']))
+assert.ok(!check([wire, { ...wire, ref: 'T2' }], [entry, entry]))
+assert.ok(!check([wire], [{ ...entry, settled: false }]))
+assert.ok(!check([wire], [{ ...entry, gross: 5001 }]))
+assert.ok(!check([{ ...wire, credit: 4999 }], [entry]))
+assert.ok(!check([{ ...wire, ref: 'A' }], [entry]))
+assert.ok(!matches(batch('point-A', 'day-1',
+  receipts.map(row => ({ ...row, bankRef: 'X' }))), posted, counted, 900))
 assert.ok(matches(correct, posted, counted, 900))
 assert.ok(matches({ ...correct, rows: [...receipts].reverse() }, posted, counted, 900))
 assert.ok(!matches({ ...correct, point: 'point-B' }, posted, counted, 900))
@@ -218,13 +279,13 @@ assert.equal(matches(correct, posted, counted - 1, 900), false)
 | Scenario | Assertion |
 | --- | --- |
 | Migration rehearsal in supabase/tests | Fails without the migration, passes after applying twice. Verify grants, function privileges and negative direct writes. |
-| Driver also has a rider account | Exactly one credit in tricicoin. Rider and corporate balances stay unchanged. Ledger, cash, audit and receipt share one reference. |
-| Self, unconfirmed phone, changed phone, suspended account, inactive point, unauthorized point or expired quote | Zero postings, allowance use and notifications. |
-| Negative, zero, fractional, out-of-range and boundary amounts | Approved boundaries only. No overflow. Repeat at the day boundary with a pending retry. |
-| Two terminals reach the last available allowance | Exactly one valid claim commits. Duplicate submission or timeout with the same key returns one receipt. |
+| Driver also has a rider account | Exactly one credit in tricicoin. Rider and corporate balances stay unchanged. Ledger, collection, audit and receipt share one reference. |
+| Self, unconfirmed phone, changed phone, suspended account, inactive point, unauthorized point or expired quote | Zero postings and notifications. |
+| Negative, zero, fractional, unrepresentable and large valid amounts | Only positive, representable whole CUP. No commercial cap or overflow. Repeat at the day boundary with a pending retry. |
+| Two terminals submit the same bank transfer under distinct keys | Exactly one valid claim commits. Duplicate submission or timeout with the same key returns one receipt. |
 | Inject a failure before commit and after commit | First leaves no effects. Second recovers the original receipt. A failed notification never creates a second posting. |
 | Rate change and reversal after spending | Check each approved policy against revaluation, original rounding, cash custody and insufficient funds. |
-| QA devices and a supervised pilot | After authorization, test a 1,000 CUP example within configured limits, push, receipt, wallet refresh and ride eligibility. Independently sign off the first week's reconciliation. |
+| QA devices and a supervised pilot | After authorization, test a 1,000 CUP example for each channel, push, receipt, wallet refresh and ride eligibility. Independently sign off the first week's reconciliation. |
 
 ## Verification commands for the reviewer
 
@@ -234,7 +295,7 @@ baseline behavior only. The arithmetic example checks the fixture only.
 ```sh
 git grep -n 'getAdminTransactionsPage' -- apps/admin/src/app/wallet/page.tsx
 git grep -n 'processRecharge' -- packages/api/src/services/admin.service.ts
-# No matching app calls on 757db753.
+# No matching app calls on 5cc67c04d.
 git grep -n 'processRecharge(' -- apps || test "$?" = 1
 git grep -n 'getSummary\|getBalance' -- 'apps/driver/app/(tabs)/wallet.tsx'
 git grep -n 'ensure_wallet_account(v_req.user_id' -- supabase/migrations/00211*
