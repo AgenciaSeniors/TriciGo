@@ -49,7 +49,7 @@ Base: `codex/tg90-forecast-price` (PR 2178). 00867 and 00868 are not applied in 
 
 ## Risks
 
-- An app that declares Havana's surcharge for a ride in Matanzas (installed versions): accepted, as today, until people update.
+- An app that declares Havana's surcharge for a ride in Matanzas (installed versions): accepted, as today, until people update. A scheduled ride quoted that way is charged the rain once (28/12).
 - A pickup near the edge of an area: the rider sees the price before asking, and the server uses the same rule.
 - Free OpenWeather calls: three more points every 15 minutes and every 3 hours.
 - Deploy order: 00867, 00868, 00870, the two functions, then the web and the apps. Each step alone changes nothing in Havana.
@@ -75,4 +75,4 @@ Round 2 (`tg33-area-weather-plan-v2`): APPROVED with two notes, both taken: the 
 
 ## Code review
 
-`tg33-area-v1` (Claude, code by Codex): APPROVED with three notes. R2 and R3, old hashes in the rehearsal's README and old sentences in `CLAUDE.md`: corrected. R1, accepted: an app from before 2.0.0 declares the rain of Havana, so a ride scheduled there with a pickup in another area could be repriced with that rain in its base (3400 instead of 2000, or 5780 instead of 3400). It ends when those apps update. The booking screen of 1.8.1 on a phone has no picker for the time; only its browser build had one.
+`tg33-area-v1` (Claude, code by Codex): APPROVED with three notes. R2 and R3, old hashes in the rehearsal's README and old sentences in `CLAUDE.md`: corrected. R1, accepted: an app from before 2.0.0 declares the rain of Havana, so a ride scheduled there with a pickup in another area could be repriced with that rain in its base (3400 instead of 2000, or 5780 instead of 3400). It ends when those apps update. Fixed on 28/12: 00867 keeps for an hour what `get_weather_surge()` served, and 00870 the forecast that the whole country was served until then, so the booking takes that rain out of the base (L1 to L7 of the rehearsal, CW0 to CW9 of 00868). The booking screen of 1.8.1 on a phone has no picker for the time; only its browser build had one.
