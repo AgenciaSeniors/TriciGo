@@ -5,11 +5,19 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
   config: new Map<string, unknown>(),
   writes: [] as string[],
+  areas: [] as Array<{ slug: string; weather_points: Array<{ name: string; lat: number; lng: number }> }>,
+  weather: new Map<string, Record<string, unknown>>(),
+  failArea: '',
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
     from: (table: string) => {
+      if (table === 'service_areas') return { select: () => ({ eq: () => ({ order: async () => ({ data: db.areas, error: null }) }) }) };
+      if (table === 'service_area_weather') return { upsert: async (row: { area: string }) => {
+        if (row.area === db.failArea) return { error: { message: 'write failed' } };
+        db.weather.set(row.area, { ...db.weather.get(row.area), ...row }); return { error: null };
+      } };
       if (table !== 'platform_config') throw new Error(`unexpected table ${table}`);
       return {
         select: () => ({
@@ -42,7 +50,15 @@ interface Owm {
 }
 
 let handler: (req: Request) => Promise<Response>;
-let points: typeof import('./index.ts')['HAVANA_POINTS'];
+const points = [
+ { name: 'centro', lat: 23.137, lng: -82.359 }, { name: 'playa', lat: 23.112, lng: -82.43 },
+ { name: 'boyeros', lat: 22.99, lng: -82.405 }, { name: 'habana_del_este', lat: 23.16, lng: -82.265 },
+ { name: 'arroyo_naranjo', lat: 23.045, lng: -82.34 },
+];
+const matanzas = { slug: 'matanzas', weather_points: [
+ { name: 'matanzas', lat: 23.05, lng: -81.58 }, { name: 'cardenas', lat: 23.04, lng: -81.20 },
+ { name: 'varadero', lat: 23.15, lng: -81.25 },
+] };
 // What OpenWeather answers at each point, by its name; a point not listed answers 500.
 let owm: Record<string, Owm>;
 let owmCalls: string[];
@@ -61,7 +77,7 @@ beforeAll(async () => {
       owmCalls.push(u.toString());
       const lat = Number(u.searchParams.get('lat'));
       const lng = Number(u.searchParams.get('lon'));
-      const point = points.find((p) => p.lat === lat && p.lng === lng);
+      const point = db.areas.flatMap(a => a.weather_points).find((p) => p.lat === lat && p.lng === lng);
       const answer = point ? owm[point.name] : undefined;
       if (!answer) return new Response('boom', { status: 500 });
       return new Response(JSON.stringify({
@@ -78,7 +94,7 @@ beforeAll(async () => {
     }
     throw new Error(`unexpected fetch ${url}`);
   });
-  ({ HAVANA_POINTS: points } = await import('./index.ts'));
+  await import('./index.ts');
 });
 
 beforeEach(() => {
@@ -89,6 +105,8 @@ beforeEach(() => {
     ['weather_manual_surge_multiplier', 1.7],
   ]);
   db.writes = [];
+  db.areas = [{ slug: 'habana', weather_points: points }];
+  db.weather.clear(); db.failArea = '';
   owm = Object.fromEntries(points.map((p) => [p.name, { id: 800, description: 'clear sky' }]));
   owmCalls = [];
   wttr = null;
@@ -234,5 +252,34 @@ describe('sync-weather (TG-168)', () => {
     const res = await run('not-the-key');
     expect(res.status).toBe(401);
     expect(owmCalls).toEqual([]);
+  });
+});
+
+describe('area weather (TG-33)', () => {
+  beforeEach(() => {
+    db.areas.push(matanzas);
+    for (const p of matanzas.weather_points) owm[p.name] = { id: 800 };
+  });
+  it.each(['habana', 'matanzas'])('rain in %s stays inside that area', async area => {
+    owm[area === 'habana' ? 'boyeros' : 'cardenas'] = { id: 502 };
+    db.weather.set('matanzas', { manual_until: '2099-01-01T00:00:00Z' });
+    expect((await run()).status).toBe(200);
+    expect(db.weather.get(area)?.multiplier).toBe(2);
+    expect(db.weather.get(area === 'habana' ? 'matanzas' : 'habana')?.multiplier).toBe(1);
+    expect(multiplier()).toBe(area === 'habana' ? 2 : 1);
+    expect(db.weather.get('matanzas')?.manual_until).toBe('2099-01-01T00:00:00Z');
+    expect(owmCalls).toHaveLength(8);
+  });
+  it.each(['habana', 'matanzas'])('failed sources in %s do not stop the other area', async area => {
+    for (const p of db.areas.find(a => a.slug === area)!.weather_points) delete owm[p.name];
+    db.weather.set(area, { multiplier: 1.7 });
+    expect((await run()).status).toBe(502);
+    expect(db.weather.get(area)).toEqual({ multiplier: 1.7 });
+    expect(db.weather.get(area === 'habana' ? 'matanzas' : 'habana')?.multiplier).toBe(1);
+  });
+  it('a failed database write in Havana still writes Matanzas', async () => {
+    db.failArea = 'habana';
+    expect((await run()).status).toBe(502);
+    expect(db.weather.get('matanzas')?.multiplier).toBe(1);
   });
 });

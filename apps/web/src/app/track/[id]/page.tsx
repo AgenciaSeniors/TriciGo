@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideRefusedByCompany, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, settledSplitFare, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
+import { scheduledRidePriceMessage, canCancelScheduledPriceRise, scheduledPriceIsHigher, addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, settledSplitFare, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
 import { serviceMarkerType } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
@@ -1349,6 +1349,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
               <p className="track-row"><span>{t('rider:ride.split_ride_total')}</span><strong>{formatCUP(fare.totalCup)}</strong></p>
             )}
             {fare.kind === 'charged' && splitRows && <SplitChargeRows splits={splitRows} />}
+            {!isTerminal && ['searching','accepted','driver_en_route','arrived_at_pickup'].includes(ride.status) && (() => {
+              const price = scheduledRidePriceMessage(ride, (cup) => formatRideAmount(ride, cup));
+              return <>
+                {price && <p className="track-text">{t('common:' + price.key, { ...price })}</p>}
+                {canCancelScheduledPriceRise(ride) && <p className="track-text">{t(scheduledPriceIsHigher(ride) ? 'common:schedule.free_price_cancel' : 'common:schedule.free_cancel')}</p>}
+              </>;
+            })()}
             {/* TG-36: what the price is made of and why, in the words of the receipt. */}
             <FareLines fare={fare} />
             {/* Who pays when the ride is for someone else: in cash, the driver asks whoever travels
@@ -1472,6 +1479,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           key={`${cancelExpectation.status}/${cancelExpectation.driver_id}/${cancelExpectation.driver_redispatch_at}`}
           rideId={ride.id}
           userId={userId}
+          scheduledPriceRise={canCancelScheduledPriceRise(ride)}
           expected={cancelExpectation}
           current={rideNow}
           cancelable={CANCELABLE_STATUSES.includes(ride.status)}

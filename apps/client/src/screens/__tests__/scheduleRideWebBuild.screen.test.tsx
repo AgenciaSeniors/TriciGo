@@ -78,18 +78,18 @@ describe("the rider app's web build, a ride for later", () => {
     await renderScreen(HomeScreen);
     await press(await waitFor(() => getButton(/^Origen/), 5000));
     await press(getButton(/^Destino/));
-    await waitFor(() => getButton(/^Solicitar .* CUP/), 5000);
+    await waitFor(() => getButton(/^(?:Solicitar|Programar) .* CUP/), 5000);
     await waitFor(() => expect(checkbox()).toBeTruthy(), 5000);
     await press(checkbox()!);
     expect(screenText()).toContain('Hora de Cuba');
 
     await typeInto(field(), scheduleToField(new Date(Date.now() + 10 * 60_000)));
-    await press(await waitFor(() => getButton(/^Solicitar .* CUP/), 5000));
+    await press(await waitFor(() => getButton(/^(?:Solicitar|Programar) .* CUP/), 5000));
     expect(screenText()).toContain('Programa el viaje con al menos 30 minutos');
     expect(inserts()).toHaveLength(0);
 
     await typeInto(field(), `${DAY}T03:30`);
-    await press(await waitFor(() => getButton(/^Solicitar .*2,000 CUP/), 5000));
+    await press(await waitFor(() => getButton(/^(?:Solicitar|Programar) .*2,000 CUP/), 5000));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/(tabs)/rides'), 5000);
     expect(inserts()).toHaveLength(1);
     const body = inserts()[0]!.body as { scheduled_at: string; estimated_fare_cup: number };
@@ -111,22 +111,22 @@ describe("the rider app's web build, a ride for later", () => {
     await waitFor(() => expect(checkbox()).toBeTruthy(), 5000);
     await press(checkbox()!);
     await typeInto(field(), `${DAY}T03:30`);
-    await waitFor(() => getButton(/^Solicitar .*2,000 CUP/), 5000);
+    await waitFor(() => getButton(/^(?:Solicitar|Programar) .*2,000 CUP/), 5000);
     await typeInto(getField('Ingresa un código'), 'DIEZ');
     await press(getButton('Aplicar'));
     await waitFor(() => expect(answers).toHaveLength(1));
 
     await typeInto(field(), `${DAY}T10:30`);
-    await waitFor(() => getButton(/^Solicitar .*1,250 CUP/), 5000);
+    await waitFor(() => getButton(/^(?:Solicitar|Programar) .*1,250 CUP/), 5000);
     await act(async () => { answers[0]!(); await new Promise((r) => setTimeout(r, 50)); });
     expect(screenText()).not.toContain('Descuento: -');
-    await waitFor(() => getButton(/^Solicitar .*1,250 CUP/));
+    await waitFor(() => getButton(/^(?:Solicitar|Programar) .*1,250 CUP/));
 
     // Asked again, it is the discount of this hour.
     await press(getButton('Aplicar'));
     await waitFor(() => expect(answers).toHaveLength(2));
     await act(async () => { answers[1]!(); });
-    await press(await waitFor(() => getButton(/^Solicitar .*1,125 CUP/), 5000));
+    await press(await waitFor(() => getButton(/^(?:Solicitar|Programar) .*1,125 CUP/), 5000));
     await waitFor(() => expect(inserts()).toHaveLength(1), 5000);
     expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: 1250, discount_amount_cup: 125 });
   }, 30000);
@@ -150,14 +150,14 @@ describe("the rider app's web build, a ride for later", () => {
     await waitFor(() => expect(checkbox()).toBeTruthy(), 5000);
     await press(checkbox()!);
     await typeInto(field(), `${DAY}T10:30`);
-    await waitFor(() => getButton(/^Solicitar .*1,250 CUP/), 5000);
+    await waitFor(() => getButton(/^(?:Solicitar|Programar) .*1,250 CUP/), 5000);
     await typeInto(getField('Ingresa un código'), 'DIEZ');
     await press(getButton('Aplicar'));
-    await press(await waitFor(() => getButton(/^Solicitar .*1,125 CUP/), 5000));
+    await press(await waitFor(() => getButton(/^(?:Solicitar|Programar) .*1,125 CUP/), 5000));
     await waitFor(() => expect(saved).toHaveLength(1), 5000);
     await press(await waitFor(() => getButton('Quitar')));
     lost = false;
-    await press(await waitFor(() => getButton(/^Solicitar .*1,250 CUP/), 8000));
+    await press(await waitFor(() => getButton(/^(?:Solicitar|Programar) .*1,250 CUP/), 8000));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/(tabs)/rides'), 8000);
     expect(saved).toHaveLength(1);
     expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({

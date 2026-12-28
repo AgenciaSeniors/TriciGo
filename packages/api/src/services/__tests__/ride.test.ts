@@ -607,7 +607,7 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
     ({ id: 'exp-zone', status: 'active', service_type: 'auto_standard', variant_a_multiplier: a, variant_b_multiplier: b });
 
   // pricing_experiments answers `active`; every other table the Auto config. The zone RPC answers
-  // `zoneMinCup` for Auto (none when null), get_weather_surge `surge`, every other RPC 1. The
+  // `zoneMinCup` for Auto (none when null), get_weather_surge_at `surge`, every other RPC 1. The
   // signed-in rider is 'rider-b' (variant B) unless a quote names another one (support's for_user_id).
   function setUp(zoneMinCup: number | null, active: unknown, surge = 1) {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'rider-b' } }, error: null });
@@ -622,7 +622,7 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
             data: zoneMinCup == null ? [] : [{ service_type: 'auto_standard', min_fare_cup: zoneMinCup, zone_name: AIRPORT }],
             error: null,
           })
-        : Promise.resolve({ data: fn === 'get_weather_surge' ? surge : 1, error: null }));
+        : Promise.resolve({ data: fn === 'get_weather_surge_at' ? surge : 1, error: null }));
   }
 
   beforeEach(() => {
@@ -5273,4 +5273,74 @@ describe('the arrival columns come back in the same session once 00783 is applie
     expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
     mockFrom.mockImplementation((_table?: string) => createMockQueryChain());
   });
+});
+
+describe('scheduled forecast quotes (TG-90)', () => {
+  const trip = { service_type: 'triciclo_basico' as const, pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
+  const at = '2026-12-29T12:30:00Z';
+  // The weather is shared between quotes for 20 seconds: a minute per test.
+  let minute = 0;
+  afterEach(() => { vi.useRealTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 28, 12, ++minute) });
+    vi.clearAllMocks(); mockRpc.mockReset();
+    const chain = createMockQueryChain({ data: [], error: null });
+    chain.single.mockResolvedValue({ data: { ...TRICICLO_CONFIG, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0 }, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    mockFetchRoute.mockResolvedValue({ distance_m: 4000, duration_s: 300, geometry: [] });
+  });
+  function weather(data: unknown, error: unknown = null) {
+    mockRpc.mockImplementation((name: string) => Promise.resolve(name === 'get_weather_forecast_surge'
+      ? { data, error } : { data: name === 'get_weather_surge_at' ? 3 : null, error: null }));
+  }
+  it('uses the forecast and never current weather, with the clear-price alternative', async () => {
+    weather({ source: 'forecast', multiplier: 1.7, potential_multiplier: 1.7, pop: 0.5, condition: 'rain' });
+    const fare = await rideService.getLocalFareEstimate({ ...trip, scheduled_at: at });
+    expect(fare).toMatchObject({ estimated_fare_cup: 5100, surge_multiplier: 1.7, is_forecast: true, forecast_pop: 0.5, fare_if_clear_cup: 3000 });
+    expect(mockRpc).toHaveBeenCalledWith('get_weather_forecast_surge', { p_at: at, p_lat: trip.pickup_lat, p_lng: trip.pickup_lng });
+    expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_surge')).toBe(false);
+  });
+  it.each([0.3, 0.49])('possible rain at %f stays at 3000, with a 5100 advisory', async pop => {
+    weather({ source: 'forecast', multiplier: 1, potential_multiplier: 1.7, pop, condition: 'rain' });
+    const fare = await rideService.getLocalFareEstimate({ ...trip, scheduled_at: at });
+    expect(fare).toMatchObject({ estimated_fare_cup: 3000, surge_multiplier: 1, fare_if_rain_cup: 5100 });
+    expect(fare.fare_if_clear_cup).toBeUndefined();
+  });
+  it.each([
+    [null, { code: 'PGRST202' }], [null, null],
+    [{ source: 'stale', multiplier: 1.7, pop: 0.9 }, null],
+  ])('an unavailable forecast is flat, without borrowing current rain', async (data, error) => {
+    weather(data, error);
+    expect(await rideService.getLocalFareEstimate({ ...trip, scheduled_at: '2027-01-02T12:30:00Z' }))
+      .toMatchObject({ estimated_fare_cup: 3000, surge_multiplier: 1, is_forecast: true, forecast_source: 'none' });
+    expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_surge')).toBe(false);
+  });
+  it('a thrown RPC failure also degrades to 1.0', async () => {
+    mockRpc.mockRejectedValue(new Error('offline'));
+    expect((await rideService.getLocalFareEstimate({ ...trip, scheduled_at: at })).surge_multiplier).toBe(1);
+  });
+  it('immediate quotes retain current weather and have no forecast note', async () => {
+    weather(null);
+    const fare = await rideService.getLocalFareEstimate(trip);
+    expect(fare.estimated_fare_cup).toBe(9000);
+    expect(fare.is_forecast).toBeUndefined();
+    expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_forecast_surge')).toBe(false);
+  });
+  it('different scheduled slots have separate deduplication keys', async () => {
+    weather({ source: 'forecast', multiplier: 1, potential_multiplier: 1, pop: 0, condition: 'clear' });
+    await Promise.all([rideService.getLocalFareEstimate({ ...trip, scheduled_at: at }),
+      rideService.getLocalFareEstimate({ ...trip, scheduled_at: '2026-12-29T15:30:00Z' })]);
+    expect(mockRpc.mock.calls.filter(([name]) => name === 'get_weather_forecast_surge')).toHaveLength(2);
+  });
+});
+
+it('scheduled rides project the server price after an early support offer (TG-90)', async () => {
+  resetRideProjectionSchemaCache();
+  const chain = createMockQueryChain({ data: [{ id: 'early', is_scheduled: true, status: 'searching', scheduled_notified: false,
+    scheduled_quoted_fare_cup: 2000, scheduled_repriced_fare_cup: 3400, scheduled_price_rose: true }], error: null });
+  mockFrom.mockImplementation(() => chain);
+  const rides = await rideService.getScheduledRides('user-1');
+  expect(chain.select.mock.calls[0]?.[0]).toContain('scheduled_repriced_fare_cup');
+  expect(rides[0]).toMatchObject({ scheduled_quoted_fare_cup: 2000, scheduled_repriced_fare_cup: 3400, scheduled_price_rose: true });
 });

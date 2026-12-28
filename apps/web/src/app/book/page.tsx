@@ -1701,7 +1701,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const requestLabel = isRequesting ? t('book.requesting')
     : noRoom ? t('rider:ride.no_room_cta', { defaultValue: 'No caben todos' })
     : !selectedEstimate ? t('book.request_ride', { defaultValue: 'Solicitar viaje' })
-    : isScheduled ? t('common:schedule.request_service', { ...requestPrice, defaultValue: 'Programar {{service}} · {{price}}' })
+    : isScheduled ? t('common:schedule.request_service', { ...requestPrice, defaultValue: 'Programar {{service}} · aprox. {{price}}' })
     : t('rider:home.web_request_service', { ...requestPrice, defaultValue: 'Solicitar {{service}} · {{price}}' });
   const requestMissing = isRequesting || selectedEstimate ? null
     : !pickup || !dropoff ? t('book.see_estimate_hint')
@@ -2492,7 +2492,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
 
           {/* ═══ Schedule a future ride, only with scheduled_rides_enabled (TG-132) ═══ */}
           {scheduledRidesEnabled && (
-            <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} />
+            <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} estimate={selectedEstimate} formatPrice={(cup) => formatPrice(cup, cup)} />
           )}
 
           {showGuestRideForm ? (

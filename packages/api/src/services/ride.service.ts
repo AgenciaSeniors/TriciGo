@@ -922,6 +922,8 @@ export const rideService = {
         service_type: 'moto_deportiva',
         estimated_fare_cup: fare,
         estimated_fare_trc: fare,
+        ...(moto.fare_if_clear_cup !== undefined ? { fare_if_clear_cup: apply(moto.fare_if_clear_cup) } : {}),
+        ...(moto.fare_if_rain_cup !== undefined ? { fare_if_rain_cup: apply(moto.fare_if_rain_cup) } : {}),
         fare_range_min_cup: apply(moto.fare_range_min_cup),
         fare_range_max_cup: apply(moto.fare_range_max_cup),
         fare_range_min_trc: apply(moto.fare_range_min_trc),
@@ -951,9 +953,13 @@ export const rideService = {
     // request hits the wire exactly once instead of four times.
     const waypointKeyPart = params.waypoints?.map((w) => `${w.lat.toFixed(6)},${w.lng.toFixed(6)}`).join('+') ?? '';
     const routeKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${waypointKeyPart ? waypointKeyPart + '->' : ''}${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
-    // Weather surge is global (city-wide), so one shared key dedupes the call
-    // across all concurrent per-service-type estimates.
-    const surgeKey = 'weather_surge';
+    // Share weather only for the exact pickup sent to the server. Rounding can
+    // put two points on opposite sides of a service area's boundary in one key.
+    const forecastAt = params.scheduled_at ? Date.parse(params.scheduled_at) : Number.NaN;
+    const isForecast = params.scheduled_at !== undefined;
+    const slotStart = Number.isFinite(forecastAt) ? new Date(Math.floor(forecastAt / 10_800_000) * 10_800_000).toISOString() : 'none';
+    const pickupKey = `${params.pickup_lat},${params.pickup_lng}`;
+    const surgeKey = isForecast ? `weather_forecast:${slotStart}:${pickupKey}` : `weather_surge:${pickupKey}`;
 
     const allRoutePoints = [
       { lat: params.pickup_lat, lng: params.pickup_lng },
@@ -994,12 +1000,21 @@ export const rideService = {
                 { lat: params.dropoff_lat, lng: params.dropoff_lng },
               ).catch(() => null),
         ),
-        dedupe(surgeKey, () =>
-          Promise.resolve(supabase.rpc('get_weather_surge')).catch(() => {
-            console.warn('[ride.service] Weather surge RPC failed, falling back to multiplier 1.0');
-            return { data: 1.0 as number, error: null };
-          }),
-        ),
+        dedupe(surgeKey, async () => {
+          try {
+            // A scheduled quote never substitutes current weather for an absent forecast.
+            const point = { p_lat: params.pickup_lat, p_lng: params.pickup_lng };
+            if (isForecast) {
+              if (!Number.isFinite(forecastAt)) return { data: null, error: null };
+              const forecast = await supabase.rpc('get_weather_forecast_surge', { p_at: params.scheduled_at!, ...point });
+              return forecast.error?.code === 'PGRST202'
+                ? await supabase.rpc('get_weather_forecast_surge', { p_at: params.scheduled_at! })
+                : forecast;
+            }
+            const weather = await supabase.rpc('get_weather_surge_at', point);
+            return weather.error?.code === 'PGRST202' ? await supabase.rpc('get_weather_surge') : weather;
+          } catch { return { data: null, error: null }; }
+        }),
         supabase
           .from('pricing_experiments')
           .select('*')
@@ -1161,9 +1176,14 @@ export const rideService = {
     // can raise fares. Zone-based and demand-based surge were removed.
     let surgeMultiplier = 1.0;
     let surgeType: SurgeType = 'none';
-    const surgeData = surgeResult?.data;
+    const forecast = isForecast && !surgeResult?.error && typeof surgeResult?.data === 'object' && surgeResult.data !== null
+      ? surgeResult.data as { multiplier?: number; potential_multiplier?: number; pop?: number; condition?: string; source?: string }
+      : null;
+    const forecastAvailable = forecast?.source === 'forecast' && typeof forecast.pop === 'number'
+      && forecast.pop >= 0 && forecast.pop <= 1;
+    const surgeData = isForecast ? (forecastAvailable && forecast.pop! >= 0.5 ? forecast.multiplier : 1) : surgeResult?.data;
     if (typeof surgeData === 'number' && surgeData > 1.0) {
-      surgeMultiplier = surgeData;
+      surgeMultiplier = Math.min(3, surgeData);
       surgeType = 'weather';
     }
 
@@ -1210,6 +1230,13 @@ export const rideService = {
         })
       : 0;
     const stopsSurchargeTrc = cupToTrc(stopsSurchargeCup);
+    const potentialSurge = forecastAvailable ? Math.min(3, Math.max(1, Number(forecast?.potential_multiplier) || 1)) : 1;
+    const alternateStops = async (surge: number) => hasStops
+      ? previewStopsSurcharge({ serviceType: params.service_type, pickup, dropoff, stops, surge, perKmCup: svcConfig.per_km_rate_cup })
+      : 0;
+    const [clearStops, rainStops] = isForecast
+      ? await Promise.all([alternateStops(1), alternateStops(potentialSurge)])
+      : [0, 0];
 
     // The quote for a fare (the passenger one, and the delivery one when a zone
     // minimum applies): surge, experiment, stops, range and insurance on top.
@@ -1239,6 +1266,8 @@ export const rideService = {
       const zoneSetFare = zone !== undefined
         && (zoneLifted || (fare.minFareApplied && zoneCup > bandMinFare));
       const totalFare = surgedFare + stopsSurchargeCup;
+      const alternativeFare = (weather: number, stopCup: number) =>
+        Math.max(applySurge(fare.fare, weather * experimentMultiplier), zoneCup) + stopCup;
 
       // ─── Exchange Rate: convert CUP → TRC ───
       const estimatedFareTrc = cupToTrc(totalFare);
@@ -1274,6 +1303,15 @@ export const rideService = {
         estimated_fare_cup: totalFare,
         estimated_fare_trc: estimatedFareTrc,
         stops_surcharge_cup: stopsSurchargeCup,
+        ...(isForecast ? {
+          is_forecast: true,
+          forecast_source: forecastAvailable ? 'forecast' as const : 'none' as const,
+          forecast_pop: forecastAvailable ? forecast!.pop : undefined,
+          forecast_condition: forecastAvailable ? forecast!.condition : undefined,
+          ...(surgeMultiplier > 1 ? { fare_if_clear_cup: alternativeFare(1, clearStops) } : {}),
+          ...(forecastAvailable && forecast!.pop! >= 0.3 && forecast!.pop! < 0.5 && potentialSurge > 1
+            ? { fare_if_rain_cup: alternativeFare(potentialSurge, rainStops) } : {}),
+        } : {}),
         estimated_distance_m: Math.round(roadDistance),
         // BUG-221 (final): expose PER-VEHICLE duration to the client so each
         // card shows the realistic ETA for that specific service (moto 25,
@@ -2865,16 +2903,16 @@ export const rideService = {
    */
   async getScheduledRides(userId: string): Promise<Ride[]> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    const { data, error } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select<string, ProjectedRide>(RIDE_COLUMNS)
+      .select<string, ProjectedRide>(columns)
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
       // No clock here: the server says whether the search opened. A phone an hour ahead (R9-04) lost
       // the next hour's rides when this compared scheduled_at with "now".
       .eq('scheduled_notified', false)
-      .order('scheduled_at', { ascending: true });
+      .order('scheduled_at', { ascending: true }));
     if (error) throw error;
     return (data ?? []).map(transformRideCoordinates);
   },

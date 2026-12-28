@@ -36,7 +36,9 @@ export type ServerCancellationReason =
   | 'admin_cancel'
   /** 00855: the person left the company that paid the ride, or the company was
    *  suspended, and the ride had no driver yet (TG-492). */
-  | 'company_no_longer_pays';
+  | 'company_no_longer_pays'
+  /** 00868: a scheduled price rise grants cancellation without a rating event. */
+  | 'scheduled_price_rose';
 
 /** Codes an app sends to cancel_ride. */
 export type AppCancellationReason =
@@ -92,6 +94,7 @@ export const CANCELLATION_REASON_TEXT: Record<KnownCancellationReason, string> =
   auto_canceled_no_drivers_after_5min: 'Ningún conductor tomó el viaje',
   admin_cancel: 'Cancelado por el equipo de TriciGo',
   company_no_longer_pays: 'La empresa dejó de pagar el viaje',
+  scheduled_price_rose: 'Cancelado porque subió el precio del viaje programado',
   rider_canceled: 'Cancelado por el pasajero',
   moto_deportiva_fallback: 'Se cambió a Moto',
   delivery_details_failed: 'No se pudieron guardar los datos del envío',

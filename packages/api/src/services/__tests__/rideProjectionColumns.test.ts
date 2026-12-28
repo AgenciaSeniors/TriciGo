@@ -103,3 +103,20 @@ describe('RIDE_COLUMNS', () => {
     expect(columns(RIDE_COLUMNS_WITH_GUEST).has('completed_far_from_pin')).toBe(true);
   });
 });
+
+it('drops all scheduled price columns together while 00868 is absent', async () => {
+  resetRideProjectionSchemaCache();
+  const asked: string[] = [];
+  const result = await readRideWithGuest((list) => {
+    asked.push(list);
+    return Promise.resolve(list.includes('scheduled_repriced_fare_cup')
+      ? { data: null, error: { code: '42703', message: 'column rides.scheduled_repriced_fare_cup does not exist' } }
+      : { data: { id: 'r' }, error: null });
+  });
+  expect(result.error).toBeNull();
+  expect(asked).toHaveLength(2);
+  for (const name of ['scheduled_quoted_fare_cup','scheduled_repriced_fare_cup','scheduled_price_rose']) {
+    expect(asked[0]).toContain(name); expect(asked[1]).not.toContain(name);
+  }
+  resetRideProjectionSchemaCache();
+});
