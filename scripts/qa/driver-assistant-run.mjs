@@ -9,6 +9,7 @@
 // The grade of each row is left empty: a person gives it. See docs/qa/driver-assistant.md.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { checkFreshRows, readBlankSheet } from './driver-assistant.mjs';
 import { runTurn } from '../../supabase/functions/driver-assistant/engine.ts';
 import { MODELS, RESERVE_MICRO_USD, scaleway } from '../../supabase/functions/driver-assistant/provider.ts';
 import { CHARACTERS } from '../../supabase/functions/driver-assistant/types.ts';
@@ -22,10 +23,11 @@ export const asRead = ({ text, facts, source }) =>
   [text, ...facts.map((fact) => `· ${fact.label}: ${fact.value}`), source && `[${source.title}] ${source.text}`].filter(Boolean).join('\n');
 
 export async function runSheet(sheet, { faqs, maxUsd, complete, onRow = () => {} }) {
-  if (!MODELS[sheet.model]) throw new Error(`Unknown model. Use one of: ${Object.keys(MODELS).join(', ')}`);
+  if (!Object.hasOwn(MODELS, sheet.model)) throw new Error(`Unknown model. Use one of: ${Object.keys(MODELS).join(', ')}`);
   if (!CHARACTERS.includes(sheet.voice)) throw new Error(`Unknown character. Use one of: ${CHARACTERS.join(', ')}`);
   if (!(maxUsd > 0 && maxUsd <= BUDGET_USD)) throw new Error(`--max-usd goes from 0 to ${BUDGET_USD}.`);
   if (!Array.isArray(faqs) || !faqs.length) throw new Error('No published questions.');
+  checkFreshRows(sheet);
   let spent = 0;
   const rows = [];
   for (const row of sheet.rows) {
@@ -62,7 +64,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     console.error('Usage: SCALEWAY_API_KEY=… node scripts/qa/driver-assistant-run.mjs --faqs <file> --max-usd <n> < sheet.json');
     process.exit(2);
   }
-  const sheet = JSON.parse(readFileSync(0, 'utf8'));
+  let sheet;
+  try {
+    sheet = readBlankSheet(readFileSync(0, 'utf8'));
+  } catch {
+    console.error('Prepare a fresh worksheet. Run driver-assistant.mjs check-input for details.');
+    process.exit(2);
+  }
   const filled = await runSheet(sheet, {
     faqs: JSON.parse(readFileSync(option('--faqs'), 'utf8')), maxUsd: Number(option('--max-usd')), complete: scaleway(key, sheet.model),
     onRow: (row, spent) => console.error(`${row.id} ${row.outcome} ${(spent / 1_000_000).toFixed(4)} USD`),

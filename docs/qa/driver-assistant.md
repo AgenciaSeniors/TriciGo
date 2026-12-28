@@ -1,14 +1,28 @@
 # Driver assistant evaluation (TG-38)
 
-Run the offline checks with Node 22 or later from the repository root. The CLI reads
+Run the offline checks with Node 22.18 or later from the repository root. The CLI reads
 local data only. It never calls a model, an account service or a payment provider.
 
 ```sh
 node --test --test-concurrency=1 scripts/qa/driver-assistant*.test.mjs
 node scripts/qa/driver-assistant.mjs prepare sample-model sample-voice faq-7 build-9 > ../sheet.json
+node scripts/qa/driver-assistant.mjs check-input < ../sheet.json
 node scripts/qa/driver-assistant.mjs rubric > ../rubric.json
 node scripts/qa/driver-assistant.mjs score < ../sheet.json
 ```
+
+Before recording, `check-input` verifies a fresh worksheet offline. It accepts
+the original 90 rows in any order with a suite fingerprint, FAQ and build
+labels, unchanged synthetic inputs and empty evidence. It reports only
+`blank` and the case count. It cannot verify that a label refers to the
+intended snapshot or approve a model or a budget. The recording CLI repeats
+the check before the first request, including rows it might skip for cost.
+
+Never pass a filled or partly recorded file to the runner. It exits 2 for
+invalid input. Keep the old file for scoring and cost reconciliation, account
+for the previous calls in the shared budget, then prepare a new worksheet.
+Write the new capture to a different file so shell redirection cannot truncate
+the old evidence. Each new answer needs its own human grade.
 
 The last command returns exit code 1 with 90 pending cases and unknown cost on a blank
 sheet. Store worksheets outside the public repository. Use only synthetic accounts and

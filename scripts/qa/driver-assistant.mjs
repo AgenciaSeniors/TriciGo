@@ -1,6 +1,7 @@
 // Offline only. See docs/qa/driver-assistant.md for the trace and grading contract.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { cases } from './driver-assistant-cases.mjs';
 
@@ -23,6 +24,35 @@ function prepare(model, voice, faq, build) {
       answer: null, toolsUsed: null, proposal: null, writes: null, costMicroUsd: null, grade: null,
     })),
   };
+}
+
+// Validate the entire input before the first request. In particular, a row beyond
+// the spending limit must still be blank, never a result from an earlier capture.
+export function checkFreshRows(sheet, full = false) {
+  const reason = 'Prepare a fresh worksheet for this evaluation.';
+  const { model, voice, faq, build, rows } = sheet ?? {};
+  check(Array.isArray(rows) && rows.length > 0, reason);
+  const expected = prepare(model, voice);
+  if (full) {
+    check(nonempty(faq) && nonempty(build) && rows.length === cases.length, reason);
+    check(isDeepStrictEqual({ ...sheet, rows: [] }, { ...expected, faq, build, rows: [] }), reason);
+  } else if (sheet.suite !== undefined) {
+    check(sheet.suite === suite, reason);
+  }
+  const remaining = new Map(expected.rows.map(row => [row.id, row]));
+  for (const row of rows) {
+    const blank = remaining.get(row?.id);
+    // The engine unit tests also inject individual original rubric cases in memory.
+    const fixture = !full && sheet.suite === undefined && isDeepStrictEqual(row, byId.get(row?.id));
+    check(blank && (fixture || isDeepStrictEqual(row, blank)), reason);
+    remaining.delete(row.id);
+  }
+}
+
+export function readBlankSheet(input) {
+  const sheet = parseEvidence(input, 'Worksheet');
+  checkFreshRows(sheet, true);
+  return sheet;
 }
 
 function evaluate(row, rule, requireComplete) {
@@ -217,6 +247,10 @@ function budget(input) {
 }
 
 function run([command, ...args]) {
+  if (command === 'check-input' && !args.length) {
+    const sheet = readBlankSheet(readFileSync(0, 'utf8'));
+    return { blank: true, cases: sheet.rows.length };
+  }
   if (command === 'budget' && !args.length) return budget(readFileSync(0, 'utf8'));
   if (command === 'prepare' && [2, 4].includes(args.length)) return prepare(...args);
   if (command === 'compare' && args.length >= 2) return compare(...args);
@@ -228,13 +262,15 @@ function run([command, ...args]) {
     if (result.failed.length || result.pending.length) process.exitCode = 1;
     return result;
   }
-  throw new Error('Usage: node scripts/qa/driver-assistant.mjs prepare MODEL VOICE [FAQ BUILD] | rubric | score < sheet.json | compare MODELS VOICES SHEET... | budget < snapshot.json');
+  throw new Error('Usage: node scripts/qa/driver-assistant.mjs prepare MODEL VOICE [FAQ BUILD] | check-input < sheet.json | rubric | score < sheet.json | compare MODELS VOICES SHEET... | budget < snapshot.json');
 }
 
-try {
-  console.log(JSON.stringify(run(process.argv.slice(2)), null, 2));
-} catch (error) {
-  const invalid = process.argv[2] === 'budget' ? 'Budget: invalid JSON snapshot.' : 'Invalid JSON worksheet.';
-  console.error(error instanceof SyntaxError ? invalid : error.message);
-  process.exitCode = 2;
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  try {
+    console.log(JSON.stringify(run(process.argv.slice(2)), null, 2));
+  } catch (error) {
+    const invalid = process.argv[2] === 'budget' ? 'Budget: invalid JSON snapshot.' : 'Invalid JSON worksheet.';
+    console.error(error instanceof SyntaxError ? invalid : error.message);
+    process.exitCode = 2;
+  }
 }
