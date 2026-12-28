@@ -5347,7 +5347,7 @@ describe('scheduled forecast quotes (TG-90)', () => {
   let minute = 0;
   afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 28, 12, ++minute) });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2099, 0, 1, 12, ++minute) });
     vi.clearAllMocks(); mockRpc.mockReset();
     const chain = createMockQueryChain({ data: [], error: null });
     chain.single.mockResolvedValue({ data: { ...TRICICLO_CONFIG, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0 }, error: null });
