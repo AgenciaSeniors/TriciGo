@@ -87,12 +87,19 @@ const MONEY = /\b(?:cobr|pag|preci|preco|plata|dinero|dinheiro|cuest|cust|charg|
 const ITSELF = /\b(?:asistente|assistant|assistente|robot|bot|ia|ai|inteligencia|piquera|conversa\w*|guardan?|save|keep|privac\w*)\b/;
 /** They want to tell the team about something that happened. Not "me reportó": somebody reported them. */
 const REPORTS = /\b(?:(?:reportar|denunciar)(?:l[aeo]s?)?|report|relatar|quejarme)\b|(?:^|[.,;:!?¡¿]\s*|\bpor favor )reporta\b/;
-/** Whose it is, when the model says that it only sees their own account and also points at one of their trips. "Other"
- *  alone does not say it ("report it another time"), and a passenger is of the trip: another person or driver, or the
- *  trip of somebody. */
-const PEOPLE = '(?:persona|gente|conductor(?:es)?|conductora|chofer(?:es)?|taxista|companer[oa]|colega|soci[oa]|amig[oa]|herman[oa]|prim[oa]|ti[oa]|padre|madre|papa|mama|hij[oa]|espos[oa]|marido|mujer|novi[oa]|vecin[oa]|cunad[oa]'
-  + '|pessoa|motorista|irmao|irma|pai|mae|filh[oa]|vizinh[oa]|namorad[oa]|person|driver|colleague|partner|friend|brother|sister|cousin|uncle|aunt|father|mother|dad|mom|son|daughter|wife|husband|neighbou?r)s?';
-const THEIRS = new RegExp(`\\b(?:otr[oa]s?|outr[oa]s?|another|other) ${PEOPLE}\\b|\\b(?:some(?:body|one) else|alguien mas|mais alguem)\\b|\\b(?:viaje|viagem|trip|ride) (?:de|do|da|of) (?:(?:mi|un|una|meu|minha|um|uma|my|a) )?${PEOPLE}\\b|\\b${PEOPLE}['’]s? (?:trip|ride)\\b`);
+/** When the model says that it only sees their own account and also points at one of their trips, it contradicts
+ *  itself. The report is of their trip only if the question says so and names nobody else. In doubt a person reads it: a
+ *  ticket reaches the team all the same, and the report of the wrong trip accuses the passenger of that one. */
+const OWN_TRIP = /\b(?:pasajer|passenger|passageir)|\bme (?:han? )?\w+(?:o|on|aban?|ou|am|eu)\b|\b(?!(?:let|help|tell|give|allow) )\w+ me\b|\b(?:mis?|my|minhas?) (?:\w+ ){0,2}(?:viajes?|viage(?:m|ns)|trips?|rides?)\b/;
+const SOMEBODY = [
+  /\b(?:companer|coleg|amig|herman|vecin|cunad|sobrin|espos|vizinh|namorad)[oa]s?\b|\b(?:prim|hij|soci|novi|filh)[oa]s?\b|\b(?:padre|madre|papa|mama|marido|irmao|irma|pai|mae)s?\b/,
+  /\b(?:colleague|partner|friend|brother|sister|cousin|uncle|aunt|father|mother|dad|mom|daughter|wife|husband|neighbou?r)s?\b/,
+  /(?<!\b(?:soy|como|sou|[a']m an?|as a) )\b(?:conductor(?:es|as?)?|chofer(?:es)?|taxistas?|motoristas?|drivers?)\b/,
+  /\b(?:mis?|my|meus?|minhas?|otr[oa]s?|outr[oa]s?|another|other) (?:personas?|gente|pessoas?|person|people|mujer|mulher|ti[oa]s?|sons?)\b/,
+  /\b(?:some(?:body|one) else|alguien mas|mais alguem)\b|\b(?:viaje|viagem) (?:de|do) (?:otr|outr)[oa]s?(?=$|[^\w ]| no\b)/,
+  /(?:\b(?:no|not|nao)|n['’]?t) (?:(?:es|is|e|en|on|em|de|of|un|del?) )?(?:mio|mine|(?:mi|my|meu|minha) (?:viaje|viagem|trip|ride))\b/,
+];
+const ownTrip = (plain: string): boolean => OWN_TRIP.test(plain) && !SOMEBODY.some((words) => words.test(plain));
 /** How to put money in. Who says that they have already paid is told not to do it again. */
 const TOP_UP = /recarg|recarreg|top(?:ping)?[- ]?up/i;
 
@@ -345,8 +352,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
     const trip = [...list(args.viaje), ...picked.flatMap((sentence) => sentence.facts ?? []), ...list(args.datos)].map((id) => id.toUpperCase()).find((id) => rides[id]);
     // What happened to somebody else is not seen here: who wants to report it is told so, and who can look.
-    const elsewhere = picked.some(({ id }) => id === 'solo_tu_cuenta') && REPORTS.test(plain)
-      && (!(trip || args.accion === 'problema_viaje') || THEIRS.test(plain));
+    const elsewhere = picked.some(({ id }) => id === 'solo_tu_cuenta') && (args.accion === 'problema_viaje' || REPORTS.test(plain))
+      && !((trip || args.accion === 'problema_viaje') && ownTrip(plain));
     // A ticket is for what the team can answer, so it was not another subject: it does not know, unless something
     // else answers. Nobody in danger is told either of them.
     const answers = danger || picked.some((sentence) => isSafety(sentence) || !(sentence.id in OPENINGS || NO_ANSWER.includes(sentence.id)));
