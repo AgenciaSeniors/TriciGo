@@ -4954,6 +4954,116 @@ describe('TG-167 cold booking and compatibility retries', () => {
   });
 });
 
+describe('TG-503 quote cache after a clock correction', () => {
+  const start = Date.UTC(2026, 11, 28, 14);
+  const trip = {
+    service_type: 'triciclo_basico' as const, pickup_lat: 23.1352, pickup_lng: -82.3599,
+    dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+  };
+  let service: typeof rideService;
+  let multiplier: number;
+  const weather = vi.fn(() => ({ data: multiplier, error: null }));
+  const zones = vi.fn<() => Promise<unknown>>();
+  const quote = async (pickup = trip.pickup_lat) =>
+    (await service.getLocalFareEstimate({ ...trip, pickup_lat: pickup })).estimated_fare_cup;
+  const routesFrom = (lat: number) => mockFetchRoute.mock.calls.filter(([from]) => from.lat === lat).length;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    ({ rideService: service } = await import('../ride.service'));
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    const chain = createMockQueryChain({ data: [], error: null });
+    chain.single.mockResolvedValue({ data: {
+      ...TRICICLO_CONFIG, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0,
+    }, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    const priorRoute = mockFetchRoute.getMockImplementation();
+    mockFetchRoute.mockResolvedValue({ distance_m: 4000, duration_s: 300, geometry: [] });
+    multiplier = 1;
+    zones.mockReset().mockResolvedValue({ data: [], error: null });
+    mockRpc.mockImplementation(async (name: string) => {
+      if (name === 'get_weather_surge' || name === 'get_weather_surge_at') return weather();
+      if (name === 'get_zone_fare_minimums') return zones();
+      return { data: null, error: null };
+    });
+    return () => {
+      vi.useRealTimers();
+      mockFrom.mockReset();
+      mockFetchRoute.mockReset();
+      if (priorRoute) mockFetchRoute.mockImplementation(priorRoute);
+      mockRpc.mockReset();
+    };
+  });
+
+  it('shares the replacement weather read and expires it relative to the corrected clock', async () => {
+    expect(await Promise.all([quote(), quote()])).toEqual([3000, 3000]);
+    expect(weather).toHaveBeenCalledTimes(1);
+    multiplier = 3;
+    vi.setSystemTime(start + 19_999);
+    expect([await quote(), weather.mock.calls.length]).toEqual([3000, 1]);
+    vi.setSystemTime(start + 20_000);
+    expect([await quote(), weather.mock.calls.length]).toEqual([9000, 2]);
+
+    multiplier = 1;
+    vi.setSystemTime(start + 19_999);
+    const [first, second] = await Promise.all([quote(), quote()]);
+    expect([first, weather.mock.calls.length]).toEqual([3000, 3]);
+    expect(second).toBe(3000);
+    vi.setSystemTime(start + 20_000);
+    expect([await quote(), weather.mock.calls.length]).toEqual([3000, 3]);
+    multiplier = 2;
+    vi.setSystemTime(start + 39_999);
+    expect([await quote(), weather.mock.calls.length]).toEqual([6000, 4]);
+  });
+
+  it('keeps the older valid route when a different pickup is dated in the future', async () => {
+    const other = 23.14;
+    await quote();
+    vi.setSystemTime(start + 10);
+    await quote(other);
+    vi.setSystemTime(start + 9);
+    await Promise.all([quote(), quote(other)]);
+    expect([routesFrom(trip.pickup_lat), routesFrom(other)]).toEqual([1, 2]);
+  });
+
+  it.each([
+    { state: 'future', sweep: -1, probe: 0 },
+    { state: 'exactly expired', sweep: 20_000, probe: 19_999 },
+  ])('prunes the $state route before it can appear fresh again', async ({ sweep, probe }) => {
+    await quote();
+    vi.setSystemTime(start + sweep);
+    const pickups = Array.from({ length: 51 }, (_, i) => 23.14 + i / 10_000);
+    for (const lat of pickups) await quote(lat);
+    expect(mockFetchRoute).toHaveBeenCalledTimes(52);
+    await quote(pickups[0]);
+    expect(mockFetchRoute).toHaveBeenCalledTimes(52);
+    // Without pruning the original route would be a valid hit at this time.
+    vi.setSystemTime(start + probe);
+    await quote();
+    expect(routesFrom(trip.pickup_lat)).toBe(2);
+  });
+
+  it.each([null, 5000])('retains the replacement after a late zone minimum of %s', async (late) => {
+    const zone = (minimum: number | null) => ({
+      data: minimum === null ? null : [{ service_type: trip.service_type, min_fare_cup: minimum, zone_name: 'Test' }],
+      error: null,
+    });
+    let finish!: (answer: ReturnType<typeof zone>) => void;
+    zones.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce(zone(7000));
+    const original = quote();
+    vi.setSystemTime(start - 1);
+    const replacement = quote();
+    expect(zones).toHaveBeenCalledTimes(2);
+    expect(await replacement).toBe(7000);
+    finish(zone(late));
+    expect(await original).toBe(late ?? 3000);
+    expect(await quote()).toBe(7000);
+    expect(zones).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('TG-167 optional quote FX', () => {
   const params = { service_type: 'auto_standard' as const, pickup_lat: 22.9972, pickup_lng: -82.4070,
     dropoff_lat: 23.0017, dropoff_lng: -82.4070, waypoints: [{ lat: 23, lng: -82.41 }] };
