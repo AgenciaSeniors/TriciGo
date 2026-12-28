@@ -44,7 +44,8 @@ to them on WhatsApp.
 ## Trying the real model
 
 The tests use a fake provider. On 2026-12-28 the 90 questions of `docs/qa/driver-assistant.md` were asked to four
-models, once each, with invented accounts (1.27 USD). Claude graded them; a person has not:
+models, once each, with invented accounts (1.27 USD). This is what they answered before the changes below. Claude
+graded them; a person has not:
 
 | | Good | Weak | About something else | Tickets | Usual time | USD a question |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -60,6 +61,11 @@ models, once each, with invented accounts (1.27 USD). Claude graded them; a pers
   turned off in `MODELS` first.
 - What Qwen did not answer well had no sentence to choose, or two rules that it mixed up. The sentences `horario`,
   `tarjetas`, `recibes`, `invitacion`, `no_sorteo`, `licencia`, `paquetes` and `objeto` came from there.
+
+Those changes were tried with Qwen the same day (0.23 USD): the 90 questions, and 18 of them again after
+correcting two of the new rules. Taking the last answer to each: 87 good and 3 weak (which province comes next, where
+the form of payment is seen, open my documents), none about something else. The other 72 have not been asked with the
+final wording of the rules.
 
 To ask them again (Eduardo approves the amount each time; the whole evaluation has a ceiling of 5 USD):
 

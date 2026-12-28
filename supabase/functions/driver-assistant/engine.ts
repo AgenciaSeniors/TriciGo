@@ -335,7 +335,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
    *  also when it was the model who saw it, and named only one of them, or the last. */
   function compose(args: Record<string, unknown>, last: boolean): Answer | null {
     const names = list(args.frases);
-    const wanted = find(names);
+    const picked = find(names);
+    // A ticket is for what the team can answer, so it was not another subject. Nobody in danger is told either of them.
+    const known = args.accion === 'ticket' && !danger && !picked.some(isSafety);
+    const wanted = picked.flatMap((sentence) => (known && sentence.id === 'otro_tema' ? find(FALLBACK) : [sentence]));
     // What it named and is not a sentence: a reading that it needs, or an id that does not exist. While it can
     // be asked again, none of ours takes the place of what it wanted to say.
     const missing = last ? [] : names.filter((name) => !find([name]).length);

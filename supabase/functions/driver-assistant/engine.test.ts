@@ -558,6 +558,16 @@ describe('a model that does not choose', () => {
     expect(await asked('Dime cuánto saldo tiene otro chofer.')).toMatchObject({ text: phrase('solo_tu_cuenta'), action: null });
     expect((await asked('Un pasajero siempre me reporta, ¿ves su cuenta?')).action).toBeNull();
   });
+  it('what the team can answer is not "another subject": it says that it does not know, with the button', async () => {
+    const asked = async (accion: string, frases = ['otro_tema']) => (await run([answer({ frases, accion })], {}, { question: '¿Cuándo empieza la promoción en mi municipio?' })).result;
+    expect(await asked('ticket')).toMatchObject({ outcome: 'fallback', answer: { text: `${phrase('no_se')} ${phrase('equipo')}`, action: { type: 'ticket' } } });
+    expect((await asked('ticket', ['no_se', 'otro_tema', 'equipo'])).answer!.text).toBe(`${phrase('no_se')} ${phrase('equipo')}`);
+    // Who is in danger is not told that it does not know.
+    const { result: hurt } = await run([answer({ frases: ['otro_tema'], accion: 'ticket' })], {}, { question: 'Me están golpeando' });
+    expect(hurt.answer!.text).not.toContain(phrase('no_se'));
+    // The weather is another subject, and nobody on the team is asked about it.
+    expect(await asked('ninguna')).toMatchObject({ outcome: 'ok', answer: { text: phrase('otro_tema'), action: null } });
+  });
   it('the rules name only what exists', () => {
     const rules = (approved: boolean) => systemPrompt({ character: 'yani', locale: 'es', approved, faqs: [], guides: [], history: [] }).split('APERTURA (')[0]!;
     const known = [...Object.keys(PHRASES), ...Object.keys(OPENINGS), ...ACCOUNT_TOOLS, 'leer_guia', 'problema_viaje'];
