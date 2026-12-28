@@ -192,9 +192,9 @@ function WalletView({ userId }: { userId: string }) {
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [rechargeStep, setRechargeStep] = useState<'amount' | 'redirecting' | 'success' | 'failed'>('amount');
   const [rechargeError, setRechargeError] = useState<string | null>(null);
-  const card = useAccountCardCountry(userId);
-  const [countryMissing, setCountryMissing] = useState(false);
   const [rechargeLoading, setRechargeLoading] = useState(false);
+  const card = useAccountCardCountry(userId, rechargeLoading);
+  const [countryMissing, setCountryMissing] = useState(false);
   // RECARGA V2: track the just-completed intent so the success step can
   // surface a "Ver recibo" chip linking to /wallet/receipts. The PDF
   // EF runs async after the webhook so the file may not be ready the

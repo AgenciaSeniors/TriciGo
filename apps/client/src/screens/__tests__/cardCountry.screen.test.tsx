@@ -328,6 +328,23 @@ describe('the recharge of a company', { timeout: 30_000 }, () => {
     expect(payments()[0]!.body).toMatchObject({ billing_country: 'MX' });
   });
 
+  it('keeps showing the country it sent while the session changes, and takes the new one after a failure', async () => {
+    let fail!: () => void;
+    backend.onFunction('create-netopia-payment-intent', async () => {
+      await new Promise<void>((resolve) => { fail = resolve; });
+      return json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 });
+    });
+    await open('+5350000001');
+    await waitFor(() => field('Cuba'));
+    act(() => getButton(tr('corporate.recharge_btn', { ns: 'rider' })).click());
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ billing_country_shown: 'CU' });
+    await changeSession('+34600000001', true);
+    field('Cuba');
+    await act(async () => fail());
+    await waitFor(() => field('España'));
+  });
+
   it('pays with the country the administrator chooses', async () => {
     await open('+5350000001');
     await press(field('Cuba'));

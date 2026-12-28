@@ -850,8 +850,9 @@ function NativeWalletScreen() {
   // Recharge state — amount is in USD now (min 20 per business rules)
   const [rechargeSheetVisible, setRechargeSheetVisible] = useState(false);
   const [rechargeAmount, setRechargeAmount] = useState('20');
+  const [rechargeSubmitting, setRechargeSubmitting] = useState(false);
   // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
-  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange);
+  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange, rechargeSubmitting);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   const rechargeListRef = useRef<ScrollView>(null);
@@ -864,7 +865,6 @@ function NativeWalletScreen() {
     setRechargeFormLeftAt(rechargeFormTop.current);
     setChoosingCountry(true);
   }, []);
-  const [rechargeSubmitting, setRechargeSubmitting] = useState(false);
   // Full-screen "redirecting to secure payment" overlay shown during the gap
   // between tapping Pay and the payment surface appearing (createRechargeIntent
   // + proxy prewarm) — so the screen never goes blank. Hidden via present()'s
