@@ -77,7 +77,7 @@ opening later still uses that later weather. Eleven negative md5 tests, reapplic
 | Created function | md5 |
 | --- | --- |
 | tg_rides_scheduled_price_guard() | 650300923a1cd9bcdbb8d59f0c74d9a2 |
-| tg_rides_scheduled_quote() | fa14c1d0da6ad72da9ca24fcadf1dbdd |
+| tg_rides_scheduled_quote() | 5b78be52aafd29059434e89081621ed4 |
 | _scheduled_price_cancel_free(public.rides) | b09d478562260d67f487620031a99af3 |
 | _reprice_scheduled_ride(uuid) | 94ddf5af83434b0bfb9c5621729b428f |
 | _scheduled_reprice_failed(uuid,text) | 6dc8306b6ffb19be91a38d35be8105d1 |

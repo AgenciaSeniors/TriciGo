@@ -89,6 +89,18 @@ BEGIN
  IF EXISTS (SELECT 1 FROM public.weather_forecast_history WHERE multiplier=2.2) THEN
   INSERT INTO rehearsal._t_fail VALUES ('H7 disabled forecasts do not authorize an unserved multiplier',NULL);
  END IF;
+ -- What was served: the history, and a slot until its own deadline, though nobody wrote it again.
+ DELETE FROM public.weather_forecast_slots; DELETE FROM public.weather_forecast_history;
+ INSERT INTO public.weather_forecast_slots VALUES(t,1.7,0.5,'rain','centro','[501]',now()-interval '12 hours 1 minute');
+ IF EXISTS (SELECT 1 FROM public._weather_forecast_served()) THEN
+  INSERT INTO rehearsal._t_fail VALUES ('H8 a switched off forecast was not served',NULL);
+ END IF;
+ UPDATE public.platform_config SET value='true' WHERE key='weather_surge_enabled';
+ IF (SELECT count(*) FROM public._weather_forecast_served()
+      WHERE slot_start=t AND multiplier=1.7 AND served_until=now()-interval '1 minute') <> 1
+    OR (SELECT count(*) FROM public.weather_forecast_history) <> 0 THEN
+  INSERT INTO rehearsal._t_fail VALUES ('H9 a forecast that ran out alone was served until its deadline',NULL);
+ END IF;
 END $t$;
 SET ROLE anon;
 DO $t$
@@ -102,6 +114,10 @@ BEGIN
  BEGIN
   PERFORM 1 FROM public.weather_forecast_history;
   INSERT INTO rehearsal._t_fail VALUES ('H6 anonymous history read denied',NULL);
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM 1 FROM public._weather_forecast_served();
+  INSERT INTO rehearsal._t_fail VALUES ('H10 anonymous read of what was served denied',NULL);
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $t$;
 RESET ROLE;
