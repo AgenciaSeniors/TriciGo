@@ -13,26 +13,26 @@ export const emptyParcel: ParcelFields = {
 const hasControl = (value: string) => /\p{Cc}/u.test(value.replaceAll('\n', ''));
 
 export function parcelErrors(fields: ParcelFields) {
-  const errors: Partial<Record<keyof ParcelFields, string>> = {};
+  const errors: (keyof ParcelFields)[] = [];
   const invalid = new Set(deliveryFormProblems(fields).map(({ field }) => field));
-  if (!fields.pickupId) errors.pickupId = 'invalid_pickup';
+  if (!fields.pickupId) errors.push('pickupId');
   if (invalid.has('recipient_name') || !/\p{L}/u.test(fields.recipientName) || /\p{Cc}/u.test(fields.recipientName)) {
-    errors.recipientName = 'invalid_recipient';
+    errors.push('recipientName');
   }
   // Ordinary rides also accept landlines and foreign numbers. 00848 requires a Cuban mobile.
   if (!/^\+53[56]\d{7}$/.test(normalizeRecipientPhone(fields.recipientPhone))) {
-    errors.recipientPhone = 'invalid_mobile';
+    errors.push('recipientPhone');
   }
   if (invalid.has('description') || !/[\p{L}\p{N}]/u.test(fields.description) || hasControl(fields.description)) {
-    errors.description = 'invalid_description';
+    errors.push('description');
   }
   if (hasControl(fields.instructions) || fields.instructions.trim().length > DELIVERY_MAX_INSTRUCTIONS) {
-    errors.instructions = 'invalid_instructions';
+    errors.push('instructions');
   }
-  if (invalid.has('weight')) errors.weightKg = 'invalid_weight';
+  if (invalid.has('weight')) errors.push('weightKg');
   for (const key of ['lengthCm', 'widthCm', 'heightCm'] as const) {
     const cm = deliveryAmount(fields[key], 'measure');
-    if (fields[key].trim() && (!cm || cm > 2147483647)) errors[key] = 'invalid_size';
+    if (fields[key].trim() && (!cm || cm > 2147483647)) errors.push(key);
   }
   return errors;
 }
