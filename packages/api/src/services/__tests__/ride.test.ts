@@ -5018,6 +5018,38 @@ describe('TG-503 quote cache after a clock correction', () => {
     expect([await quote(), weather.mock.calls.length]).toEqual([6000, 4]);
   });
 
+  // Only the synchronous cache lookups see the bad clock. Restore it before
+  // the quote uses the server clock to choose a pricing band.
+  function quoteWithClock(now: number) {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      return quote();
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
+  it.each([NaN, Infinity, -Infinity])('refreshes weather both at and after a clock reading of %s', async (now) => {
+    expect(await quote()).toBe(3000);
+    multiplier = 3;
+    expect(await quoteWithClock(now)).toBe(9000);
+    multiplier = 2;
+    expect(await quote()).toBe(6000);
+    expect(await quote()).toBe(6000);
+    expect(weather).toHaveBeenCalledTimes(3);
+  });
+
+  it('prunes reads with non-finite ages when the cache is swept', async () => {
+    // Leave an unrelated route untouched during the invalid clock sample.
+    // Without the sweep it would still be a hit once the clock recovers.
+    const other = 23.14;
+    for (let i = 0; i < 51; i++) await quote(other + i / 10_000);
+    expect(routesFrom(other)).toBe(1);
+    await quoteWithClock(NaN);
+    await quote(other);
+    expect(routesFrom(other)).toBe(2);
+  });
+
   it('keeps the older valid route when a different pickup is dated in the future', async () => {
     const other = 23.14;
     await quote();
