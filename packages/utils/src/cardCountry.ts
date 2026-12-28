@@ -79,6 +79,9 @@ export type CardCountryPayment = { billingCountry: string } | { billingCountrySh
  * did not, the server takes the one of the phone they have confirmed at that moment. When it is not the
  * one that was on the screen, nothing starts and `refused` puts here what the server answered.
  *
+ * While the payment is being opened (`paying`) the screen keeps the country that was sent: a phone the session
+ * says in that time is taken when it ends.
+ *
  * `confirmedPhone` is `authService.getConfirmedPhone` and `onSessionChange`, the function of the same
  * name there: this package has no session to read.
  */
@@ -86,6 +89,7 @@ export function useCardCountry(
   accountId: string | null | undefined,
   confirmedPhone: (accountId: string) => Promise<string | null>,
   onSessionChange: (changed: () => void) => () => void,
+  paying: boolean,
 ): {
   /** The one the screen shows. */
   country: string | null;
@@ -98,7 +102,8 @@ export function useCardCountry(
   changed: boolean;
 } {
   const [chosen, setChosen] = useState<{ accountId: string | null | undefined; code: string } | null>(null);
-  const [confirmed, setConfirmed] = useState<{ accountId: string; phone: string | null } | null>(null);
+  const [latest, setLatest] = useState<{ accountId: string; phone: string | null } | null>(null);
+  const newest = useRef(latest);
   const [answered, setAnswered] = useState<{ accountId: string | null | undefined; phone: string | null; code: string | null } | null>(null);
   const lastRead = useRef(0);
   useEffect(() => {
@@ -108,7 +113,9 @@ export function useCardCountry(
       // No session to read: it is asked.
       const phone = await confirmedPhone(accountId).catch(() => null);
       // An answer that comes after a newer read says what the session was, not what it is.
-      if (turn === lastRead.current) setConfirmed({ accountId, phone });
+      if (turn !== lastRead.current) return;
+      newest.current = { accountId, phone };
+      setLatest(newest.current);
     };
     void read();
     const stop = onSessionChange(() => { void read(); });
@@ -117,6 +124,10 @@ export function useCardCountry(
       stop();
     };
   }, [accountId, confirmedPhone, onSessionChange]);
+  // The last one the screen had before paying.
+  const [held, setHeld] = useState(latest);
+  if (!paying && held !== latest) setHeld(latest);
+  const confirmed = paying ? held : latest;
   const phone = confirmed && confirmed.accountId === accountId ? confirmed.phone : null;
   const byHand = chosen && chosen.accountId === accountId ? chosen.code : null;
   // Until the session of this device says another phone: then that is the newest.
@@ -130,7 +141,10 @@ export function useCardCountry(
     choose: (code) => setChosen({ accountId, code }),
     payment,
     // A country chosen while the server answered stays: `country` looks at it first.
-    refused: useCallback((code: string | null) => { setAnswered({ accountId, phone, code }); }, [accountId, phone]),
+    // It is newer than what the session has said until now, also while it was paying.
+    refused: useCallback((code: string | null) => {
+      setAnswered({ accountId, phone: newest.current?.accountId === accountId ? newest.current?.phone ?? null : null, code });
+    }, [accountId]),
     changed: !byHand && !!fromServer?.code,
   };
 }

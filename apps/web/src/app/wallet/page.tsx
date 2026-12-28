@@ -195,9 +195,9 @@ function WalletView({ userId }: { userId: string }) {
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [rechargeStep, setRechargeStep] = useState<'amount' | 'redirecting' | 'success' | 'failed'>('amount');
   const [rechargeError, setRechargeError] = useState<string | null>(null);
-  const card = useAccountCardCountry(userId);
-  const [countryMissing, setCountryMissing] = useState(false);
   const [rechargeLoading, setRechargeLoading] = useState(false);
+  const card = useAccountCardCountry(userId, rechargeLoading);
+  const [countryMissing, setCountryMissing] = useState(false);
   // TriciCoin that come out of the next recharge, to cover one that was returned after it was spent (TG-493).
   // Read each time the form shows: a recharge may just have covered them.
   const [shortfall, setShortfall] = useState(0);
@@ -364,6 +364,7 @@ function WalletView({ userId }: { userId: string }) {
 
     setRechargeLoading(true);
     setRechargeError(null);
+    setCountryMissing(false);
     try {
       const deviceFingerprint = await computeDeviceFingerprint();
       const result = await paymentService.createRechargeIntent({
@@ -413,6 +414,10 @@ function WalletView({ userId }: { userId: string }) {
     setCountryMissing(true);
     document.getElementById('wallet-card-country')?.focus();
   }
+  // After the server refused the country: until the payment stops being opened, the field cannot take the focus.
+  useEffect(() => {
+    if (countryMissing && !rechargeLoading) document.getElementById('wallet-card-country')?.focus();
+  }, [countryMissing, rechargeLoading]);
 
   function showAmountProblem() {
     if (amountProblem) setRechargeError(t(`recharge.error_amount_${amountProblem}`, { ...RECHARGE_LIMITS.customer }));
@@ -691,6 +696,7 @@ function WalletView({ userId }: { userId: string }) {
                 {(control) => (
                   <CardCountrySelect
                     {...control}
+                    disabled={rechargeLoading}
                     value={card.country}
                     onChange={(code) => { card.choose(code); setCountryMissing(false); }}
                     className="input-base"

@@ -843,8 +843,9 @@ function NativeWalletScreen() {
   // Recharge state — amount is in USD now (min 20 per business rules)
   const [rechargeSheetVisible, setRechargeSheetVisible] = useState(false);
   const [rechargeAmount, setRechargeAmount] = useState('20');
+  const [rechargeSubmitting, setRechargeSubmitting] = useState(false);
   // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
-  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange);
+  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange, rechargeSubmitting);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   const rechargeListRef = useRef<ScrollView>(null);
@@ -858,7 +859,6 @@ function NativeWalletScreen() {
     setRechargeFormLeftAt(rechargeFormTop.current);
     setChoosingCountry(true);
   }, []);
-  const [rechargeSubmitting, setRechargeSubmitting] = useState(false);
   // TriciCoin that come out of the next recharge, to cover one that was returned after it was spent (TG-493).
   const [shortfall, setShortfall] = useState(0);
   // Counts the readings: only the last one is shown, and none after an answer of the server that says it.

@@ -103,9 +103,9 @@ function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
   const [error, setError] = useState<{ field: 'amount' | 'country' | null; text: string } | null>(null);
-  // The card of the administrator who pays, which can be from another country than their phone (TG-491).
-  const card = useAccountCardCountry(userId);
   const sending = recharge.sending === accountId;
+  // The card of the administrator who pays, which can be from another country than their phone (TG-491).
+  const card = useAccountCardCountry(userId, sending);
   /** The payment of another company is being opened. */
   const waiting = recharge.sending !== null && !sending;
 

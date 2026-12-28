@@ -105,7 +105,7 @@ export default function RechargeScreen() {
   const [submittingFor, setSubmittingFor] = useState<string | null>(null);
   const submitting = !!user?.id && submittingFor === user.id;
   // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
-  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(user?.id, authService.getConfirmedPhone, authService.onSessionChange);
+  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(user?.id, authService.getConfirmedPhone, authService.onSessionChange, submitting);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   // The amount being typed in stays above the keyboard and the button on it. KeyboardAwareView makes the

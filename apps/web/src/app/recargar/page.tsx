@@ -508,7 +508,7 @@ export default function RechargePage() {
           <label htmlFor="rec-country" style={label}>{t('common:wallet.card_country')}</label>
           <div style={fieldWrap('country', !!shown('country'))}>
             <CardCountrySelect
-              id="rec-country" value={cardCountry} onChange={setCardCountry}
+              id="rec-country" value={cardCountry} onChange={setCardCountry} disabled={submitting}
               onFocus={() => setFocused('country')} onBlur={() => setFocused(null)}
               aria-invalid={!!shown('country')} aria-describedby="rec-country-hint rec-country-error" style={inputBare}
             />
