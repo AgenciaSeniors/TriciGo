@@ -549,34 +549,27 @@ describe('a model that does not choose', () => {
       expect(result.answer!.action).toEqual({ type: 'ticket' });
     }
   });
-  it('the passenger of their own trip is reported from the trip, also next to "I only see your account"', async () => {
-    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
-    const asked = async (question: string, chosen: Record<string, unknown>) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer(chosen)], trips, { question })).result.answer!.action;
-    for (const question of ['Quiero reportar al pasajero del viaje de ayer, no pagó', 'I want to report the passenger of yesterday, he did not pay', 'Me golpearon en el viaje y quiero reportar']) {
-      expect(await asked(question, { frases: ['solo_tu_cuenta', 'boton'], accion: 'problema_viaje', viaje: 'V1' }), question).toEqual({ type: 'incident', rideId: 'r1' });
-      expect(await asked(question, { frases: ['solo_tu_cuenta'], datos: ['V1'] }), question).toEqual({ type: 'incident', rideId: 'r1' });
-    }
+  it('the passenger of their own trip is reported from the trip, and it is the trip that the answer shows', async () => {
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-28T18:40:00Z' }, { id: 'r2', status: 'completed', at: '2026-12-27T18:40:00Z' }] } };
+    const asked = async (chosen: Record<string, unknown>) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['boton'], accion: 'problema_viaje', ...chosen })], trips, { question: 'Quiero reportar al pasajero del viaje de ayer, no pagó' })).result.answer!.action;
+    for (const chosen of [{ viaje: 'V2' }, { viaje: 'v2', datos: ['V1'] }, { datos: ['V2'] }, { frases: ['boton', 'V2'], datos: ['V2'] }]) expect(await asked(chosen), JSON.stringify(chosen)).toEqual({ type: 'incident', rideId: 'r2' });
+    // Without one, the last trip, which is the one that the button shows before it is sent.
+    expect(await asked({})).toEqual({ type: 'incident', rideId: 'r1' });
+    expect(await asked({ viaje: 'V9' })).toEqual({ type: 'ticket' });
   });
-  it('whose trip it is: a word like "other" does not say it, and the brother of the driver is somebody else', async () => {
-    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
-    const asked = async (question: string, chosen: Record<string, unknown>) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer(chosen)], trips, { question })).result.answer!;
-    const pointed = [{ frases: ['solo_tu_cuenta', 'boton'], accion: 'problema_viaje', viaje: 'V1' }, { frases: ['solo_tu_cuenta'], accion: 'problema_viaje', viaje: 'V1' }, { frases: ['solo_tu_cuenta'], datos: ['V1'] }];
-    for (const chosen of pointed) {
-      for (const question of ['Quiero reportar otra vez al pasajero de mi último viaje, no pagó', 'I want to report the passenger on my other trip, he did not pay', 'Quiero reportar otro problema de mi viaje', 'Quero relatar outro problema da minha viagem', 'Quiero reportar a un pasajero que no me pagó', 'Quiero reportar que me robaron en el viaje', 'I want to report that he robbed me', 'Mis pasajeros de ayer son unos groseros, quiero reportarlos', 'La mujer que llevé en mi último viaje no pagó, quiero reportarla', 'Quiero reportar al pasajero de otro viaje mío', 'Quiero reportar el viaje de otro día, el pasajero no pagó', 'Soy conductor y quiero reportar al pasajero de mi último viaje']) {
-        expect((await asked(question, chosen)).action, question).toEqual({ type: 'incident', rideId: 'r1' });
-      }
-      // Once it names somebody else, a person reads it, whatever it says about their own trip: a ticket reaches the team
-      // all the same, and the report of the wrong trip accuses the passenger of that one.
-      for (const question of ['Quiero reportar un viaje de otra persona, no mi viaje', "I want to report another driver's trip, not my trip", 'Otro chofer me quitó al pasajero de mi último viaje, quiero reportarlo', 'Quiero reportar al conductor del viaje de mi hermano', 'Quiero reportar lo que le pasó a mi hermano en su viaje', 'Quiero reportar un viaje que hizo mi vecino', 'Quiero reportar el viaje del vecino', 'Quiero reportar un viaje de mis amigos', 'Quiero reportar al pasajero del viaje de otro, no me pagó a mí', 'Quiero reportar un viaje que no es mío, el pasajero no pagó', "I want to report a passenger, but it isn't my trip", "My son's trip went wrong and I want to report the passenger", 'Quero denunciar o que aconteceu com a minha irmã', 'Quiero reportar un viaje', 'Quiero reportar al pasajero de mi hermano', "I want to report my brother's passenger", 'Let me report a trip', "I want to report the driver of my brother's trip", 'Quero denunciar o motorista da viagem de um amigo', 'Quiero reportar un viaje de otra persona', 'Quiero reportar a otros choferes', 'I want to report what happened to somebody else']) {
-        const { action, text } = await asked(question, chosen);
-        expect(action, question).toEqual({ type: 'ticket' });
-        expect(text, question).toContain(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
+  it('once it says that it only sees their own account, a person reads the report, whoever the trip was of', async () => {
+    // The model contradicts itself when it also points at a trip, and no list of words knows every way to say whose it
+    // was. A ticket reaches the team all the same; the report of the wrong trip accuses the passenger of that one.
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-28T18:40:00Z' }, { id: 'r2', status: 'completed', at: '2026-12-27T18:40:00Z' }] } };
+    for (const chosen of [{ accion: 'problema_viaje', viaje: 'V1' }, { accion: 'problema_viaje', datos: ['V2'] }, { accion: 'problema_viaje' }, { datos: ['V1'] }, { viaje: 'V2' }]) {
+      for (const question of ['Quiero reportar al pasajero de un viaje que yo no hice', 'Quiero reportar al pasajero del viaje de Juan', 'Quiero reportar un viaje de otra persona, no mi viaje', 'Quiero reportar lo que le pasó a mi hermano en su viaje', "I want to report another driver's trip, not my trip", 'Quero denunciar o que aconteceu com a minha irmã', 'Quiero reportar otra vez al pasajero de mi último viaje, no pagó']) {
+        const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta', 'boton'], ...chosen })], trips, { question });
+        expect(result.answer!.action, question).toEqual({ type: 'ticket' });
+        expect(result.answer!.text, question).toContain(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
       }
     }
-  });
-  it('the button of a trip is a report too, whatever words asked for it', async () => {
-    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
-    const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta'], accion: 'problema_viaje', viaje: 'V1' })], trips, { question: '¿Puedes hacer un reporte del viaje de mi hermano?' });
+    // The button of a trip is a report too, whatever words asked for it.
+    const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta'], accion: 'problema_viaje', viaje: 'V1' })], trips, { question: '¿Puedes hacer algo con el viaje de mi hermano?' });
     expect(result.answer).toMatchObject({ text: `${phrase('solo_tu_cuenta')} ${phrase('equipo')}`, action: { type: 'ticket' } });
   });
   it('knows who wants to report something from who only uses the word', async () => {
