@@ -231,6 +231,34 @@ describe('/support, whose questions work before the JavaScript arrives', () => {
   const topic = (id: string) => document.getElementById(id) as HTMLDetailsElement;
   const openOnes = () => [...document.querySelectorAll<HTMLDetailsElement>('main details[open]')].map((d) => d.id);
 
+  it.each([
+    ['es', 'precio', 'CODIGO PROMOCIONAL'],
+    ['en', 'price', 'PROMO CODE'],
+    ['pt', 'preco', 'CODIGO PROMOCIONAL'],
+  ])('finds price and promo answers without signing in, even after an empty search (%s)', async (language, price, promo) => {
+    await i18n.changeLanguage(language);
+    await renderScreen(SupportPage);
+    const search = getField(String(i18n.t('common:profile.help_search_faqs')));
+    await typeInto(search, price);
+    expect(topic('precio')).not.toBeNull();
+    await press(topic('precio').querySelector('summary')!);
+    expect(openOnes()).toEqual(['precio']);
+    expect(topic('precio').querySelector('p')?.textContent).toBe(web('support.faq_a2'));
+
+    await typeInto(search, 'zzzzzz');
+    expect(document.querySelector('main details')).toBeNull();
+    expect(document.getElementById(search.getAttribute('aria-describedby')!)?.textContent)
+      .toContain(i18n.t('common:profile.help_no_faq_results'));
+
+    await typeInto(search, promo);
+    const code = topic('codigo-promocional');
+    expect(code).not.toBeNull();
+    await press(code.querySelector('summary')!);
+    expect(openOnes()).toEqual(['codigo-promocional']);
+    expect(code.querySelector('p')?.textContent)
+      .toBe(web('help.promo_answer', { apply: i18n.t('rider:ride.apply_promo') }));
+  });
+
   it('opens one question at a time and closes it with a second press', async () => {
     await renderScreen(SupportPage);
     await press(topic('precio').querySelector('summary')!);
