@@ -71,7 +71,7 @@ CREATE OR REPLACE FUNCTION public._zone_fare_minimum(p_service text,p_mode text,
  SELECT (value #>> '{}')::integer,NULL::uuid FROM public.platform_config WHERE key='test_zone_min' $$;
 CREATE FUNCTION public.test_inbox_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
  IF current_setting('rehearsal.inbox_down',true)='1' THEN RAISE EXCEPTION 'inbox unavailable'; END IF; RETURN NEW; END $$;
-CREATE TRIGGER test_inbox_failure BEFORE INSERT ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.test_inbox_failure();
+CREATE TRIGGER test_inbox_failure BEFORE INSERT OR UPDATE ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.test_inbox_failure();
 -- Synthetic promotion/phone storage; the validator and cancellation rollback bodies are real.
 CREATE TABLE public.feature_flags(key text PRIMARY KEY,value boolean NOT NULL DEFAULT false);
 CREATE TABLE public.promotions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),code text,type text NOT NULL,
@@ -183,7 +183,7 @@ REVOKE ALL ON FUNCTION public.cancel_ride(uuid,text),public.cancel_ride(uuid,tex
 GRANT EXECUTE ON FUNCTION public.cancel_ride(uuid,text),public.cancel_ride(uuid,text,public.ride_status,uuid,timestamptz),
  public.cancel_scheduled_ride(uuid,text),public.admin_offer_ride_to_driver(uuid,uuid),public.admin_assign_ride_to_driver(uuid,uuid,text) TO authenticated,service_role;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO authenticated,service_role;
-REVOKE ALL ON public.weather_forecast_slots FROM anon,authenticated;
+REVOKE ALL ON public.weather_forecast_slots,public.weather_forecast_history FROM anon,authenticated;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated,service_role;
 INSERT INTO public.platform_config VALUES('scheduled_search_lead_min','20'),('weather_surge_multiplier','1'),('test_fx','1000');
 SET check_function_bodies=on;

@@ -685,3 +685,160 @@ BEGIN
    (SELECT final_fare_cup=2000+stop_charge-c.discount_cup FROM public.rides WHERE rides.id=c.ride_id),answer::text);
  END LOOP;
 END $fn$;
+
+-- Forecast rollover: trust only values the server could serve in this slot, for one hour.
+DO $fn$
+#variable_conflict use_variable
+DECLARE id uuid; live_id uuid; slot timestamptz; at_time timestamptz:=now()-interval '1 minute';
+ answer jsonb; live_price integer; recent_price integer; floor integer; prune text;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('test_fx','1000');
+ DELETE FROM public.platform_config WHERE key IN ('weather_manual_surge_until','test_zone_min');
+ DELETE FROM public.pricing_rules;
+ DELETE FROM public.weather_forecast_slots; DELETE FROM public.weather_forecast_history;
+ slot:=date_bin(interval '3 hours',at_time,'2000-01-01'::timestamptz);
+ INSERT INTO public.weather_forecast_slots VALUES(slot,1.7,0.5,'rain','centro','[501]',now());
+ PERFORM rehearsal.t('FH1 the server served 1.7 for the quoted hour',
+  (public.get_weather_forecast_surge(at_time)->>'multiplier')::numeric=1.7);
+ -- The real writer upsert takes this same UPDATE trigger path; no client writes history.
+ INSERT INTO public.weather_forecast_slots VALUES(slot,1,0,'clear','centro','[800]',now())
+  ON CONFLICT(slot_start) DO UPDATE SET multiplier=excluded.multiplier,pop=excluded.pop,condition=excluded.condition,
+   codes=excluded.codes,fetched_at=excluded.fetched_at;
+ id:=rehearsal.book(3400,1.7,at_time);
+ PERFORM rehearsal.t('FH2 rollover booking retains its verified surcharge and original snapshot',
+  (SELECT server_forecast_surge=1.7 AND quoted_fare_cup=3400 AND forecast_slot=slot FROM public.scheduled_ride_quotes WHERE ride_id=id)
+  AND (SELECT total=3400 FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'));
+ PERFORM rehearsal.config('weather_surge_multiplier','1.7'); PERFORM public.activate_scheduled_rides();
+ PERFORM rehearsal.t('FH3 rain is charged once after rollover, including the offer and snapshot',
+  (SELECT estimated_fare_cup=3400 AND scheduled_notified FROM public.rides WHERE rides.id=id)
+  AND (SELECT total=3400 FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate')
+  AND (SELECT NOT notice_required FROM public.scheduled_ride_quotes WHERE ride_id=id)
+  AND EXISTS(SELECT 1 FROM public.test_dispatch WHERE ride_id=id AND fare=3400));
+ answer:=rehearsal.finish(id);
+ PERFORM rehearsal.t('FH4 real completion charges 3400 and its real commission is 510',
+  (SELECT final_fare_cup=3400 FROM public.rides WHERE rides.id=id)
+  AND EXISTS(SELECT 1 FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id=e.transaction_id
+             WHERE t.reference_id=id AND e.amount=510),answer::text);
+
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(3400,3,at_time);
+ PERFORM public._reprice_scheduled_ride(id);
+ PERFORM rehearsal.t('FH5 an invented multiplier still cannot shrink the fare',
+  (SELECT server_forecast_surge=1 AND repriced_fare_cup=3400 FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ UPDATE public.weather_forecast_history SET served_until=now()-interval '60 minutes 1 second';
+ id:=rehearsal.book(3400,1.7,at_time); PERFORM rehearsal.config('weather_surge_multiplier','1.7');
+ PERFORM public._reprice_scheduled_ride(id);
+ PERFORM rehearsal.t('FH6 a multiplier last served more than an hour ago keeps the conservative fallback',
+  (SELECT server_forecast_surge=1 AND repriced_fare_cup=5780 FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ SELECT command INTO prune FROM cron.job WHERE jobname='prune-weather-forecast-history';
+ EXECUTE prune;
+ PERFORM rehearsal.t('FH7 automatic pruning removes expired rows',NOT EXISTS(SELECT 1 FROM public.weather_forecast_history));
+
+ -- A multiplier does not prove that the amount includes it. For both current and recent
+ -- values, the server still clamps the normalized fare to the scheduled-band and route-zone
+ -- floors. The same forged amount must have the same bounded outcome in either path.
+ INSERT INTO public.pricing_rules(id,service_type,is_active,min_fare_cup)
+  VALUES(gen_random_uuid(),'moto_standard',true,2000);
+ FOREACH floor IN ARRAY ARRAY[2000,3000] LOOP
+  IF floor=3000 THEN PERFORM rehearsal.config('test_zone_min','3000'); END IF;
+  UPDATE public.weather_forecast_slots SET multiplier=1.7,pop=0.5,condition='rain',fetched_at=now();
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); live_id:=rehearsal.book(2000,1.7,at_time);
+  PERFORM public._reprice_scheduled_ride(live_id);
+  SELECT estimated_fare_cup INTO live_price FROM public.rides WHERE rides.id=live_id;
+  UPDATE public.rides SET status='canceled' WHERE rides.id=live_id;
+  UPDATE public.weather_forecast_slots SET multiplier=1,pop=0,condition='clear',fetched_at=now();
+  id:=rehearsal.book(2000,1.7,at_time); PERFORM public._reprice_scheduled_ride(id);
+  SELECT estimated_fare_cup INTO recent_price FROM public.rides WHERE rides.id=id;
+  PERFORM rehearsal.t('FH8 a served multiplier without its surcharge cannot undercut the server floor / '||floor,
+   live_price=floor AND recent_price=live_price
+   AND (SELECT server_forecast_surge=1.7 FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ END LOOP;
+ DELETE FROM public.platform_config WHERE key='test_zone_min'; DELETE FROM public.pricing_rules;
+ PERFORM rehearsal.t('FH9 clients cannot read or forge served multipliers',
+  NOT has_table_privilege('anon','public.weather_forecast_history','SELECT')
+  AND NOT has_table_privilege('authenticated','public.weather_forecast_history','INSERT')
+  AND NOT has_function_privilege('authenticated','public.tg_weather_forecast_history()','EXECUTE'));
+ -- History for another forecast hour is not a credential for this one.
+ DELETE FROM public.weather_forecast_history;
+ INSERT INTO public.weather_forecast_history VALUES(slot+interval '3 hours',1.7,now());
+ id:=rehearsal.book(2000,1.7,at_time); PERFORM public._reprice_scheduled_ride(id);
+ PERFORM rehearsal.t('FH10 the served multiplier is bound to its hour',
+  (SELECT server_forecast_surge=1 AND repriced_fare_cup=2000 FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ DELETE FROM public.weather_forecast_history;
+END $fn$;
+
+-- A price notice describes the current payable fare, not the reprice audit or its original direction.
+DO $fn$
+#variable_conflict use_variable
+DECLARE id uuid; c record; answer jsonb; at_time timestamptz:=now()-interval '1 minute';
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('weather_surge_enabled','true'); PERFORM rehearsal.config('test_fx','1000');
+ DELETE FROM public.platform_config WHERE key IN ('weather_manual_surge_until','test_zone_min');
+ DELETE FROM public.weather_forecast_slots; DELETE FROM public.weather_forecast_history;
+ FOR c IN SELECT * FROM (VALUES (2000,false),(2000,true),(4000,false),(4000,true),(4396,false)) v(fare,queued) LOOP
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(4000,1,at_time);
+  PERFORM rehearsal.config('weather_surge_multiplier','1.7'); PERFORM public.activate_scheduled_rides();
+  PERFORM rehearsal.t('NM1 reprice grants the right before support changes it / '||c.fare||' / '||c.queued,
+   (SELECT repriced_fare_cup=6800 AND notice_required AND free_cancel FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  IF c.queued THEN PERFORM public._notify_scheduled_price_changes(); END IF;
+  PERFORM public._apply_ride_service_change(id,'auto_standard',c.fare);
+  PERFORM public.notify_scheduled_ride_riders();
+  IF c.fare=2000 THEN
+   PERFORM rehearsal.t('NM2 both inbox and actual push announce the current lower vehicle price / '||c.queued,
+    (SELECT count(*)=1 AND bool_and(title LIKE '%bajó a 2,000 CUP') FROM public.scheduled_ride_notices WHERE ride_id=id AND kind='price_changed')
+    AND (SELECT count(*)=1 AND bool_and(title LIKE '%bajó a 2,000 CUP') FROM public.notifications WHERE data->>'ride_id'=id::text AND data->>'event'='scheduled_price_changed')
+    AND EXISTS(SELECT 1 FROM public.test_http_calls WHERE body->'data'->>'ride_id'=id::text
+       AND body->'data'->>'event'='scheduled_price_changed' AND body->>'title' LIKE '%bajó a 2,000 CUP%'));
+  ELSE
+   PERFORM rehearsal.t('NM3 no pending notice or push for an equal or subthreshold payable price / '||c.fare||' / '||c.queued,
+    (SELECT NOT notice_required FROM public.scheduled_ride_quotes WHERE ride_id=id)
+    AND NOT EXISTS(SELECT 1 FROM public.notifications WHERE data->>'ride_id'=id::text AND data->>'event'='scheduled_price_changed')
+    AND NOT EXISTS(SELECT 1 FROM public.test_http_calls WHERE body->'data'->>'ride_id'=id::text AND body->'data'->>'event'='scheduled_price_changed')
+    AND NOT EXISTS(SELECT 1 FROM public.scheduled_ride_notices WHERE ride_id=id AND kind='price_changed' AND settled_at IS NULL));
+  END IF;
+  PERFORM rehearsal.t('NM4 a drop or suppressed notice keeps the granted cancellation right / '||c.fare||' / '||c.queued,
+   (SELECT scheduled_price_rose AND public._scheduled_price_cancel_free(r) FROM public.rides r WHERE r.id=id)
+   AND (SELECT free_cancel AND repriced_fare_cup=6800 FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ END LOOP;
+END $fn$;
+
+DO $fn$
+#variable_conflict use_variable
+DECLARE id uuid; at_time timestamptz:=now()-interval '1 minute';
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); PERFORM rehearsal.config('test_fx','900');
+ id:=rehearsal.book(4000,1,at_time); PERFORM public.activate_scheduled_rides();
+ PERFORM public._apply_ride_service_change(id,'auto_standard',6000);
+ PERFORM public.notify_scheduled_ride_riders();
+ PERFORM rehearsal.t('NM5 direction follows the live fare without inventing a cancellation right',
+  (SELECT title LIKE '%cuesta 6,000 CUP' AND body NOT LIKE '%cancélalo gratis%' FROM public.scheduled_ride_notices WHERE ride_id=id AND kind='price_changed')
+  AND (SELECT NOT scheduled_price_rose AND NOT public._scheduled_price_cancel_free(r) FROM public.rides r WHERE r.id=id)
+  AND (SELECT repriced_fare_cup=3600 AND NOT free_cancel FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+
+ PERFORM rehearsal.config('test_fx','1000');
+ id:=rehearsal.book(4000,1,at_time); PERFORM rehearsal.config('weather_surge_multiplier','1.7');
+ PERFORM public.activate_scheduled_rides(); PERFORM public._notify_scheduled_price_changes();
+ -- Simulate a previously queued notice, whose refresh now fails before its HTTP retry.
+ UPDATE public.scheduled_ride_quotes SET notice_sent_at=now()-interval '1 minute' WHERE ride_id=id;
+ PERFORM public._apply_ride_service_change(id,'auto_standard',2000);
+ PERFORM set_config('rehearsal.inbox_down','1',true);
+ BEGIN
+  PERFORM public.notify_scheduled_ride_riders();
+  PERFORM rehearsal.t('NM6 failed refresh is visible and cannot send the previous price',false);
+ EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.t('NM6 failed refresh is visible and cannot send the previous price',
+   SQLERRM LIKE 'notify_scheduled_ride_riders:%'
+   AND NOT EXISTS(SELECT 1 FROM public.test_http_calls WHERE body->'data'->>'ride_id'=id::text AND body->'data'->>'event'='scheduled_price_changed'),SQLERRM);
+ END;
+ PERFORM set_config('rehearsal.inbox_down','',true);
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ PERFORM rehearsal.config('weather_surge_multiplier','1');
+END $fn$;

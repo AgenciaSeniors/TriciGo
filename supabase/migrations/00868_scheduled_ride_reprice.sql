@@ -16,7 +16,8 @@ BEGIN
   SELECT md5(replace(prosrc,chr(13),'')) INTO v FROM pg_proc WHERE oid=to_regprocedure(r.fn);
   IF v IS DISTINCT FROM r.hash THEN RAISE EXCEPTION '00868: % has unknown body (%)',r.fn,v; END IF;
  END LOOP;
- IF to_regprocedure('public.get_weather_forecast_surge(timestamptz)') IS NULL THEN
+ IF to_regprocedure('public.get_weather_forecast_surge(timestamptz)') IS NULL
+    OR to_regclass('public.weather_forecast_history') IS NULL THEN
   RAISE EXCEPTION '00868: apply 00867 first';
  END IF;
 END $guard$;
@@ -78,17 +79,29 @@ CREATE OR REPLACE TRIGGER rides_scheduled_price_guard BEFORE INSERT OR UPDATE ON
 
 CREATE OR REPLACE FUNCTION public.tg_rides_scheduled_quote() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_catalog' AS $fn$
-DECLARE f jsonb; previous text := current_setting('app.scheduled_reprice',true);
+DECLARE f jsonb; served numeric; declared numeric; history_slot timestamptz;
+ previous text := current_setting('app.scheduled_reprice',true);
 BEGIN
  IF NOT COALESCE(NEW.is_scheduled,false) OR NEW.scheduled_at IS NULL
     OR COALESCE(previous,'')=NEW.id::text THEN RETURN NEW; END IF;
  IF TG_OP='INSERT' THEN
   f := public.get_weather_forecast_surge(NEW.scheduled_at);
+  declared := LEAST(3,GREATEST(1,COALESCE(NEW.surge_multiplier,1)));
+  served := COALESCE((f->>'multiplier')::numeric,1);
+  -- 00868: a refresh cannot erase the surcharge a quote already included. The writer,
+  -- not the client, supplies the historical values; expired or invented values keep LEAST.
+  IF declared <> served THEN
+    SELECT h.slot_start INTO history_slot FROM public.weather_forecast_history h
+     WHERE h.slot_start <= NEW.scheduled_at AND NEW.scheduled_at < h.slot_start + interval '3 hours'
+       AND h.multiplier = declared AND h.served_until >= now() - interval '60 minutes'
+       AND h.served_until <= now() ORDER BY h.slot_start DESC LIMIT 1;
+    IF FOUND THEN served := declared; END IF;
+  END IF;
   INSERT INTO public.scheduled_ride_quotes(ride_id,quoted_fare_cup,quoted_discount_cup,declared_surge,
     server_forecast_surge,forecast_slot,exchange_rate_usd_cup)
   VALUES(NEW.id,NEW.estimated_fare_cup,COALESCE(NEW.discount_amount_cup,0),
-    LEAST(3,GREATEST(1,COALESCE(NEW.surge_multiplier,1))),COALESCE((f->>'multiplier')::numeric,1),
-    (f->>'slot_start')::timestamptz,NEW.exchange_rate_usd_cup) ON CONFLICT DO NOTHING;
+    declared,served,
+    COALESCE((f->>'slot_start')::timestamptz,history_slot),NEW.exchange_rate_usd_cup) ON CONFLICT DO NOTHING;
  ELSE
   -- 00868: track later stops and support fare edits until repricing, including discounts,
   -- without replacing the forecast captured at booking.
@@ -269,32 +282,58 @@ REVOKE ALL ON FUNCTION public._scheduled_reprice_failed(uuid,text) FROM PUBLIC,a
 
 CREATE OR REPLACE FUNCTION public._notify_scheduled_price_changes() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_catalog' AS $fn$
-DECLARE r record; hour_text text; title_text text; body_text text; written integer:=0; failed integer:=0;
+DECLARE r public.rides; q public.scheduled_ride_quotes;
+ hour_text text; title_text text; body_text text; written integer:=0; failed integer:=0;
+ old_pay integer; new_pay integer; pct numeric;
 BEGIN
- FOR r IN SELECT q.*,x.customer_id,x.scheduled_at FROM public.scheduled_ride_quotes q JOIN public.rides x ON x.id=q.ride_id
-  WHERE q.notice_required AND q.notice_sent_at IS NULL
-   AND x.status IN ('searching','accepted','driver_en_route','arrived_at_pickup') ORDER BY q.repriced_at,q.ride_id LIMIT 50 FOR UPDATE OF q SKIP LOCKED
+ -- 00868: lock in the same order as repricing (ride, then quote). Support cannot change
+ -- the fare between this read and enqueueing the push in notify_scheduled_ride_riders.
+ FOR r IN SELECT x.* FROM public.rides x JOIN public.scheduled_ride_quotes pending ON pending.ride_id=x.id
+  WHERE pending.notice_required AND (pending.notice_sent_at IS NULL OR EXISTS (
+    SELECT 1 FROM public.scheduled_ride_notices n WHERE n.ride_id=x.id AND n.kind='price_changed'
+     AND n.settled_at IS NULL AND n.attempts<3))
+   AND x.status IN ('searching','accepted','driver_en_route','arrived_at_pickup')
+  ORDER BY pending.repriced_at,pending.ride_id LIMIT 50 FOR UPDATE OF x SKIP LOCKED
  LOOP
   BEGIN
+   SELECT * INTO q FROM public.scheduled_ride_quotes WHERE ride_id=r.id FOR UPDATE;
+   IF NOT FOUND OR NOT q.notice_required THEN CONTINUE; END IF;
+   old_pay:=GREATEST(q.quoted_fare_cup-q.quoted_discount_cup,0);
+   new_pay:=GREATEST(r.estimated_fare_cup-COALESCE(r.discount_amount_cup,0),0);
+   pct:=GREATEST(0.01,COALESCE(public.get_platform_config_numeric('scheduled_reprice_notice_pct',10),10));
+   IF new_pay=old_pay OR abs(new_pay::numeric-old_pay)*100<old_pay::numeric*pct THEN
+    -- Retire a pending notice, including its retry, without revoking a granted right.
+    UPDATE public.scheduled_ride_quotes SET notice_required=false WHERE ride_id=r.id;
+    UPDATE public.scheduled_ride_notices SET settled_at=now()
+     WHERE ride_id=r.id AND kind='price_changed' AND settled_at IS NULL;
+    DELETE FROM public.notifications WHERE data->>'ride_id'=r.id::text AND data->>'event'='scheduled_price_changed';
+    CONTINUE;
+   END IF;
    hour_text:=to_char(r.scheduled_at AT TIME ZONE public.cuba_tz(r.scheduled_at),'FMHH12:MI')
     || CASE WHEN extract(hour FROM r.scheduled_at AT TIME ZONE public.cuba_tz(r.scheduled_at))<12 THEN ' a. m.' ELSE ' p. m.' END;
-   IF r.free_cancel THEN
-    title_text:='Tu viaje de las '||hour_text||' cuesta '||public._ride_amount_text((SELECT x FROM public.rides x WHERE x.id=r.ride_id),GREATEST(r.repriced_fare_cup-r.repriced_discount_cup,0));
+   IF new_pay>old_pay THEN
+    title_text:='Tu viaje de las '||hour_text||' cuesta '||public._ride_amount_text(r,new_pay);
     body_text:='El precio cambió por el clima y las condiciones de ahora. Antes era '
-     ||public._ride_amount_text((SELECT x FROM public.rides x WHERE x.id=r.ride_id),GREATEST(r.quoted_fare_cup-r.quoted_discount_cup,0))
-     ||'. Si no te sirve, cancélalo gratis antes de empezar el viaje.';
+     ||public._ride_amount_text(r,old_pay)
+     ||CASE WHEN q.free_cancel THEN '. Si no te sirve, cancélalo gratis antes de empezar el viaje.' ELSE '.' END;
    ELSE
-    title_text:='Tu viaje de las '||hour_text||' bajó a '||public._ride_amount_text((SELECT x FROM public.rides x WHERE x.id=r.ride_id),GREATEST(r.repriced_fare_cup-r.repriced_discount_cup,0));
+    title_text:='Tu viaje de las '||hour_text||' bajó a '||public._ride_amount_text(r,new_pay);
     body_text:='Pagarás menos de lo que viste al programarlo.';
    END IF;
    INSERT INTO public.scheduled_ride_notices(ride_id,kind,user_id,title,body)
-    VALUES(r.ride_id,'price_changed',r.customer_id,title_text,body_text) ON CONFLICT DO NOTHING;
+    VALUES(r.id,'price_changed',r.customer_id,title_text,body_text) ON CONFLICT DO NOTHING;
    IF FOUND THEN
     INSERT INTO public.notifications(user_id,type,title,body,data) VALUES(r.customer_id,'ride',title_text,body_text,
-     jsonb_build_object('type','ride','ride_id',r.ride_id::text,'event','scheduled_price_changed'));
+     jsonb_build_object('type','ride','ride_id',r.id::text,'event','scheduled_price_changed'));
     written:=written+1;
+   ELSE
+    -- The HTTP retry must carry today's payable amount too, without another inbox row.
+    UPDATE public.scheduled_ride_notices SET title=title_text,body=body_text
+     WHERE ride_id=r.id AND kind='price_changed' AND settled_at IS NULL;
+    UPDATE public.notifications SET title=title_text,body=body_text
+     WHERE data->>'ride_id'=r.id::text AND data->>'event'='scheduled_price_changed';
    END IF;
-   UPDATE public.scheduled_ride_quotes SET notice_sent_at=now() WHERE ride_id=r.ride_id;
+   UPDATE public.scheduled_ride_quotes SET notice_sent_at=now() WHERE ride_id=r.id;
   EXCEPTION WHEN OTHERS THEN
    failed:=failed+1; RAISE WARNING '00868: price notice not written (%)',SQLSTATE;
   END;
@@ -413,9 +452,9 @@ SELECT pg_temp.tg90_patch('public.cancel_ride(uuid,text)','8556a6474d9be344070b1
   v_canceled_by := v_caller_uid;$new$,$new$  v_eligible := v_active AND NOT v_within_grace AND NOT v_reason_exempt
     AND NOT (v_is_customer AND public._scheduled_price_cancel_free(v_ride));  -- 00868$new$]);
 
--- 00868: notify_scheduled_ride_riders(): 5bea9cbe662d1c7094ffdd5b3469e364 -> 2a012e17d8642d6fed80745e6edcd0da
-SELECT pg_temp.tg90_patch('public.notify_scheduled_ride_riders()','5bea9cbe662d1c7094ffdd5b3469e364','2a012e17d8642d6fed80745e6edcd0da',
- ARRAY[$old$  -- 1. The notice, in the rider's inbox.$old$,$old$          OR (n.kind = 'late' AND NOT EXISTS$old$],
+-- 00868: notify_scheduled_ride_riders(): 5bea9cbe662d1c7094ffdd5b3469e364 -> e53325cef489c4ead5d1500133856464
+SELECT pg_temp.tg90_patch('public.notify_scheduled_ride_riders()','5bea9cbe662d1c7094ffdd5b3469e364','e53325cef489c4ead5d1500133856464',
+ ARRAY[$old$  -- 1. The notice, in the rider's inbox.$old$,$old$          OR (n.kind = 'late' AND NOT EXISTS$old$,$old$      v_key := COALESCE(v_key, get_service_role_key());$old$],
  ARRAY[$new$  -- 00868: one inbox row; the existing push loop retries its delivery.
   BEGIN
     v_written := public._notify_scheduled_price_changes();
@@ -424,7 +463,11 @@ SELECT pg_temp.tg90_patch('public.notify_scheduled_ride_riders()','5bea9cbe662d1
     v_error:='price notice: '||SQLSTATE;
   END;
   -- 1. The notice, in the rider's inbox.$new$,$new$          OR (n.kind = 'price_changed' AND EXISTS (SELECT 1 FROM rides r WHERE r.id=n.ride_id AND r.status IN ('completed','canceled','disputed')))  -- 00868
-          OR (n.kind = 'late' AND NOT EXISTS$new$]);
+          OR (n.kind = 'late' AND NOT EXISTS$new$,$new$      IF v_rec.kind='price_changed' AND NOT EXISTS (SELECT 1 FROM public.scheduled_ride_quotes q
+        WHERE q.ride_id=v_rec.ride_id AND q.notice_required AND q.notice_sent_at=now()) THEN
+        CONTINUE;  -- 00868: never send a stale or suppressed price notice, including retries.
+      END IF;
+      v_key := COALESCE(v_key, get_service_role_key());$new$]);
 
 -- 00868: tg_rides_validate_promo_discount(): 8c459d806f7778f67a785d77b0e717ac -> 449441751d7953e869b771ca0129d334
 SELECT pg_temp.tg90_patch('public.tg_rides_validate_promo_discount()','8c459d806f7778f67a785d77b0e717ac','449441751d7953e869b771ca0129d334',
@@ -499,5 +542,19 @@ DO $fn$ DECLARE r record; BEGIN
    '_reprice_scheduled_ride','_scheduled_reprice_failed','_notify_scheduled_price_changes')
   AND position(chr(13) IN prosrc)>0 LOOP
   EXECUTE replace(pg_get_functiondef(r.oid),chr(13),'');
+ END LOOP;
+END $fn$;
+
+-- Assert created bodies too; regenerate with build-fixtures.mjs after an edit.
+DO $fn$ DECLARE r record; actual text; BEGIN
+ FOR r IN SELECT * FROM (VALUES
+  ('public.tg_rides_scheduled_price_guard()','650300923a1cd9bcdbb8d59f0c74d9a2'),
+  ('public.tg_rides_scheduled_quote()','fa14c1d0da6ad72da9ca24fcadf1dbdd'),
+  ('public._scheduled_price_cancel_free(public.rides)','b09d478562260d67f487620031a99af3'),
+  ('public._reprice_scheduled_ride(uuid)','94ddf5af83434b0bfb9c5621729b428f'),
+  ('public._scheduled_reprice_failed(uuid,text)','6dc8306b6ffb19be91a38d35be8105d1'),
+  ('public._notify_scheduled_price_changes()','aebdbc42a03972132780c873036a1b6d')) x(fn,hash) LOOP
+  SELECT md5(prosrc) INTO actual FROM pg_proc WHERE oid=to_regprocedure(r.fn);
+  IF actual IS DISTINCT FROM r.hash THEN RAISE EXCEPTION '00868: % unexpected created body (%)',r.fn,actual; END IF;
  END LOOP;
 END $fn$;
