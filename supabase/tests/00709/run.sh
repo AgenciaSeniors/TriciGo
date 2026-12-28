@@ -201,11 +201,12 @@ if [ "$MIG" != "none" ]; then
   drop_db "$RACE"
 
   echo "== CRLF copy on a fresh database =="
-  CRLF="$(mktemp)"
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF"' EXIT
   "$PY" -c "import sys; d=open(sys.argv[1],'rb').read().replace(b'\r\n',b'\n'); open(sys.argv[2],'wb').write(d.replace(b'\n',b'\r\n'))" "$MIG" "$CRLF"
   XDB="${DB}_crlf"; build "$XDB"
   PX="$BIN/psql $CONN -d $XDB -qAt -v ON_ERROR_STOP=1"
-  if $PX -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
+  rc=0; $PX -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1 || rc=$?; check_rc "$rc" "the CRLF copy"
+  if [ "$rc" -eq 0 ]; then
     r=$($PX -c "SELECT (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND policyname LIKE 'driver_documents_%')
                  || '|' || (SELECT count(*) FROM public.admin_actions)
                  || '|' || (SELECT reason FROM public.admin_actions LIMIT 1)" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"

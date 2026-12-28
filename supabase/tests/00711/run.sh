@@ -61,6 +61,15 @@ RX=40000000-0000-0000-0000-0000000000c1
 RY=40000000-0000-0000-0000-0000000000c2
 # Two sessions at once. tests.sql reads what they left (R1, R2). A holder takes the ride lock and keeps
 # it until the refusals are blocked on it, so the order does not depend on timing.
+# Each session of a race ends with 0, or with 3 when the server raised an error: the checks of tests.sql say if that is
+# right. Any other end is a lost connection, and the race did not happen.
+joined() {
+  local pid rc
+  for pid in "$@"; do
+    rc=0; wait "$pid" || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run a race (psql exited $rc)" >&2; exit 2; }
+  done
+}
 races() {
   # R1: D2's accept holds the ride (as accept_ride_v2 does) while D1 refuses. The refusal must wait for
   # the lock and then see its offer superseded.
@@ -75,7 +84,7 @@ races() {
   local holder=$!
   PGAPPNAME=race_rej1 db -c "SELECT stub.wait_for('race_holder', 1, false); SELECT stub.reject_as('$U1', '$RA');" >/dev/null 2>&1 &
   local rej=$!
-  wait "$holder" "$rej"
+  joined "$holder" "$rej"
 
   # R2: D1 and D2 refuse the last two open offers of a ride past stage 1 at the same time, with D3 in
   # range: exactly one of them runs the round.
@@ -90,7 +99,7 @@ races() {
   local rej1=$!
   PGAPPNAME=race_rej2 db -c "SELECT stub.wait_for('race_holder', 1, false); SELECT stub.reject_as('$U2', '$RB');" >/dev/null 2>&1 &
   local rej2=$!
-  wait "$holder" "$rej1" "$rej2"
+  joined "$holder" "$rej1" "$rej2"
 
   # R3: D1 refuses ride X (its round offers X to D2) while D2 accepts ride Y, where D1 also had an
   # offer. The KPI triggers of ride_offers (00412) lock driver_profiles rows: the accept holds D2's and
@@ -115,7 +124,7 @@ races() {
     SELECT stub.set_candidates(ARRAY['D1', 'D2']);
     SELECT stub.reject_as('$U1', '$RX');" >/dev/null 2>&1 &
   rej=$!
-  wait "$holder" "$rej"
+  joined "$holder" "$rej"
 }
 
 fresh
@@ -131,12 +140,15 @@ fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
   want=$(body_md5) || exit 2
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$tmp"' EXIT
 
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same body.
   fresh
   sed 's/$/\r/' "$MIG" > "$tmp"
-  if apply "$tmp" >/dev/null 2>&1; then
+  rc=0; apply "$tmp" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  if [ "$rc" -eq 0 ]; then
     races
     run_tests || fails+=$'\n'"N1 tests.sql raised an error after a CRLF copy"
     crlf_fails=$(read_fails) || exit 2
@@ -190,8 +202,6 @@ if [ "$MIG" != none ]; then
   case "$out" in *"anon can execute reject_ride_offer"*) ;; *) fails+=$'\n'"N5 it stops it with its own message";; esac
   db -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM $GRANTEE;
          REVOKE $GRANTEE FROM anon" >/dev/null 2>&1
-
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1

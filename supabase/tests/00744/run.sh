@@ -44,7 +44,8 @@ fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 if [ "$MIG" != none ]; then
-  NEG="${DB}_neg"; TMP="$DIR/.crlf-copy.sql"
+  # Removed on every way out, also when the run is interrupted.
+  NEG="${DB}_neg"; TMP="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$TMP"' EXIT
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
   fresh() {
     "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
@@ -58,20 +59,24 @@ if [ "$MIG" != none ]; then
   neg -c "SET SESSION AUTHORIZATION postgres" \
       -c "CREATE OR REPLACE FUNCTION public.complete_ride_and_pay(p_ride_id uuid, p_driver_id uuid, p_actual_distance_m integer, p_actual_duration_s integer) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'extensions', 'pg_catalog' AS 'SELECT NULL::jsonb'" >/dev/null || { echo "could not change the body ($NEG)"; exit 2; }
   if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 an unknown body of complete_ride_and_pay does not stop the migration', NULL)" >/dev/null
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 an unknown body of complete_ride_and_pay does not stop the migration', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
   if [ "$(neg -c "$BEFORE")" != "1=1920,2=4677,3=300,4=1920,5=null,6=600,7=900" ]; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 a refused migration changed a ride', NULL)" >/dev/null
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 a refused migration changed a ride', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
   fresh
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
-  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy does not apply', NULL)" >/dev/null
+  rc=0; neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy does not apply', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   rm -f "$TMP"
-  if [ "$(neg -c "$BODIES")" != "$(db -c "$BODIES")" ]; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy leaves other bodies', NULL)" >/dev/null
+  got=$(neg -c "$BODIES") && want=$(db -c "$BODIES") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+  if [ "$got" != "$want" ]; then
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy leaves other bodies', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
-  if [ "$(neg -c "$BEFORE")" != "$(db -c "$BEFORE")" ]; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy leaves other durations', NULL)" >/dev/null
+  got=$(neg -c "$BEFORE") && want=$(db -c "$BEFORE") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+  if [ "$got" != "$want" ]; then
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy leaves other durations', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi

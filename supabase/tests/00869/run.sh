@@ -33,10 +33,16 @@ fresh() { # an empty database with the scaffold
   db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
          GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
 }
-apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1"; }
+# As run_tests: 3 is an error the migration raised; any other failure is of the connection or of the machine.
+apply() {
+  local rc=0
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $(basename "$1") (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 record() { local why="${2:-}"; db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', '${why//\'/}')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
-one() { db -c "$1" | tr -d '\r'; }
-OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
+one() { local v; v=$(db -c "$1") || return; printf '%s' "${v//$'\r'/}"; }
+OUT="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }; trap 'rm -rf "$OUT"' EXIT
 
 fresh "$MAIN"
 if [ "$MIG" != none ]; then
@@ -87,7 +93,7 @@ if [ "$MIG" != none ]; then
   # N6: a copy with Windows line endings (pasted into the SQL Editor) passes the same checks.
   fresh "${MAIN}_crlf"; sed 's/$/\r/' "$MIG" > "$OUT/crlf.sql"
   if apply "$OUT/crlf.sql" >/dev/null && run_tests; then
-    crlf=$(one "SELECT count(*) || coalesce(' ' || min(name), '') FROM rehearsal._t_fail"); DB="$MAIN"
+    crlf=$(one "SELECT count(*) || coalesce(' ' || min(name), '') FROM rehearsal._t_fail") || { echo "could not read what the CRLF copy left" >&2; exit 2; }; DB="$MAIN"
     [ "$crlf" = 0 ] || record "N6 a CRLF copy passes the same checks" "$crlf"
   else DB="$MAIN"; record "N6 a CRLF copy applies and its checks run"; fi
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"${MAIN}_neg\" WITH (FORCE)" -c "DROP DATABASE IF EXISTS \"${MAIN}_crlf\" WITH (FORCE)" >/dev/null 2>&1
