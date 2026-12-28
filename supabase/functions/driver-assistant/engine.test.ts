@@ -562,10 +562,12 @@ describe('a model that does not choose', () => {
     const asked = async (question: string, chosen: Record<string, unknown>) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer(chosen)], trips, { question })).result.answer!;
     const pointed = [{ frases: ['solo_tu_cuenta', 'boton'], accion: 'problema_viaje', viaje: 'V1' }, { frases: ['solo_tu_cuenta'], accion: 'problema_viaje', viaje: 'V1' }, { frases: ['solo_tu_cuenta'], datos: ['V1'] }];
     for (const chosen of pointed) {
-      for (const question of ['Quiero reportar otra vez al pasajero de mi último viaje, no pagó', 'I want to report the passenger on my other trip, he did not pay', 'Quiero reportar otro problema de mi viaje', 'Otro conductor me chocó en mi último viaje, quiero reportarlo', 'Quero relatar outro problema da minha viagem']) {
+      for (const question of ['Quiero reportar otra vez al pasajero de mi último viaje, no pagó', 'I want to report the passenger on my other trip, he did not pay', 'Quiero reportar otro problema de mi viaje', 'Quero relatar outro problema da minha viagem']) {
         expect((await asked(question, chosen)).action, question).toEqual({ type: 'incident', rideId: 'r1' });
       }
-      for (const question of ['Quiero reportar al conductor del viaje de mi hermano', "I want to report the driver of my brother's trip", 'Quero denunciar o motorista da viagem de um amigo', 'Quiero reportar un viaje de otra persona', 'Quiero reportar a otros choferes', 'I want to report what happened to somebody else']) {
+      // Once it names somebody else, a person reads it, whatever it says about their own trip: a ticket reaches the team
+      // all the same, and the report of the wrong trip accuses the passenger of that one.
+      for (const question of ['Quiero reportar un viaje de otra persona, no mi viaje', "I want to report another driver's trip, not my trip", 'Otro chofer me quitó al pasajero de mi último viaje, quiero reportarlo', 'Quiero reportar al conductor del viaje de mi hermano', "I want to report the driver of my brother's trip", 'Quero denunciar o motorista da viagem de um amigo', 'Quiero reportar un viaje de otra persona', 'Quiero reportar a otros choferes', 'I want to report what happened to somebody else']) {
         const { action, text } = await asked(question, chosen);
         expect(action, question).toEqual({ type: 'ticket' });
         expect(text, question).toContain(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
