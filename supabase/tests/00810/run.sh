@@ -43,16 +43,22 @@ fresh() {
     | db -c "COPY rehearsal.ranks FROM STDIN (DELIMITER '|')" >/dev/null || { echo "could not load status-ranks.psv"; exit 2; }
 }
 # In one transaction, as a migration runs, and as postgres: the owner, which is not a superuser.
-apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1"; }
+# As run_tests: 3 is an error the migration raised; any other failure is of the connection or of the machine.
+apply() {
+  local rc=0
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $(basename "$1") (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 quote() { printf "'%s'" "${1//\'/\'\'}"; }
 record() { db -c "INSERT INTO rehearsal._t_fail VALUES ($(quote "$1"), $(quote "${2:-}"))" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
-one() { db -c "$1" | tr -d '\r'; }
+one() { local v; v=$(db -c "$1") || return; printf '%s' "${v//$'\r'/}"; }
 
 # ── Races: two sessions, one message ──
 # A does its part and keeps its transaction open. B starts, and run.sh waits until Postgres says that
 # A is blocking it. Only then A is told to end. Each step waits for the one before: there are no
 # fixed sleeps, and a race in which B never had to wait fails (C0), because it proved nothing.
-OUT="$(mktemp -d)"
+OUT="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
 trap 'rm -rf "$OUT"' EXIT
 wait_for() { # a query that answers t when it is time; up to 20 s
   local i
@@ -189,7 +195,7 @@ if [ "$MIG" != none ]; then
   fresh "${MAIN}_crlf"
   sed 's/$/\r/' "$MIG" > "$OUT/crlf.sql"
   if apply "$OUT/crlf.sql" >/dev/null && run_tests; then
-    crlf=$(one "SELECT count(*) || coalesce(' ' || min(name), '') FROM rehearsal._t_fail"); DB="$MAIN"
+    crlf=$(one "SELECT count(*) || coalesce(' ' || min(name), '') FROM rehearsal._t_fail") || { echo "could not read what the CRLF copy left" >&2; exit 2; }; DB="$MAIN"
     [ "$crlf" = 0 ] || record "N8 a CRLF copy passes the same checks" "$crlf"
   else
     DB="$MAIN"; record "N8 a CRLF copy applies and its checks run"

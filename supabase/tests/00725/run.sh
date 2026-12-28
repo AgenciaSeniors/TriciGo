@@ -57,7 +57,7 @@ if [ "$MIG" != none ]; then
       && ndb -f "$DIR/scaffold.sql" >/dev/null
   }
   apply() { ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" 2>&1; }
-  record() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', '$2')" >/dev/null; }
+  record() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', '$2')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
   neg() { # name, sabotage SQL (as postgres), expected error fragment
     fresh || { echo "could not build $NDB"; exit 2; }
     ndb -c "SET ROLE postgres; $2" >/dev/null || { echo "could not sabotage for $1"; exit 2; }
@@ -84,8 +84,10 @@ if [ "$MIG" != none ]; then
   ndb -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
           GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null \
     || { echo "could not create rehearsal._t_fail in $NDB"; exit 2; }
-  crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
+  # Removed on every way out, also when the run is interrupted before the rm below.
+  crlf="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
   applied=0; apply "$crlf" >/dev/null || applied=$?
+  [ "$applied" -eq 0 ] || [ "$applied" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $applied)" >&2; exit 2; }
   rm -f "$crlf"
   if [ "$applied" -ne 0 ]; then
     extra+=$'\n'"N6 a CRLF copy applies: failed"

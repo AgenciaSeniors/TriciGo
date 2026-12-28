@@ -17,6 +17,7 @@ import { i18n } from '@tricigo/i18n';
 import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantCharacter } from '@tricigo/types';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
+import { fakeKeyboard } from '@tricigo/screen-test/android-keyboard';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
@@ -26,6 +27,7 @@ import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/m
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
+import { BODY_RATIO, LOOKS, SHEET_OVER } from '@/components/assistant/looks';
 import { refreshAssistantOpen, setAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -618,6 +620,48 @@ describe('the cards', () => {
       await AsyncStorage.clear();
     }
   });
+  it.each([['is sent', 'assistant-card-confirm'], ['is left aside', 'assistant-card-cancel']])('when the card %s, what the answer said about its button goes too', async (_how, button) => {
+    const about = { text: 'Lo ve una persona. Toca el botón de abajo.', withoutButton: 'Lo ve una persona.' };
+    const screen = await answered({ type: 'ticket' }, about);
+    expect(byId('assistant-answer')!.textContent).toBe(about.text);
+    await press(byId(button)!);
+    await waitFor(() => expect(byId('assistant-answer')!.textContent).toBe(about.withoutButton));
+    // Among what was said before there is no button either.
+    backend.onFunction('driver-assistant', () => reply({ text: 'Desde la app.' }, 't-2'));
+    await ask('¿Y dónde recargo?');
+    await waitFor(() => expect(byId('assistant-answer')!.textContent).toBe('Desde la app.'));
+    await press(byId('assistant-earlier')!);
+    expect(screenText()).toContain(`Pancho: ${about.withoutButton}`);
+    expect(screenText()).not.toContain('Toca el botón');
+    await screen.unmount();
+    // An answer that said nothing else leaves its place to the card.
+    const alone = await answered({ type: 'ticket' }, { text: 'Toca el botón de abajo.', withoutButton: '' });
+    await press(byId(button)!);
+    await waitFor(() => expect(byId('assistant-answer')).toBeNull());
+    await alone.unmount();
+    // "No me sirvió" brings another card in the place of the button.
+    for (const action of [{ type: 'ticket' }, { type: 'navigate', screen: 'recharge' }] as const) {
+      const other = await answered(action, about);
+      await press(byId('assistant-not-helped')!);
+      expect(byId('assistant-answer')!.textContent).toBe(about.withoutButton);
+      await press(byId(button)!);
+      await waitFor(() => expect(byId(button)).toBeNull());
+      expect(byId('assistant-answer')!.textContent).toBe(about.withoutButton);
+      await other.unmount();
+    }
+  });
+  it.each([
+    [{ type: 'navigate', screen: 'recharge' }, 'Recargar TriciCoin'], [{ type: 'ticket' }, 'Escribirle a una persona'],
+    [{ type: 'review' }, 'Pedir que la revisen'], [{ type: 'incident', rideId: 'r-1' }, 'Reportar un problema'],
+  ] as const)('among what was said before, an answer that was only its button says what it offered: %j', async (action, offered) => {
+    await answered(action, { text: 'Toca el botón de abajo.', withoutButton: '' });
+    backend.onFunction('driver-assistant', () => reply({ text: 'Desde la app.' }, 't-2'));
+    await ask('¿Y dónde recargo?');
+    await waitFor(() => expect(byId('assistant-answer')!.textContent).toBe('Desde la app.'));
+    await press(byId('assistant-earlier')!);
+    expect(screenText()).toContain(`Pancho: ${offered}`);
+    expect(screenText()).not.toContain('Toca el botón');
+  });
   it('what was already sent stays sent when the answer did not help, and is not offered twice', async () => {
     for (const type of ['ticket', 'review'] as const) {
       const screen = await answered({ type });
@@ -993,6 +1037,53 @@ describe('the picture', () => {
     expect(await heightAt(1)).toBeGreaterThan(300);
     expect(await heightAt(2)).toBeLessThan(200);
     size.mockRestore();
+  });
+  it.each(['pancho', 'yani', 'rafa', 'mariela'] as const)('and then %s gets smaller, so the sheet does not hide the mouth', async (character) => {
+    const size = vi.spyOn(RN, 'useWindowDimensions');
+    const drawn = async (width: number, height: number) => {
+      size.mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
+      const screen = await renderScreen(() => <CharacterStage character={character} mode="talk" height={height} label={character} />);
+      const [left, top, body] = (['left', 'top', 'width'] as const).map((side) => parseFloat(byId('assistant-pose-talk')!.style[side]));
+      await screen.unmount();
+      const [, mouth, , lips] = LOOKS[character].mouth;
+      return { left: left!, top: top!, body: body!, mouthEnds: top! + ((mouth + lips) * body!) / BODY_RATIO };
+    };
+    for (const [width, height] of [[320, 185], [360, 208], [320, 150]] as const) {
+      const { left, body, mouthEnds } = await drawn(width, height);
+      expect(body).toBeLessThan(width);
+      expect(left * 2 + body).toBeCloseTo(width);
+      expect(mouthEnds).toBeLessThan(height - SHEET_OVER);
+    }
+    // With the usual letters, as it was drawn.
+    for (const [width, height] of [[320, 256], [360, 288], [412, 330]] as const) {
+      const { left, top, body } = await drawn(width, height);
+      expect([left, body]).toEqual([0, width]);
+      expect(top).toBeCloseTo((LOOKS[character].up * width) / 360);
+    }
+    size.mockRestore();
+  });
+  it('never breaks the name in two with big letters: "Cambiar" goes down a line, and is not there while the driver writes', async () => {
+    const keyboard = fakeKeyboard();
+    try {
+      await open();
+      const change = byId('assistant-change')!;
+      expect(getComputedStyle(change.parentElement!).flexWrap).toBe('wrap');
+      // On a phone a row does not wrap when the only child that grows can shrink too. In a browser it does.
+      const { flexGrow, flexShrink } = getComputedStyle(change.previousElementSibling!);
+      expect([flexGrow, flexShrink]).toEqual(['1', '0']);
+      const words = change.previousElementSibling!;
+      await keyboard.open(getField(/^Tu pregunta para/));
+      // Nor does it measure again a view that goes to `flex: 1`: it keeps the width that it had, and leaves the screen.
+      expect(words.isConnected).toBe(true);
+      expect([getComputedStyle(words).flexShrink, getComputedStyle(words).flexBasis]).toEqual(['1', 'auto']);
+      expect(document.querySelector('[role="heading"]')!.textContent).toBe('Pancho');
+      expect(screenText()).toContain(tr('assistant.automatic'));
+      expect(byId('assistant-change')).toBeNull();
+      await keyboard.close();
+      expect(byId('assistant-change')).not.toBeNull();
+    } finally {
+      keyboard.restore();
+    }
   });
   it('has a name for who does not see it, and the street is said once', async () => {
     await open({ character: 'rafa' });

@@ -239,11 +239,12 @@ if [ "$MIG" != "none" ]; then
   drop_db "$NEG"
 
   echo "== CRLF copy on a fresh database =="
-  CRLF="$(mktemp)"
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF"' EXIT
   "$PY" -c "import sys; d=open(sys.argv[1],'rb').read().replace(b'\r\n',b'\n'); open(sys.argv[2],'wb').write(d.replace(b'\n',b'\r\n'))" "$MIG" "$CRLF"
   XDB="${DB}_crlf"; build "$XDB"
   PX="$BIN/psql $CONN -d $XDB -qAt -v ON_ERROR_STOP=1"
-  if $PX -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
+  rc=0; $PX -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1 || rc=$?; check_rc "$rc" "the CRLF copy"
+  if [ "$rc" -eq 0 ]; then
     r=$($PX -c "BEGIN; $(as $RIDER_A) $(call "dispatch_round" "$(ride $R7 $RIDER_A)" "$(delivery)"); COMMIT;
                 SELECT count(*) FROM public.delivery_details WHERE ride_id = '$R7'" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
     if [ "$r" = "1;1" ]; then ok "X1 the CRLF copy applies and creates a delivery with its details"; else ko "X1 CRLF" "got [$r]"; fi

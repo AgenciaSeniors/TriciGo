@@ -60,10 +60,13 @@ if [ "$MIG" != none ]; then
   case "$out" in *"unknown body"*) ;; *) ko 'N1 the refusal names the unknown body' ;; esac
 
   fresh
-  CRLF="$(mktemp)"
+  # Removed on every way out, also when the run is interrupted before the rm below.
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF"' EXIT
   sed 's/$/\r/' "$MIG" > "$CRLF"
   for pass in 1 2; do
-    neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1 || ko "N2 a CRLF copy applies (pass $pass)"
+    rc=0; neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+    [ "$rc" -eq 0 ] || ko "N2 a CRLF copy applies (pass $pass)"
   done
   rm -f "$CRLF"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1

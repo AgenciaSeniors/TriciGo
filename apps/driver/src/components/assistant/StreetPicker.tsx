@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { SCREEN_GUTTER } from '@tricigo/theme';
@@ -81,14 +82,15 @@ export function StreetPicker({ selected, height, onSelect, onTalk }: {
                 <View style={{ borderRadius: 24, borderWidth: 3, padding: 2, borderColor: id === selected ? ORANGE : 'transparent' }}>
                   <CharacterFace character={id} size={Math.min((width - 2 * SCREEN_GUTTER - 24) / 4 - 10, 76)} />
                 </View>
-                <Text variant="bodySmall" numberOfLines={1} style={{ color: palette.ink.primary, fontWeight: '600' }}>{name}</Text>
+                {/* Four in a row: beyond this the name is cut. The one who is chosen has it in big letters below. */}
+                <Text variant="bodySmall" numberOfLines={1} maxFontSizeMultiplier={1.25} style={{ color: palette.ink.primary, fontWeight: '600' }}>{name}</Text>
               </View>
             </Pressable>
           ))}
         </View>
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10 }}>
-            <Text variant="displayMd" accessibilityRole="header" style={{ color: palette.ink.primary }}>{chosen.name}</Text>
+            <ScreenTitle style={{ color: palette.ink.primary }}>{chosen.name}</ScreenTitle>
             <Text variant="bodySmall" style={{ color: palette.ink.secondary }}>{t(look.vehicleKey)} · {chosen.place}</Text>
           </View>
           <Text variant="body" style={{ color: palette.ink.primary }}>{t(look.lineKey)}</Text>
