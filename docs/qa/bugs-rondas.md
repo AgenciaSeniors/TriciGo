@@ -2,6 +2,8 @@
 
 Registro de lo que encuentran las rondas de prueba en el emulador. Sirve para volver a probar cada bug cuando se arregla. Cómo se arma el emulador y con qué cuentas se prueba: `CLAUDE.md` § "Rondas de prueba en el emulador". Para que otro dev haga una ronda con su Claude y reporte lo que encuentre: `docs/qa/guia-rondas.md`.
 
+For the [TG-12 driver regression checklist](driver-round/tg12.md), use the dated index of 43 resolved Jira errors and the four device result columns. Earlier reports below retain their original status at the time of testing.
+
 **Estados:**
 - **abierto:** nadie lo está arreglando.
 - **en arreglo:** hay una sesión o un PR trabajando en él (va anotado).
