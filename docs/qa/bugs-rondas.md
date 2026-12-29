@@ -15,6 +15,18 @@ Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a
 
 Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y su ficha lleva dos líneas más: **Gravedad** (grave, media o menor) y **Jira** (la clave del Error). Cómo se clasifica y se carga: `docs/qa/plan-2.0.0.md`, sección 5.
 
+## Driver email receipt (TG-509)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-509](https://edua56621636.atlassian.net/browse/TG-509) | Driver Expo web | Ask for a sign-in link. Edit the address while waiting. The receipt names the edited address although only the original was submitted. | Media | abierto |
+
+2026-12-29, 16:41–16:43 UTC · 1.8.1 · master 21da320ab · Linux Chromium,
+touch emulation at 320, 360 and 412 px. One local request per case.
+[Pending](driver-round/tg509-pending.png) · [Receipt](driver-round/tg509-receipt.png) ·
+[Control](driver-round/tg509-control.png) · [Steps and proposed fix](../superpowers/plans/2026-12-29-tg509-driver-email.md).
+No real email was sent. Native checks are pending.
+
 ## Driver sign-in preflight (TG-508)
 
 | Jira | App | Reproduction | Severity | Status |
