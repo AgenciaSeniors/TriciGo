@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
-import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, stripAccents, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, proximityBucket, usablePosition, fuzzyMatch, stripAccents, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { isLargeText } from '@tricigo/ui/largeText';
 import { getSupabaseClient } from '@tricigo/api';
@@ -84,6 +84,17 @@ const CATEGORY_ICONS = {
   banks: 'card-outline',
   cafes: 'cafe-outline',
 } as const;
+
+// The seven-day cache is keyed by words alone. Use the same nearby band as
+// web for category shortcuts, without overwriting the list for the next city.
+function nearbySavedPlaces(rows: AddressSearchResult[], origin: GeoPoint): AddressSearchResult[] {
+  return rows.flatMap((row) => {
+    const point = usablePosition(row.latitude, row.longitude);
+    if (!point) return [];
+    const distance = haversineDistance(origin, point);
+    return proximityBucket(distance) === 0 ? [{ row, distance }] : [];
+  }).sort((a, b) => a.distance - b.distance).map(({ row }) => row);
+}
 
 interface AddressSearchInputProps {
   placeholder?: string;
@@ -187,13 +198,14 @@ function AddressSearchInputInner({
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<AddressSearchResult[]>([]);
+  const [receivedResults, setResults] = useState<AddressSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isExpanded, setIsExpanded] = useState(autoExpand);
   const [isLocating, setIsLocating] = useState(false);
   const [geocodeError, setGeocodeError] = useState<string | null>(null);
   /** The last search got no answer: `results` are the ones saved from an earlier one, or none (TG-408). */
-  const [searchFailed, setSearchFailed] = useState(false);
+  const [failedSearch, setFailedSearch] = useState<{ text: string; kept: AddressSearchResult[] } | null>(null);
+  const searchFailed = failedSearch !== null;
   /** `results` come from a search without an origin in Cuba (see visibleRowCap). */
   const [nationalResults, setNationalResults] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -288,7 +300,7 @@ function AddressSearchInputInner({
     if (text.trim().length < 1) {
       setResults([]);
       setIsSearching(false);
-      setSearchFailed(false);
+      setFailedSearch(null);
       // Empty/short input ends the typeahead session. Drop the token so
       // the next keystroke starts a fresh billable session.
       sessionTokenRef.current = null;
@@ -353,7 +365,7 @@ function AddressSearchInputInner({
             if (replaced()) return;
             if (crossStreets.length > 0) {
               setResults(crossStreets.map(cs => mkSuggestion(`${cubanParsed.main} e/ ${cs}`)));
-              setSearchFailed(false);
+              setFailedSearch(null);
               setIsSearching(false);
               return;
             }
@@ -364,7 +376,7 @@ function AddressSearchInputInner({
             const filtered = crossStreets.filter(cs => cs.toLowerCase() !== cubanParsed.cross1.toLowerCase());
             if (filtered.length > 0) {
               setResults(filtered.map(cs => mkSuggestion(`${cubanParsed.main} e/ ${cubanParsed.cross1} y ${cs}`)));
-              setSearchFailed(false);
+              setFailedSearch(null);
               setIsSearching(false);
               return;
             }
@@ -385,7 +397,7 @@ function AddressSearchInputInner({
               latitude: intersection.latitude,
               longitude: intersection.longitude,
             }]);
-            setSearchFailed(false);
+            setFailedSearch(null);
             setIsSearching(false);
             return;
           }
@@ -569,7 +581,7 @@ function AddressSearchInputInner({
         }
         setResults(finalResults);
         setNationalResults(national);
-        setSearchFailed(false);
+        setFailedSearch(null);
         // Cache successful results
         setCachedResults(text, searchResults).catch(() => {});
 
@@ -635,7 +647,7 @@ function AddressSearchInputInner({
         // Google's, which must be named wherever a place of theirs is shown.
         setResults(cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept);
         setNationalResults(!searchOriginInCuba(userLocation));
-        setSearchFailed(true);
+        setFailedSearch({ text, kept: cached.length ? kept : [] });
       } finally {
         // Only the search for the query still in the box may settle the UI.
         // A slower, older search finishing here used to clear the spinner
@@ -742,7 +754,7 @@ function AddressSearchInputInner({
     setQuery('');
     setResults([]);
     setIsSearching(false);
-    setSearchFailed(false);
+    setFailedSearch(null);
     setIsLocating(false);
   };
 
@@ -811,6 +823,15 @@ function AddressSearchInputInner({
   // ── Local filtering (instant results while API is loading) ──
   const queryLower = query.trim().toLowerCase();
   const hasActiveQuery = queryLower.length >= 2;
+  // GPS can replace a stored origin after the failed search settles. Recheck
+  // both sources at render time so the notice and the list agree without a retry.
+  const results = useMemo(() => {
+    if (!failedSearch || !categoryQueryCategories(failedSearch.text)) return receivedResults;
+    if (failedSearch.text !== query) return [];
+    if (!userLocation) return receivedResults;
+    const nearby = nearbySavedPlaces(receivedResults, userLocation);
+    return nearby.length ? nearby : nearbySavedPlaces(failedSearch.kept, userLocation);
+  }, [failedSearch, query, receivedResults, userLocation]);
 
   const handleSelectPrediction = (pred: PredictedDestination) => {
     triggerSelection();
