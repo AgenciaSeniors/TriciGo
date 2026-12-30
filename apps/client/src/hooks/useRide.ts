@@ -6,7 +6,7 @@ import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
-import type { CancellationRatingImpact, FareEstimate, ServiceTypeSlug } from '@tricigo/types';
+import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
@@ -1225,7 +1225,7 @@ export function useRideActions() {
     reason?: string,
     displayed?: RideCancelExpectation,
     displayedRideId?: string,
-    confirmedImpact?: CancellationRatingImpact,
+    confirmedImpact?: import('@tricigo/types').CancellationRatingImpact,
   ) => {
     const state = useRideStore.getState();
     const { activeRide, bookingStep, promoCode: codeBefore, promoResult: resultBefore, promoEntry: entryBefore } = state;
