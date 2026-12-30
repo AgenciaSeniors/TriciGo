@@ -14,7 +14,7 @@ import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { StoreButtons } from '@/components/ui/StoreButtons';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
-import { getAllCityParams, getCityBySlug } from '@/lib/cities';
+import { getAllCityParams, getCitiesForProvince, getCityBySlug } from '@/lib/cities';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 import { organizationRef } from '@/lib/siteJsonLd';
 
@@ -84,6 +84,7 @@ export default async function CityPage({
 
   const url = `${SITE}/transporte/${city.provinceSlug}/${city.citySlug}`;
   const provinceUrl = `${SITE}/transporte/${city.provinceSlug}`;
+  const siblings = getCitiesForProvince(city.provinceValue).filter((c) => c.cityValue !== city.cityValue);
   // The guides are linked only while they are published (TG-16).
   const [published, fares] = await Promise.all([getPublishedSlugsServer(), getPublicFaresServer()]);
   const blogLinks = blogLinksFor(city.provinceValue).filter((b) => published.includes(b.slug));
@@ -171,6 +172,20 @@ export default async function CityPage({
         </Link>
         .
       </p>
+      {siblings.length > 0 && (
+        <nav data-other-cities aria-labelledby="other-cities-title">
+          <h2 id="other-cities-title" style={{ fontSize: '1.35rem', margin: '2rem 0 0.75rem' }}>
+            Otros municipios de {city.provinceName}
+          </h2>
+          <ul className="link-list link-list--inline">
+            {siblings.map((other) => (
+              <li key={other.citySlug}>
+                <Link href={`/transporte/${other.provinceSlug}/${other.citySlug}`}>{other.cityName}</Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
       {blogLinks.length > 0 && (
         <>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>
