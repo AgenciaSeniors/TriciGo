@@ -3,7 +3,7 @@
 import React, { Fragment, useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { SEARCH_CATEGORIES, categoryQueryCategories, filterCategoryQueryResults, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, isGenericStreetAddress, parseCubanAddress, parseCornerQuery, suggestCrossStreetsSupabase, searchResultEmoji, searchOriginInCuba, SEARCH_DEBOUNCE_MS, cleanPlaceName, completeAddress, isCoordinateText, isSameText, isSamePlace, ownName, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
-import type { StreetLine } from '@tricigo/utils';
+import type { SearchOutcome, StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { fromNominatim, fromSearchBox, mergeAddressResults, type AddressResult, type NominatimItem } from '@/lib/addressResults';
@@ -164,6 +164,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   const [results, setResults] = useState<AddressResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const failedCategoryId = useRef<number | null>(null);
   const searchIdRef = useRef(0); // Race condition prevention
   // TG-126: the query whose search has settled; the empty message shows only for it.
   const [settledQuery, setSettledQuery] = useState<string | null>(null);
@@ -316,7 +317,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   // PR 4 of POI parity — Google Places (best Cuban coverage) → Mapbox
   // SearchBox fallback via the unified helper. We cache the merged
   // results so subsequent same-query renders skip both providers.
-  const fetchSearchBox = useCallback(async (q: string, signal?: AbortSignal, categorySearch = false): Promise<AddressResult[]> => {
+  const fetchSearchBox = useCallback(async (q: string, signal: AbortSignal, categorySearch: boolean, outcome: SearchOutcome): Promise<AddressResult[]> => {
     // TG-126: cached per origin, and never refilled after the cache was cleared.
     const origin = searchOriginInCuba(proximity ?? null);
     const key = `${origin ? `${origin.latitude},${origin.longitude}` : 'national'}|${q}`;
@@ -324,12 +325,14 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     if (cached) return cached;
     const generation = cacheGenRef.current;
     try {
-      const results = await searchAddressUnified(q, getSupabaseClient(), proximity ?? null, signal, 10, sessionTokenRef.current ?? undefined);
+      const results = await searchAddressUnified(q, getSupabaseClient(), proximity ?? null, signal, 10, sessionTokenRef.current ?? undefined, outcome);
       const items: AddressResult[] = results.map((r) => fromSearchBox(r));
-      if (generation === cacheGenRef.current && !signal?.aborted) mapboxCacheRef.current.set(key, items);
+      // A failed provider also returns []. Do not reuse it as an empty answer after reconnecting.
+      if (!outcome.failed && generation === cacheGenRef.current && !signal.aborted) mapboxCacheRef.current.set(key, items);
       return items;
     } catch (err: any) {
-      if (err?.name === 'AbortError' || categorySearch) return [];
+      if (err?.name === 'AbortError') return [];
+      if (categorySearch) { outcome.failed = true; return []; }
       // Hard fallback: if unified fails entirely, hit Mapbox SearchBox directly
       try {
         const fallback = await searchAddressSearchBox(q, proximity ?? null, signal, 10);
@@ -340,7 +343,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     }
   }, [proximity]);
 
-  const search = useCallback(async (q: string) => {
+  const search = useCallback(async (q: string, reconnect = false) => {
     if (q.length < 1) { setResults([]); setIsOpen(false); return; }
 
     const thisSearchId = ++searchIdRef.current; // Track this search
@@ -415,9 +418,11 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       // TG-126 (F29): a "23 y 12" / "23 esq. 12" query also asks for its corner,
       // alongside the other sources. A miss leaves the normal list intact.
       const corner = !categorySearch && !cubanParsed ? parseCornerQuery(q) : null;
+      const places: SearchOutcome = {};
+      const pois: SearchOutcome = {};
       const [searchBoxSettled, poisSettled, streetsSettled, nominatimSettled, cornerSettled] = await Promise.allSettled([
-        fetchSearchBox(q, controller.signal, categorySearch),
-        searchPoisSupabase(q, proximity ?? null, 10, controller.signal).then((items) => items.map((r) => fromSearchBox(r, 'supabase'))),
+        fetchSearchBox(q, controller.signal, categorySearch, places),
+        searchPoisSupabase(q, proximity ?? null, 10, controller.signal, pois).then((items) => items.map((r) => fromSearchBox(r, 'supabase'))),
         searchStreetsSupabase(q, proximity ?? null, 8, undefined, controller.signal).then((items) =>
           items.map((r) => ({ ...fromSearchBox(r, 'supabase'), place_name: r.place_name || r.address }))),
         searchNominatimEnhanced(q, controller.signal),
@@ -442,9 +447,13 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
         corner: cornerSettled.status === 'fulfilled' ? cornerSettled.value : null,
         categorySearch,
       });
+      if (categorySearch && initial.length === 0 && (places.failed || pois.failed)) {
+        failedCategoryId.current = thisSearchId;
+      }
       setResults(initial);
       setResultsKey(thisKey);
-      setIsOpen(true);
+      // A retry must not reopen a box dismissed while it was waiting.
+      if (!reconnect) setIsOpen(true);
       setActiveIndex(-1);
 
       // BACKGROUND: Enrich top 3 results with cross-streets
@@ -499,6 +508,18 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   // Timers call the search of the latest render, with the latest origin (B04).
   const searchRef = useRef(search);
   searchRef.current = search;
+
+  // Only the open, failed category is eligible. Starting any other search,
+  // editing, changing origin, clearing or picking a row advances the id.
+  useEffect(() => {
+    if (!isOpen) return;
+    const recover = () => {
+      if (committedRef.current || failedCategoryId.current !== searchIdRef.current) return;
+      void searchRef.current(queryRef.current, true);
+    };
+    window.addEventListener('online', recover);
+    return () => window.removeEventListener('online', recover);
+  }, [isOpen]);
 
   function changeQuery(val: string) {
     ++searchIdRef.current;

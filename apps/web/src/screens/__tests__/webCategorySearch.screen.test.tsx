@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -247,3 +248,128 @@ it('R2 keeps Nominatim pharmacies and excludes incompatible and unknown categori
     fetchSpy.mockRestore();
   }
 }, 20000);
+
+describe('TG-33 · reconnecting with a web category open', () => {
+  const matanzas = { latitude: 23.046, longitude: -81.578 };
+  const hotel = {
+    place_name: 'Hotel de prueba Matanzas', address: 'Calle de prueba, Matanzas',
+    latitude: 23.047, longitude: -81.578, matchedCategory: 'lodging', source: 'google',
+  };
+  const unavailable = () => json({ error: 'unavailable' }, { status: 503 });
+  const recovered = () => json({ source: 'live', data: [hotel] });
+  const reconnect = async () => {
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('online'));
+    });
+    await flush();
+  };
+
+  const hotelPoi = () => json([{
+    name: hotel.place_name, address: hotel.address, latitude: hotel.latitude, longitude: hotel.longitude,
+    category: 'hotel', tricigo_category: 'hotel', matched_category: 'hotel', match_reason: 'category_only',
+  }]);
+
+  async function emptyCategory(failed: 'places' | 'pois' | 'none' = 'places') {
+    backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+    backend.onPath('/rest/v1/rpc/search_pois_smart', failed === 'pois' ? unavailable : () => json([]));
+    backend.onFunction('search-places-google', failed === 'places' ? unavailable : () => json({ source: 'live', data: [] }));
+    const onSelect = vi.fn();
+    await renderScreen(AddressAutocomplete, { onSelect, placeholder: 'Buscar', mapboxToken: '', proximity: matanzas });
+    await typeInto(getField('Buscar'), 'hotel');
+    await waitFor(() => getByText('No se encontraron direcciones'), 8000);
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+    return onSelect;
+  }
+
+  it('recovers Matanzas results without retyping or starting a second session', async () => {
+    const onSelect = await emptyCategory();
+    backend.onFunction('search-places-google', recovered);
+    await reconnect();
+    const calls = backend.calls('search-places-google');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body).toEqual(calls[0]!.body);
+    expect(calls[1]!.body).toMatchObject({ query: 'hotel', proximity: matanzas });
+    await waitFor(() => getByText(hotel.place_name));
+    await reconnect();
+    expect(backend.calls('search-places-google')).toHaveLength(2);
+    expect(onSelect).not.toHaveBeenCalled();
+    await press(getByText(hotel.place_name));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ latitude: hotel.latitude, longitude: hotel.longitude }));
+  });
+
+  it('does not keep a failed provider answer when the rider types the category again', async () => {
+    await emptyCategory();
+    backend.onFunction('search-places-google', recovered);
+    await typeInto(getField('Buscar'), '');
+    await typeInto(getField('Buscar'), 'hotel');
+    await waitFor(() => getByText(hotel.place_name), 3000);
+  });
+
+  it('does not repeat a successful empty search on reconnect', async () => {
+    await emptyCategory('none');
+    await reconnect();
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+  });
+
+  it('recovers from a failed POI lookup while keeping a successful empty places answer', async () => {
+    await emptyCategory('pois');
+    backend.onPath('/rest/v1/rpc/search_pois_smart', hotelPoi);
+    await reconnect();
+    await waitFor(() => getByText(hotel.place_name));
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+  });
+
+  it('leaves usable POIs alone when only the places provider fails', async () => {
+    backend.onPath('/rest/v1/rpc/search_pois_smart', hotelPoi);
+    backend.onFunction('search-places-google', unavailable);
+    await renderScreen(AddressAutocomplete, { onSelect: vi.fn(), placeholder: 'Buscar', mapboxToken: '', proximity: matanzas });
+    await typeInto(getField('Buscar'), 'hotel');
+    await waitFor(() => getByText(hotel.place_name));
+    await reconnect();
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+    expect(screenText()).toContain(hotel.place_name);
+  });
+
+  async function retryInFlight() {
+    const onSelect = await emptyCategory();
+    let deliver!: (response: Response) => void;
+    backend.onFunction('search-places-google', () => new Promise<Response>((resolve) => { deliver = resolve; }));
+    await reconnect();
+    await waitFor(() => expect(deliver).toBeTypeOf('function'));
+    return {
+      onSelect,
+      finish: async () => {
+        await act(async () => { deliver(recovered()); });
+        await flush();
+      },
+    };
+  }
+
+  it('keeps the box closed if dismissed during the retry', async () => {
+    const { onSelect, finish } = await retryInFlight();
+    await act(async () => { getField('Buscar').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await finish();
+    expect(screenText()).not.toContain(hotel.place_name);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the newer query when a retry resolves late', async () => {
+    const { onSelect, finish } = await retryInFlight();
+    backend.onFunction('search-places-google', () => json({ source: 'live', data: [{ ...blood, ...matanzas }] }));
+    await typeInto(getField('Buscar'), 'banco de sangre');
+    await waitFor(() => getByText(blood.place_name));
+    await finish();
+    expect(screenText()).toContain(blood.place_name);
+    expect(screenText()).not.toContain(hotel.place_name);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('does not retry a dismissed field', async () => {
+    await emptyCategory();
+    await act(async () => { getField('Buscar').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await reconnect();
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+  });
+});
