@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { cubaTimeZone, utcIsoToHavanaLocal } from '@tricigo/utils';
+import { csvCell, cubaTimeZone, utcIsoToHavanaLocal } from '@tricigo/utils';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -23,7 +23,7 @@ type Shipment = {
 type Props = {
   context: Context;
   /** One complete, authorized list tagged when the read started. Each read gets a new contextId. */
-  snapshot: 'loading' | 'failed' | (Context & { items: readonly Shipment[] });
+  snapshot: 'loading' | 'failed' | (Context & { items: readonly Shipment[]; canExport?: boolean });
 };
 
 export function ShipmentHistory({ context, snapshot }: Props) {
@@ -35,7 +35,7 @@ export function ShipmentHistory({ context, snapshot }: Props) {
     && snapshot.items.every(item => item.businessId === context.businessId
       && /(?:Z|[+-]\d{2}:\d{2})$/i.test(item.createdAt) && Number.isFinite(Date.parse(item.createdAt)));
   if (current && snapshot.items.length) {
-    return <HistoryList key={JSON.stringify([context.businessId, context.operatorId, context.contextId])} items={snapshot.items} />;
+    return <HistoryList key={JSON.stringify([context.businessId, context.operatorId, context.contextId])} items={snapshot.items} canExport={snapshot.canExport === true} />;
   }
   const message = snapshot === 'loading' ? t('shipment_history.loading')
     : current ? t('shipment_history.empty') : t('shipment_history.failed');
@@ -48,7 +48,7 @@ export function ShipmentHistory({ context, snapshot }: Props) {
 
 const initial = { from: '', to: '', employee: '', branch: '', status: '' };
 
-function HistoryList({ items }: { items: readonly Shipment[] }) {
+function HistoryList({ items, canExport }: { items: readonly Shipment[]; canExport: boolean }) {
   const { t, i18n } = useTranslation('web');
   const { shownName } = useShownAddress();
   const id = useId();
@@ -65,11 +65,11 @@ function HistoryList({ items }: { items: readonly Shipment[] }) {
       employees.set(item.employee.id, item.employee.name);
       branches.set(item.branch.id, shownName(item.branch.name));
       const date = new Date(item.createdAt);
-      const day = utcIsoToHavanaLocal(item.createdAt).slice(0, 10);
+      const local = utcIsoToHavanaLocal(item.createdAt);
       const time = date.toLocaleString(i18n.language, {
         timeZone: cubaTimeZone(date), dateStyle: 'medium', timeStyle: 'short',
       });
-      return { ...item, day, time, instant: date.getTime() };
+      return { ...item, local, day: local.slice(0, 10), time, instant: date.getTime() };
     });
     rows.sort((a, b) => b.instant - a.instant);
     return { rows, employees, branches };
@@ -81,6 +81,31 @@ function HistoryList({ items }: { items: readonly Shipment[] }) {
     && (!filter.employee || row.employee.id === filter.employee)
     && (!filter.branch || row.branch.id === filter.branch)
     && (!filter.status || row.status === filter.status));
+
+  // Only the current visible fields are exported. No backing IDs or raw place names.
+  function download() {
+    if (!canExport || !results.length) return;
+    const table = [
+      [t('shipment_history.reference'), t('shipment_history.created'), t('shipment_history.employee'),
+        t('shipment_history.branch'), t('shipment_history.status')],
+      ...results.map(row => [
+        row.reference, row.local.replace('T', ' '), row.employee.name, shownName(row.branch.name), labels[row.status],
+      ]),
+    ];
+    const csv = table.map(line => line.map(csvCell).join(',')).join('\r\n');
+    const file = new Blob(['\uFEFF', csv, '\r\n'], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(file);
+    try {
+      link.href = url;
+      link.download = 'tricigo.csv';
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      URL.revokeObjectURL(url);
+    }
+  }
 
   return (
     <>
@@ -111,7 +136,12 @@ function HistoryList({ items }: { items: readonly Shipment[] }) {
                 {Object.entries(labels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
               </SelectField>
             </FieldPair>
-            <Button onClick={() => setFilter(initial)}>{t('shipment_history.clear')}</Button>
+            <FieldPair>
+              <Button onClick={() => setFilter(initial)}>{t('shipment_history.clear')}</Button>
+              {canExport && results.length > 0 && (
+                <Button onClick={download}>{t('shipment_history.download')}</Button>
+              )}
+            </FieldPair>
           </Fields>
         </Card>
       </Group>

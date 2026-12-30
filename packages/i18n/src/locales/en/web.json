@@ -1865,6 +1865,9 @@
     }
   },
   "shipment_history": {
+    "download": "Download CSV",
+    "reference": "Reference",
+    "created": "Date and time in Cuba",
     "title": "Shipment history",
     "filters": "Filter shipments",
     "from": "From (Cuba time)",

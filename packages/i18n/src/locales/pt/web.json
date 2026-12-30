@@ -1865,6 +1865,9 @@
     }
   },
   "shipment_history": {
+    "download": "Baixar CSV",
+    "reference": "Referência",
+    "created": "Data e hora de Cuba",
     "title": "Histórico de envios",
     "filters": "Filtrar envios",
     "from": "De (hora de Cuba)",
