@@ -14,6 +14,21 @@ const T = es.place_page;
 
 const h2 = { fontSize: '1.35rem', fontWeight: 700, margin: '2.25rem 0 1rem', color: 'var(--text-primary)' } as const;
 
+/** Keep all answers in the server HTML, including when prices are unavailable. */
+export function PlaceQuestions({ heading, faqs }: { heading: string; faqs: { q: string; a: string }[] }) {
+  return (
+    <>
+      <h2 style={{ ...h2, margin: '2.5rem 0 1rem' }}>{heading}</h2>
+      {faqs.map(({ q, a }) => (
+        <div key={q} style={{ marginBottom: '1.1rem' }}>
+          <h3 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.3rem', color: 'var(--text-primary)' }}>{q}</h3>
+          <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.65, fontSize: '0.92rem' }}>{a}</p>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function PlaceServices({ place }: { place: string }) {
   return (
     <>

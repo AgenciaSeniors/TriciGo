@@ -543,10 +543,60 @@ describe('transport pages: prices and copy (TG-129 part 2)', () => {
     expect(html).toContain(`href="${AIRPORT.hubPath}"`);
   });
 
+  it('puts the seven distinct local guides before the fare schedule, even when prices fail', async () => {
+    const guides = new Map([
+      ['/transporte/isla-de-la-juventud', 'Nueva Gerona'],
+      ['/transporte/mayabeque/san-jose-de-las-lajas', 'Universidad Agraria'],
+      ['/transporte/villa-clara/santa-clara', 'Parque Vidal'],
+      ['/transporte/sancti-spiritus/sancti-spiritus', 'Yayabo'],
+      ['/transporte/granma/manzanillo', 'Glorieta'],
+      ['/transporte/las-tunas', 'Jobabo'],
+      ['/transporte/las-tunas/las-tunas', 'terminal'],
+    ]);
+    const titles = new Set<string>();
+    const questions = new Set<string>();
+    for (const [path, meta] of await cubaPagesMetadata()) {
+      if (!guides.has(path)) continue;
+      titles.add(String(meta.title));
+      expect(String(meta.description).length, path).toBeGreaterThanOrEqual(120);
+      expect(String(meta.description).length, path).toBeLessThanOrEqual(160);
+    }
+    expect(titles.size).toBe(guides.size);
+    for (const result of [fareFixture(), { ok: false, reason: 'timeout' }]) {
+      fares.result = result;
+      questions.clear();
+      for (const [path, html] of await renderPlaces()) {
+        const marker = guides.get(path);
+        if (!marker) {
+          expect(html, path).not.toContain('data-local-guide');
+          continue;
+        }
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const guide = doc.querySelector('[data-local-guide]')!;
+        expect(guide?.textContent, path).toContain(marker);
+        expect(guide.querySelectorAll('h3'), path).toHaveLength(3);
+        expect(guide.nextElementSibling?.querySelector('#public-fares-title'), path).not.toBeNull();
+        for (const q of guide.querySelectorAll('h3')) {
+          expect(doc.body.textContent!.split(q.textContent!), path).toHaveLength(2);
+          questions.add(q.textContent!);
+        }
+      }
+      expect(questions.size).toBe(guides.size * 3);
+    }
+  });
+
   it('only a municipality with its own page looks clickable', async () => {
     for (const provincia of getAllProvinceSlugs()) {
       const p = getProvinceBySlug(provincia)!;
       const html = renderToString(await ProvincePage({ params: Promise.resolve({ provincia }) }));
+      if (provincia === 'isla-de-la-juventud') {
+        expect(html).not.toContain('data-municipios');
+        expect(text(html)).not.toContain('Municipios de la provincia');
+        expect(text(html)).toContain('Zonas de la Isla');
+        expect(text(html)).toContain('Santa Fe');
+        expect(getCitiesForProvince(p.value)).toHaveLength(0);
+        continue;
+      }
       const list = html.match(/<ul data-municipios[^>]*>([\s\S]*?)<\/ul>/)?.[1] ?? '';
       const links = [...list.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
       const cityHrefs = getCitiesForProvince(p.value).map((c) => `/transporte/${c.provinceSlug}/${c.citySlug}`);
