@@ -164,6 +164,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   const [results, setResults] = useState<AddressResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const pendingCategory = useRef<{ id: number; reconnected: boolean } | null>(null);
   const failedCategoryId = useRef<number | null>(null);
   const searchIdRef = useRef(0); // Race condition prevention
   // TG-126: the query whose search has settled; the empty message shows only for it.
@@ -360,6 +361,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
 
     try {
       const categorySearch = categoryQueryCategories(originalQuery) !== null;
+      // Only an initial lookup can queue an early online event. A retry
+      // gets a new id and must settle before another event can retry it.
+      if (categorySearch && !reconnect) pendingCategory.current = { id: thisSearchId, reconnected: false };
       const cubanParsed = categorySearch ? null : parseCubanAddress(q);
 
       // ─── PATH 1: PARTIAL CUBAN (user typing "Lindero e/ Clavel y ") ───
@@ -452,8 +456,8 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       }
       setResults(initial);
       setResultsKey(thisKey);
-      // A retry must not reopen a box dismissed while it was waiting.
-      if (!reconnect) setIsOpen(true);
+      // Category edits already opened the box. Respect a later dismissal.
+      if (!categorySearch) setIsOpen(true);
       setActiveIndex(-1);
 
       // BACKGROUND: Enrich top 3 results with cross-streets
@@ -512,14 +516,28 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   // Only the open, failed category is eligible. Starting any other search,
   // editing, changing origin, clearing or picking a row advances the id.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      pendingCategory.current = null;
+      return;
+    }
     const recover = () => {
-      if (committedRef.current || failedCategoryId.current !== searchIdRef.current) return;
-      void searchRef.current(queryRef.current, true);
+      const id = searchIdRef.current;
+      if (committedRef.current) return;
+      if (failedCategoryId.current === id) {
+        void searchRef.current(queryRef.current, true);
+      } else if (pendingCategory.current?.id === id) {
+        pendingCategory.current.reconnected = true;
+      }
     };
+    // The connection can recover while the last source is still timing out.
+    // Use the settled query even when React batches both loading updates.
+    if (settledQuery !== null && pendingCategory.current?.id === searchIdRef.current) {
+      if (pendingCategory.current.reconnected && failedCategoryId.current === searchIdRef.current) recover();
+      pendingCategory.current = null;
+    }
     window.addEventListener('online', recover);
     return () => window.removeEventListener('online', recover);
-  }, [isOpen]);
+  }, [isOpen, settledQuery]);
 
   function changeQuery(val: string) {
     ++searchIdRef.current;
@@ -544,6 +562,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       sessionTokenRef.current = null;
       return;
     }
+    if (categoryQueryCategories(val) !== null) setIsOpen(true);
     // Lazy-init the session token on the first non-empty keystroke.
     if (sessionTokenRef.current === null) {
       sessionTokenRef.current = newSessionToken();

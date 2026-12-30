@@ -35,7 +35,7 @@ From apps/web with dependencies installed:
 ../../node_modules/.bin/eslint --config ../../tools/lint-rules.config.mjs src/components/AddressAutocomplete.tsx src/screens/__tests__/webCategorySearch.screen.test.tsx
 ```
 
-## Evidence and limitations
+## Initial evidence at 64c3d67fa
 
 Before the change, two tests failed. Reconnecting did not issue the
 second lookup and retyping the category still produced an empty list.
@@ -47,8 +47,31 @@ duplicate online events, dismissal and a later query winning the race.
 Web type checking and i18n parity passed. Targeted ESLint reported no
 errors and one existing missing dependency warning for `listId`.
 
-The browser event only retries a failed, settled lookup while the field
-is open. If connectivity returns before failure is reported or the browser
-does not fire the event, editing the text can fetch again. These are DOM
-tests with synthetic locations and responses. Real browser connectivity,
-device behavior and the actual Matanzas catalog still need field checks.
+The initial fix only handled events after providers had settled. A slow
+failure could arrive after connectivity had already returned.
+
+## Follow-up plan · connection restored before the response arrives
+
+1. Hold a synthetic category lookup open, dispatch online twice, then
+   release the provider failure. A successful or genuinely empty answer
+   must complete without another request.
+2. Track one early online event for the first attempt of the current
+   category. Consume it only if the merged results are empty and a source
+   failed. Ignore online events during a retry, so a failing retry cannot
+   start its own retry. A fresh event after settlement may still recover it.
+3. Exercise dismissal, clearing and replacing the query during the wait.
+   Check the existing suites, types, lint and language parity again.
+
+## Follow-up evidence and limitations
+
+Three tests failed at 64c3d67fa. The early event was lost, so neither the
+single retry nor the repeated outage test could proceed. A dismissed field
+also reopened when the failure arrived. Four controls passed.
+
+After the fix, 82 tests passed across the same five suites. The seven new
+cases include successful and empty responses, duplicate events during the
+retry, a second outage, dismissal, clearing and switching categories.
+The browser must still fire an online event. Without that signal, editing
+the text can fetch again. These are DOM tests with synthetic locations and
+responses. Real connectivity, devices and the Matanzas catalog still need
+field checks.

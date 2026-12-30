@@ -331,19 +331,91 @@ describe('TG-33 · reconnecting with a web category open', () => {
     expect(screenText()).toContain(hotel.place_name);
   });
 
-  async function retryInFlight() {
-    const onSelect = await emptyCategory();
+  function holdLookup() {
     let deliver!: (response: Response) => void;
     backend.onFunction('search-places-google', () => new Promise<Response>((resolve) => { deliver = resolve; }));
-    await reconnect();
-    await waitFor(() => expect(deliver).toBeTypeOf('function'));
     return {
-      onSelect,
-      finish: async () => {
-        await act(async () => { deliver(recovered()); });
+      started: () => waitFor(() => expect(deliver).toBeTypeOf('function')),
+      finish: async (response = recovered()) => {
+        await act(async () => { deliver(response); });
         await flush();
       },
     };
+  }
+
+  async function reconnectBeforeResponse() {
+    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
+    const first = holdLookup();
+    await renderScreen(AddressAutocomplete, { onSelect: vi.fn(), placeholder: 'Buscar', mapboxToken: '', proximity: matanzas });
+    await typeInto(getField('Buscar'), 'hotel');
+    await first.started();
+    await reconnect();
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+    return first;
+  }
+
+  it('retries once when online arrives before the initial failure', async () => {
+    const first = await reconnectBeforeResponse();
+    backend.onFunction('search-places-google', recovered);
+    await first.finish(unavailable());
+    await waitFor(() => getByText(hotel.place_name), 2000);
+    const calls = backend.calls('search-places-google');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body).toEqual(calls[0]!.body);
+  });
+
+  it('waits for a fresh event after a failed retry despite duplicate online events in flight', async () => {
+    const first = await reconnectBeforeResponse();
+    const retry = holdLookup();
+    await first.finish(unavailable());
+    await retry.started();
+    backend.onFunction('search-places-google', recovered);
+    await reconnect();
+    await retry.finish(unavailable());
+    await waitFor(() => getByText('No se encontraron direcciones'));
+    expect(backend.calls('search-places-google')).toHaveLength(2);
+    await reconnect();
+    await waitFor(() => getByText(hotel.place_name));
+    expect(backend.calls('search-places-google')).toHaveLength(3);
+  });
+
+  it.each(['success', 'empty'])('does not repeat a valid %s answer after an early event', async (outcome) => {
+    const first = await reconnectBeforeResponse();
+    await first.finish(outcome === 'success' ? recovered() : json({ source: 'live', data: [] }));
+    await waitFor(() => getByText(outcome === 'success' ? hotel.place_name : 'No se encontraron direcciones'));
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+  });
+
+  it.each(['dismissed', 'cleared'])('drops the queued event when the box is %s', async (action) => {
+    const first = await reconnectBeforeResponse();
+    backend.onFunction('search-places-google', recovered);
+    if (action === 'dismissed') {
+      await act(async () => { getField('Buscar').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    } else {
+      await typeInto(getField('Buscar'), '');
+    }
+    await first.finish(unavailable());
+    expect(screenText()).not.toContain('No se encontraron direcciones');
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+  });
+
+  it('does not carry the event over to a new category', async () => {
+    const first = await reconnectBeforeResponse();
+    backend.onFunction('search-places-google', unavailable);
+    await typeInto(getField('Buscar'), 'farmacia');
+    await first.finish(unavailable());
+    await waitFor(() => getByText('No se encontraron direcciones'));
+    const calls = backend.calls('search-places-google');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body).toMatchObject({ query: 'farmacia' });
+  });
+
+  async function retryInFlight() {
+    const onSelect = await emptyCategory();
+    const retry = holdLookup();
+    await reconnect();
+    await retry.started();
+    return { onSelect, finish: retry.finish };
   }
 
   it('keeps the box closed if dismissed during the retry', async () => {
