@@ -3,7 +3,7 @@ import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Ani
 import { Motion } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
@@ -54,6 +54,28 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
   const [legalType, setLegalType] = useState<'terms' | 'privacy' | null>(null);
   const { t: tWeb } = useTranslation('web');
+
+  // The keyboard can hide the inline error. Keep its brief reminder on
+  // this route so it cannot intercept Back on email sign-in (TG-508).
+  const [notice, setNotice] = useState<{ message: string; duration: number } | null>(null);
+  const focused = useRef(false);
+  useFocusEffect(React.useCallback(() => {
+    focused.current = true;
+    return () => {
+      focused.current = false;
+      setNotice(null);
+    };
+  }, []));
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), notice.duration);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const showPhoneError = (message: string, duration: number, reminder = message) => {
+    setError(message);
+    if (focused.current) setNotice({ message: reminder, duration });
+  };
 
   // Sign in with Apple: iOS uses the NATIVE sheet (expo-apple-authentication),
   // detected via `appleAvailable`. Android has no native module, so it falls
@@ -106,6 +128,7 @@ export default function LoginScreen() {
     const id = setTimeout(() => {
       setBlocked(null);
       setError('');
+      setNotice(null);
     }, Math.max(0, blocked.countdown.untilMs - Date.now()));
     return () => clearTimeout(id);
   }, [blocked]);
@@ -124,17 +147,10 @@ export default function LoginScreen() {
 
   const handleSendCode = async () => {
     setError('');
+    setNotice(null);
     const isValid = isValidContactPhone(phone);
     if (!isValid) {
-      setError(t('errors.contact_phone_invalid'));
-      // UX: on larger screens the inline red message can sit outside the
-      // keyboard-focused viewport — user hits the disabled Send button and
-      // nothing appears to happen. Toast reinforces visibility.
-      Toast.show({
-        type: 'error',
-        text1: t('auth.invalid_phone'),
-        visibilityTime: 2500,
-      });
+      showPhoneError(t('errors.contact_phone_invalid'), 2500, t('auth.invalid_phone'));
       return;
     }
 
@@ -152,16 +168,14 @@ export default function LoginScreen() {
         if (!block) return;
         const message = otpWaitText(t, err);
         setBlocked({ countdown: { untilMs: block.untilMs, seenMs: now }, phone: normalized });
-        setError(message);
-        Toast.show({ type: 'error', text1: message, visibilityTime: 4000 });
+        showPhoneError(message, 4000);
         return;
       }
       // While login-code SMS are paused (00705), point to the email login below,
       // which opens the driver's own account (Google would make a new one).
       const paused = isSmsPausedError(err);
       const message = paused ? t('auth.sms_paused_email_login') : t('errors.generic');
-      setError(message);
-      Toast.show({ type: 'error', text1: message, visibilityTime: paused ? 4000 : 2500 });
+      showPhoneError(message, paused ? 4000 : 2500);
     } finally {
       setLoading(false);
     }
@@ -174,6 +188,7 @@ export default function LoginScreen() {
     setPhone(withoutCubanCode(v));
     otpGate.edit();
     if (error) setError('');
+    setNotice(null);
     if (blocked !== null) setBlocked(null);
   };
 
@@ -383,6 +398,19 @@ export default function LoginScreen() {
             </Text>
           </Animated.View>
         </LoginScroll>
+        {notice && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute', top: insets.top + 8, left: 12, right: 12,
+              backgroundColor: cubanDark.bg.elev2, borderRadius: 12, padding: 12,
+            }}
+          >
+            <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} accessibilityRole="alert" accessibilityLiveRegion="polite">
+              {notice.message}
+            </Text>
+          </View>
+        )}
       </KeyboardAvoidingView>
 
       {/* Legal Content Modal */}
