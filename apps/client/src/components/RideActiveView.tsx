@@ -113,7 +113,7 @@ export function RideActiveView() {
   const [splitSheetVisible, setSplitSheetVisible] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
   const userFullName = useAuthStore((s) => s.user?.full_name ?? null);
-  const { cancelRide } = useRideActions();
+  const { cancelRideWithOutcome } = useRideActions();
   const driverPosState = useDriverPositionWithCache(activeRide?.id ?? null);
   const driverPosition = driverPosState.position;
   // Bug B: unread-message badge for the fixed TripActionBar chat button.
@@ -591,11 +591,30 @@ export function RideActiveView() {
   };
 
   // Cancel sheet state
-  const cancelExpectation = useRef<RideCancelExpectation | undefined>(undefined);
-  const cancelRideId = useRef<string | undefined>(undefined);
+  const cancelSession = useRef(0);
+  const cancelExpectation = useRef<RideCancelExpectation | null>(null);
+  const submittingCancel = useRef(false);
   const [cancelSheetVisible, setCancelSheetVisible] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [impactChanged, setImpactChanged] = useState(false);
   const [ratingImpact, setRatingImpact] = useState<import('@tricigo/types').CancellationRatingImpact | null>(null);
+
+  const closeCancelSheet = useCallback(() => {
+    cancelSession.current++;
+    cancelExpectation.current = null;
+    setCancelSheetVisible(false);
+    setPreviewLoading(false);
+    setRatingImpact(null);
+    setImpactChanged(false);
+  }, []);
+
+  // A selection is valid only for this account and ride version.
+  useEffect(() => {
+    closeCancelSheet();
+    const session = cancelSession;
+    return () => { session.current++; };
+  }, [closeCancelSheet, userId, activeRide?.id, activeRide?.status,
+    activeRide?.driver_id, activeRide?.driver_redispatch_at]);
 
   // Phase 6: Arrival card dismissed state
   const [arrivalCardDismissed, setArrivalCardDismissed] = useState(false);
@@ -857,39 +876,59 @@ export function RideActiveView() {
     );
   };
 
-  const handleCancelPress = async () => {
-    if (!userId) return;
-    cancelRideId.current = activeRide.id;
-    cancelExpectation.current = { status: activeRide.status, driver_id: activeRide.driver_id,
-      driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
-    triggerHaptic('light');
+  const loadCancelImpact = async () => {
+    const session = ++cancelSession.current;
     setPreviewLoading(true);
-    try {
-      // Project the rating impact of cancelling now. Returns a grace default
-      // only when the RPC is genuinely absent; a transient error yields null
-      // (unknown) so the sheet shows "couldn't compute" instead of "no penalty".
-      const impact = activeRide
-        ? await rideService.previewCancellationImpact(activeRide.id)
-        : null;
-      setRatingImpact(impact);
-    } catch {
-      setRatingImpact(null);
-    } finally {
-      setPreviewLoading(false);
-      setCancelSheetVisible(true);
-    }
+    setImpactChanged(false);
+    setRatingImpact(null);
+    const impact = await rideService.previewCancellationImpact(activeRide.id, undefined, true).catch(() => null);
+    if (session !== cancelSession.current) return;
+    setRatingImpact(impact);
+    setPreviewLoading(false);
   };
 
-  const handleCancelConfirm = (reason: string) => {
-    setCancelSheetVisible(false);
-    void cancelRide(reason, cancelExpectation.current, cancelRideId.current);
+  const handleCancelPress = () => {
+    if (!userId || submittingCancel.current) return;
+    triggerHaptic('light');
+    cancelExpectation.current = { status: activeRide.status, driver_id: activeRide.driver_id,
+      driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
+    setCancelSheetVisible(true);
+    void loadCancelImpact();
+  };
+
+  const handleCancelConfirm = async (reason: string) => {
+    if (submittingCancel.current || !userId || !cancelSheetVisible) return;
+    // Safety is unconditionally exempt and remains available even during a failed lookup.
+    const safety = reason === 'safety';
+    if (!safety && !ratingImpact) return;
+    const expected = cancelExpectation.current;
+    if (!expected || useAuthStore.getState().user?.id !== userId) return;
+    const session = ++cancelSession.current;
+    submittingCancel.current = true;
+    setPreviewLoading(false);
+    try {
+      const result = await cancelRideWithOutcome(reason, expected, activeRide.id,
+        safety ? undefined : ratingImpact ?? undefined);
+      if (session !== cancelSession.current) return;
+      if (typeof result === 'object') {
+        setRatingImpact(result.changedImpact);
+        setImpactChanged(true);
+      } else if (result === 'failed') {
+        setRatingImpact(null);
+        setImpactChanged(false);
+      } else {
+        closeCancelSheet();
+      }
+    } finally {
+      submittingCancel.current = false;
+    }
   };
 
   // The cancel sheet's safety action (TG-114). iOS does not show a modal while
   // another one is still sliding out, so the safety sheet opens once the
   // cancel sheet's slide (about 300 ms) is over.
   const handleSafetyFromCancel = () => {
-    setCancelSheetVisible(false);
+    closeCancelSheet();
     setTimeout(() => setSafetySheetVisible(true), 350);
   };
 
@@ -1912,7 +1951,9 @@ export function RideActiveView() {
       {/* Cancel ride bottom sheet */}
       <CancelRideSheet
         visible={cancelSheetVisible}
-        onClose={() => setCancelSheetVisible(false)}
+        onClose={closeCancelSheet}
+        onRetry={loadCancelImpact}
+        impactChanged={impactChanged}
         onConfirm={handleCancelConfirm}
         isLoading={isLoading}
         ratingImpact={ratingImpact}

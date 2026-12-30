@@ -5428,3 +5428,34 @@ describe('the arrival columns come back in the same session once 00783 is applie
     mockFrom.mockImplementation((_table?: string) => createMockQueryChain());
   });
 });
+
+describe('TG-507 checked cancellation', () => {
+  const version = { status: 'accepted' as const, driver_id: 'driver-a', driver_redispatch_at: null };
+  const impact = { rating_penalized: false, is_grace: true, cancel_count_24h: 0,
+    rating_value: null, stars_before: 4.8, stars_after: 4.8 };
+  const submit = () => rideService.cancelRideWithImpact('ride-1', 'other', version, impact);
+  beforeEach(() => mockRpc.mockReset());
+
+  it('keeps the ride version and reports a new consequence without retrying', async () => {
+    const changedImpact = { ...impact, rating_penalized: true, is_grace: false, stars_after: 4.5 };
+    mockRpc.mockResolvedValueOnce({ data: { error: 'ride_cancel_impact_changed', ...changedImpact }, error: null });
+    await expect(submit()).resolves.toEqual({ changedImpact });
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('cancel_ride_with_impact', {
+      p_ride_id: 'ride-1', p_reason: 'other', p_expected_status: 'accepted',
+      p_expected_driver_id: 'driver-a', p_expected_driver_redispatch_at: null,
+      p_expected_penalized: false, p_expected_stars_before: 4.8, p_expected_stars_after: 4.8,
+    });
+  });
+
+  it.each(['PGRST202', '42501', 'timeout'])('never uses an unchecked fallback on %s', async code => {
+    const error = { code, message: 'could not find cancel_ride_with_impact p_expected_status' };
+    mockRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(submit()).rejects.toMatchObject({ code });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{}, { success: true }, { error: 'ride_cancel_impact_changed' }])('rejects incomplete data %j', async data => {
+    mockRpc.mockResolvedValueOnce({ data, error: null });
+    await expect(submit()).rejects.toThrow();
+  });
+});

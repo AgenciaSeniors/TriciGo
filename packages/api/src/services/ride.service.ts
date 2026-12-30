@@ -2563,6 +2563,37 @@ export const rideService = {
     return parseCancelRideResult(data);
   },
 
+  /** Active passenger sheet only. An unknown result must never trigger a second write. */
+  async cancelRideWithImpact(
+    rideId: string,
+    reason: string,
+    expected: RideCancelExpectation,
+    impact: CancellationRatingImpact,
+  ): Promise<CancelRideResult | { changedImpact: CancellationRatingImpact }> {
+    const { data, error } = await getSupabaseClient().rpc('cancel_ride_with_impact', {
+      p_ride_id: rideId,
+      p_reason: reason,
+      p_expected_status: expected.status,
+      p_expected_driver_id: expected.driver_id,
+      p_expected_driver_redispatch_at: expected.driver_redispatch_at,
+      p_expected_penalized: impact.rating_penalized,
+      p_expected_stars_before: impact.stars_before,
+      p_expected_stars_after: impact.stars_after,
+    });
+    if (error) throw error;
+    const changed = data?.error === 'ride_cancel_impact_changed';
+    if (data?.error && !changed) return parseCancelRideResult(data);
+    if ((!changed && data?.success !== true) || typeof data?.rating_penalized !== 'boolean'
+      || ![data.stars_before, data.stars_after].every(value => value === null || Number.isFinite(value))) {
+      throw new Error('Incomplete cancellation outcome');
+    }
+    if (changed) {
+      const { ratingImpact } = parseCancelRideResult({ ...data, error: undefined });
+      return { changedImpact: ratingImpact };
+    }
+    return parseCancelRideResult(data);
+  },
+
   /**
    * Cancel a ride booked for later from its detail, which says it is free (00739, TG-90). The server
    * does it only while nobody took the ride, under the ride's lock. Once a driver has it, canceling
@@ -2708,6 +2739,7 @@ export const rideService = {
   async previewCancellationImpact(
     rideId: string,
     reason?: string,
+    requireVerdict = false,
   ): Promise<CancellationRatingImpact | null> {
     const grace: CancellationRatingImpact = {
       rating_penalized: false,
@@ -2734,12 +2766,13 @@ export const rideService = {
         const missingRpc =
           error.code === 'PGRST202' ||
           /could not find the function|not found in the schema cache/i.test(error.message ?? '');
-        return missingRpc ? grace : null;
+        return missingRpc && !requireVerdict ? grace : null;
       }
 
       const row = (Array.isArray(data) ? data[0] : data) as
         | (Partial<CancellationRatingImpact> & { error?: string })
         | null;
+      if (requireVerdict && typeof row?.rating_penalized !== 'boolean') return null;
       if (!row) return grace;
       if (row.error) return null;
       return {

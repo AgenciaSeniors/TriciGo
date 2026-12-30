@@ -150,3 +150,85 @@ describe('rider cancels with a driver on the way', { timeout: 30_000 }, () => {
     expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toBe(false);
   }, 30000);
 });
+
+describe('TG-507 confirmation at the end of the grace period', () => {
+  const preview = '/rest/v1/rpc/preview_cancellation_rating_impact';
+  const checked = '/rest/v1/rpc/cancel_ride_with_impact';
+  const penalty = { rating_penalized: true, is_grace: false, cancel_count_24h: 1,
+    rating_value: 3, stars_before: 4.8, stars_after: 4.6 };
+  const choose = async () => press(getByText(t('ride.cancel_reason_changed_plans')).closest('[role="radio"]') as HTMLElement);
+
+  it('keeps the ride and requires a distinct confirmation of the new rating', async () => {
+    backend.onPath(preview, () => json({ rating_penalized: false, is_grace: true }));
+    let calls = 0;
+    backend.onPath(checked, () => json(++calls === 1
+      ? { error: 'ride_cancel_impact_changed', ...penalty }
+      : { success: true, ...penalty }));
+    await openCancelSheet();
+    await choose();
+    expect(screenText()).toContain(t('ride.cancel_no_penalty'));
+    await press(getButton(t('ride.cancel_confirm')));
+    await waitFor(() => getByText(t('ride.cancel_rating_drop')));
+    expect(calls).toBe(1);
+    expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+    expect(screenText()).not.toContain(t('ride.cancel_no_penalty'));
+    expect(Toast.show).not.toHaveBeenCalled();
+    await press(getButton(t('ride.cancel_confirm')));
+    await waitFor(() => expect(useRideStore.getState().activeRide).toBeNull());
+    expect(backend.requests.filter(r => r.path === checked).map(r => r.body)).toMatchObject([
+      { p_expected_penalized: false, p_reason: 'changed_plans' },
+      { p_expected_penalized: true, p_expected_stars_before: 4.8, p_expected_stars_after: 4.6, p_reason: 'changed_plans' },
+    ]);
+  });
+
+  it('keeps a safe exit after a conflict without resubmitting', async () => {
+    backend.onPath(preview, () => json({ rating_penalized: false }));
+    backend.onPath(checked, () => json({ error: 'ride_cancel_impact_changed', ...penalty }));
+    await openCancelSheet();
+    await choose();
+    await press(getButton(t('ride.cancel_confirm')));
+    await waitFor(() => getByText(t('ride.cancel_rating_drop')));
+    await press(getButton(t('ride.cancel_go_back')));
+    expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+    expect(backend.requests.filter(r => r.path === checked)).toHaveLength(1);
+  });
+
+  it('retries only the preview when the server gives no verdict', async () => {
+    let reads = 0;
+    backend.onPath(preview, () => json(++reads === 1 ? {} : penalty));
+    await openCancelSheet();
+    await choose();
+    await waitFor(() => getByText(t('ride.cancel_impact_unknown')));
+    await press(getButton(tr('retry', { ns: 'common' })));
+    await waitFor(() => getByText(t('ride.cancel_rating_drop')));
+    expect(reads).toBe(2);
+    expect(backend.requests.some(r => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toBe(false);
+  });
+
+  it('allows safety while the preview is pending and ignores the late reply', async () => {
+    let finish!: (response: Response) => void;
+    backend.onPath(preview, () => new Promise<Response>(resolve => { finish = resolve; }));
+    await openCancelSheet();
+    await press(getByText(t('ride.cancel_safety_reason')).closest('[role="radio"]') as HTMLElement);
+    await press(getButton(t('ride.cancel_confirm')));
+    await waitFor(() => expect(useRideStore.getState().activeRide).toBeNull());
+    await act(async () => finish(json(penalty)));
+    expect(backend.requests.find(r => r.path === '/rest/v1/rpc/cancel_ride')?.body)
+      .toMatchObject({ p_reason: 'safety' });
+    expect(backend.requests.some(r => r.path === checked)).toBe(false);
+  });
+
+  it('does not resubmit on repeated taps or dismiss the ride when the RPC is unavailable', async () => {
+    let finish!: (response: Response) => void;
+    backend.onPath(checked, () => new Promise<Response>(resolve => { finish = resolve; }));
+    await openCancelSheet();
+    await choose();
+    const button = getButton(t('ride.cancel_confirm'));
+    await act(async () => { button.click(); button.click(); });
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    await act(async () => finish(json({ code: 'PGRST202', message: 'Missing RPC' }, { status: 404 })));
+    await waitFor(() => getByText(t('ride.cancel_impact_unknown')));
+    expect(backend.requests.filter(r => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toHaveLength(1);
+    expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+  });
+});

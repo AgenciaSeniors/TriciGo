@@ -316,6 +316,8 @@
     "cancel_search_confirm": "Cancelar búsqueda",
     "trip_duration_min": "~{{minutes}} min",
     "cancel_no_penalty_safety": "Cancelar por seguridad nunca baja tu calificación.",
+    "cancel_impact_changed_drop": "El viaje sigue activo. Si cancelas ahora, bajará tu calificación.",
+    "cancel_impact_changed_free": "El viaje sigue activo. Ahora puedes cancelar sin penalización.",
     "cancel_impact_unknown": "No pudimos calcular el impacto en tu calificación",
     "driver_canceled_title": "Viaje cancelado",
     "driver_canceled_msg": "El conductor canceló el viaje. Puedes buscar otro conductor.",

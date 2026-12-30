@@ -16,6 +16,8 @@ import {
 interface CancelRideSheetProps {
   visible: boolean;
   onClose: () => void;
+  onRetry?: () => void;
+  impactChanged?: boolean;
   onConfirm: (reason: CancellationReasonCode) => void;
   /** Whether cancel is in progress */
   isLoading: boolean;
@@ -74,6 +76,8 @@ function CancelRideSheetInner({
   visible,
   onClose,
   onConfirm,
+  onRetry,
+  impactChanged,
   isLoading,
   ratingImpact,
   previewLoading,
@@ -116,6 +120,7 @@ function CancelRideSheetInner({
         : t('ride.cancel_driver_waiting', { defaultValue: 'Tu conductor te está esperando' })
       : null;
   const safetySelected = reason === 'safety';
+  const retryPreview = !!onRetry && !ratingImpact && !safetySelected;
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
@@ -276,6 +281,13 @@ function CancelRideSheetInner({
       </View>
       </ScrollView>
 
+      {impactChanged && !safetySelected && (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" variant="bodySmall" className="mb-2">
+          {ratingImpact?.rating_penalized
+            ? t('ride.cancel_impact_changed_drop')
+            : t('ride.cancel_impact_changed_free')}
+        </Text>
+      )}
       {/* Actions: keeping the ride is the main one (TG-114). */}
       <Button
         title={t('ride.cancel_go_back', { defaultValue: 'Volver' })}
@@ -287,13 +299,13 @@ function CancelRideSheetInner({
         className="mb-2"
       />
       <Button
-        title={t('ride.cancel_confirm', { defaultValue: 'Sí, cancelar' })}
+        title={retryPreview ? t('common:retry') : t('ride.cancel_confirm', { defaultValue: 'Sí, cancelar' })}
         variant="ghost"
         size="lg"
         fullWidth
-        onPress={handleConfirm}
-        loading={isLoading}
-        disabled={isLoading || !reason}
+        onPress={retryPreview ? onRetry : handleConfirm}
+        loading={isLoading || (retryPreview && !!previewLoading)}
+        disabled={isLoading || (retryPreview ? !!previewLoading : !reason)}
       />
     </BottomSheet>
   );
