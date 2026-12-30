@@ -1864,6 +1864,24 @@
       "not_admin": "You no longer manage this business."
     }
   },
+  "repeat_parcel": {
+    "action": "Repeat shipment {{reference}}",
+    "title": "Review the new shipment",
+    "notice": "Review the details and enter the destination again. You’ll see a new price before confirming the shipment.",
+    "recipient": "Recipient",
+    "phone": "Recipient mobile number",
+    "description": "Package contents",
+    "invalid_name": "Enter the recipient’s name.",
+    "invalid_phone": "Enter a valid Cuban mobile number.",
+    "invalid_description": "Describe the package contents.",
+    "back": "Back to history",
+    "next": "Continue to destination",
+    "unavailable": "This shipment can no longer be repeated.",
+    "weight": "Weight (kg)",
+    "length": "Length (cm)",
+    "width": "Width (cm)",
+    "height": "Height (cm)"
+  },
   "shipment_history": {
     "download": "Download CSV",
     "reference": "Reference",

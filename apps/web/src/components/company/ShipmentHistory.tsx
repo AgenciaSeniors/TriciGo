@@ -8,8 +8,8 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Fields, FieldPair, SelectField, TextField } from '../ui/Field';
 import { Card, Group, List, Row } from '../ui/Group';
+import { RepeatParcel, type HistoryContext as Context, type RepeatFlow } from './RepeatParcel';
 
-type Context = { businessId: string; operatorId: string; contextId: string };
 type Label = { id: string; name: string };
 type Shipment = {
   businessId: string;
@@ -18,15 +18,17 @@ type Shipment = {
   status: 'active' | 'cancelled' | 'completed';
   employee: Label;
   branch: Label;
+  canRepeat?: boolean;
 };
 
 type Props = {
   context: Context;
+  repeat?: RepeatFlow;
   /** One complete, authorized list tagged when the read started. Each read gets a new contextId. */
   snapshot: 'loading' | 'failed' | (Context & { items: readonly Shipment[]; canExport?: boolean });
 };
 
-export function ShipmentHistory({ context, snapshot }: Props) {
+export function ShipmentHistory({ context, snapshot, repeat }: Props) {
   const { t } = useTranslation('web');
   // Never leave staff names in select options after a switch or failed refresh.
   const current = typeof snapshot !== 'string' && context.businessId && context.operatorId && context.contextId
@@ -35,7 +37,8 @@ export function ShipmentHistory({ context, snapshot }: Props) {
     && snapshot.items.every(item => item.businessId === context.businessId
       && /(?:Z|[+-]\d{2}:\d{2})$/i.test(item.createdAt) && Number.isFinite(Date.parse(item.createdAt)));
   if (current && snapshot.items.length) {
-    return <HistoryList key={JSON.stringify([context.businessId, context.operatorId, context.contextId])} items={snapshot.items} canExport={snapshot.canExport === true} />;
+    return <HistoryList key={JSON.stringify([context.businessId, context.operatorId, context.contextId])}
+      items={snapshot.items} context={context} repeat={repeat} canExport={snapshot.canExport === true} />;
   }
   const message = snapshot === 'loading' ? t('shipment_history.loading')
     : current ? t('shipment_history.empty') : t('shipment_history.failed');
@@ -48,7 +51,11 @@ export function ShipmentHistory({ context, snapshot }: Props) {
 
 const initial = { from: '', to: '', employee: '', branch: '', status: '' };
 
-function HistoryList({ items, canExport }: { items: readonly Shipment[]; canExport: boolean }) {
+const canRepeat = (row: Shipment) => row.canRepeat === true && (row.status === 'completed' || row.status === 'cancelled');
+
+function HistoryList({ items, canExport, repeat, context }: Pick<Props, 'repeat' | 'context'> & {
+  items: readonly Shipment[]; canExport: boolean;
+}) {
   const { t, i18n } = useTranslation('web');
   const { shownName } = useShownAddress();
   const id = useId();
@@ -81,6 +88,11 @@ function HistoryList({ items, canExport }: { items: readonly Shipment[]; canExpo
     && (!filter.employee || row.employee.id === filter.employee)
     && (!filter.branch || row.branch.id === filter.branch)
     && (!filter.status || row.status === filter.status));
+
+  if (repeat?.selection) {
+    const row = results.find(r => r.reference === repeat.selection?.reference && canRepeat(r));
+    return <RepeatParcel context={context} flow={repeat} branch={row?.branch} />;
+  }
 
   // Only the current visible fields are exported. No backing IDs or raw place names.
   function download() {
@@ -151,6 +163,11 @@ function HistoryList({ items, canExport }: { items: readonly Shipment[]; canExpo
             {results.map(row => (
               <Row key={row.reference} title={<>{row.reference} · <time dateTime={row.createdAt}>{row.time}</time></>}
                 detail={<>{shownName(row.branch.name)} · {row.employee.name}</>}
+                end={repeat && canRepeat(row) && (
+                  <Button onClick={() => repeat.onSelect(row.reference)}>
+                    {t('repeat_parcel.action', { reference: row.reference })}
+                  </Button>
+                )}
                 state={<Badge tone={row.status === 'completed' ? 'green' : row.status === 'active' ? 'orange' : 'neutral'}>
                   {labels[row.status]}
                 </Badge>} />

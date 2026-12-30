@@ -1864,6 +1864,24 @@
       "not_admin": "Você não administra mais este negócio."
     }
   },
+  "repeat_parcel": {
+    "action": "Repetir envio {{reference}}",
+    "title": "Revise o novo envio",
+    "notice": "Confira os dados e informe o destino novamente. Você verá um novo preço antes de confirmar o envio.",
+    "recipient": "Destinatário",
+    "phone": "Celular do destinatário",
+    "description": "Conteúdo do pacote",
+    "invalid_name": "Informe o nome do destinatário.",
+    "invalid_phone": "Informe um celular cubano válido.",
+    "invalid_description": "Descreva o conteúdo do pacote.",
+    "back": "Voltar ao histórico",
+    "next": "Continuar para o destino",
+    "unavailable": "Não é mais possível repetir este envio.",
+    "weight": "Peso (kg)",
+    "length": "Comprimento (cm)",
+    "width": "Largura (cm)",
+    "height": "Altura (cm)"
+  },
   "shipment_history": {
     "download": "Baixar CSV",
     "reference": "Referência",

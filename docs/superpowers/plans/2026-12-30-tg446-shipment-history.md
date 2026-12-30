@@ -63,3 +63,31 @@ shipment, quoted accented text and an escaped formula, with a BOM and
 CRLF. This validates the generated file, not a live permission check or
 an Excel installation. The button is absent unless the owner explicitly
 marks the current snapshot exportable.
+
+## Follow-up · Start a new parcel from one completed or cancelled shipment
+
+1. Offer the action only for an explicitly repeatable, inactive row.
+   Selection passes a reference to the parent to obtain a fresh, authorized
+   parcel for that row. Keep recipient details out of the history and CSV.
+2. Match the current read, operator, business, reference, pickup and repeat
+   request before previewing the parcel. Test a late reply, a retired pickup,
+   lost availability, leaving and returning, and a second press.
+3. Review the branch, package and measurements and allow correcting the
+   recipient and description. Drop old instructions, delivery notes, destination,
+   proof code, price, tracking and order identifiers. Build a new parcel
+   with an explicit field list matching the output of #2190.
+4. Test the handoff to #2201 in an isolated copy. Its parent must start a
+   new context, verify the pickup is current, collect a new destination,
+   obtain a fresh quote and require explicit confirmation before issuing
+   a new intent. Recovery of an interrupted intent is a separate action.
+   This change cannot quote, confirm, charge or send an order.
+
+The first ten repeat cases failed before the action existed. All eleven
+passed after implementation, including an invalid historical weight case.
+The web checks passed 44 tests and the address and CSV checks passed ten.
+Scoped lint, locale parity and web type checking passed. A separate
+integration copy with #2190 and #2201 passed type checking and 72 tests,
+including a form → history → reviewed draft → destination handoff with
+no prior notes and a required new address. A synthetic Chromium check
+exercised the review in 48 layouts and the keyboard handoff. No live
+membership, quote or device verification was performed.
