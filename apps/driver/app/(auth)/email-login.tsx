@@ -10,9 +10,9 @@
 // la que entra. Si no lo tiene, esta pantalla responde igual — la Edge Function no
 // revela si la cuenta existe.
 // ============================================================
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,9 +32,18 @@ export default function EmailLoginScreen() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [sent, setSent] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
+  const pending = useRef<symbol | null>(null);
+
+  // Leaving this screen abandons its request. A late reply must not mark
+  // an older address as the one expected by a more recent login.
+  useFocusEffect(useCallback(() => {
+    setLoading(false);
+    return () => { pending.current = null; };
+  }, []));
 
   const handleSend = async () => {
+    if (pending.current) return;
     setError('');
     const value = email.trim();
     if (!isValidEmail(value)) {
@@ -42,15 +51,19 @@ export default function EmailLoginScreen() {
       return;
     }
 
+    const request = Symbol();
+    pending.current = request;
     setLoading(true);
     try {
       await authService.sendEmailLoginLink(value, 'driver');
+      if (pending.current !== request) return;
       // The link that comes back opens without asking only if it is for this email.
       await markLoginStarted('email_link', { expectedEmail: value });
       // Se muestra el mismo acuse exista o no la cuenta: la EF no distingue, y
       // que la pantalla lo hiciera reintroduciría el oráculo de enumeración.
-      setSent(true);
+      if (pending.current === request) setSubmittedEmail(value);
     } catch (err) {
+      if (pending.current !== request) return;
       const code = (err as { code?: string })?.code;
       setError(
         code === 'rate_limited'
@@ -60,7 +73,10 @@ export default function EmailLoginScreen() {
           : t('errors.generic'),
       );
     } finally {
-      setLoading(false);
+      if (pending.current === request) {
+        pending.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -81,7 +97,7 @@ export default function EmailLoginScreen() {
             />
           </View>
 
-          {sent ? (
+          {submittedEmail !== null ? (
             <View className="flex-1 items-center justify-center px-2">
               <Ionicons name="mail-open-outline" size={56} color={colors.brand.orange} />
               <Text variant="h3" color="inverse" className="mt-4 mb-2 text-center">
@@ -93,7 +109,7 @@ export default function EmailLoginScreen() {
                 style={{ color: midnightEmber.map.text.secondary }}
               >
                 {t('auth.email_link_sent_body', {
-                  email: email.trim(),
+                  email: submittedEmail,
                   defaultValue:
                     'Si {{email}} está confirmado en tu cuenta, te llega un enlace para entrar en unos minutos. Vence en 1 hora y sirve una sola vez. Si no llega, revisa el correo no deseado.',
                 })}
