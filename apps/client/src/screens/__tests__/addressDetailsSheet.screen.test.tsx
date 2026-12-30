@@ -20,6 +20,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getButton, getByText, getField, press, renderScreen, typeInto } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
+import { TOUCH_TARGET_MIN } from '@tricigo/theme';
 import { tabBarHeight } from '@/lib/tabBar';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -233,5 +234,34 @@ describe('driver notes sheet', () => {
     await press(backdrop());
     await reopen();
     expect(noteField().value).toBe('Edificio azul');
+  });
+});
+
+describe('address sheet actions (TG-7)', () => {
+  it('gives every quick word a full touch target and keeps the last word usable', async () => {
+    await renderScreen(Harness, { address: 'Test pickup' });
+    for (const word of ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al lado de']) {
+      const button = getButton(word);
+      expect(parseFloat(getComputedStyle(button).minHeight), word).toBeGreaterThanOrEqual(TOUCH_TARGET_MIN);
+      expect(parseFloat(getComputedStyle(button).minWidth), word).toBeGreaterThanOrEqual(TOUCH_TARGET_MIN);
+    }
+    await press(getButton('Al lado de'));
+    expect(noteField().value).toBe('Al lado de ');
+    await press(getButton(tr('save')));
+    expect(getByText(/^Nota guardada:/).textContent).toBe('Nota guardada: Al lado de');
+  });
+
+  it('lets Save move to a full row when the two action labels need more room', async () => {
+    await renderScreen(Harness, { address: 'Test destination', target: 'dropoff' });
+    const cancel = getButton(tr('cancel'));
+    const save = getButton(tr('save'));
+    expect(getComputedStyle(cancel.parentElement!).flexWrap).toBe('wrap');
+    expect(save.parentElement).toBe(cancel.parentElement);
+    for (const button of [cancel, save]) {
+      expect(getComputedStyle(button).flexGrow).toBe('1');
+      expect(getComputedStyle(button).maxWidth).toBe('100%');
+    }
+    await press(cancel);
+    expect(sheetIsOpen()).toBe(false);
   });
 });
