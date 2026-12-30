@@ -16,13 +16,13 @@ const address = () => getField(t('address'));
 const notes = () => getField(t('notes'));
 const next = () => press(getButton(t('next')));
 
-async function open() {
+async function open(initialPickup = place) {
   const back = vi.fn();
   const proceed = vi.fn();
   function Page() {
     const [context, setContext] = useState(owner);
     const [busy, setBusy] = useState(false);
-    const [places, setPlaces] = useState({ ...owner, items: [place] });
+    const [places, setPlaces] = useState({ ...owner, items: [initialPickup] });
     const [draft, setDraft] = useState({ ...owner, parcel });
     return (
       <>
@@ -45,6 +45,15 @@ async function open() {
 }
 
 describe('TG-446 destination review', () => {
+  it('keeps stored coordinates out of the review without rewriting typed destination text', async () => {
+    const coordinates = '23.1353, -82.3589';
+    await open({ ...place, address: coordinates });
+    expect(screenText()).toContain(place.name);
+    expect(screenText()).not.toContain('23.1353');
+    await typeInto(address(), 'Calle 15, ');
+    expect(address().value).toBe('Calle 15, ');
+  });
+
   it('reviews the current pickup and normalized parcel and separates private notes from the public address', async () => {
     const { proceed } = await open();
     for (const text of [business.name, place.address, place.name, parcel.recipientPhone, parcel.recipientName,

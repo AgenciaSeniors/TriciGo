@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { Button } from '../ui/Button';
 import { Fields, TextArea, TextField } from '../ui/Field';
 import { Card, Group } from '../ui/Group';
@@ -69,19 +70,21 @@ function DestinationForm({ pickup, draft, busy, onBack, onContinue }: Pick<Props
 }) {
   const { t, i18n } = useTranslation('web');
   const id = useId();
-  const [address, setAddress] = useState('');
+  const { shownAddress, shownName } = useShownAddress();
+  // Preserve the user's exact keystrokes. Only stored pickup data is formatted.
+  const [destinationInput, setDestinationInput] = useState('');
   const [notes, setNotes] = useState('');
   const [checked, setChecked] = useState(false);
   const { parcel } = draft;
-  const dropoffAddress = address.trim();
+  const dropoffAddress = destinationInput.trim();
   const dropoffNotes = notes.trim() || null;
   // Match the destination constraints in 00848. Keep line breaks only in the note.
   const badAddress = !/[\p{L}\p{N}]/u.test(dropoffAddress)
-    || /\p{Cc}/u.test(address) || Array.from(dropoffAddress).length > 500;
+    || /\p{Cc}/u.test(destinationInput) || Array.from(dropoffAddress).length > 500;
   const badNotes = /\p{Cc}/u.test(notes.replaceAll('\n', '')) || Array.from(dropoffNotes ?? '').length > 200;
   const number = new Intl.NumberFormat(i18n.language, { useGrouping: false });
   const details = [
-    [t('shipment_destination.pickup'), pickup.name + '\n' + pickup.address],
+    [t('shipment_destination.pickup'), shownName(pickup.name) + '\n' + shownAddress(pickup.address)],
     [t('shipment_destination.recipient'), parcel.recipientName + '\n' + parcel.recipientPhone],
     [t('shipment_destination.parcel'), parcel.description],
     [t('shipment_destination.care'), parcel.instructions],
@@ -122,7 +125,7 @@ function DestinationForm({ pickup, draft, busy, onBack, onContinue }: Pick<Props
           <Fields>
             <TextField
               id={id + '-address'} label={t('shipment_destination.address')}
-              value={address} onChange={e => setAddress(e.target.value)} required disabled={busy}
+              value={destinationInput} onChange={e => setDestinationInput(e.target.value)} required disabled={busy}
               error={checked && badAddress ? t('shipment_destination.invalid_address') : undefined}
             />
             <TextArea

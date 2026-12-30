@@ -51,3 +51,12 @@ keyboard handoff in 48 combinations of ES, EN and PT, light and dark
 themes, 100% and 200% text and widths of 320, 390, 768 and 1280 pixels.
 These checks used synthetic inputs. Device and live-flow coverage remain
 pending.
+
+### Address display follow-up
+
+The first CI run failed the shared address guard. A separate screen
+regression also exposed a stored pickup coordinate. Use the existing
+web display hook for stored pickup names and addresses, keeping the
+editable destination as typed until submission. The guard passed 3/3,
+the web checks 26/26 and the isolated combination with #2190 41/41.
+The same 48 Chromium combinations passed on the corrected form.
