@@ -79,7 +79,7 @@ export default async function TransporteHubPage() {
       <TransportFares fares={fares} />
 
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
-        Provincias y municipios
+        Elige tu provincia
       </h2>
       <ul
         data-provinces
