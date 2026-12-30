@@ -1864,6 +1864,27 @@
       "not_admin": "Ya no administras este negocio."
     }
   },
+  "shipment_history": {
+    "title": "Historial de envíos",
+    "filters": "Filtrar envíos",
+    "from": "Desde (hora de Cuba)",
+    "to": "Hasta (hora de Cuba)",
+    "employee": "Empleado",
+    "branch": "Sucursal",
+    "status": "Estado",
+    "everyone": "Todo el personal",
+    "anywhere": "Todas las sucursales",
+    "all": "Todos los estados",
+    "active": "Activo",
+    "cancelled": "Cancelado",
+    "completed": "Terminado",
+    "clear": "Limpiar filtros",
+    "empty": "Todavía no hay envíos.",
+    "no_matches": "Ningún envío coincide con los filtros.",
+    "inverted": "La fecha final debe ser igual o posterior a la inicial.",
+    "loading": "Cargando envíos…",
+    "failed": "No se pudo cargar el historial de envíos."
+  },
   "ride_help": {
     "missing_reason": "Elige una razón para enviar la disputa.",
     "missing_details": "Describe lo que pasó para enviar la disputa.",

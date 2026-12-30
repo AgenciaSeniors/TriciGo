@@ -1864,6 +1864,27 @@
       "not_admin": "You no longer manage this business."
     }
   },
+  "shipment_history": {
+    "title": "Shipment history",
+    "filters": "Filter shipments",
+    "from": "From (Cuba time)",
+    "to": "To (Cuba time)",
+    "employee": "Employee",
+    "branch": "Branch",
+    "status": "Status",
+    "everyone": "All staff",
+    "anywhere": "All branches",
+    "all": "All statuses",
+    "active": "Active",
+    "cancelled": "Cancelled",
+    "completed": "Completed",
+    "clear": "Clear filters",
+    "empty": "No shipments yet.",
+    "no_matches": "No shipments match these filters.",
+    "inverted": "The end date must be on or after the start date.",
+    "loading": "Loading shipments…",
+    "failed": "Could not load the shipment history."
+  },
   "ride_help": {
     "missing_reason": "Choose a reason to send the dispute.",
     "missing_details": "Describe what happened to send the dispute.",
