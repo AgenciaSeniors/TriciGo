@@ -49,3 +49,21 @@ alone passes 18 of those 19. Only #2185 supplies the lost-item phrase.
 
 Review the combined diff and run the tests on its actual head before any
 deployment of driver-assistant. No formal round or live model call ran here.
+
+## Follow-up · Six selection errors from the December 28 evaluation
+
+Exercise the generated tool request before changing it. Distinguish asking
+for review from editing an account, opening a screen from changing a photo,
+known local demand from unsupported coverage or expansion forecasts, and
+referral credit from account approval. For licensing and referral credit
+point to a visible sentence or an available guide in this turn only.
+Keep access, eligibility, model budget, reviewed answers and scoring unchanged.
+Run synthetic replies and request inspections in all locales, then repeat in
+a disposable copy with #2185. These checks cannot predict a new model score.
+
+Nine new request checks failed before the change. With the guidance in
+place, 577 tests passed here and 596 passed in a temporary reconciliation
+with 0637768ab, plus 19 independent incident scenarios on that copy.
+No live inference or evaluation was performed. An instruction cannot
+guarantee that the model will request the reading. The existing server
+check still refuses a review action without a positive eligibility result.

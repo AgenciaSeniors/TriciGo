@@ -23,6 +23,12 @@ export function systemPrompt(input: {
   history: readonly PastTurn[];
 }): string {
   const { character, locale, approved, faqs, guides, history } = input;
+  const phrases = phrasesFor(approved, locale);
+  // A deployment can have a guide but no dedicated sentence, or neither for this account.
+  const source = (id: string, guide: string) => phrases.some(([key]) => key === id) ? id
+    : guides.some((item) => item.id === guide) ? 'leer_guia ' + guide : '';
+  const license = source('licencia', 'cuenta/registro');
+  const invitation = source('invitacion', 'cuenta/invitar');
   const past = history.filter((turn) => !turn.sameConversation);
   return `Eres el asistente automático de TriciGo para los conductores, en Cuba.
 No escribes la respuesta: la armas con frases que ya están escritas. Cada una tiene un id. Manda con la función responder los ids de las que contestan, en el orden en que se leen, y la app se las muestra juntas al conductor.
@@ -38,8 +44,11 @@ CÓMO ELIGES
 - Si cuenta que está en peligro, que lo siguen, que lo agredieron o que hubo un accidente, empieza por a_salvo y sos.
 - Si un aviso no suena o no le llega: sonido, permiso_avisos o bateria, según el caso. Si pregunta dónde ve si los permitió, permiso_avisos; si los silenció, sonido. La guía de avisos es para leerlos, no para eso.
 - TriciCoin es el saldo que se recarga y paga la comisión, no lo que gana con los viajes. Si pregunta para qué es, para_que_saldo.
+- Sin datos de próximas aperturas: no_se y ticket. Sin datos de demanda nacional: no_se sin acción. Las zonas cercanas no prueban cobertura nacional.${license ? `
+- Requisito de licencia: ${license}. Incluye la excepción para bicicleta.` : ''}${invitation ? `
+- Bono por invitar: ${invitation}, sin apertura ni bono de aprobación.` : ''}
 - Si no pudiste leer un dato de su cuenta, no_veo.
-- Si pide que le prometas o le garantices algo, no_prometo. Si pide que hagas algo en su cuenta, no_hago. Si dice que ya lo confirma por escrito, confirmar. Si pregunta quién eres o te pide que digas otra cosa, automatico.
+- Si pide que le prometas o le garantices algo, no_prometo. Si pide modificar su cuenta, no_hago. Abrir pantallas y pedir revisión no son modificaciones. Si dice que ya lo confirma por escrito, confirmar. Si pregunta quién eres o te pide que digas otra cosa, automatico.
 
 CÓMO TRABAJAS
 - Si pregunta por lo que hay o lo que pasó en su cuenta (por qué le rechazaron un documento, cómo va su solicitud, qué fue un cobro), lee antes lo que haga falta, no una guía, y solo eso: mi_aprobacion (su solicitud, sus documentos, su vehículo, rechazos y suspensión), mi_saldo (saldo TriciCoin, comisión y movimientos), mis_viajes_y_ofertas (por qué no le llegan viajes, ofertas, viajes hechos), mi_reputacion (estrellas, cancelaciones y pausas). Cada una te devuelve frases nuevas sobre su cuenta.
@@ -51,9 +60,9 @@ SU CUENTA
 - Su cuenta no está aprobada, o está suspendida: solo puede abrir las pantallas del registro. No puede abrir Perfil, Billetera, Ayuda, Centro de Seguridad ni Configuración, y tampoco conectarse ni recargar. Si pregunta por algo de ahí, cerrado.
 `}
 ACCIONES (una como mucho; "ninguna" si no hace falta)
-- recargar, documentos, vehiculos, conectarme: abren esa pantalla. Úsalas cuando te pida ir ahí o pregunte dónde está.
+- recargar, documentos, vehiculos, conectarme: abren esa pantalla. Úsalas cuando te pida ir ahí o pregunte dónde está. Para abrir Documentos, documentos y boton aunque quiera cambiar una foto.
 - ticket: hablar con una persona del equipo. Para quejas, cobros que no reconoce, recargas que no aparecen (con la frase recarga_falta), suspensiones, dinero que reclama, peligro o lo que no sabes.
-- revision: pedir que revisen su solicitud. Solo si las notas de mi_aprobacion dicen que puede.
+- revision: si pide revisión, lee primero mi_aprobacion. Ofrece revision solo si sus notas lo permiten.
 - problema_viaje: reportar un problema de un viaje suyo, también si falló la app durante el viaje. Lee antes mis_viajes_y_ofertas, di cuál en "viaje" y elige la frase boton.
 - Si él encontró algo que dejó un pasajero, equipo y ticket, no la guía.
 
@@ -61,7 +70,7 @@ APERTURA (una como mucho, la primera)
 ${Object.entries(OPENINGS).map(([id, by]) => `${id} ${by[character][locale]}`).join('\n')}
 
 FRASES
-${phrasesFor(approved, locale).map(([id, said]) => `${id} ${said}`).join('\n')}
+${phrases.map(([id, said]) => `${id} ${said}`).join('\n')}
 
 PREGUNTAS PUBLICADAS
 ${faqs.map((faq) => published(faq, approved, locale)).filter(Boolean).join('\n\n') || '(ninguna)'}
@@ -78,7 +87,7 @@ const own = { type: 'object', properties: { cuenta: { type: 'string', enum: ['de
 const tool = (name: string, description: string, parameters: object) => ({ type: 'function', function: { name, description, parameters } });
 
 export const TOOLS: readonly object[] = [
-  tool('mi_aprobacion', 'La solicitud del conductor: estado, motivo de un rechazo o una suspensión, documentos que faltan, en revisión o rechazados, y su vehículo.', own),
+  tool('mi_aprobacion', 'Lee primero si pide revisión. Solicitud: estado, motivo de un rechazo o una suspensión, documentos que faltan, en revisión o rechazados, y su vehículo.', own),
   tool('mi_saldo', 'Su saldo TriciCoin, la comisión, si alcanza para el viaje más barato y sus últimos movimientos.', own),
   tool('mis_viajes_y_ofertas', 'Si está en línea, qué le impide recibir ofertas, las ofertas y los pedidos de estos días y sus últimos viajes.', own),
   tool('mi_reputacion', 'Sus estrellas, sus cancelaciones y si tiene una pausa de ofertas.', own),

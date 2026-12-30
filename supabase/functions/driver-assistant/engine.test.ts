@@ -966,3 +966,51 @@ describe('report selection for the current turn', () => {
     expect(await proposal('No quiero reportar al pasajero. Necesito soporte', { accion: 'ticket' })).toEqual({ type: 'ticket' });
   });
 });
+
+describe('guidance for selecting available answers and actions', () => {
+  it('requires an approval reading for a review request in both instructions and tool description', async () => {
+    const { requests, result, readAccount } = await run([answer({ accion: 'revision' })]);
+    expect(result.answer!.action).toBeNull();
+    expect(readAccount).not.toHaveBeenCalled();
+    expect(requests[0].messages[0].content).toContain('pide revisión, lee primero mi_aprobacion');
+    expect(requests[0].tools).toContainEqual(expect.objectContaining({
+      function: expect.objectContaining({ name: 'mi_aprobacion', description: expect.stringContaining('si pide revisión') }),
+    }));
+  });
+
+  it.each(LOCALES)('distinguishes opening documents from changing them in %s', async (locale) => {
+    const { requests, result, readAccount } = await run([answer({ frases: ['boton'], accion: 'documentos' })], {}, { locale, approved: false });
+    expect(result.answer).toMatchObject({ action: { type: 'navigate', screen: 'documents' }, text: phrase('boton', locale) });
+    expect(readAccount).not.toHaveBeenCalled();
+    expect(requests[0].messages[0].content).toContain('documentos y boton aunque quiera cambiar una foto');
+  });
+
+  it.each(['ticket', 'ninguna'])('separates unknown rollout from nationwide demand (%s)', async (accion) => {
+    const { requests, result } = await run([answer({ frases: ['no_se'], accion })]);
+    expect(result.answer!.action).toEqual(accion === 'ticket' ? { type: 'ticket' } : null);
+    expect(result.answer!.text).toEqual(phrase('no_se'));
+    const prompt = requests[0].messages[0].content;
+    expect(prompt).toContain('próximas aperturas: no_se y ticket');
+    expect(prompt).toContain('demanda nacional: no_se sin acción');
+  });
+
+  it.each(LOCALES)('points only to a visible requirement or invitation source in %s', async (locale) => {
+    for (const approved of [true, false]) {
+      const { requests } = await run([answer()], {}, { locale, approved });
+      const prompt = String(requests[0].messages[0].content);
+      for (const [topic, id, guide] of [
+        ['Requisito de licencia', 'licencia', 'cuenta/registro'],
+        ['Bono por invitar', 'invitacion', 'cuenta/invitar'],
+      ]) {
+        const visible = prompt.includes('\n' + id + ' ');
+        const source = visible ? id : prompt.includes('\n' + guide + ': ') ? 'leer_guia ' + guide : null;
+        const hint = prompt.split('\n').find((line) => line.startsWith('- ' + topic + ':'));
+        if (!source) expect(hint).toBeUndefined();
+        else {
+          expect(hint).toContain(topic + ': ' + source);
+          if (id === 'invitacion') expect(hint).toContain('sin apertura ni bono de aprobación');
+        }
+      }
+    }
+  });
+});
