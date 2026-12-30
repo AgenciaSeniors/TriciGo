@@ -13,10 +13,11 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmberScreen } from '@tricigo/theme';
+import { colors, cubanDark, midnightEmberScreen } from '@tricigo/theme';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
 import { getQuickRepliesForRole, cubaTimeZone, havanaMidnightUtc } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
+import { usePhoneScheme } from '@/stores/theme.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useChatStore } from '@/stores/chat.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -39,6 +40,9 @@ function knownRider(rideId: string | undefined, viewerId: string | undefined): R
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const { t, i18n } = useTranslation('driver');
+  const scheme = usePhoneScheme();
+  const dark = scheme === 'dark';
+  const ink = dark ? cubanDark.ink : midnightEmberScreen.text;
   const user = useAuthStore((s) => s.user);
   const messages = useChatStore((s) => s.messages);
   const remoteTyping = useChatStore((s) => s.remoteTyping);
@@ -113,7 +117,7 @@ export default function ChatScreen() {
       return (
         <View style={{ alignItems: 'center', marginVertical: 12 }}>
           <Text
-            style={{
+            style={[{
               fontSize: 12,
               color: midnightEmberScreen.text.tertiary,
               fontFamily: 'Inter',
@@ -122,7 +126,7 @@ export default function ChatScreen() {
               paddingVertical: 4,
               borderRadius: 12,
               overflow: 'hidden',
-            }}
+            }, dark && { backgroundColor: cubanDark.bg.elev2, color: cubanDark.ink.secondary }]}
           >
             {item.label}
           </Text>
@@ -148,7 +152,7 @@ export default function ChatScreen() {
               ? t('chat.message_read', { defaultValue: 'Leído' })
               : t('chat.message_sent', { defaultValue: 'Enviado' })
         }
-        theme="light"
+        theme={scheme}
       />
     );
   };
@@ -262,20 +266,25 @@ export default function ChatScreen() {
   };
 
   return (
-    <Screen bg="lightPrimary" padded={false}>
+    <Screen bg={dark ? 'dark' : 'lightPrimary'} padded={false}>
       {/* Not KeyboardAvoidingView: on Android with edge-to-edge it left the
            input and Send under the keyboard (QA R2-07). */}
       <KeyboardAwareView>
         {/* Chat Header */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E2E8F0', backgroundColor: '#FFFFFF' }}>
+        <View style={{
+          flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12,
+          borderBottomWidth: 1,
+          borderBottomColor: dark ? cubanDark.border : midnightEmberScreen.line.default,
+          backgroundColor: dark ? cubanDark.bg.elev1 : midnightEmberScreen.bg.surface,
+        }}>
           <Pressable onPress={() => router.back()} style={{ marginRight: 12, minWidth: 44, minHeight: 44, justifyContent: 'center' }}>
-            <Ionicons name="chevron-back" size={24} color="#0F172A" />
+            <Ionicons name="chevron-back" size={24} color={ink.primary} />
           </Pressable>
           <View style={{ marginRight: 10 }}>
             <Avatar uri={riderAvatarUrl} name={riderName} size={40} decorative />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 16, fontWeight: '600', color: '#0F172A', fontFamily: 'Inter' }}>
+            <Text style={{ fontSize: 16, fontWeight: '600', color: ink.primary, fontFamily: 'Inter' }}>
               {riderName || t('chat.rider', { defaultValue: 'Pasajero' })}
             </Text>
             {/* Was an unconditional "En línea" with no presence source behind
@@ -285,7 +294,7 @@ export default function ChatScreen() {
                  the rider has THIS chat open. Absent → nothing is shown,
                  rather than a comforting guess. */}
             {riderInChat && (
-              <Text style={{ fontSize: 12, color: '#10B981', fontFamily: 'Inter' }}>
+              <Text style={{ fontSize: 12, color: dark ? colors.success.DEFAULT : colors.success.dark, fontFamily: 'Inter' }}>
                 {t('chat.in_chat', { defaultValue: 'En el chat' })}
               </Text>
             )}
@@ -300,7 +309,7 @@ export default function ChatScreen() {
               accessibilityLabel={t('chat.safety_menu_title', { defaultValue: 'Seguridad' })}
               style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
             >
-              <Ionicons name="ellipsis-vertical" size={22} color="#0F172A" />
+              <Ionicons name="ellipsis-vertical" size={22} color={ink.primary} />
             </Pressable>
           ) : null}
         </View>
@@ -327,10 +336,10 @@ export default function ChatScreen() {
               }}>
                 <Ionicons name="chatbubble-ellipses-outline" size={28} color="#FF4D00" />
               </View>
-              <Text variant="h4" color="primary" className="text-center mb-1">
+              <Text variant="h4" style={{ color: ink.primary }} className="text-center mb-1">
                 {t('chat.no_messages_title', { defaultValue: 'Empieza la conversación' })}
               </Text>
-              <Text variant="caption" color="tertiary" className="text-center">
+              <Text variant="caption" style={{ color: ink.secondary }} className="text-center">
                 {t('chat.no_messages_hint', { defaultValue: 'Toca una respuesta rápida o escribe abajo' })}
               </Text>
             </View>
@@ -341,7 +350,7 @@ export default function ChatScreen() {
         />
 
         {/* Typing indicator */}
-        {remoteTyping && <TypingIndicator theme="light" />}
+        {remoteTyping && <TypingIndicator theme={scheme} />}
 
         {/* Input bar */}
         <ChatInput
@@ -353,7 +362,7 @@ export default function ChatScreen() {
           // as a RIDER line. Driving it from getQuickRepliesForRole keeps the
           // wording, the roles and the translations in one place.
           quickReplies={driverQuickReplies}
-          theme="light"
+          theme={scheme}
           placeholder={t('chat.input_placeholder', { defaultValue: 'Escribe un mensaje...' })}
         />
       </KeyboardAwareView>
