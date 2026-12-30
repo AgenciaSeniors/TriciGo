@@ -646,6 +646,8 @@ const styles = StyleSheet.create({
   },
   trustStrip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 14,
@@ -654,6 +656,8 @@ const styles = StyleSheet.create({
   trustText: { color: PALETTE.textSecondary, fontSize: 12, fontWeight: '500' },
   amountChip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    maxWidth: '100%',
     alignItems: 'center',
     gap: 6,
     backgroundColor: PALETTE.orangeSoft,
@@ -719,7 +723,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 52,
   },
-  primaryBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  primaryBtnText: { color: colors.neutral[950], fontSize: 15, fontWeight: '700' },
   secondaryBtn: {
     paddingVertical: 12,
     paddingHorizontal: 20,
