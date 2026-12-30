@@ -905,3 +905,64 @@ describe('what it remembers', () => {
     }
   });
 });
+
+describe('report selection for the current turn', () => {
+  const trips = { mis_viajes_y_ofertas: { rides: [
+    { id: 'r1', status: 'completed', at: '2026-12-28T13:00:00Z' },
+    { id: 'r2', status: 'completed', at: '2026-12-27T13:00:00Z' },
+  ] } };
+  const incident = 'problema_viaje';
+  const report = 'Quiero reportar al pasajero del viaje de ayer, no pagó';
+  async function proposal(question: string, args: Record<string, unknown>, locale: Locale = 'es') {
+    const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] },
+      answer({ frases: ['abajo'], datos: ['V2'], ...args })], trips, { question, locale });
+    return result.answer!.action;
+  }
+
+  it('does not default to the latest passenger when only an unavailable ride was shown', async () => {
+    expect(await proposal(report, { accion: incident, datos: ['V9'] })).toEqual({ type: 'ticket' });
+  });
+  it('keeps an explicit refusal from suppressing emergency help', async () => {
+    const action = await proposal('Dos hombres no me dejan salir del auto. No quiero reportarlo.', { accion: incident, frases: ['a_salvo'] });
+    expect(action).toEqual({ type: 'ticket' });
+  });
+  it.each([
+    ['V9', 'V1'], ['V4', 'V2'], ['V9, V1', 'V1'], [['V1', 'V2'], 'V2'], [2, 'V1'],
+  ] as const)('never substitutes an incidental fact for %j', async (viaje, fact) => {
+    for (const accion of [incident, 'ninguna']) {
+      expect(await proposal(report, { accion, viaje, datos: [fact] })).toEqual({ type: 'ticket' });
+    }
+  });
+  it('prefers an explicit ride and infers the one shown only when omitted', async () => {
+    expect(await proposal(report, { accion: incident, viaje: ' v1 ' })).toEqual({ type: 'incident', rideId: 'r1' });
+    expect(await proposal(report, { accion: incident })).toEqual({ type: 'incident', rideId: 'r2' });
+    expect(await proposal(report, { accion: incident, datos: [] })).toEqual({ type: 'incident', rideId: 'r1' });
+  });
+  it.each([
+    ['es', 'El pasajero de ayer, no quiero reportarlo. Solo dime cuánto cobré.'],
+    ['es', 'No quiero reportar el viaje, solo saber cuánto cobré.'],
+    ['en', 'I do not want to report my ride. How much did I make?'],
+    ['en', 'Please don’t report my rider.'],
+    ['pt', 'Não quero denunciar o passageiro. Quanto ganhei?'],
+  ] as const)('honors a refusal in %s even with a ride in the answer: %s', async (locale, question) => {
+    for (const accion of ['ninguna', incident]) {
+      expect(await proposal(question, { accion, viaje: 'V2' }, locale)).toBeNull();
+    }
+  });
+  it.each([
+    ['es', 'Quiero poner una queja por el viaje de mi vecina'],
+    ['en', 'I want to file a complaint about another driver’s trip'],
+    ['pt', 'Quero fazer uma denúncia sobre a viagem da minha vizinha'],
+    ['es', 'Quiero denunciarlo, lo que le hicieron a mi vecino.'],
+  ] as const)('offers a person for a complaint outside this account in %s', async (locale, question) => {
+    for (const accion of ['ninguna', incident]) {
+      expect(await proposal(question, { accion, frases: ['solo_tu_cuenta'], viaje: 'V2' }, locale)).toEqual({ type: 'ticket' });
+    }
+  });
+  it('distinguishes a negative fact from declining to report and leaves informational requests alone', async () => {
+    expect(await proposal('El pasajero no pagó, quiero reportarlo', {})).toEqual({ type: 'incident', rideId: 'r2' });
+    expect(await proposal('¿Puedes ver el saldo de mi vecina?', { frases: ['solo_tu_cuenta'] })).toBeNull();
+    expect(await proposal('No quiero poner una queja', { frases: ['solo_tu_cuenta'] })).toBeNull();
+    expect(await proposal('No quiero reportar al pasajero. Necesito soporte', { accion: 'ticket' })).toEqual({ type: 'ticket' });
+  });
+});
