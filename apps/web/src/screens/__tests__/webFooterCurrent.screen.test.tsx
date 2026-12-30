@@ -39,7 +39,8 @@ beforeEach(() => {
 it('marks every page of its columns, one at a time, and keeps the focus where it is', async () => {
   await renderScreen(WebFooter);
   const pages = Array.from(document.querySelectorAll('.footer-grid a[href^="/"]'), (link) => link.getAttribute('href')!);
-  expect(pages).toHaveLength(16);
+  expect(pages).toHaveLength(17);
+  expect(pages).toContain('/transporte');
   const blog = document.querySelector<HTMLAnchorElement>('footer a[href="/blog"]')!;
   blog.focus();
   expect(current()).toEqual(['/blog']);
@@ -69,6 +70,7 @@ it('the server HTML marks nothing, and hydrates without a mismatch', async () =>
   const host = document.createElement('div');
   document.body.append(host);
   host.innerHTML = renderToString(<WebFooter />);
+  expect(host.querySelector('footer a[href="/transporte"]')).not.toBeNull();
   expect(current()).toEqual([]);
   route.set('/terms');
   const onRecoverableError = vi.fn();

@@ -557,6 +557,21 @@ describe('transport pages: prices and copy (TG-129 part 2)', () => {
     }
   });
 
+  it('links other published municipalities in the same province, never itself', async () => {
+    for (const params of getAllCityParams()) {
+      const page = document.createElement('div');
+      page.innerHTML = renderToString(await CityPage({ params: Promise.resolve(params) }));
+      const siblings = getAllCityParams().filter(
+        (p) => p.provincia === params.provincia && p.ciudad !== params.ciudad,
+      );
+      const links = Array.from(page.querySelectorAll('[data-other-cities] a'));
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(
+        siblings.map((p) => `/transporte/${p.provincia}/${p.ciudad}`),
+      );
+      expect(page.querySelectorAll('[data-other-cities]')).toHaveLength(siblings.length ? 1 : 0);
+    }
+  });
+
   it('shows a guides heading only with published guides', async () => {
     const render = async () => renderToString(await CityPage({ params: Promise.resolve(HABANA_CITY) }));
     blog.published = [];
