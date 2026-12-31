@@ -319,6 +319,7 @@
     "cancel_impact_changed_drop": "The ride is still active. Cancelling now will lower your rating.",
     "cancel_impact_changed_free": "The ride is still active. You can now cancel without a penalty.",
     "cancel_impact_unknown": "We couldn't work out the effect on your rating",
+    "cancel_unconfirmed": "We couldn't confirm whether the ride was canceled. Check your connection and try again.",
     "driver_canceled_title": "Ride canceled",
     "driver_canceled_msg": "The driver canceled the ride. You can look for another driver.",
     "rider_canceled_title": "Ride canceled",

@@ -319,6 +319,7 @@
     "cancel_impact_changed_drop": "A viagem continua ativa. Se cancelar agora, sua avaliação vai cair.",
     "cancel_impact_changed_free": "A viagem continua ativa. Agora você pode cancelar sem penalidade.",
     "cancel_impact_unknown": "Não conseguimos calcular o impacto na sua avaliação",
+    "cancel_unconfirmed": "Não conseguimos confirmar se a viagem foi cancelada. Verifique sua conexão e tente de novo.",
     "driver_canceled_title": "Viagem cancelada",
     "driver_canceled_msg": "O motorista cancelou a viagem. Você pode procurar outro motorista.",
     "rider_canceled_title": "Viagem cancelada",

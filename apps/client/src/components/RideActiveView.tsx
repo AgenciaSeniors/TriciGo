@@ -600,7 +600,7 @@ export function RideActiveView() {
   const [cancelSheetVisible, setCancelSheetVisible] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [impactChanged, setImpactChanged] = useState(false);
-  const [cancelFailed, setCancelFailed] = useState(false);
+  const [cancelFailed, setCancelFailed] = useState<false | 'failed' | 'unknown'>(false);
   const [ratingImpact, setRatingImpact] = useState<import('@tricigo/types').CancellationRatingImpact | null>(null);
 
   const closeCancelSheet = useCallback(() => {
@@ -921,8 +921,8 @@ export function RideActiveView() {
       if (typeof result === 'object') {
         setRatingImpact(result.changedImpact);
         setImpactChanged(true);
-      } else if (result === 'failed') {
-        setCancelFailed(true);
+      } else if (result === 'failed' || result === 'unknown') {
+        setCancelFailed(result);
         void loadCancelImpact();
       } else {
         closeCancelSheet();

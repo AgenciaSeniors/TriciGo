@@ -10,15 +10,15 @@
 
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
 import { startRideWatcher } from '@/hooks/rideWatcher';
-import { isRiderCancelInFlight } from '@/hooks/rideStatusEffects';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 
@@ -261,35 +261,65 @@ describe('TG-507 confirmation at the end of the grace period', () => {
     expect(backend.requests.some(r => r.path === '/rest/v1/rpc/cancel_ride')).toBe(false);
   });
 
-  it('knows that it canceled when the answer was lost, and never says that the driver did', async () => {
+  const canceledByRider = () => ({ ...RIDE, status: 'canceled', canceled_by: RIDER.id, canceled_at: new Date().toISOString() });
+  const lost = () => { throw new TypeError('Network request failed'); };
+  /** As the server answers: a canceled ride is not among the active ones. */
+  const rideRows = (canceled: boolean) => (req: FakeRequest) =>
+    restRowsResponse(req, !canceled ? [RIDE] : /[?&]status=in\./.test(req.path) ? [] : [canceledByRider()]);
+  const said = () => vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text2);
+
+  // The answer said what it did to the rating: without it the app says that the ride is canceled, and no more.
+  it.each([
+    ['the impact that was read', 'changed_plans', checked],
+    ['an unknown impact', 'changed_plans', '/rest/v1/rpc/cancel_ride'],
+    ['safety', 'safety', '/rest/v1/rpc/cancel_ride'],
+  ])('knows that it canceled when the answer was lost, with %s', async (label, reason, path) => {
     const stop = startRideWatcher(RIDER.id);
     try {
       let canceled = false;
-      const row = () => ({ ...RIDE, ...(canceled && { status: 'canceled', canceled_by: RIDER.id, canceled_at: new Date().toISOString() }) });
-      backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [row()]));
-      backend.onPath(checked, () => { canceled = true; throw new TypeError('Network request failed'); });
+      backend.onPath('/rest/v1/rides', (req) => rideRows(canceled)(req));
+      backend.onPath(path, () => { canceled = true; return lost(); });
+      if (label === 'an unknown impact') backend.onPath(preview, () => json({}));
       await openCancelSheet();
-      await choose();
+      if (reason === 'safety') await press(getByText(t('ride.cancel_safety_reason')).closest('[role="radio"]') as HTMLElement);
+      else await choose();
       await press(getButton(t('ride.cancel_confirm')));
       await waitFor(() => expect(useRideStore.getState().activeRide).toBeNull());
       await waitFor(() => expect(Toast.show).toHaveBeenCalled());
-      const said = vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text2);
-      expect(said).toEqual([t('ride.cancel_rating_dropped_to', { stars: '4.6' })]);
-      expect(backend.requests.filter(r => r.path === checked)).toHaveLength(1);
+      expect(said()).toEqual([t('ride.rider_canceled_msg')]);
+      expect(backend.requests.filter(r => r.path.startsWith('/rest/v1/rpc/cancel_ride')).map(r => r.path)).toEqual([path]);
     } finally {
       stop();
     }
   });
 
-  it('keeps quiet about a cancellation when neither the answer nor the ride could be read', async () => {
-    backend.onPath('/rest/v1/rides', () => { throw new TypeError('Network request failed'); });
-    backend.onPath(checked, () => { throw new TypeError('Network request failed'); });
-    await openCancelSheet();
-    await choose();
-    await press(getButton(t('ride.cancel_confirm')));
-    await waitFor(() => getByText(t('home.web_cancel_failed')));
-    expect(isRiderCancelInFlight()).toBe(true);
-    expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+  it('says that it does not know, and back online it never blames the driver', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const stop = startRideWatcher(RIDER.id);
+    try {
+      let online = true;
+      let canceled = false;
+      backend.onPath('/rest/v1/rides', (req) => (online ? rideRows(canceled)(req) : lost()));
+      backend.onPath(checked, () => { canceled = true; online = false; return lost(); });
+      await openCancelSheet();
+      await choose();
+      await press(getButton(t('ride.cancel_confirm')));
+      await waitFor(() => getByText(t('ride.cancel_unconfirmed')));
+      expect(screenText()).not.toContain(t('home.web_cancel_failed'));
+      expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+      await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
+      expect(Toast.show).not.toHaveBeenCalled();
+      vi.mocked(Notifications.scheduleNotificationAsync).mockClear();
+      online = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
+      await waitFor(() => expect(useRideStore.getState().activeRide).toBeNull());
+      expect(said()).toEqual([t('ride.rider_canceled_msg')]);
+      expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+      expect(backend.requests.filter(r => r.path === checked)).toHaveLength(1);
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
   });
 
   it('allows safety while the preview is pending and ignores the late reply', async () => {

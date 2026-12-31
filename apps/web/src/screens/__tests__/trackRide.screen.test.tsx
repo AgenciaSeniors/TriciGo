@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { advance, flush, getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, cleanupScreens, flush, getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -179,6 +179,59 @@ describe('canceling on /track/[id]', () => {
     expect(events.trackRideCanceled).toHaveBeenCalledTimes(1);
   });
 
+  const missingRpc = (name: string) => () => json({ code: 'PGRST202',
+    message: `Could not find the function public.${name}(p_ride_id) in the schema cache` }, { status: 404 });
+
+  // Without a verdict nothing says that it is free, and the ride can still be canceled.
+  it.each([
+    ['is missing', missingRpc('preview_cancellation_rating_impact')],
+    ['is empty', () => json(null)],
+    ['has no verdict', () => json([{ stars_before: 4.8 }])],
+  ])('when the preview %s, says that the impact is unknown and cancels with one confirmation', async (_name, answer) => {
+    for (const withMigration of [false, true]) {
+      row = ride();
+      backend.requests.length = 0;
+      backend.onPath('/rest/v1/rpc/preview_cancellation_rating_impact', answer);
+      if (!withMigration) backend.onPath('/rest/v1/rpc/cancel_ride_with_impact', missingRpc('cancel_ride_with_impact'));
+      await openDialog();
+      await pick(rider('ride.cancel_reason_other'));
+      await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_impact_unknown')));
+      expect(screenText()).not.toContain(rider('ride.cancel_no_penalty'));
+      await press(getButton(rider('ride.cancel_confirm')));
+      await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+      expect(calls('/rest/v1/rpc/cancel_ride').map((r) => [r.path, (r.body as { p_expected_status: string }).p_expected_status]))
+        .toEqual([['/rest/v1/rpc/cancel_ride', 'driver_en_route']]);
+      await cleanupScreens();
+    }
+  });
+
+  it('knows that it canceled when the answer was lost, and does not say what it did to the rating (TG-507)', async () => {
+    backend.onPath('/rest/v1/rpc/cancel_ride_with_impact', () => {
+      row = { ...row, status: 'canceled', canceled_by: RIDER_ID, canceled_at: new Date().toISOString() };
+      throw new TypeError('Failed to fetch');
+    });
+    await openDialog();
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
+    expect(events.trackRideCanceled.mock.calls).toEqual([[RIDE_ID, 'other', 'unknown']]);
+  });
+
+  it('says that it does not know when the ride could not be read either', async () => {
+    await openDialog();
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
+    backend.onPath('/rest/v1/rpc/cancel_ride_with_impact', () => { throw new TypeError('Failed to fetch'); });
+    backend.onPath('/rest/v1/rides', () => { throw new TypeError('Failed to fetch'); });
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_unconfirmed')));
+    expect(screenText()).not.toContain(web('track.cancel_failed'));
+    expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
+  });
+
   it('while searching only asks to confirm', async () => {
     row = ride({ status: 'searching', driver_id: null });
     await openDialog();
@@ -195,7 +248,8 @@ describe('canceling on /track/[id]', () => {
     await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
     await press(getButton(rider('ride.cancel_confirm')));
     await waitFor(() => expect(screenText()).toContain(web('track.cancel_failed')));
-    expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false);
+    // It reads the impact again before the next try.
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
     expect(events.trackRideCanceled).not.toHaveBeenCalled();
   });
 

@@ -2607,6 +2607,23 @@ export const rideService = {
   },
 
   /**
+   * What the ride says after a cancellation that ended in an error (TG-507). A lost answer does not say
+   * whether the server canceled, and nobody cancels twice to find out. `refused` is the server's own no:
+   * nothing was canceled. Without it and without `ride`, nobody knows.
+   */
+  async readAfterCancelError(
+    rideId: string,
+    customerId: string,
+    err: unknown,
+  ): Promise<{ refused: boolean; ride: RideWithRedispatch | null }> {
+    const code = (err as { code?: unknown } | null)?.code;
+    // postgrest-js leaves the code empty when there was no answer; class 08 is a connection lost halfway.
+    const refused = !(err instanceof NetworkError) && typeof code === 'string' && code !== '' && !code.startsWith('08');
+    if (refused) return { refused, ride: null };
+    return { refused: false, ride: await this.getRideById(rideId, customerId).catch(() => null) };
+  },
+
+  /**
    * Cancel a ride booked for later from its detail, which says it is free (00739, TG-90). The server
    * does it only while nobody took the ride, under the ride's lock. Once a driver has it, canceling
    * can cost stars: it cancels nothing and this throws RIDE_CHANGED. Without the RPC (a server before

@@ -62,13 +62,13 @@ BEGIN
   pushes := (SELECT count(*) FROM rehearsal.push);
   v := rehearsal.submit(r,false);
   PERFORM rehearsal.check('1 ms late returns the actual impact without reporting success',
-    v @> '{"error":"ride_cancel_impact_changed","rating_penalized":true,"stars_before":4.8,"stars_after":4.6}'
+    v @> '{"error":"ride_cancel_impact_changed","rating_penalized":true,"stars_before":4.8,"stars_after":4.5}'
     AND v->>'success' IS DISTINCT FROM 'true',v);
   v := rehearsal.submit(r,true,4.80,NULL);
   PERFORM rehearsal.check('missing projected rating',v->>'error'='ride_cancel_impact_changed',v);
-  v := rehearsal.submit(r,true,4.79,4.60);
+  v := rehearsal.submit(r,true,4.79,4.50);
   PERFORM rehearsal.check('prior rating changed',v->>'error'='ride_cancel_impact_changed',v);
-  v := rehearsal.submit(r,true,4.80,4.61);
+  v := rehearsal.submit(r,true,4.80,4.51);
   PERFORM rehearsal.check('projected rating changed',v->>'error'='ride_cancel_impact_changed',v);
   PERFORM rehearsal.check('refusal rolls back all effects',
     EXISTS (SELECT 1 FROM rides WHERE id=r.id AND status='accepted' AND canceled_at IS NULL) AND
@@ -86,7 +86,7 @@ BEGIN
     EXISTS (SELECT 1 FROM rides WHERE id=r.id AND status='canceled') AND
     EXISTS (SELECT 1 FROM ride_offers WHERE ride_id=r.id AND status='superseded') AND
     EXISTS (SELECT 1 FROM users WHERE id=r.customer_id AND cancellation_count=1) AND
-    EXISTS (SELECT 1 FROM customer_profiles WHERE user_id=r.customer_id AND rating_avg=4.60) AND
+    EXISTS (SELECT 1 FROM customer_profiles WHERE user_id=r.customer_id AND rating_avg=4.50) AND
     EXISTS (SELECT 1 FROM cancellation_rating_events WHERE ride_id=r.id) AND
     (SELECT count(*)=1 FROM rehearsal.cancel_notices WHERE ride_id=r.id),v);
   PERFORM rehearsal.check('and that one does push',(SELECT count(*) FROM rehearsal.push) > pushes,NULL);
@@ -98,7 +98,7 @@ BEGIN
   r := rehearsal.seed(interval '46 seconds');
   v := rehearsal.submit(r,false);
   PERFORM rehearsal.check('custom window elapsed',v->>'error'='ride_cancel_impact_changed',v);
-  v := rehearsal.submit(r,true,4.80,4.60,'safety');
+  v := rehearsal.submit(r,true,4.80,4.50,'safety');
   PERFORM rehearsal.check('impact improved',
     v @> '{"error":"ride_cancel_impact_changed","rating_penalized":false}',v);
   v := rehearsal.submit(r,false,NULL,NULL,'safety');
@@ -111,13 +111,43 @@ BEGIN
   v := rehearsal.submit(r,true,NULL,NULL);
   PERFORM rehearsal.check('matching unknown ratings',v @> '{"success":true,"rating_penalized":true}',v);
 
-  -- Somebody who drives and travels as a passenger: the preview says 4.80 -> 4.60 and cancel_ride 4.80 -> 4.80.
+  -- Somebody who drives and travels as a passenger: what moves is driver_profiles, and the preview read the other.
   r := rehearsal.seed(interval '46 seconds');
   UPDATE users SET role='driver' WHERE id=r.customer_id;
+  UPDATE customer_profiles SET rating_avg=5.00 WHERE user_id=r.customer_id;
+  INSERT INTO driver_profiles(id,user_id,rating_avg) VALUES (gen_random_uuid(),r.customer_id,4.80);
   v := rehearsal.submit(r,false);
   PERFORM rehearsal.check('a driver who travels still confirms the penalty',
-    v @> '{"error":"ride_cancel_impact_changed","rating_penalized":true}',v);
-  v := rehearsal.submit(r,true,4.80,4.60);
-  PERFORM rehearsal.check('and once is enough',v @> '{"success":true,"rating_penalized":true}',v);
+    v @> '{"error":"ride_cancel_impact_changed","rating_penalized":true,"stars_before":4.8,"stars_after":4.5}',v);
+  v := rehearsal.submit(r,true,5.00,4.70);
+  PERFORM rehearsal.check('a driver who travels is not taken lower than they confirmed',
+    v @> '{"error":"ride_cancel_impact_changed","stars_before":4.8,"stars_after":4.5}'
+    AND EXISTS (SELECT 1 FROM driver_profiles WHERE user_id=r.customer_id AND rating_avg=4.80)
+    AND EXISTS (SELECT 1 FROM rides WHERE id=r.id AND status='accepted'),v);
+  v := rehearsal.submit(r,true,(v->>'stars_before')::numeric,(v->>'stars_after')::numeric);
+  PERFORM rehearsal.check('and the real rating is confirmed once',
+    v @> '{"success":true,"rating_penalized":true,"stars_before":4.8,"stars_after":4.5}'
+    AND EXISTS (SELECT 1 FROM driver_profiles WHERE user_id=r.customer_id AND rating_avg=4.50),v);
+
+  -- Free, but the average is computed again: a 3 that left the window was holding a 2 up.
+  r := rehearsal.seed(interval '46 seconds',false);
+  DELETE FROM reviews WHERE reviewee_id=r.customer_id;
+  INSERT INTO reviews(reviewee_id,rating) VALUES (r.customer_id,2);
+  INSERT INTO cancellation_rating_events(user_id,ride_id,rating_value,role_at_event,created_at)
+    VALUES (r.customer_id,gen_random_uuid(),3,'customer',now() - interval '91 days');
+  UPDATE customer_profiles SET rating_avg=2.50 WHERE user_id=r.customer_id;
+  v := rehearsal.submit(r,false);
+  PERFORM rehearsal.check('free does not lower the rating without asking',
+    v @> '{"error":"ride_cancel_impact_changed","rating_penalized":true,"stars_before":2.5,"stars_after":2}'
+    AND EXISTS (SELECT 1 FROM customer_profiles WHERE user_id=r.customer_id AND rating_avg=2.50)
+    AND NOT EXISTS (SELECT 1 FROM cancellation_rating_events WHERE ride_id=r.id),v);
+  v := rehearsal.submit(r,true,2.50,2.00);
+  PERFORM rehearsal.check('once confirmed, it cancels',v @> '{"success":true,"rating_penalized":true}',v);
+  -- And one that goes up is still free.
+  r := rehearsal.seed(interval '46 seconds',false);
+  UPDATE customer_profiles SET rating_avg=4.20 WHERE user_id=r.customer_id;
+  v := rehearsal.submit(r,false);
+  PERFORM rehearsal.check('a rating that goes up asks nothing',
+    v @> '{"success":true,"rating_penalized":false,"stars_before":4.2,"stars_after":4.8}',v);
 END
 $tests$;

@@ -21,7 +21,7 @@ interface CancelRideSheetProps {
   /** The server refused: the impact is not the one that was confirmed. Nothing was canceled. */
   impactChanged?: boolean;
   /** The last confirmation did not cancel the ride. */
-  failed?: boolean;
+  failed?: false | 'failed' | 'unknown';
   onConfirm: (reason: CancellationReasonCode) => void;
   /** Whether cancel is in progress */
   isLoading: boolean;
@@ -292,7 +292,7 @@ function CancelRideSheetInner({
 
       {failed && !isLoading && (
         <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" variant="bodySmall" color="error" className="mb-2">
-          {t('home.web_cancel_failed')}
+          {failed === 'unknown' ? t('ride.cancel_unconfirmed') : t('home.web_cancel_failed')}
         </Text>
       )}
       {impactChanged && !safetySelected && (
