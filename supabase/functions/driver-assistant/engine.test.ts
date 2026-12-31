@@ -949,6 +949,35 @@ describe('report selection for the current turn', () => {
       expect(await proposal(question, { accion, viaje: 'V2' }, locale)).toBeNull();
     }
   });
+  // The model fills in what it was not asked for: an empty trip names none.
+  it.each(['', '  ', null])('takes an empty ride (%j) as omitted', async (viaje) => {
+    for (const accion of [incident, 'ninguna']) {
+      expect(await proposal(report, { accion, viaje })).toEqual({ type: 'incident', rideId: 'r2' });
+    }
+    expect(await proposal(report, { accion: incident, viaje, datos: [] })).toEqual({ type: 'incident', rideId: 'r1' });
+  });
+  it.each([
+    ['es', 'No quiero denunciarlo a la policía, quiero reportarlo con ustedes'],
+    ['es', 'No quiero poner una queja, solo reportar al pasajero de ayer'],
+    ['en', "I don't want to report the app, I want to report my rider"],
+    ['pt', 'Não quero denunciar na polícia, quero reportar o passageiro'],
+  ] as const)('a refusal of one thing does not hide a request for another in %s: %s', async (locale, question) => {
+    for (const accion of ['ninguna', incident]) {
+      expect(await proposal(question, { accion, viaje: 'V2' }, locale)).toEqual({ type: 'incident', rideId: 'r2' });
+    }
+  });
+  it.each([
+    ['es', 'No lo quiero reportar, solo dime cuánto cobré ayer'],
+    ['es', 'No voy a reportarlo. ¿Cuánto gané?'],
+    ['es', 'No la voy a denunciar, dime cuánto cobré'],
+    ['en', 'I dont want to report him, how much did I make?'],
+    ['en', "I won't report him. How much did I make?"],
+    ['pt', 'Não vou denunciar. Quanto ganhei?'],
+  ] as const)('honors the usual ways to refuse in %s: %s', async (locale, question) => {
+    for (const accion of ['ninguna', incident]) {
+      expect(await proposal(question, { accion, viaje: 'V2' }, locale)).toBeNull();
+    }
+  });
   it.each([
     ['es', 'Quiero poner una queja por el viaje de mi vecina'],
     ['en', 'I want to file a complaint about another driver’s trip'],

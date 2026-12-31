@@ -88,8 +88,9 @@ const ITSELF = /\b(?:asistente|assistant|assistente|robot|bot|ia|ai|inteligencia
 /** They want to tell the team about something that happened. Not "me reportó": somebody reported them. */
 const REPORTS = /\b(?:(?:reportar|denunciar)(?:l[aeo]s?)?|report|relatar|quejarme)\b|(?:^|[.,;:!?¡¿]\s*|\bpor favor )reporta\b/;
 const COMPLAINT = /\b(?:poner (?:una )?queja|file a complaint|fazer (?:uma )?denuncia)\b/;
-// Bind the refusal to reporting. "El pasajero no pagó, quiero reportarlo" is a request.
-const DECLINES_REPORT = /\b(?:no(?: quiero)?|nao(?: quero)?|(?:do not|don['’]t)(?: want to)?)\s+(?:report(?:ar(?:l[aeo]s?)?)?|denunciar(?:l[aeo]s?)?|relatar|quejarme|poner (?:una )?queja|file a complaint|fazer (?:uma )?denuncia)\b/;
+// Bind the refusal to reporting. "El pasajero no pagó, quiero reportarlo" is a request. All of them are taken out
+// of the question, and what is left can still ask: "no quiero denunciarlo a la policía, quiero reportarlo aquí".
+const DECLINES_REPORT = /\b(?:no(?: l[aeo]s?)?(?: quiero| voy a| deseo| pienso)?|nao(?: [oa]s?)?(?: quero| vou| desejo)?|not(?: want to| going to)?|don['’]?t(?: want to)?|won['’]?t)\s+(?:report(?:ar(?:l[aeo]s?)?)?|denunciar(?:l[aeo]s?)?|relatar|quejarme|poner (?:una )?queja|file a complaint|fazer (?:uma )?denuncia)\b/g;
 /** How to put money in. Who says that they have already paid is told not to do it again. */
 const TOP_UP = /recarg|recarreg|top(?:ping)?[- ]?up/i;
 
@@ -124,8 +125,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     return approved ? lines : reachable(lines, locale);
   };
   const plain = input.question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const declinesReport = DECLINES_REPORT.test(plain);
-  const requestsReport = !declinesReport && REPORTS.test(plain);
+  const wishes = plain.replace(DECLINES_REPORT, ' ');
+  const requestsReport = REPORTS.test(wishes);
+  const complains = requestsReport || COMPLAINT.test(wishes);
+  const declinesReport = wishes !== plain && !complains;
   const readable = GUIDES.filter((guide) => (approved || GUIDES_OUTSIDE.includes(guide.id)) && (guide.id !== 'ayuda/asistente' || ITSELF.test(plain)));
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
@@ -344,7 +347,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const incident = args.accion === 'problema_viaje';
     // A complaint outside this account goes to a person, never to one of this driver's passengers.
     const elsewhere = picked.some(({ id }) => id === 'solo_tu_cuenta')
-      && !declinesReport && (incident || requestsReport || COMPLAINT.test(plain));
+      && !declinesReport && (incident || complains);
     const wanted = elsewhere ? [...find(['solo_tu_cuenta', 'equipo']), ...picked] : picked;
     // What it named and is not a sentence: a reading that it needs, or an id that does not exist. While it can
     // be asked again, none of ours takes the place of what it wanted to say.
@@ -354,7 +357,9 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     // Never replace an explicit choice with an incidental fact. An unrecognized
     // or malformed target falls through to human help in action().
     const hints = [...picked.flatMap((sentence) => sentence.facts ?? []), ...list(args.datos)];
-    const trip = args.viaje === undefined ? hints.find((id) => /^V[0-9]+$/i.test(id)) : args.viaje;
+    // The model also fills in what it was not asked for: an empty trip names none.
+    const omitted = args.viaje == null || (typeof args.viaje === 'string' && !args.viaje.trim());
+    const trip = omitted ? hints.find((id) => /^V[0-9]+$/i.test(id)) : args.viaje;
     const infer = args.accion === 'ninguna' && requestsReport && trip !== undefined;
     const asked = elsewhere || (incident && declinesReport) ? null
       : incident || infer ? action('problema_viaje', trip === undefined ? 'V1' : trip)

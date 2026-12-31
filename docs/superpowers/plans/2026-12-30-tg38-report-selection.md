@@ -67,3 +67,16 @@ with 0637768ab, plus 19 independent incident scenarios on that copy.
 No live inference or evaluation was performed. An instruction cannot
 guarantee that the model will request the reading. The existing server
 check still refuses a review action without a positive eligibility result.
+
+## Independent review by Claude, 2026-12-31
+
+On 1f18f72fe. Two things were fixed, each with cases that fail there:
+
+- `viaje` is optional and the model may send it empty or null. It was taken as a
+  ride that does not exist, so a driver who wanted to report the ride of the
+  answer was sent to a person. Empty is omitted again, as on master.
+- One refusal hid a request for another thing: "no quiero denunciarlo a la
+  policía, quiero reportarlo con ustedes" had no button. The refusals are taken
+  out of the question and what is left can still ask. The usual ways to refuse
+  that were missing are there too: "no lo quiero reportar", "no voy a
+  reportarlo", "I won't report", "não vou denunciar".
