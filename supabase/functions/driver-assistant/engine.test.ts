@@ -1002,6 +1002,11 @@ describe('report selection for the current turn', () => {
     ['es', 'No tengo que reportar nada. ¿Cuánto cobré?'],
     ['es', 'No quiero reportar nada, solo el saldo'],
     ['es', 'No vale la pena reportarlo'],
+    ['es', 'No quiero reportarlo. ¿Necesito denunciarlo?'],
+    ['es', 'No quiero reportarlo. ¿Es obligatorio hacer una denuncia?'],
+    ['es', 'No quiero reportarlo, solo el último recibo del viaje.'],
+    ['en', "I don't want to report him. Do I need to report it?"],
+    ['pt', 'Não quero denunciar o passageiro. Preciso denunciar?'],
     ['en', "I didn't ask to report him"],
     ['en', "I don't want to file a report about this ride."],
     ['en', 'I never want to report anybody, just tell me how much I made'],
@@ -1018,6 +1023,11 @@ describe('report selection for the current turn', () => {
     ['pt', 'Não quero denunciar o passageiro de hoje, só o de ontem.'],
     ['es', 'La app no me deja reportarlo'],
     ['es', 'No quiero denunciarlo, pero sí reportarlo'],
+    ['es', 'No quiero reportar el viaje de hoy, por favor reporta el de ayer.'],
+    ['es', 'No quiero reportar el viaje de hoy, pero sí el de ayer.'],
+    ['es', 'No quiero denunciarlo a la policía, quiero reportarlo aquí, ¿cómo hago?'],
+    ['en', "I don't want to report today's ride, please report yesterday's."],
+    ['pt', 'Não quero denunciar o passageiro de hoje, mas sim o de ontem.'],
     ['es', 'No puedo reportar al pasajero de ayer'],
     ['es', 'No, quiero reportarlo'],
   ] as const)('no to one ride, or not being able to, is still a request in %s: %s', async (locale, question) => {
@@ -1047,6 +1057,9 @@ describe('report selection for the current turn', () => {
   it.each([
     ['es', 'Reporta un problema de un viaje de otra persona.'],
     ['es', 'Tengo una queja sobre el viaje de mi vecina.'],
+    ['es', 'Quiero reportar el viaje de mi mamá.'],
+    ['es', 'Quiero reportar un problema con el viaje de un amigo.'],
+    ['es', 'Reporta un problema de un viaje de otra  persona.'],
     ['es', 'Quiero reportar lo que pasó en el viaje de otro chofer'],
     ['en', "I want to report my neighbor's ride"],
     ['pt', 'Quero denunciar a viagem da minha vizinha'],
@@ -1060,6 +1073,9 @@ describe('report selection for the current turn', () => {
   });
   it('another passenger is still a ride of this driver', async () => {
     expect(await proposal('Quiero reportar el viaje de otro pasajero, el de ayer', { accion: incident, viaje: 'V2' })).toEqual({ type: 'incident', rideId: 'r2' });
+    expect(await proposal('Quiero reportar el viaje de mi primer pasajero de ayer.', { accion: 'ninguna' })).toEqual({ type: 'incident', rideId: 'r2' });
+    expect(await proposal('Quiero reportar el viaje de una mujer que no pagó', { accion: incident, viaje: 'V2' })).toEqual({ type: 'incident', rideId: 'r2' });
+    expect(await proposal('Quiero reportar el viaje de mi primera pasajera', { accion: incident, viaje: 'V2' })).toEqual({ type: 'incident', rideId: 'r2' });
     expect(await proposal('¿Cuánto costó el viaje de mi vecina?', {})).toBeNull();
   });
   it('distinguishes a negative fact from declining to report and leaves informational requests alone', async () => {

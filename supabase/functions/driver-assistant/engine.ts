@@ -94,12 +94,14 @@ const BETWEEN = String.raw`(?:(?:l[aeo]s?|me|quiero|quise|quisiera|deseo|vale|pe
 const REFUSED = String.raw`${BETWEEN}(?:${TO_REPORT}|(?:queja|complaint|denuncia|queixa|reporte|reporto|denuncio)\b)`;
 const REFUSES = String.raw`\b(?:no|ni|nunca|tampoco|nao|nem|not|nor|never|(?:do|did|wo|would)n['’]?t)\s+${REFUSED}(?:(?:\s+\w+){0,3}?\s+(?:o|or|ou)\s+${REFUSED})*`;
 const REFUSALS = new RegExp(REFUSES, 'g');
-/** After a no, naming it is not asking for it ("¿es obligatorio denunciarlo?"): they have to say that they want to. */
-const STILL_ASKS = new RegExp(String.raw`\b(?:quiero|quisiera|necesito|deseo|voy a|prefiero|solo|sino|want to|need to|like to|rather|just|only|but|quero|queria|preciso|vou|prefiro|so|mas|sim?)\s+${BETWEEN}${TO_REPORT}`);
+/** After a no, naming it is not asking for it ("¿necesito denunciarlo?"): they have to say that they want to. */
+const STILL_ASKS = new RegExp(String.raw`\b(?:quiero|quisiera|necesito|deseo|voy a|prefiero|solo|sino|want to|need to|like to|rather|just|only|but|quero|queria|preciso|vou|prefiro|so|mas|sim?)\s+${BETWEEN}${TO_REPORT}|(?:^|[.,;:!]\s*|\b(?:por favor|please|mejor) )(?:reporta|report|denuncie?)\b`);
+const QUESTIONS = /(?:¿[^?]*|[^.;!?¿]*)\?/g;
 /** No to one ride and yes to another, in one sentence: "…sino el de ayer", "…just yesterday's", "…só o de ontem". */
-const OTHER_RIDE = new RegExp(REFUSES + String.raw`[^.;?!]{0,80}?\b(?:(?:sino|solo) (?:(?:al?|el|la) ){1,2}(?:del?|viaje|pasajer[oa]|otr[oa]|ultim[oa]|primer[oa]?|segund[oa]|anterior)|(?:just|only|but) (?:the (?:one|other|last|first|second|previous|trip|ride|passenger|rider)|(?:yesterday|today)['’]?s|my (?:last|other|first|previous))|(?:so|apenas|somente|mas) [oa] (?:d[eoa]|viagem|corrida|passageir[oa]|outr[oa]|ultim[oa]|primeir[oa]|segund[oa]|anterior))\b`);
+const ONE_RIDE = String.raw`(?:viaje|pasajer[oa]|viagem|corrida|passageir[oa]|d[eoa]l? |(?:otr[oa]|outr[oa]|ultim[oa]|primer[oa]?|primeir[oa]|segund[oa]|anterior)(?= (?:viaje|pasajer|de |viagem|corrida|passageir)|[.,;!?]|$))`;
+const OTHER_RIDE = new RegExp(REFUSES + String.raw`[^.;?!]{0,80}?\b(?:(?:sino|solo|pero si) (?:(?:al?|el|la) ){1,2}${ONE_RIDE}|(?:just|only|but) (?:the (?:one|(?:other|last|first|second|previous)(?= (?:one|trip|ride|passenger|rider)|[.,;!?]|$)|trip|ride|passenger|rider)|(?:yesterday|today)['’]?s|my (?:last|other|first|previous) (?:trip|ride|passenger|rider))|(?:so|apenas|somente|mas|mas sim) [oa] ${ONE_RIDE})`);
 /** Somebody else's ride or account. "El viaje de otro pasajero" is one of this driver's. */
-const SOMEBODY = String.raw`(?:otr[oa] (?:persona|conductora?|chofer)|mi (?:vecin|amig|herman|espos|prim|hij|novi|companer|coleg|padre|madre|marido|mujer)\w*|another (?:driver|person)|(?:someone|somebody) else|my (?:neighbou?r|friend|brother|sister|wife|husband|son|daughter|cousin|colleague|coworker)|outr[oa] (?:pessoa|motorista)|(?:meu|minha) (?:vizinh|amig|irma|espos|prim|filh|namorad|coleg|marido|mulher)\w*)`;
+const SOMEBODY = String.raw`(?:otr[oa] (?:persona|conductora?|chofer)|una? (?:(?:vecin|amig|companer|coleg|conocid)[oa]|familiar)|mi (?:(?:vecin|amig|herman|espos|prim|hij|novi|companer|coleg|ti|abuel)[oa]|padre|madre|papa|mama|marido|mujer|familiar)|another (?:driver|person)|(?:someone|somebody) else|(?:my|a) (?:neighbou?r|friend|brother|sister|wife|husband|son|daughter|cousin|colleague|coworker|mother|father|mom|mum|dad)|outr[oa] (?:pessoa|motorista)|uma? (?:(?:vizinh|amig|coleg)[oa])|(?:meu|minha) (?:(?:vizinh|amig|espos|prim|filh|namorad|coleg|ti)[oa]|irmao?|mae|pai|marido|mulher))`;
 const ELSEWHERE = new RegExp(String.raw`\b(?:viaje|carrera|cuenta|viagem|corrida|conta|trip|ride|account)s? (?:de|da|do|of) ${SOMEBODY}\b|\b${SOMEBODY}['’]?s (?:trip|ride|account)`);
 /** How to put money in. Who says that they have already paid is told not to do it again. */
 const TOP_UP = /recarg|recarreg|top(?:ping)?[- ]?up/i;
@@ -134,8 +136,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const lines = numbered(prefix, guide.text[locale]);
     return approved ? lines : reachable(lines, locale);
   };
-  const plain = input.question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const rest = plain.replace(REFUSALS, ' ');
+  const plain = input.question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const refused = plain.replace(REFUSALS, ' ');
+  // After a no, a question about it is only that.
+  const rest = refused === plain ? plain : refused.replace(QUESTIONS, ' ');
   const requestsReport = rest === plain ? REPORTS.test(plain) : STILL_ASKS.test(rest) || OTHER_RIDE.test(plain);
   const complains = requestsReport || COMPLAINT.test(rest);
   const declinesReport = rest !== plain && !complains;

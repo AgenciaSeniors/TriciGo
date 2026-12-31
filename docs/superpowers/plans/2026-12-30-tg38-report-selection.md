@@ -104,3 +104,20 @@ These rules guard the choice of the model, they do not understand Spanish: a
 phrase that they miss leaves what the model chose, and the button opens a form
 that the driver has to send. P2-B (a test that fails with CRLF) is not of
 this branch.
+
+## Round 2, 2026-12-31: not confirmed
+
+On 380e151f9. P1-A and P1-E are fixed. P1-B, P1-C and P1-D were not: other
+phrases were misread, and some were right before ("por favor reporta el de
+ayer", "mi primer pasajero"). All the phrases that it named are fixed and
+tested in the next commit, which **nobody has reviewed**. There is no verdict,
+so the gate stays red until Eduardo decides.
+
+Both rounds failed for the same reason: a list of expressions reads what the
+driver wants again, after the model already read it, and there is always one
+phrase more. Before a third round, consider the other way: the tool responder
+asks the model to say it (a field with "asks to report", "does not want to" or
+"it is about somebody else"), and the code only keeps what does not depend on
+the words: danger, an explicit ride, a ride that exists. It needs an evaluation
+with the real model, and #2185 changes the same composer: it is best done when
+the two are joined.
