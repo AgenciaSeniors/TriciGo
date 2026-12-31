@@ -81,3 +81,26 @@ On 1f18f72fe. Two things were fixed, each with cases that fail there:
   that were missing are there too: "no lo quiero reportar", "no voy a
   reportarlo", "I won't report", "não vou denunciar", and a second half with
   "ni", "nem" or "or": "no quiero reportarlo ni denunciarlo".
+
+## Cross-review by Codex, round 1, 2026-12-31
+
+tg38-report-selection, on 20a7b696f: blocked, five P1 and one P2 of this
+branch. All were reproduced and are fixed, with 21 cases that fail there.
+Two causes: the code asked whether the question named a report, not whether
+it asked for one, and the button of a ride won over danger.
+
+- **Once they said no, naming it is not asking (P1-C, P1-D).** The refusals
+  are taken out, and what is left has to say that they want to: "quiero
+  reportarlo", "pero sí reportarlo", or another ride in the same sentence,
+  "sino el de ayer". Without a refusal it is as before: any mention.
+- **In danger it is always a person (P1-A).** Also over a report that the
+  model chose, which master kept: the ride may not even be this one.
+- **Somebody else's ride goes to a person (P1-B, P2-A),** also when the model
+  did not choose solo_tu_cuenta, and without rides or data of this driver.
+- **The first ride that exists (P1-E)** among the ones of the answer. If none
+  does, a person. An explicit one is still never replaced.
+
+These rules guard the choice of the model, they do not understand Spanish: a
+phrase that they miss leaves what the model chose, and the button opens a form
+that the driver has to send. P2-B (a test that fails with CRLF) is not of
+this branch.

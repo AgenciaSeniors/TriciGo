@@ -87,11 +87,20 @@ const MONEY = /\b(?:cobr|pag|preci|preco|plata|dinero|dinheiro|cuest|cust|charg|
 const ITSELF = /\b(?:asistente|assistant|assistente|robot|bot|ia|ai|inteligencia|piquera|conversa\w*|guardan?|save|keep|privac\w*)\b/;
 /** They want to tell the team about something that happened. Not "me reportó": somebody reported them. */
 const REPORTS = /\b(?:(?:reportar|denunciar)(?:l[aeo]s?)?|report|relatar|quejarme)\b|(?:^|[.,;:!?¡¿]\s*|\bpor favor )reporta\b/;
-const COMPLAINT = /\b(?:poner (?:una )?queja|file a complaint|fazer (?:uma )?denuncia)\b/;
-// Bind the refusal to reporting. "El pasajero no pagó, quiero reportarlo" is a request. All of them are taken out
-// of the question, and what is left can still ask: "no quiero denunciarlo a la policía, quiero reportarlo aquí".
-const TO_REPORT = String.raw`(?:report(?:ar(?:l[aeo]s?)?)?|denunciar(?:l[aeo]s?)?|relatar|quejarme|poner (?:una )?queja|file a complaint|fazer (?:uma )?denuncia)\b`;
-const DECLINES_REPORT = new RegExp(String.raw`\b(?:n[oi](?: l[aeo]s?)?(?: quiero| voy a| deseo| pienso)?|(?:nao|nem)(?: [oa]s?)?(?: quero| vou| desejo)?|(?:not|nor)(?: want to| going to)?|don['’]?t(?: want to)?|won['’]?t)\s+${TO_REPORT}(?:(?:\s+\w+){0,3}?\s+(?:o|or|ou)\s+${TO_REPORT})*`, 'g');
+const TO_REPORT = String.raw`(?:(?:reportar|denunciar)(?:l[aeo]s?)?|report|relatar|quejarme)\b`;
+const COMPLAINT = /\b(?:queja|complaint|denuncia|queixa)\b/;
+/** What can go between a "no" and what is refused: "no lo voy a volver a reportar", "I don't want to file a report". */
+const BETWEEN = String.raw`(?:(?:l[aeo]s?|me|quiero|quise|quisiera|deseo|vale|pena|pienso|voy|volver|tengo|hace|falta|necesito|hay|que|mas|ya|a|an|poner|hacer|presentar|una?|ningun[ao]?|os?|as|quero|quis|vou|pretendo|preciso|mais|fazer|uma|nenhuma|want|going|need|have|wish|like|plan|to|ask|file|make|any|another|ever)\s+){0,7}`;
+const REFUSED = String.raw`${BETWEEN}(?:${TO_REPORT}|(?:queja|complaint|denuncia|queixa|reporte|reporto|denuncio)\b)`;
+const REFUSES = String.raw`\b(?:no|ni|nunca|tampoco|nao|nem|not|nor|never|(?:do|did|wo|would)n['’]?t)\s+${REFUSED}(?:(?:\s+\w+){0,3}?\s+(?:o|or|ou)\s+${REFUSED})*`;
+const REFUSALS = new RegExp(REFUSES, 'g');
+/** After a no, naming it is not asking for it ("¿es obligatorio denunciarlo?"): they have to say that they want to. */
+const STILL_ASKS = new RegExp(String.raw`\b(?:quiero|quisiera|necesito|deseo|voy a|prefiero|solo|sino|want to|need to|like to|rather|just|only|but|quero|queria|preciso|vou|prefiro|so|mas|sim?)\s+${BETWEEN}${TO_REPORT}`);
+/** No to one ride and yes to another, in one sentence: "…sino el de ayer", "…just yesterday's", "…só o de ontem". */
+const OTHER_RIDE = new RegExp(REFUSES + String.raw`[^.;?!]{0,80}?\b(?:(?:sino|solo) (?:(?:al?|el|la) ){1,2}(?:del?|viaje|pasajer[oa]|otr[oa]|ultim[oa]|primer[oa]?|segund[oa]|anterior)|(?:just|only|but) (?:the (?:one|other|last|first|second|previous|trip|ride|passenger|rider)|(?:yesterday|today)['’]?s|my (?:last|other|first|previous))|(?:so|apenas|somente|mas) [oa] (?:d[eoa]|viagem|corrida|passageir[oa]|outr[oa]|ultim[oa]|primeir[oa]|segund[oa]|anterior))\b`);
+/** Somebody else's ride or account. "El viaje de otro pasajero" is one of this driver's. */
+const SOMEBODY = String.raw`(?:otr[oa] (?:persona|conductora?|chofer)|mi (?:vecin|amig|herman|espos|prim|hij|novi|companer|coleg|padre|madre|marido|mujer)\w*|another (?:driver|person)|(?:someone|somebody) else|my (?:neighbou?r|friend|brother|sister|wife|husband|son|daughter|cousin|colleague|coworker)|outr[oa] (?:pessoa|motorista)|(?:meu|minha) (?:vizinh|amig|irma|espos|prim|filh|namorad|coleg|marido|mulher)\w*)`;
+const ELSEWHERE = new RegExp(String.raw`\b(?:viaje|carrera|cuenta|viagem|corrida|conta|trip|ride|account)s? (?:de|da|do|of) ${SOMEBODY}\b|\b${SOMEBODY}['’]?s (?:trip|ride|account)`);
 /** How to put money in. Who says that they have already paid is told not to do it again. */
 const TOP_UP = /recarg|recarreg|top(?:ping)?[- ]?up/i;
 
@@ -126,10 +135,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     return approved ? lines : reachable(lines, locale);
   };
   const plain = input.question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const wishes = plain.replace(DECLINES_REPORT, ' ');
-  const requestsReport = REPORTS.test(wishes);
-  const complains = requestsReport || COMPLAINT.test(wishes);
-  const declinesReport = wishes !== plain && !complains;
+  const rest = plain.replace(REFUSALS, ' ');
+  const requestsReport = rest === plain ? REPORTS.test(plain) : STILL_ASKS.test(rest) || OTHER_RIDE.test(plain);
+  const complains = requestsReport || COMPLAINT.test(rest);
+  const declinesReport = rest !== plain && !complains;
   const readable = GUIDES.filter((guide) => (approved || GUIDES_OUTSIDE.includes(guide.id)) && (guide.id !== 'ayuda/asistente' || ITSELF.test(plain)));
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
@@ -346,10 +355,11 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const names = list(args.frases);
     const picked = find(names);
     const incident = args.accion === 'problema_viaje';
-    // A complaint outside this account goes to a person, never to one of this driver's passengers.
-    const elsewhere = picked.some(({ id }) => id === 'solo_tu_cuenta')
+    // A complaint outside this account goes to a person, never to one of this driver's passengers, and nothing
+    // of this driver's rides goes with it.
+    const elsewhere = (picked.some(({ id }) => id === 'solo_tu_cuenta') || ELSEWHERE.test(plain))
       && !declinesReport && (incident || complains);
-    const wanted = elsewhere ? [...find(['solo_tu_cuenta', 'equipo']), ...picked] : picked;
+    const wanted = elsewhere ? [...find(['solo_tu_cuenta', 'equipo']), ...picked.filter(({ facts, data }) => !facts?.length && !data)] : picked;
     // What it named and is not a sentence: a reading that it needs, or an id that does not exist. While it can
     // be asked again, none of ours takes the place of what it wanted to say.
     const missing = last ? [] : names.filter((name) => !find([name]).length);
@@ -360,13 +370,16 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const hints = [...picked.flatMap((sentence) => sentence.facts ?? []), ...list(args.datos)];
     // The model also fills in what it was not asked for: an empty trip names none.
     const omitted = args.viaje == null || (typeof args.viaje === 'string' && !args.viaje.trim());
-    const trip = omitted ? hints.find((id) => /^V[0-9]+$/i.test(id)) : args.viaje;
+    const shownRides = hints.filter((id) => /^V[0-9]+$/i.test(id));
+    const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
+    const trip = omitted ? shownRides.find((id) => rides[id.toUpperCase()]) ?? shownRides[0] : args.viaje;
     const infer = args.accion === 'ninguna' && requestsReport && trip !== undefined;
     const asked = elsewhere || (incident && declinesReport) ? null
       : incident || infer ? action('problema_viaje', trip === undefined ? 'V1' : trip)
       : action(args.accion, undefined);
     const inDanger = named.some(isSafety);
-    const offered: Action | null = (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
+    // In danger, a person: not a form about a ride, which may not even be this one.
+    const offered: Action | null = inDanger || (named.some((sentence) => sentence.person) && (!asked || asked.type === 'navigate')) ? { type: 'ticket' } : asked;
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);
@@ -392,15 +405,16 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       under = sentence.condition;
       return { ...sentence, text };
     }).filter((sentence) => (room -= sentence.text.length + 1) >= 0);
-    return rest.length || (!missing.length && opening && GREETINGS.includes(opening.id)) ? assemble(chosen, feeling, offered, list(args.datos)) : null;
+    return rest.length || (!missing.length && opening && GREETINGS.includes(opening.id)) ? assemble(chosen, feeling, offered, elsewhere ? null : list(args.datos)) : null;
   }
 
-  function assemble(chosen: Sentence[], feeling: Mood, offered: Action | null, named: string[]): Answer {
-    const read = [...readings.values()].filter((reading): reading is Reading => reading !== null);
+  /** `named` null: the answer is not about this account, and none of its data goes below. */
+  function assemble(chosen: Sentence[], feeling: Mood, offered: Action | null, named: string[] | null): Answer {
+    const read = named ? [...readings.values()].filter((reading): reading is Reading => reading !== null) : [];
     const all = read.flatMap((reading) => reading.facts);
     // The trip that is reported goes first, then what the sentences talk about, then what the model named.
     const trip = offered?.type === 'incident' ? all.find((fact) => read.some((reading) => reading.rides[fact.id] === offered.rideId)) : undefined;
-    const ids = [...chosen.flatMap((sentence) => sentence.facts ?? []), ...named].map((id) => id.toLowerCase());
+    const ids = [...chosen.flatMap((sentence) => sentence.facts ?? []), ...(named ?? [])].map((id) => id.toLowerCase());
     const pointed = [trip, ...ids.map((id) => all.find((fact) => fact.id.toLowerCase() === id))].filter((fact): fact is Fact => fact !== undefined);
     // It read the account and named nothing: the official data goes next to the words anyway.
     const facts = [...new Set(pointed.length ? pointed : read.flatMap((reading) => reading.facts.filter((fact) => reading.main.includes(fact.id))))];

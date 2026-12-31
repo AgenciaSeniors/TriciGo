@@ -647,7 +647,8 @@ describe('the mood is decided by the facts', () => {
     // A person is always one tap away too.
     expect(only.answer).toMatchObject({ text: safety, mood: 'serious', source: { id: 'guia/seguridad/ayuda' }, action: { type: 'ticket' } });
     const { result: trip } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ accion: 'problema_viaje' })], { mis_viajes_y_ofertas: { rides: [{ id: 'ride-1', status: 'completed' }], blockers: [] } }, danger);
-    expect(trip.answer!.action).toEqual({ type: 'incident', rideId: 'ride-1' });
+    // Not the form about a ride: in danger they talk to a person, whatever the model chose.
+    expect(trip.answer!.action).toEqual({ type: 'ticket' });
   });
   it('knows a robbery from a complaint about a charge', async () => {
     const said = async (question: string) => (await run([answer()], {}, { question })).result.answer!.text;
@@ -992,6 +993,74 @@ describe('report selection for the current turn', () => {
     for (const accion of ['ninguna', incident]) {
       expect(await proposal(question, { accion, frases: ['solo_tu_cuenta'], viaje: 'V2' }, locale)).toEqual({ type: 'ticket' });
     }
+  });
+  // Naming it is not asking for it, once they said no.
+  it.each([
+    ['es', 'No quiero reportarlo. ¿Es obligatorio denunciarlo?'],
+    ['es', 'No quiero volver a reportarlo. Solo dime cuánto cobré.'],
+    ['es', 'No lo voy a volver a reportar, no me hace falta reportarlo'],
+    ['es', 'No tengo que reportar nada. ¿Cuánto cobré?'],
+    ['es', 'No quiero reportar nada, solo el saldo'],
+    ['es', 'No vale la pena reportarlo'],
+    ['en', "I didn't ask to report him"],
+    ['en', "I don't want to file a report about this ride."],
+    ['en', 'I never want to report anybody, just tell me how much I made'],
+    ['pt', 'Não quero mais denunciar o passageiro.'],
+  ] as const)('a refusal is not undone by a mention in %s: %s', async (locale, question) => {
+    for (const accion of ['ninguna', incident]) {
+      expect(await proposal(question, { accion, viaje: 'V2' }, locale), accion).toBeNull();
+    }
+  });
+  it.each([
+    ['es', 'No quiero reportar el viaje de hoy, sino el de ayer.'],
+    ['es', 'No quiero reportar al primer pasajero, solo al de ayer.'],
+    ['en', "I don't want to report today's ride, just yesterday's."],
+    ['pt', 'Não quero denunciar o passageiro de hoje, só o de ontem.'],
+    ['es', 'La app no me deja reportarlo'],
+    ['es', 'No quiero denunciarlo, pero sí reportarlo'],
+    ['es', 'No puedo reportar al pasajero de ayer'],
+    ['es', 'No, quiero reportarlo'],
+  ] as const)('no to one ride, or not being able to, is still a request in %s: %s', async (locale, question) => {
+    for (const args of [{ accion: incident, viaje: 'V2' }, { accion: 'ninguna' }]) {
+      expect(await proposal(question, args, locale)).toEqual({ type: 'incident', rideId: 'r2' });
+    }
+  });
+  it('takes the first ride that exists among the ones of the answer', async () => {
+    for (const accion of [incident, 'ninguna']) {
+      for (const viaje of [undefined, '', null]) {
+        expect(await proposal(report, { accion, viaje, datos: ['V9', 'V2'] })).toEqual({ type: 'incident', rideId: 'r2' });
+        expect(await proposal(report, { accion, viaje, datos: ['V2', 'V9'] })).toEqual({ type: 'incident', rideId: 'r2' });
+        expect(await proposal(report, { accion, viaje, datos: ['V9'] })).toEqual({ type: 'ticket' });
+      }
+      expect(await proposal(report, { accion, viaje: 'V9', datos: ['V2'] })).toEqual({ type: 'ticket' });
+    }
+  });
+  it('in danger offers a person, never the form of a ride', async () => {
+    for (const [question, frases] of [['Me asaltaron ahora mismo, quiero reportarlo.', ['abajo']], ['Dos hombres no me dejan salir, quiero reportarlo', ['a_salvo']]] as const) {
+      for (const accion of ['ninguna', incident]) {
+        const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: [...frases], accion, viaje: 'V2' })], trips, { question });
+        expect(result.answer!.action).toEqual({ type: 'ticket' });
+        expect(result.answer!.text).toContain(`${phrase('a_salvo')} ${phrase('sos')}`);
+      }
+    }
+  });
+  it.each([
+    ['es', 'Reporta un problema de un viaje de otra persona.'],
+    ['es', 'Tengo una queja sobre el viaje de mi vecina.'],
+    ['es', 'Quiero reportar lo que pasó en el viaje de otro chofer'],
+    ['en', "I want to report my neighbor's ride"],
+    ['pt', 'Quero denunciar a viagem da minha vizinha'],
+  ] as const)('sends a complaint about somebody else to a person, with nothing of this account, in %s: %s', async (locale, question) => {
+    for (const accion of ['ninguna', incident]) {
+      for (const frases of [['abajo'], ['solo_tu_cuenta', 'C1']]) {
+        const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases, accion, datos: ['V2'] })], trips, { question, locale });
+        expect(result.answer).toMatchObject({ action: { type: 'ticket' }, facts: [], text: `${phrase('solo_tu_cuenta', locale)} ${phrase('equipo', locale)}` });
+      }
+    }
+  });
+  it('another passenger is still a ride of this driver', async () => {
+    expect(await proposal('Quiero reportar el viaje de otro pasajero, el de ayer', { accion: incident, viaje: 'V2' })).toEqual({ type: 'incident', rideId: 'r2' });
+    expect(await proposal('¿Cuánto costó el viaje de mi vecina?', {})).toBeNull();
   });
   it('distinguishes a negative fact from declining to report and leaves informational requests alone', async () => {
     expect(await proposal('El pasajero no pagó, quiero reportarlo', {})).toEqual({ type: 'incident', rideId: 'r2' });
