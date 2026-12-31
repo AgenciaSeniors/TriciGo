@@ -16,8 +16,12 @@ import {
 interface CancelRideSheetProps {
   visible: boolean;
   onClose: () => void;
+  /** Read the rating impact again, when it could not be read. */
   onRetry?: () => void;
+  /** The server refused: the impact is not the one that was confirmed. Nothing was canceled. */
   impactChanged?: boolean;
+  /** The last confirmation did not cancel the ride. */
+  failed?: boolean;
   onConfirm: (reason: CancellationReasonCode) => void;
   /** Whether cancel is in progress */
   isLoading: boolean;
@@ -78,6 +82,7 @@ function CancelRideSheetInner({
   onConfirm,
   onRetry,
   impactChanged,
+  failed,
   isLoading,
   ratingImpact,
   previewLoading,
@@ -120,7 +125,8 @@ function CancelRideSheetInner({
         : t('ride.cancel_driver_waiting', { defaultValue: 'Tu conductor te está esperando' })
       : null;
   const safetySelected = reason === 'safety';
-  const retryPreview = !!onRetry && !ratingImpact && !safetySelected;
+  // Nothing is sent before the rider could read what it does to their rating.
+  const waitingForImpact = !!previewLoading && !safetySelected;
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
@@ -206,6 +212,9 @@ function CancelRideSheetInner({
               {t('ride.cancel_impact_unknown', { defaultValue: 'No pudimos calcular el impacto en tu calificación' })}
             </Text>
           </View>
+          {onRetry && (
+            <Button title={t('common:retry')} variant="ghost" size="sm" onPress={onRetry} disabled={isLoading} />
+          )}
         </View>
       ) : null}
 
@@ -281,6 +290,11 @@ function CancelRideSheetInner({
       </View>
       </ScrollView>
 
+      {failed && !isLoading && (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" variant="bodySmall" color="error" className="mb-2">
+          {t('home.web_cancel_failed')}
+        </Text>
+      )}
       {impactChanged && !safetySelected && (
         <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" variant="bodySmall" className="mb-2">
           {ratingImpact?.rating_penalized
@@ -299,13 +313,13 @@ function CancelRideSheetInner({
         className="mb-2"
       />
       <Button
-        title={retryPreview ? t('common:retry') : t('ride.cancel_confirm', { defaultValue: 'Sí, cancelar' })}
+        title={t('ride.cancel_confirm', { defaultValue: 'Sí, cancelar' })}
         variant="ghost"
         size="lg"
         fullWidth
-        onPress={retryPreview ? onRetry : handleConfirm}
-        loading={isLoading || (retryPreview && !!previewLoading)}
-        disabled={isLoading || (retryPreview ? !!previewLoading : !reason)}
+        onPress={handleConfirm}
+        loading={isLoading || waitingForImpact}
+        disabled={isLoading || waitingForImpact || !reason}
       />
     </BottomSheet>
   );

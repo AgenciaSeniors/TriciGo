@@ -155,6 +155,30 @@ describe('canceling on /track/[id]', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('cancels only with the impact that was read: another one is shown and asked again (TG-507)', async () => {
+    const checked = '/rest/v1/rpc/cancel_ride_with_impact';
+    const drop = { rating_penalized: true, is_grace: false, cancel_count_24h: 1, rating_value: 3, stars_before: 4.8, stars_after: 4.5 };
+    backend.onPath('/rest/v1/rpc/preview_cancellation_rating_impact', () => json([{ rating_penalized: false, stars_before: 4.8, stars_after: 4.8 }]));
+    let sent = 0;
+    backend.onPath(checked, () => {
+      if (++sent === 1) return json({ error: 'ride_cancel_impact_changed', ...drop });
+      row = { ...row, status: 'canceled', canceled_at: new Date().toISOString() };
+      return json({ success: true, ...drop });
+    });
+    await openDialog();
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_no_penalty')));
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_impact_changed_drop')));
+    expect(screenText()).toContain('★ 4.8 → ★ 4.5');
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
+
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(calls(checked).map((r) => (r.body as { p_expected_penalized: boolean }).p_expected_penalized)).toEqual([false, true]);
+    expect(events.trackRideCanceled).toHaveBeenCalledTimes(1);
+  });
+
   it('while searching only asks to confirm', async () => {
     row = ride({ status: 'searching', driver_id: null });
     await openDialog();

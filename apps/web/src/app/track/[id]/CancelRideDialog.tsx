@@ -60,6 +60,8 @@ export function CancelRideDialog({ rideId, userId, expected, current, cancelable
   const [previewLoading, setPreviewLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** The server refused: the impact was another by then (TG-507). Nothing was canceled. */
+  const [impactChanged, setImpactChanged] = useState(false);
   const [refused, setRefused] = useState(false);
   // While it is sending, the server says whether it canceled the ride of the question.
   const movedOn = !busy && (refused || !sameRide(displayed, current));
@@ -101,9 +103,19 @@ export function CancelRideDialog({ rideId, userId, expected, current, cancelable
     if (!canConfirm) return;
     setBusy(true);
     setFailed(false);
+    setImpactChanged(false);
     try {
       const sent = searching ? 'rider_canceled' : reason ?? 'other';
-      const canceled = await rideService.cancelRide(rideId, userId, sent, displayed);
+      // The grace period may end while this is open: the ride is canceled only with the impact that was read.
+      const canceled = !searching && impact && sent !== 'safety'
+        ? await rideService.cancelRideWithImpact(rideId, sent, displayed, impact)
+        : await rideService.cancelRide(rideId, userId, sent, displayed);
+      if (canceled && 'changedImpact' in canceled) {
+        setImpact(canceled.changedImpact);
+        setImpactChanged(true);
+        setBusy(false);
+        return;
+      }
       trackRideCanceled(rideId, sent, canceled?.ratingImpact);
     } catch (err) {
       if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
@@ -179,6 +191,11 @@ export function CancelRideDialog({ rideId, userId, expected, current, cancelable
           </>
         )}
 
+        {impactChanged && !movedOn && reason !== 'safety' && (
+          <p role="alert" className="track-dialog-error">
+            {impact?.rating_penalized ? t('ride.cancel_impact_changed_drop') : t('ride.cancel_impact_changed_free')}
+          </p>
+        )}
         {failed && !movedOn && <p role="alert" className="track-dialog-error">{t('web:track.cancel_failed')}</p>}
 
         {movedOn ? cancelable && (

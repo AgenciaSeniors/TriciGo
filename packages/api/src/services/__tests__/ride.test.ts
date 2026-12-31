@@ -4837,7 +4837,27 @@ describe('TG-507 checked cancellation', () => {
     });
   });
 
-  it.each(['PGRST202', '42501', 'timeout'])('never uses an unchecked fallback on %s', async code => {
+  it.each(['PGRST202', '42883'])('without 00871 (%s) it cancels as before, once the impact was read again', async code => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code, message: 'could not find public.cancel_ride_with_impact' } })
+      .mockResolvedValueOnce({ data: impact, error: null })
+      .mockResolvedValueOnce({ data: { success: true, ...impact }, error: null });
+    await expect(submit()).resolves.toMatchObject({ ratingImpact: { rating_penalized: false } });
+    expect(mockRpc.mock.calls.map(([name]) => name))
+      .toEqual(['cancel_ride_with_impact', 'preview_cancellation_rating_impact', 'cancel_ride']);
+    expect(mockRpc.mock.calls[2]?.[1]).toMatchObject({ p_expected_status: 'accepted', p_expected_driver_id: 'driver-a' });
+  });
+
+  it('without 00871 it cancels nothing when the impact is another one, or cannot be read', async () => {
+    const missing = { data: null, error: { code: 'PGRST202', message: 'could not find public.cancel_ride_with_impact' } };
+    mockRpc.mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce({ data: { ...impact, rating_penalized: true, stars_after: 4.5 }, error: null });
+    await expect(submit()).resolves.toMatchObject({ changedImpact: { rating_penalized: true, stars_after: 4.5 } });
+    mockRpc.mockResolvedValueOnce(missing).mockResolvedValueOnce({ data: {}, error: null });
+    await expect(submit()).rejects.toMatchObject({ code: 'PGRST202' });
+    expect(mockRpc.mock.calls.some(([name]) => name === 'cancel_ride')).toBe(false);
+  });
+
+  it.each(['42501', 'timeout'])('never uses an unchecked fallback on %s', async code => {
     const error = { code, message: 'could not find cancel_ride_with_impact p_expected_status' };
     mockRpc.mockResolvedValueOnce({ data: null, error });
     await expect(submit()).rejects.toMatchObject({ code });

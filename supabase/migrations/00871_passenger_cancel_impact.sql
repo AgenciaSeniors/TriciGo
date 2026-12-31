@@ -34,10 +34,14 @@ BEGIN
       RAISE EXCEPTION 'Missing passenger cancellation outcome';
     END IF;
     penalized := (result->>'rating_penalized')::boolean;
+    -- Stars that did not move say nothing: the rating of an account with the driver role is written in
+    -- driver_profiles (apply_user_rating), and cancel_ride reads customer_profiles before and after.
+    -- What the preview said is that drop, so there is nothing new to confirm.
     IF penalized IS DISTINCT FROM p_expected_penalized OR
        (penalized AND (
          (result->>'stars_before')::numeric IS DISTINCT FROM p_expected_stars_before OR
-         (result->>'stars_after')::numeric IS DISTINCT FROM p_expected_stars_after
+         ((result->>'stars_after')::numeric IS DISTINCT FROM p_expected_stars_after AND
+          (result->>'stars_after')::numeric IS DISTINCT FROM (result->>'stars_before')::numeric)
        )) THEN
       RAISE EXCEPTION 'Passenger cancellation impact changed' USING ERRCODE = 'TG507';
     END IF;
@@ -60,3 +64,17 @@ REVOKE ALL ON FUNCTION public.cancel_ride_with_impact(uuid,text,public.ride_stat
   FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.cancel_ride_with_impact(uuid,text,public.ride_status,uuid,timestamptz,boolean,numeric,numeric)
   TO authenticated;
+
+DO $check$
+DECLARE
+  v_fn regprocedure := 'public.cancel_ride_with_impact(uuid,text,public.ride_status,uuid,timestamptz,boolean,numeric,numeric)';
+BEGIN
+  IF to_regprocedure('public.cancel_ride(uuid,text,public.ride_status,uuid,timestamptz)') IS NULL THEN
+    RAISE EXCEPTION '00871 needs the versioned cancel_ride of 00753';
+  END IF;
+  IF has_function_privilege('anon', v_fn, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_fn, 'EXECUTE')
+     OR (SELECT prosecdef FROM pg_proc WHERE oid = v_fn) THEN
+    RAISE EXCEPTION '00871: only a signed-in caller may execute it, with their own privileges';
+  END IF;
+END
+$check$;

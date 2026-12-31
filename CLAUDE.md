@@ -2555,6 +2555,8 @@ SELECT recompute_user_level('<user_id>');
 
 **Frontend.** TS: `CancellationFeePreview` → `CancellationRatingImpact`; `cancelRide` devuelve `ratingImpact`; `previewCancellationImpact()` tolera RPC ausente. UI "Tu calificación bajará ★X→★Y" en `CancelRideSheet` / `RideActiveView` / `useRide` (cliente), `track/[id]` (web) y `trip.cancel_body` (driver) + i18n es/en/pt. **`cancel_ride` mantiene `fee_cup`/`penalty_amount`=0 → las apps móviles viejas muestran "gratis" sin romperse; la UI nueva requiere rebuild de las apps.**
 
+**El pasajero cancela con la consecuencia que leyó, o no cancela (00871, TG-507).** El plazo sin penalización puede terminar con la hoja abierta. Con un conductor asignado, la app y la web cancelan con `rideService.cancelRideWithImpact`: si la consecuencia ya es otra, el servidor deshace todo, no cancela, y la pantalla muestra la nueva. Una pantalla nueva que muestre el impacto usa esa función, nunca `cancelRide`. Si el impacto no se pudo leer se dice y se deja cancelar con `cancelRide`; «por seguridad» tampoco lo compara. Antes de aplicar la 00871, la función vuelve a leer el impacto y, si es el mismo, usa la cancelación de siempre. **Una respuesta perdida no se reintenta:** se lee el viaje, y si lo canceló el pasajero, así termina. Ensayo: `supabase/tests/00871/run.sh`. **Estado:** sin aplicar en prod.
+
 **Diagnóstico.**
 ```sql
 -- ¿cancel_ride dejó de cobrar y usa reputación?

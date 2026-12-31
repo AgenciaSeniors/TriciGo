@@ -2563,13 +2563,17 @@ export const rideService = {
     return parseCancelRideResult(data);
   },
 
-  /** Active passenger sheet only. An unknown result must never trigger a second write. */
+  /**
+   * Cancel only if the consequence is still the one the rider confirmed (TG-507). An unknown result
+   * must never trigger a second write. Only a server without 00871 proves that nothing ran: the
+   * consequence is read again there and, if it is the same, the ride is canceled as before 00871.
+   */
   async cancelRideWithImpact(
     rideId: string,
     reason: string,
     expected: RideCancelExpectation,
     impact: CancellationRatingImpact,
-  ): Promise<CancelRideResult | { changedImpact: CancellationRatingImpact }> {
+  ): Promise<CancelRideResult | { changedImpact: CancellationRatingImpact } | null> {
     const { data, error } = await getSupabaseClient().rpc('cancel_ride_with_impact', {
       p_ride_id: rideId,
       p_reason: reason,
@@ -2580,6 +2584,14 @@ export const rideService = {
       p_expected_stars_before: impact.stars_before,
       p_expected_stars_after: impact.stars_after,
     });
+    if (error && ['PGRST202', '42883'].includes(error.code ?? '') && /cancel_ride_with_impact/.test(error.message ?? '')) {
+      const now = await this.previewCancellationImpact(rideId, reason, true);
+      if (!now) throw error;
+      const same = now.rating_penalized === impact.rating_penalized
+        && (!now.rating_penalized || (now.stars_before === impact.stars_before && now.stars_after === impact.stars_after));
+      if (!same) return { changedImpact: now };
+      return this.cancelRide(rideId, undefined, reason, expected);
+    }
     if (error) throw error;
     const changed = data?.error === 'ride_cancel_impact_changed';
     if (data?.error && !changed) return parseCancelRideResult(data);

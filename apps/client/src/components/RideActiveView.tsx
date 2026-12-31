@@ -78,6 +78,9 @@ const ROUTE_ETA_MAX_AGE_MS = 60_000;
 /** A line of the cost of a stop: label and amount. */
 const STOP_COST_ROW = { flexWrap: 'wrap', columnGap: 8 } as const;
 
+/** A slow reading of the rating impact must not keep somebody from canceling (the web waits the same). */
+const CANCEL_PREVIEW_TIMEOUT_MS = 5_000;
+
 export function RideActiveView() {
   const { t } = useTranslation('rider');
   // TG-480: in the sheet of a stop, «Confirmar» was cut in the middle at 200 %. One button to a line then.
@@ -597,15 +600,14 @@ export function RideActiveView() {
   const [cancelSheetVisible, setCancelSheetVisible] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [impactChanged, setImpactChanged] = useState(false);
+  const [cancelFailed, setCancelFailed] = useState(false);
   const [ratingImpact, setRatingImpact] = useState<import('@tricigo/types').CancellationRatingImpact | null>(null);
 
   const closeCancelSheet = useCallback(() => {
     cancelSession.current++;
     cancelExpectation.current = null;
+    // What it says stays while it slides out; opening it again reads it all again.
     setCancelSheetVisible(false);
-    setPreviewLoading(false);
-    setRatingImpact(null);
-    setImpactChanged(false);
   }, []);
 
   // A selection is valid only for this account and ride version.
@@ -881,7 +883,10 @@ export function RideActiveView() {
     setPreviewLoading(true);
     setImpactChanged(false);
     setRatingImpact(null);
-    const impact = await rideService.previewCancellationImpact(activeRide.id, undefined, true).catch(() => null);
+    const impact = await Promise.race([
+      rideService.previewCancellationImpact(activeRide.id, undefined, true).catch(() => null),
+      new Promise<null>((resolve) => { setTimeout(() => resolve(null), CANCEL_PREVIEW_TIMEOUT_MS); }),
+    ]);
     if (session !== cancelSession.current) return;
     setRatingImpact(impact);
     setPreviewLoading(false);
@@ -892,20 +897,23 @@ export function RideActiveView() {
     triggerHaptic('light');
     cancelExpectation.current = { status: activeRide.status, driver_id: activeRide.driver_id,
       driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
+    setCancelFailed(false);
     setCancelSheetVisible(true);
     void loadCancelImpact();
   };
 
   const handleCancelConfirm = async (reason: string) => {
     if (submittingCancel.current || !userId || !cancelSheetVisible) return;
-    // Safety is unconditionally exempt and remains available even during a failed lookup.
+    // Safety is never penalized: it does not wait for the impact. Without an impact (its reading
+    // failed, and the sheet says so) the rider may still cancel, as on the web.
     const safety = reason === 'safety';
-    if (!safety && !ratingImpact) return;
+    if (!safety && previewLoading) return;
     const expected = cancelExpectation.current;
     if (!expected || useAuthStore.getState().user?.id !== userId) return;
     const session = ++cancelSession.current;
     submittingCancel.current = true;
     setPreviewLoading(false);
+    setCancelFailed(false);
     try {
       const result = await cancelRideWithOutcome(reason, expected, activeRide.id,
         safety ? undefined : ratingImpact ?? undefined);
@@ -914,8 +922,8 @@ export function RideActiveView() {
         setRatingImpact(result.changedImpact);
         setImpactChanged(true);
       } else if (result === 'failed') {
-        setRatingImpact(null);
-        setImpactChanged(false);
+        setCancelFailed(true);
+        void loadCancelImpact();
       } else {
         closeCancelSheet();
       }
@@ -1954,6 +1962,7 @@ export function RideActiveView() {
         onClose={closeCancelSheet}
         onRetry={loadCancelImpact}
         impactChanged={impactChanged}
+        failed={cancelFailed}
         onConfirm={handleCancelConfirm}
         isLoading={isLoading}
         ratingImpact={ratingImpact}

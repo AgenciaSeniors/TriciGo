@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
-import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
+import { AppError, useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
@@ -1262,9 +1262,22 @@ export function useRideActions() {
     // outcome itself below. The watcher polls every 3s and would otherwise
     // race us to the news.
     muteCancelAnnouncementFor(15_000, dual ? activeRide.id : undefined);
+    // The ride read after an answer that did not arrive (TG-507).
+    const afterLostAnswer: { ride: Awaited<ReturnType<typeof rideService.getRideById>> } = { ride: null };
     try {
       const result = confirmedImpact
         ? await rideService.cancelRideWithImpact(requestedRideId, reason ?? 'other', expected, confirmedImpact)
+          .catch(async (err: unknown) => {
+            // A refusal says what happened. Any other error may be a lost answer: never cancel twice,
+            // ask the ride. Canceled by this rider, the server did it with the confirmed impact.
+            if (err instanceof AppError || !user?.id) throw err;
+            const read = await rideService.getRideById(requestedRideId, user.id).catch(() => null);
+            afterLostAnswer.ride = read;
+            if (read?.status === 'canceled' && read.canceled_by === user.id) {
+              return { ratingImpact: confirmedImpact };
+            }
+            throw err;
+          })
         : await rideService.cancelRide(requestedRideId, user?.id, reason, expected);
       if (result && 'changedImpact' in result) {
         muteCancelAnnouncementFor(0, dual ? requestedRideId : undefined);
@@ -1325,10 +1338,7 @@ export function useRideActions() {
       announce();
       return 'canceled';
     } catch (err) {
-      if (confirmedImpact) {
-        muteCancelAnnouncementFor(0, dual ? requestedRideId : undefined);
-        if (useAuthStore.getState().user?.id !== user?.id) return 'failed';
-      }
+      if (confirmedImpact && useAuthStore.getState().user?.id !== user?.id) return 'failed';
       if (useRideStore.getState().activeRide?.id !== requestedRideId) return 'failed';
       if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
         muteCancelAnnouncementFor(0, dual ? requestedRideId : undefined);
@@ -1383,14 +1393,13 @@ export function useRideActions() {
         });
         return closedAs === 'canceled' ? 'canceled' : 'closed';
       } else {
-        if (confirmedImpact && user?.id) {
-          // A lost response does not authorize another cancellation. Let the
-          // existing watcher reconcile terminal rides, or show a newer assignment.
-          const fresh = await rideService.getRideById(requestedRideId, user.id).catch(() => null);
-          if (useAuthStore.getState().user?.id !== user.id
-            || useRideStore.getState().activeRide?.id !== requestedRideId) return 'failed';
-          if (fresh && !['canceled', 'completed', 'disputed'].includes(fresh.status)) {
-            useRideStore.getState().updateRideFromRealtime(fresh);
+        if (confirmedImpact) {
+          // The ride was read and this rider did not cancel it: the watcher may speak again. Without that
+          // reading it keeps quiet, or it would say that the driver canceled what the rider did.
+          const fresh = afterLostAnswer.ride;
+          if (fresh) {
+            muteCancelAnnouncementFor(0, dual ? requestedRideId : undefined);
+            if (!['canceled', 'completed', 'disputed'].includes(fresh.status)) useRideStore.getState().updateRideFromRealtime(fresh);
           }
           return 'failed';
         }

@@ -24,6 +24,7 @@ DECLARE
   r public.rides;
   stale public.rides;
   v jsonb;
+  pushes bigint;
 BEGIN
   IF rpc IS NULL THEN
     INSERT INTO rehearsal._t_fail VALUES ('passenger cancellation must check the confirmed impact', 'missing RPC');
@@ -58,6 +59,7 @@ BEGIN
   v := rehearsal.submit(r,NULL);
   PERFORM rehearsal.check('unknown impact',v->>'error'='invalid_cancel_expectation',v);
 
+  pushes := (SELECT count(*) FROM rehearsal.push);
   v := rehearsal.submit(r,false);
   PERFORM rehearsal.check('1 ms late returns the actual impact without reporting success',
     v @> '{"error":"ride_cancel_impact_changed","rating_penalized":true,"stars_before":4.8,"stars_after":4.6}'
@@ -75,6 +77,8 @@ BEGIN
     EXISTS (SELECT 1 FROM customer_profiles WHERE user_id=r.customer_id AND rating_avg=4.80) AND
     NOT EXISTS (SELECT 1 FROM cancellation_rating_events WHERE ride_id=r.id) AND
     NOT EXISTS (SELECT 1 FROM rehearsal.cancel_notices WHERE ride_id=r.id),v);
+  PERFORM rehearsal.check('refusal leaves no push in the queue',(SELECT count(*) FROM rehearsal.push) = pushes,
+    (SELECT to_jsonb(count(*)) FROM rehearsal.push));
 
   v := rehearsal.submit(r,true,(v->>'stars_before')::numeric,(v->>'stars_after')::numeric);
   PERFORM rehearsal.check('fresh confirmation commits once',
@@ -85,6 +89,7 @@ BEGIN
     EXISTS (SELECT 1 FROM customer_profiles WHERE user_id=r.customer_id AND rating_avg=4.60) AND
     EXISTS (SELECT 1 FROM cancellation_rating_events WHERE ride_id=r.id) AND
     (SELECT count(*)=1 FROM rehearsal.cancel_notices WHERE ride_id=r.id),v);
+  PERFORM rehearsal.check('and that one does push',(SELECT count(*) FROM rehearsal.push) > pushes,NULL);
   v := rehearsal.submit(r,false);
   PERFORM rehearsal.check('retry sees closed ride',v->>'error'='ride_already_closed'
     AND (SELECT count(*)=1 FROM rehearsal.cancel_notices WHERE ride_id=r.id),v);
@@ -105,5 +110,14 @@ BEGIN
   DELETE FROM customer_profiles WHERE user_id=r.customer_id;
   v := rehearsal.submit(r,true,NULL,NULL);
   PERFORM rehearsal.check('matching unknown ratings',v @> '{"success":true,"rating_penalized":true}',v);
+
+  -- Somebody who drives and travels as a passenger: the preview says 4.80 -> 4.60 and cancel_ride 4.80 -> 4.80.
+  r := rehearsal.seed(interval '46 seconds');
+  UPDATE users SET role='driver' WHERE id=r.customer_id;
+  v := rehearsal.submit(r,false);
+  PERFORM rehearsal.check('a driver who travels still confirms the penalty',
+    v @> '{"error":"ride_cancel_impact_changed","rating_penalized":true}',v);
+  v := rehearsal.submit(r,true,4.80,4.60);
+  PERFORM rehearsal.check('and once is enough',v @> '{"success":true,"rating_penalized":true}',v);
 END
 $tests$;

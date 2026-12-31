@@ -9,7 +9,12 @@ RESET SESSION AUTHORIZATION;
 SET ROLE postgres;
 CREATE FUNCTION rehearsal.rating_update() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  UPDATE public.customer_profiles SET rating_avg = 4.60 WHERE user_id = NEW.user_id;
+  -- As apply_user_rating does: the role of the account says which profile it writes.
+  IF (SELECT role FROM public.users WHERE id = NEW.user_id) = 'driver' THEN
+    UPDATE public.driver_profiles SET rating_avg = 4.60 WHERE user_id = NEW.user_id;
+  ELSE
+    UPDATE public.customer_profiles SET rating_avg = 4.60 WHERE user_id = NEW.user_id;
+  END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER rating_update AFTER INSERT ON public.cancellation_rating_events
