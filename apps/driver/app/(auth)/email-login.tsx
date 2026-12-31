@@ -35,8 +35,7 @@ export default function EmailLoginScreen() {
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
   const pending = useRef<symbol | null>(null);
 
-  // Leaving this screen abandons its request. A late reply must not mark
-  // an older address as the one expected by a more recent login.
+  // Leaving this screen abandons its request: a late reply shows nothing here.
   useFocusEffect(useCallback(() => {
     setLoading(false);
     return () => { pending.current = null; };
@@ -55,10 +54,11 @@ export default function EmailLoginScreen() {
     pending.current = request;
     setLoading(true);
     try {
-      await authService.sendEmailLoginLink(value, 'driver');
-      if (pending.current !== request) return;
-      // The link that comes back opens without asking only if it is for this email.
+      // The link that comes back opens without asking only if it is for this email. Marked on the tap, as
+      // Google and Apple do: the link may open before this reply, or after the driver left this screen,
+      // and a late reply never replaces the marker of a newer login.
       await markLoginStarted('email_link', { expectedEmail: value });
+      await authService.sendEmailLoginLink(value, 'driver');
       // Se muestra el mismo acuse exista o no la cuenta: la EF no distingue, y
       // que la pantalla lo hiciera reintroduciría el oráculo de enumeración.
       if (pending.current === request) setSubmittedEmail(value);

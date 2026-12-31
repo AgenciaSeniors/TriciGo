@@ -15,6 +15,7 @@ import { flush, getButton, getField, isDisabled, press, renderScreen, screenText
 import { installFakeSupabase, rateLimitedResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
+import { markLoginStarted } from '@/lib/authLink';
 import EmailLoginScreen from '../../../app/(auth)/email-login';
 
 let backend: FakeSupabase;
@@ -61,7 +62,6 @@ describe('driver login by e-mail', () => {
 
   it('keeps the request, login marker and receipt on the submitted address while the draft changes', async () => {
     const reply = deferred<Response>();
-    const marker = deferred<void>();
     backend.onFunction('send-login-email-link', () => reply.promise);
     await renderScreen(EmailLoginScreen);
     const button = getButton(tr('auth.send_email_link'));
@@ -72,19 +72,11 @@ describe('driver login by e-mail', () => {
     expect(backend.calls('send-login-email-link').map((call) => call.body)).toEqual([
       { email: 'first@example.invalid', app: 'driver' },
     ]);
-    expect(await pendingLogin()).toBeNull();
-
-    const write = AsyncStorage.setItem.bind(AsyncStorage);
-    const storage = vi.spyOn(AsyncStorage, 'setItem').mockImplementationOnce(async (key, value) => {
-      await marker.promise;
-      await write(key, value);
-    });
-    reply.resolve(Response.json({ success: true }));
-    await flush();
-    expect(storage).toHaveBeenCalledWith(PENDING_LOGIN_STORAGE_KEY, expect.any(String));
+    // The link may arrive before this reply: it is already expected.
+    expect(await pendingLogin()).toMatchObject({ kind: 'email_link', expectedEmail: 'first@example.invalid' });
     expect(screenText()).not.toContain(tr('auth.email_link_sent_title'));
 
-    marker.resolve();
+    reply.resolve(Response.json({ success: true }));
     await flush();
     expect(await pendingLogin()).toMatchObject({ kind: 'email_link', expectedEmail: 'first@example.invalid' });
     expect(screenText()).toContain('Si first@example.invalid está confirmado en tu cuenta');
@@ -96,7 +88,6 @@ describe('driver login by e-mail', () => {
     await renderScreen(EmailLoginScreen);
     await askFor('first@example.invalid');
     expect(screenText()).toContain(tr('errors.generic'));
-    expect(await pendingLogin()).toBeNull();
 
     backend.onFunction('send-login-email-link', () => Response.json({ success: true }));
     await askFor('next@example.invalid');
@@ -129,6 +120,29 @@ describe('driver login by e-mail', () => {
     await flush();
     expect(screenText()).toContain('Si next@example.invalid está confirmado en tu cuenta');
     expect(await pendingLogin()).toMatchObject({ expectedEmail: 'next@example.invalid' });
+  });
+
+  it('still expects the link when the driver left before the reply', async () => {
+    const reply = deferred<Response>();
+    backend.onFunction('send-login-email-link', () => reply.promise);
+    const screen = await renderScreen(EmailLoginScreen);
+    await askFor('ana@example.invalid');
+    await screen.unmount();
+    reply.resolve(Response.json({ success: true }));
+    await flush();
+    expect(await pendingLogin()).toMatchObject({ kind: 'email_link', expectedEmail: 'ana@example.invalid' });
+  });
+
+  it('a late reply does not replace the marker of a login that started after it', async () => {
+    const reply = deferred<Response>();
+    backend.onFunction('send-login-email-link', () => reply.promise);
+    const screen = await renderScreen(EmailLoginScreen);
+    await askFor('ana@example.invalid');
+    await screen.unmount();
+    await markLoginStarted('oauth', { attempt: 'google-1' });
+    reply.resolve(Response.json({ success: true }));
+    await flush();
+    expect(await pendingLogin()).toMatchObject({ kind: 'oauth' });
   });
 
   it('ignores a stale error while the refocused screen awaits a new request', async () => {
