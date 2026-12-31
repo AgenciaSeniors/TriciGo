@@ -79,4 +79,5 @@ On 1f18f72fe. Two things were fixed, each with cases that fail there:
   policía, quiero reportarlo con ustedes" had no button. The refusals are taken
   out of the question and what is left can still ask. The usual ways to refuse
   that were missing are there too: "no lo quiero reportar", "no voy a
-  reportarlo", "I won't report", "não vou denunciar".
+  reportarlo", "I won't report", "não vou denunciar", and a second half with
+  "ni", "nem" or "or": "no quiero reportarlo ni denunciarlo".

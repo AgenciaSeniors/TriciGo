@@ -90,7 +90,8 @@ const REPORTS = /\b(?:(?:reportar|denunciar)(?:l[aeo]s?)?|report|relatar|quejarm
 const COMPLAINT = /\b(?:poner (?:una )?queja|file a complaint|fazer (?:uma )?denuncia)\b/;
 // Bind the refusal to reporting. "El pasajero no pagó, quiero reportarlo" is a request. All of them are taken out
 // of the question, and what is left can still ask: "no quiero denunciarlo a la policía, quiero reportarlo aquí".
-const DECLINES_REPORT = /\b(?:no(?: l[aeo]s?)?(?: quiero| voy a| deseo| pienso)?|nao(?: [oa]s?)?(?: quero| vou| desejo)?|not(?: want to| going to)?|don['’]?t(?: want to)?|won['’]?t)\s+(?:report(?:ar(?:l[aeo]s?)?)?|denunciar(?:l[aeo]s?)?|relatar|quejarme|poner (?:una )?queja|file a complaint|fazer (?:uma )?denuncia)\b/g;
+const TO_REPORT = String.raw`(?:report(?:ar(?:l[aeo]s?)?)?|denunciar(?:l[aeo]s?)?|relatar|quejarme|poner (?:una )?queja|file a complaint|fazer (?:uma )?denuncia)\b`;
+const DECLINES_REPORT = new RegExp(String.raw`\b(?:n[oi](?: l[aeo]s?)?(?: quiero| voy a| deseo| pienso)?|(?:nao|nem)(?: [oa]s?)?(?: quero| vou| desejo)?|(?:not|nor)(?: want to| going to)?|don['’]?t(?: want to)?|won['’]?t)\s+${TO_REPORT}(?:(?:\s+\w+){0,3}?\s+(?:o|or|ou)\s+${TO_REPORT})*`, 'g');
 /** How to put money in. Who says that they have already paid is told not to do it again. */
 const TOP_UP = /recarg|recarreg|top(?:ping)?[- ]?up/i;
 
