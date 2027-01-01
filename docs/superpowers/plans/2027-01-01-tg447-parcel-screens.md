@@ -21,8 +21,8 @@ answers of 28 December (TG-5, comment 15444).
 
 ## Left out
 
-- **The team collecting what a business owes.** `pay_business_pending` takes only an admin of the business. Taking money
-  from somebody else's balance is a new rule, and Eduardo decides it.
+- **The team collecting what a business owes.** Decided by Eduardo on 1 January 2027: in the pilot only the business pays,
+  all of it, from `/negocios` and its balance. The team sees what it owes and whether it is blocked.
 - `/track` and `/rides/[id]` still say «Entregado» of a completed shipment: the texts of the rider are another slice.
 
 ## Checks

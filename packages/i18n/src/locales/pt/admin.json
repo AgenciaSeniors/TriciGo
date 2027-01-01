@@ -4103,7 +4103,7 @@
     "pending_title": "O que o negócio não pagou",
     "pending_owed": "Deve",
     "pending_committed": "A cobrar de envios em andamento",
-    "pending_blocked": "Não pode pedir envios até pagar tudo. Recarregar ou aumentar o limite não desbloqueia.",
+    "pending_blocked": "Não pode pedir envios. Se o que deve já chegou ao limite, só se desbloqueia ao pagar tudo: não basta recarregar nem aumentar o limite.",
     "pending_failed": "Não conseguimos ler o que deve.",
     "pending_none": "Não deve nada",
     "line_kind": "De que é",

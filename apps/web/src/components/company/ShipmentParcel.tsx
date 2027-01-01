@@ -16,10 +16,12 @@ import styles from '@/components/ui/ui.module.css';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { useRead, type ReadOutcome } from '@/lib/useRead';
 import { shipmentErrorKey } from './shipmentErrors';
+import { readParcel } from './shopParcel';
 
-/** Whether there is something to say about it. */
+/** Whether there is something to say about it. Of one that was delivered in the end, nothing that was tried before. */
 export const hasNews = (parcel: ShopParcel | null | undefined): parcel is ShopParcel =>
-  !!parcel && (parcel.kind === 'return' || parcel.return !== null || !['to_pickup', 'on_board', 'delivered', 'canceled'].includes(parcel.state));
+  !!parcel && parcel.state !== 'delivered' && parcel.state !== 'canceled'
+  && (parcel.kind === 'return' || parcel.return !== null || (parcel.state !== 'to_pickup' && parcel.state !== 'on_board'));
 
 export function ShipmentParcel({ parcel, manages, reload, onOpen }: {
   parcel: ShopParcel;
@@ -37,6 +39,10 @@ export function ShipmentParcel({ parcel, manages, reload, onOpen }: {
   const undecided = kind === 'delivery' && !coming && (state === 'waiting' || state === 'support' || state === 'held');
   const quote = useRead(manages && undecided ? `${parcel.ride_id} ${state}` : null, () => businessParcelService.quoteReturn(parcel.ride_id), { refresh: true });
   const price = quote.data;
+  // The server gives the code of a return with the shipment it brings back.
+  const bringing = kind === 'return' && state !== 'returned' && state !== 'in_custody' && state !== 'held' && state !== 'to_pickup';
+  const outbound = useRead(bringing ? parcel.outbound_ride_id : null, readParcel, { refresh: true });
+  const code = bringing ? outbound.data?.return?.code : state === 'return_authorized' && back?.code;
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const once = useOneAtATime();
@@ -85,9 +91,9 @@ export function ShipmentParcel({ parcel, manages, reload, onOpen }: {
           {parcel.reason === 'nobody_there' && <p className={styles.text}>{t('business_parcel.calls', { calls: parcel.failed_contacts })}</p>}
           {parcel.note && <p className={styles.text} style={{ whiteSpace: 'pre-line' }}>{t('business_parcel.note', { note: parcel.note })}</p>}
           {back?.status === 'failed' && undecided && <FormMessage tone="error">{t('business_parcel.return_failed')}</FormMessage>}
-          {state === 'return_authorized' && back?.code && (
+          {code && (
             <>
-              <dl className={styles.route}><div><dt>{t('business_parcel.code')}</dt><dd className={styles.textStrong}>{back.code}</dd></div></dl>
+              <dl className={styles.route}><div><dt>{t('business_parcel.code')}</dt><dd className={styles.textStrong}>{code}</dd></div></dl>
               <p className={styles.text}>{t('business_parcel.code_text')}</p>
             </>
           )}

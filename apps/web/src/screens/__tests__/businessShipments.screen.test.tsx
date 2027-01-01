@@ -694,8 +694,40 @@ describe('a parcel that could not be delivered', { timeout: 30_000 }, () => {
     expect(screenText()).toContain('#00000000');
     // Who receives it is the shop: there is no link to send.
     expect(screenText()).not.toContain(t('link_note'));
+    await waitFor(() => expect(screenText()).toContain(p('code_text')), 8_000);
+    expect(screenText()).toContain('7733');
     await press(getButton(p('see_outbound')));
     await waitFor(() => expect(screenText()).toContain('7733'), 8_000);
+  });
+});
+
+describe('a parcel that changed since it was read', { timeout: 30_000 }, () => {
+  it('one that was delivered in the end says nothing of the return that failed', async () => {
+    parcels = new Map([[uuid(7_001), parcelOf(1, { state: 'delivered', wait_left_s: null, return: moved({ status: 'failed', ride_id: null, code: null }) })]]);
+    await openList();
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain(one('delivered')), 8_000);
+    expect(screenText()).not.toContain(p('title'));
+    expect(screenText()).not.toContain(p('support_text'));
+  });
+
+  it.each(['on_board', 'waiting'])('%s, of a ride that is over, is old: not delivered, nothing to ask for, and read again', async (state) => {
+    parcels = new Map([[uuid(7_001), parcelOf(1, { state })]]);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await openList();
+      await openOne('Cliente 1');
+      await waitFor(() => expect(bodies('get_business_parcel').length).toBeGreaterThan(0), 8_000);
+      await waitFor(() => expect(screenText()).toContain(p('finished')), 8_000);
+      expect(screenText()).not.toContain(one('delivered'));
+      expect(queryAllButtons(p('ask'))).toEqual([]);
+      expect(queryAllButtons(t('repeat'))).toEqual([]);
+      parcels.set(uuid(7_001), parcelOf(1, { state: 'returned', wait_left_s: null, return: moved() }));
+      await act(async () => { vi.advanceTimersByTime(16_000); });
+      await waitFor(() => expect(screenText()).toContain(p('returned_text')), 8_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -711,6 +743,21 @@ describe('what the business has not paid', { timeout: 30_000 }, () => {
     await answer(d('pay_yes'));
     await waitFor(() => expect(getField(one('recipient')).closest('[hidden]')).toBeNull(), 8_000);
     expect(bodies('pay_business_pending')).toEqual([{ p_account_id: AZUL.id, p_amount_cup: 5_200, p_request_key: expect.any(String) }]);
+    // It says so there, and the focus is not lost with the button.
+    expect(document.activeElement?.textContent).toBe(d('paid'));
+  });
+
+  it('a debt that cannot be read says so, and can be tried again', async () => {
+    backend.onPath('/rest/v1/rpc/get_business_pending', () => json({ code: 'XX000', message: 'x' }, { status: 500 }));
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(d('failed')), 8_000);
+  });
+
+  it('a business with nothing owed and no room is not told of a shipment under way', async () => {
+    debt = { ...NO_DEBT, limit_cup: 0, blocked: true };
+    await openList();
+    await waitFor(() => expect(screenText()).toContain(d('blocked_limit')), 8_000);
+    expect(screenText()).not.toContain(d('blocked_committed'));
   });
 
   it('a payment without an answer goes again with its key', async () => {

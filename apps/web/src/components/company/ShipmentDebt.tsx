@@ -18,9 +18,11 @@ import type { ReadOutcome } from '@/lib/useRead';
 import { codeOf, isRefusal, shipmentErrorKey } from './shipmentErrors';
 import { shipmentReference } from './shipmentsCsv';
 
-export function ShipmentDebt({ businessId, pending, reload, onPaid }: {
+export function ShipmentDebt({ businessId, pending, shown, reload, onPaid }: {
   businessId: string;
   pending: BusinessPending;
+  /** Without it, only that it was paid is said. */
+  shown: boolean;
   reload: () => Promise<ReadOutcome>;
   onPaid: (now: BusinessPending) => void;
 }) {
@@ -31,6 +33,9 @@ export function ShipmentDebt({ businessId, pending, reload, onPaid }: {
   const [said, setSaid] = useState<{ tone: 'error' | 'success'; text: string; topUp?: boolean } | null>(null);
   /** Sent, and nobody knows if it was done: the same amount goes again with the same key, and the server pays it once. */
   const sent = useRef<{ amount: number; key: string } | null>(null);
+  const message = useRef<HTMLDivElement>(null);
+  // The button that had the focus is gone with the debt.
+  useEffect(() => { if (said && !busy && document.activeElement === document.body) message.current?.focus(); }, [said, busy]);
   const { owed_cup: owed, committed_cup: committed, blocked, lines } = pending;
 
   // Its answer was lost, and there is nothing left to pay: it was done.
@@ -63,16 +68,16 @@ export function ShipmentDebt({ businessId, pending, reload, onPaid }: {
     }
   });
 
-  if (owed === 0 && !blocked && !said) return null;
+  if (shown ? owed === 0 && !blocked && !said : said?.tone !== 'success') return null;
   return (
     <Group title={t('business_debt.title')}>
       {dialog}
       <Card padded>
         <div className={styles.fields}>
           {owed > 0 && <p className={styles.textStrong}>{t('business_debt.owed', { amount: formatTRC(owed) })}</p>}
-          {blocked && <p className={styles.text}>{t(owed > 0 ? 'business_debt.blocked' : 'business_debt.blocked_committed')}</p>}
+          {blocked && <p className={styles.text}>{t(owed > 0 ? 'business_debt.blocked' : committed > 0 ? 'business_debt.blocked_committed' : 'business_debt.blocked_limit')}</p>}
           {committed > 0 && <p className={styles.text}>{t('business_debt.committed', { amount: formatTRC(committed) })}</p>}
-          {said && <FormMessage tone={said.tone}>{said.text}</FormMessage>}
+          {said && <div ref={message} tabIndex={-1}><FormMessage tone={said.tone}>{said.text}</FormMessage></div>}
           {said?.topUp && <ButtonLink wide href="/profile/corporate">{t('business_parcel.top_up')}</ButtonLink>}
           {owed > 0 && <Button look={blocked ? 'primary' : 'secondary'} wide busy={busy} onClick={() => { void pay(); }}>{t('business_debt.pay', { amount: formatTRC(sent.current?.amount ?? owed) })}</Button>}
         </div>

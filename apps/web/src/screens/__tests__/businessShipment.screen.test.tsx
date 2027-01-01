@@ -440,6 +440,36 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name);
   });
 
+  it('the return that is on its way gives the code to receive it, and is not over until its parcel says so', async () => {
+    const p = (key: string) => tr(`business_parcel.${key}`, { ns: 'web' });
+    const [outbound, back] = [uuid(7_001), uuid(7_002)];
+    let state = 'on_board';
+    const parcel = { reason: null, note: null, instructions: null, reported_at: null, state_since: null, wait_left_s: null, failed_contacts: 0 };
+    const way = { status: 'moved', basis: 'shop', authorized_at: '2026-12-30T15:10:00Z', ride_id: back, fare_cup: 1_700, covered_cup: 1_700, code: '7733', failure: null };
+    backend.onPath('/rest/v1/rpc/get_business_parcel', (req) => json((req.body as { p_ride_id: string }).p_ride_id === back
+      ? { ...parcel, ride_id: back, kind: 'return', outbound_ride_id: outbound, state, return: null }
+      : { ...parcel, ride_id: outbound, kind: 'delivery', outbound_ride_id: null, state: 'return_authorized', return: way }));
+    rides = [{
+      id: back, customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'in_progress', estimated_fare_cup: 1_700, final_fare_cup: null,
+      pickup_address: 'Capitolio', dropoff_address: pickups[0]!.address, created_at: '2026-12-30T15:11:00Z',
+    }];
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await open(p('return_moving'));
+      await waitFor(() => expect(screenText()).toContain('7733'), 8_000);
+      rides[0]!.status = 'completed';
+      await act(async () => { vi.advanceTimersByTime(11_000); });
+      await waitFor(() => expect(screenText()).toContain(p('finished')), 8_000);
+      expect(queryAllButtons(t('another'))).toEqual([]);
+      state = 'returned';
+      await act(async () => { vi.advanceTimersByTime(11_000); });
+      await waitFor(() => expect(screenText()).toContain(p('returned_text')), 8_000);
+      expect(queryAllButtons(t('another'))).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a page that was loaded again still holds the one that never arrived, for the business it was for', async () => {
     businesses = [AZUL, FLOR];
     booking = 'never arrives';

@@ -24,7 +24,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { codeOf, shipmentErrorKey } from './shipmentErrors';
 import { shipmentReference } from './shipmentsCsv';
 import { ShipmentParcel, hasNews } from './ShipmentParcel';
-import { readParcel, shipmentBadge } from './shopParcel';
+import { isOld, readParcel, shipmentBadge } from './shopParcel';
 
 const READ_MS = 15_000;
 /** From here on there can be something to say of the parcel (00873). */
@@ -76,8 +76,8 @@ export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, on
   const active = shipment?.state === 'active';
   const parcel = useRead(shipment && PICKED_UP.includes(shipment.status) ? rideId : null, readParcel, { refresh: true });
   const { reload: reloadParcel } = parcel;
-  /** Its ride is over and the parcel is still on its way, back to the shop. */
-  const comingBack = parcel.data?.state === 'return_authorized';
+  /** Its ride is over and the parcel is still on its way back to the shop, or what is known of it is from before. */
+  const comingBack = parcel.data?.state === 'return_authorized' || (shipment !== undefined && isOld(shipment.status, parcel.data));
   const known = !shipment || !PICKED_UP.includes(shipment.status) || parcel.data !== undefined || parcel.failed;
   const ended = shipment !== undefined && !active && known && !comingBack;
   const ends = useRef(onEnded);
@@ -192,7 +192,7 @@ export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, on
     [t('business_shipments.destination'), [shownAddress(shipment.dropoff_address ?? ''), shipment.dropoff_notes].filter(Boolean).join('\n')],
     [t('business_shipments.recipient'), [shipment.recipient_name || noName, shipment.recipient_phone && formatPhoneForDisplay(shipment.recipient_phone)].filter(Boolean).join('\n')],
     // Nobody hands it over with the code while support keeps it.
-    [t('business_shipments.code'), parcel.data?.state !== 'held' && shipment.delivery_code],
+    [t('business_shipments.code'), parcel.data?.state !== 'held' && !isReturn && shipment.delivery_code],
     [t('business_shipment.parcel'), [category, shipment.description].filter(Boolean).join('\n')],
     [t('business_shipment.instructions_short'), shipment.instructions],
     [t('business_shipment.weight'), shipment.weight_kg !== null && String(shipment.weight_kg)],
@@ -207,7 +207,7 @@ export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, on
   ];
 
   // There is half an hour to decide: it goes before the details, and the title stays where it was.
-  const news = hasNews(parcel.data) ? parcel.data : null;
+  const news = hasNews(parcel.data) && !isOld(shipment.status, parcel.data) ? parcel.data : null;
   const details = (
     <>
       <dl className={styles.route}>

@@ -4103,7 +4103,7 @@
     "pending_title": "Pagos pendientes del negocio",
     "pending_owed": "Debe",
     "pending_committed": "Por cobrar de envíos en curso",
-    "pending_blocked": "No puede pedir envíos hasta pagarlo todo. Recargar o subir el límite no lo desbloquea.",
+    "pending_blocked": "No puede pedir envíos. Si lo que debe ya llegó al límite, solo se desbloquea al pagarlo todo: no alcanza con recargar ni con subir el límite.",
     "pending_failed": "No pudimos leer lo que debe.",
     "pending_none": "No debe nada",
     "line_kind": "De qué es",

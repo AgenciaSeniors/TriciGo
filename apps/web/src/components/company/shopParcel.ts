@@ -15,16 +15,18 @@ const PARCEL_STATES: Partial<Record<ShopParcelState, { textKey: string; tone: Ba
 /** The ride is over, and nobody knows yet whether its parcel was delivered. */
 const FINISHED = { textKey: 'business_parcel.finished', tone: 'neutral' } as const;
 const UNKNOWN = { textKey: 'business_shipments.unknown', tone: 'neutral' } as const;
-const OPEN: readonly ShopParcelState[] = ['at_door', 'waiting', 'support', 'held'];
+const OPEN: readonly ShopParcelState[] = ['to_pickup', 'on_board', 'at_door', 'waiting', 'support', 'held'];
 
 /** What is known of the parcel of a shipment. null: nothing special. undefined: it could not be read. */
 export type KnownParcel = Pick<ShopParcel, 'kind' | 'state'> | null | undefined;
 
+/** The ride is over and its parcel was read before that: it says nothing, and it has to be read again. */
+export const isOld = (status: string, parcel: KnownParcel): boolean =>
+  (status === 'completed' || status === 'disputed') && !!parcel && OPEN.includes(parcel.state);
+
 /** The state of a shipment for its shop. «Entregado» only when it is known that it was. */
 export function shipmentBadge(status: string, parcel: KnownParcel): { textKey: string; tone: BadgeTone } {
-  const over = status === 'completed' || status === 'disputed';
-  // The parcel was read before its ride ended: what it says is old.
-  const old = over && !!parcel && OPEN.includes(parcel.state);
+  const old = isOld(status, parcel);
   const special = parcel && !old ? PARCEL_STATES[parcel.state] : undefined;
   if (special) return special;
   if (status === 'completed' && (old || parcel === undefined)) return FINISHED;

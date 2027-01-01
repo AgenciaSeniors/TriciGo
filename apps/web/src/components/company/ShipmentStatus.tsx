@@ -19,7 +19,7 @@ import { useRead } from '@/lib/useRead';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { ShipmentParcel, hasNews } from './ShipmentParcel';
 import { SHIPMENT_STATES } from './shipmentStates';
-import { readParcel, shipmentBadge } from './shopParcel';
+import { isOld, readParcel, shipmentBadge } from './shopParcel';
 
 const READ_MS = 10_000;
 
@@ -46,7 +46,7 @@ export function ShipmentStatus({ rideId, justBooked, managed, onEnded, onOpen, o
   const parcel = useRead(pickedUp ? rideId : null, readParcel, { refresh: true });
   const { reload: reloadParcel } = parcel;
   // Of one that ended, whether its parcel is on its way back is known with the parcel.
-  const over = state?.over === true && (!pickedUp || parcel.data !== undefined || parcel.failed) && parcel.data?.state !== 'return_authorized';
+  const over = ride !== undefined && state?.over === true && (!pickedUp || parcel.data !== undefined || parcel.failed) && parcel.data?.state !== 'return_authorized' && !isOld(ride.status, parcel.data);
   const { reload, busy } = read;
   const ends = useRef(onEnded);
   ends.current = onEnded;
@@ -67,7 +67,7 @@ export function ShipmentStatus({ rideId, justBooked, managed, onEnded, onOpen, o
   if (!ride || !state) return <WebSkeletonRows count={3} />;
   const canceled = ride.status === 'canceled';
   const badge = shipmentBadge(ride.status, parcel.data);
-  const news = hasNews(parcel.data) ? parcel.data : null;
+  const news = hasNews(parcel.data) && !isOld(ride.status, parcel.data) ? parcel.data : null;
 
   return (
     <>

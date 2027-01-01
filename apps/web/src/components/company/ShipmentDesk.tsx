@@ -167,8 +167,9 @@ export function ShipmentDesk({ userId }: { userId: string }) {
       ) : !(view === 'new' && rideId) && business && (
         <div className={styles.pageNotice}><p className={styles.textStrong}>{business.name}</p></div>
       )}
-      {member && debt.data && (view === 'list' || blocked) && (
-        <div className={styles.pageNotice}><ShipmentDebt key={member.id} businessId={member.id} pending={debt.data} reload={reloadDebt} onPaid={(now) => debt.change(() => now)} /></div>
+      {debt.failed && <div className={styles.pageNotice}><WebErrorState compact title={t('business_debt.failed')} onRetry={debt.reload} retrying={debt.busy} /></div>}
+      {member && debt.data && (
+        <div className={styles.pageNotice}><ShipmentDebt key={member.id} shown={view === 'list' || blocked} businessId={member.id} pending={debt.data} reload={reloadDebt} onPaid={(now) => debt.change(() => now)} /></div>
       )}
       {/* What was written, or is on its way, stays while they look through the others. */}
       <div hidden={view !== 'new' || blocked}>

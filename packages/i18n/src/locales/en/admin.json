@@ -4103,7 +4103,7 @@
     "pending_title": "What the business has not paid",
     "pending_owed": "Owes",
     "pending_committed": "To be charged for deliveries under way",
-    "pending_blocked": "It cannot request deliveries until all of it is paid. A top-up or a higher limit does not unblock it.",
+    "pending_blocked": "It cannot request deliveries. Once what it owes reached the limit, only paying all of it unblocks it: a top-up or a higher limit is not enough.",
     "pending_failed": "We could not read what it owes.",
     "pending_none": "It owes nothing",
     "line_kind": "What it is for",

@@ -2111,6 +2111,8 @@
     "title": "A pagar",
     "owed": "O negócio deve {{amount}}",
     "blocked": "Chegou ao limite: não é possível pedir envios até pagar tudo.",
+    "failed": "Não conseguimos verificar o que o negócio deve",
+    "blocked_limit": "O negócio não pode pedir envios por enquanto. Escreva ao suporte.",
     "blocked_committed": "Um envio em andamento chega ao limite do que o negócio pode dever. Quando terminar você poderá pagar e pedir mais.",
     "committed": "Outros {{amount}} serão somados quando terminarem os envios em andamento.",
     "lines": "De que é",

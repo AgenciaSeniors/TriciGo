@@ -2111,6 +2111,8 @@
     "title": "Por pagar",
     "owed": "El negocio debe {{amount}}",
     "blocked": "Llegó al límite: no se pueden pedir envíos hasta pagar todo.",
+    "failed": "No pudimos comprobar lo que debe el negocio",
+    "blocked_limit": "El negocio no puede pedir envíos por ahora. Escribe a soporte.",
     "blocked_committed": "Un envío en curso llega al límite de lo que el negocio puede deber. Cuando termine podrás pagarlo y pedir más.",
     "committed": "Otros {{amount}} se sumarán cuando terminen los envíos en curso.",
     "lines": "De qué es",

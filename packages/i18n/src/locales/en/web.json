@@ -2111,6 +2111,8 @@
     "title": "To pay",
     "owed": "The business owes {{amount}}",
     "blocked": "It reached the limit: no deliveries can be requested until all of it is paid.",
+    "failed": "We could not check what the business owes",
+    "blocked_limit": "The business cannot request deliveries for now. Write to support.",
     "blocked_committed": "A delivery under way reaches the limit of what the business may owe. When it ends you can pay it and request more.",
     "committed": "Another {{amount}} will be added when the deliveries under way end.",
     "lines": "What it is for",
