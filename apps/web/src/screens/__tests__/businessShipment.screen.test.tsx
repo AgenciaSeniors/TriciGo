@@ -7,6 +7,7 @@
 // ============================================================
 
 import { readdirSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -782,7 +783,7 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
   it('only an answer about a key erases it: nothing else calls forgetRequest', () => {
     const calls = (readdirSync('src', { recursive: true }) as string[])
       .filter((file) => /\.tsx?$/.test(file) && !file.includes('__tests__'))
-      .flatMap((file) => [...readFileSync(`src/${file}`, 'utf8').matchAll(/forgetRequest\(.*/g)].map((hit) => `${file.split('/').pop()}: ${hit[0]}`));
+      .flatMap((file) => [...readFileSync(`src/${file}`, 'utf8').matchAll(/forgetRequest\(.*/g)].map((hit) => `${basename(file)}: ${hit[0]}`));
     expect(calls.sort()).toEqual([
       'NewShipment.tsx: forgetRequest(request.key);',  // booked
       'NewShipment.tsx: forgetRequest(request.key);',  // refused the only time it was sent
@@ -790,6 +791,67 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
       'shipmentRequest.ts: forgetRequest(key);',  // settle()
       'shipmentRequest.ts: forgetRequest(key: string): void {',
     ]);
+  });
+
+  /** They were taken out of Taller Azul, and work in Floristería Sur: the server shows them nothing of the first. */
+  const leavesAzul = () => {
+    businesses = [FLOR];
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, []));
+    backend.onPath('/rest/v1/rpc/get_business_shipment', () => json({ code: 'P0001', message: 'Frase del servidor.', details: 'business_shipment_not_found', hint: null }, { status: 400 }));
+  };
+  const comesBackToTheTab = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+
+  it('one that was booked and canceled in a business they left is over for them, and the page goes on with the other one', async () => {
+    businesses = [AZUL, FLOR];
+    booking = 'lost';
+    await open(t('select_business'));
+    await selectOption(document.getElementById('shipment-business') as HTMLSelectElement, AZUL.id);
+    await toPrice();
+    await priced();
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+    rides[0]!.status = 'canceled';
+    leavesAzul();
+    await comesBackToTheTab();
+    await flush();
+    const key = bookings()[0]!.p_request_key as string;
+    // Not settled yet: its key stays.
+    expect(JSON.stringify(sessionStorage)).toContain(key);
+    await press(getButton(t('leave')));
+    await waitFor(() => expect(screenText()).toContain(t('gone')), 8_000);
+    expect(screenText()).not.toContain(t('status_error'));
+    expect(JSON.stringify(sessionStorage)).not.toContain(key);
+    await press(getButton(t('gone_back')));
+    await waitFor(() => expect(screenText()).toContain(t('step_parcel')), 8_000);
+    expect(screenText()).toContain(FLOR.name);
+    expect(field('recipient').value).toBe('');
+    expect(closings()).toHaveLength(1);
+    expect(bookings()).toHaveLength(1);
+  });
+
+  it('one they were following goes too when they are taken out, and nothing says that it is the connection', async () => {
+    await open();
+    await toPrice();
+    await priced();
+    await press(confirmButton());
+    await inProgress();
+    leavesAzul();
+    await comesBackToTheTab();
+    await waitFor(() => expect(screenText()).toContain(t('gone')), 8_000);
+    await press(getButton(t('gone_back')));
+    await waitFor(() => expect(screenText()).toContain(t('step_parcel')), 8_000);
+    expect(screenText()).toContain(FLOR.name);
+  });
+
+  it('one that could not be read is still that: no row without a refusal says nothing', async () => {
+    await open();
+    await toPrice();
+    await priced();
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, []));
+    backend.onPath('/rest/v1/rpc/get_business_shipment', () => { throw new TypeError('Failed to fetch'); });
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain(t('status_error')), 8_000);
+    expect(screenText()).not.toContain(t('gone'));
   });
 
   it('stays on the page for somebody who left the business meanwhile', async () => {

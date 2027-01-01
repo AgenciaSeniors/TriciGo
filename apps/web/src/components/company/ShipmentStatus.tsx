@@ -4,7 +4,7 @@
 // details are in /track, as for any other shipment of this person.
 
 import { useEffect, useRef } from 'react';
-import { rideService } from '@tricigo/api';
+import { businessDeliveryService, rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC } from '@tricigo/utils';
 import { FormMessage } from '@/components/FormField';
@@ -13,15 +13,31 @@ import { WebSkeletonRows } from '@/components/WebSkeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Group';
+import { StateMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { useSearchingRide } from '@/hooks/useSearchingRide';
 import { useRead } from '@/lib/useRead';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { ShipmentParcel, hasNews } from './ShipmentParcel';
+import { codeOf } from './shipmentErrors';
 import { SHIPMENT_STATES } from './shipmentStates';
 import { isOld, readParcel, shipmentBadge } from './shopParcel';
 
 const READ_MS = 10_000;
+
+/** Null: the server said that it is not theirs to see, as for somebody who left the business. */
+async function readRide(rideId: string) {
+  const ride = await rideService.getRideById(rideId);
+  if (ride) return ride;
+  // No row is no answer: it is the same without a session. This one refuses it by name.
+  try {
+    await businessDeliveryService.getShipment(rideId);
+  } catch (err) {
+    if (codeOf(err) === 'BUSINESS_SHIPMENT_NOT_FOUND') return null;
+    throw err;
+  }
+  throw new Error('shipment not read');
+}
 
 export function ShipmentStatus({ rideId, justBooked, managed, onEnded, onOpen, onAnother }: {
   rideId: string;
@@ -35,18 +51,15 @@ export function ShipmentStatus({ rideId, justBooked, managed, onEnded, onOpen, o
 }) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
-  const read = useRead(rideId, async (id) => {
-    const ride = await rideService.getRideById(id);
-    if (!ride) throw new Error('shipment not read');
-    return ride;
-  }, { refresh: true });
-  const ride = read.data;
+  const read = useRead(rideId, readRide, { refresh: true });
+  const gone = read.data === null;
+  const ride = read.data ?? undefined;
   const state = ride && SHIPMENT_STATES[ride.status];
   const pickedUp = ride !== undefined && (ride.status === 'in_progress' || ride.status === 'arrived_at_destination' || ride.status === 'completed' || ride.status === 'disputed');
   const parcel = useRead(pickedUp ? rideId : null, readParcel, { refresh: true });
   const { reload: reloadParcel } = parcel;
   // Of one that ended, whether its parcel is on its way back is known with the parcel.
-  const over = ride !== undefined && state?.over === true && (!pickedUp || parcel.data !== undefined || parcel.failed) && parcel.data?.state !== 'return_authorized' && !isOld(ride.status, parcel.data);
+  const over = gone || (ride !== undefined && state?.over === true && (!pickedUp || parcel.data !== undefined || parcel.failed) && parcel.data?.state !== 'return_authorized' && !isOld(ride.status, parcel.data));
   const { reload, busy } = read;
   const ends = useRef(onEnded);
   ends.current = onEnded;
@@ -60,10 +73,21 @@ export function ShipmentStatus({ rideId, justBooked, managed, onEnded, onOpen, o
   useSearchingRide(rideId, ride?.status === 'searching');
 
   const title = useRef<HTMLHeadingElement>(null);
+  const message = useRef<HTMLDivElement>(null);
   const here = !!state;
   useEffect(() => { if (here && justBooked) title.current?.focus(); }, [here, justBooked]);
+  useEffect(() => { if (gone && (justBooked || document.activeElement === document.body)) message.current?.focus(); }, [gone, justBooked]);
 
   if (read.failed) return <WebErrorState title={t('business_shipment.status_error')} description={t('business_shipment.status_error_text')} onRetry={reload} retrying={read.busy} />;
+  if (gone) {
+    return (
+      <div ref={message} tabIndex={-1} className={styles.focusBox}>
+        <StateMessage icon="box" title={t('business_shipment.gone')} description={t('business_shipment.gone_text')}>
+          <Button look="primary" wide onClick={onAnother}>{t('business_shipment.gone_back')}</Button>
+        </StateMessage>
+      </div>
+    );
+  }
   if (!ride || !state) return <WebSkeletonRows count={3} />;
   const canceled = ride.status === 'canceled';
   const badge = shipmentBadge(ride.status, parcel.data);
