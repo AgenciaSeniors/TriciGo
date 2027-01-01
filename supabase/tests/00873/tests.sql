@@ -186,7 +186,7 @@ BEGIN
   PERFORM rehearsal.t('L29 nor a higher limit', NULL, NULL, waited || 'SELECT rehearsal.owes(3000)' || s || 'AS ' || hugo || s || format(limit_, 9000) || s || second, 'P0001:business_pending_limit');
   PERFORM rehearsal.t('L30 a charge that reaches it is remembered then', NULL, NULL, 'SELECT rehearsal.owes(5000)' || s || closed, '1');
   PERFORM rehearsal.t('L31 and a return', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || closed, '1');
-  PERFORM rehearsal.t('L32 a wait counts once when it is charged', NULL, NULL, waited || 'AS ' || hugo || s || format(limit_, 3999) || s || 'SELECT rehearsal.deliver(rehearsal.ride())' || s ||
+  PERFORM rehearsal.t('L32 a wait counts once when it is charged', NULL, NULL, waited || 'SELECT rehearsal.wait_costs(2000)' || s || 'AS ' || hugo || s || format(limit_, 3999) || s || 'SELECT rehearsal.deliver(rehearsal.ride())' || s ||
     'SELECT sum(amount_cup) || ''/'' || (SELECT count(*) FROM public.business_order_blocks) FROM public.business_extras', '2000/0');
 
   -- ── Paying ──
