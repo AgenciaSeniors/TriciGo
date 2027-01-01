@@ -60,7 +60,7 @@ describe.each(operations)('$name', ({ rpc, answer, args, send }) => {
   });
 
   it('what the server refuses reaches the page as it is, and is not sent anywhere else', async () => {
-    const error = { code: 'P0001', message: 'Este movimiento ya se hizo (500 CUP).', details: 'money_key_reused' };
+    const error = { code: 'P0001', message: 'Este movimiento ya se hizo (500 TriciCoin).', details: 'money_key_reused' };
     mockRpc.mockResolvedValueOnce({ data: null, error, status: 400 });
     await expect(send()).rejects.toEqual(error);
     expect(mockRpc).toHaveBeenCalledTimes(1);
