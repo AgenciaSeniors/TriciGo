@@ -24,7 +24,7 @@ export function shipmentsCsv(rows: readonly BusinessShipment[], { t, language, c
       ...(charges ? [`${t('web:business_shipments.charged')} (${TRICICOIN_NAME})`, `${t('web:business_shipments.extra')} (${TRICICOIN_NAME})`] : []), t('web:business_shipments.ended_at'), t('web:business_shipments.reason')],
     ...rows.map((row) => [
       shipmentReference(row.ride_id), cubanTime(row.requested_at), t(SHIPMENT_STATES[row.status]?.textKey ?? 'web:business_shipments.unknown'),
-      row.requested_by_name, row.requester_left ? row.followed_by_name : '', row.pickup_name, shownAddress(row.dropoff_address ?? ''), row.recipient_name, row.fare_cup,
+      row.requested_by_name, row.requester_left ? row.followed_by_name : '', row.pickup_name, shownAddress(row.dropoff_address ?? ''), row.recipient_name, row.state === 'canceled' ? '' : row.fare_cup,
       ...(charges ? [row.charged_cup, row.extra_cup] : []), cubanTime(row.completed_at ?? row.canceled_at),
       row.state === 'canceled' ? cancellationReasonText(row.cancellation_reason, t) : '',
     ]),
@@ -33,8 +33,8 @@ export function shipmentsCsv(rows: readonly BusinessShipment[], { t, language, c
   return `\uFEFF${table.map((line) => `${line.map(csvCell).join(separator)}\r\n`).join('')}`;
 }
 
-/** Enough of the id of a shipment to name it to support. */
-export const shipmentReference = (id: string) => id.slice(0, 8).toUpperCase();
+/** Enough of the id of a shipment to name it to support. Without the mark, a spreadsheet reads 12345E67 as a number. */
+export const shipmentReference = (id: string) => `#${id.slice(0, 8).toUpperCase()}`;
 
 export function saveFile(name: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));

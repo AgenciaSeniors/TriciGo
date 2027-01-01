@@ -3,9 +3,10 @@
 // What one person does in /negocios (TG-446): picks the business, asks for a shipment, sees how it goes, and looks
 // through the ones there were. One at a time: that is the rule of the server.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { businessService, rideService, type BusinessShipmentDetail } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
 import { ButtonLink } from '@/components/ui/Button';
@@ -31,7 +32,10 @@ async function readDesk(userId: string) {
 export function ShipmentDesk({ userId }: { userId: string }) {
   const { t } = useTranslation('web');
   const desk = useRead(userId, readDesk, { refresh: 'tab' });
-  const [view, setView] = useState<'new' | 'list'>('new');
+  const { confirm, dialog } = useConfirmDialog();
+  /** Null until it is known what this person can do. */
+  const [chosenView, setView] = useState<'new' | 'list' | null>(null);
+  const view = chosenView ?? 'new';
   const [kept, setKept] = useState(() => keptRequest(userId));
   const [picked, setPicked] = useState<string | null>(kept?.business.id ?? null);
   const [held, setHeld] = useState(false);
@@ -39,6 +43,10 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const [shown, setShown] = useState<string | null>(null);
   /** The one found in progress: it stays on the page when it ends, so this person reads how. */
   const [followed, setFollowed] = useState<string | null>(null);
+  /** The last one on the page that is known to be over. */
+  const [ended, setEnded] = useState<string | null>(null);
+  /** Something was written in the form that is open. */
+  const written = useRef(false);
   /** The one that is asked for again. Another number is another form. */
   const [draft, setDraft] = useState<{ n: number; businessId: string; from: ShipmentDraft } | null>(null);
 
@@ -52,11 +60,22 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   // With one at a time, the shipment in progress is the one that had no answer.
   useEffect(() => {
     setFollowed(rideId);
-    const request = rideId && keptRequest(userId);
+    if (!rideId) return;
+    // The form is gone, with what was written in it.
+    written.current = false;
+    setDraft(null);
+    const request = keptRequest(userId);
     if (!request) return;
     forgetRequest(request.key);
     setKept(null);
   }, [rideId, userId]);
+  const over = (id: string) => { if (id === rideId) setEnded(id); };
+  // Who may not ask for shipments comes to look at them.
+  useEffect(() => {
+    if (!desk.data) return;
+    const first = desk.data.activeId || keptRequest(userId) || desk.data.businesses.some((one) => one.status === 'approved' && one.can_book) ? 'new' : 'list';
+    setView((now) => now ?? first);
+  }, [desk.data, userId]);
   /** They are done with the one on the page. If there is another one on its way, the server says so. */
   const startOver = () => {
     setShown(null);
@@ -69,7 +88,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   if (!desk.data) return <WebSkeletonRows count={3} />;
 
   const { businesses } = desk.data;
-  const status = rideId && <ShipmentStatus key={rideId} rideId={rideId} justBooked={shown !== null} onAnother={startOver} />;
+  const status = rideId && <ShipmentStatus key={rideId} rideId={rideId} justBooked={shown !== null} onEnded={over} onAnother={startOver} />;
   if (businesses.length === 0 && !kept) {
     // Nobody in the pilot: not a word about it.
     return status || (
@@ -86,8 +105,12 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const business = member ?? kept?.business;
   const mayAsk = open.some((one) => one.id === business?.id);
 
-  const repeat = (shipment: BusinessShipmentDetail) => {
-    setDraft((was) => ({ n: (was?.n ?? 0) + 1, businessId: shipment.business_id, from: { fields: repeatedParcel(shipment), address: shipment.dropoff_address ?? '' } }));
+  const repeat = async (shipment: BusinessShipmentDetail) => {
+    if (written.current && !await confirm({ title: t('business_shipments.replace_ask'), message: t('business_shipments.replace_text'), confirmLabel: t('business_shipments.replace') })) return;
+    written.current = false;
+    const { dropoff_address: address, dropoff_lat: lat, dropoff_lng: lng } = shipment;
+    const point = address && lat !== null && lng !== null ? { address, lat, lng } : null;
+    setDraft((was) => ({ n: (was?.n ?? 0) + 1, businessId: shipment.business_id, from: { fields: repeatedParcel(shipment), address: address ?? '', point } }));
     startOver();
     setView('new');
   };
@@ -95,6 +118,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
 
   return (
     <>
+      {dialog}
       <div className={styles.pageNotice}>
         <Choices
           label={t('business_shipments.views')}
@@ -114,7 +138,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
                 hint={business ? t('business_shipment.business_hint') : undefined}
                 value={business?.id ?? ''}
                 disabled={held}
-                onChange={(e) => { setKept(null); setDraft(null); setPicked(e.target.value || null); }}
+                onChange={(e) => { written.current = false; setKept(null); setDraft(null); setPicked(e.target.value || null); }}
               >
                 <option value="">{t('business_shipment.select_business')}</option>
                 {businesses.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
@@ -128,7 +152,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
       {/* What was written, or is on its way, stays while they look through the others. */}
       <div hidden={view !== 'new'}>
         {status || (business && (mayAsk || kept ? (
-          <NewShipment key={`${business.id} ${again?.n ?? 0}`} userId={userId} business={business} kept={kept} draft={again?.from ?? null} onHeld={hold} onBooked={setShown} onStale={stale} />
+          <NewShipment key={`${business.id} ${again?.n ?? 0}`} userId={userId} business={business} kept={kept} draft={again?.from ?? null} onHeld={hold} onWritten={() => { written.current = true; }} onBooked={setShown} onStale={stale} />
         ) : (
           <StateMessage
             icon="building"
@@ -140,7 +164,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
         )))}
       </div>
       {view === 'list' && member && (
-        <ShipmentList key={member.id} userId={userId} business={member} canRepeat={mayAsk && !held} inProgress={activeId !== null} onRepeat={repeat} onStale={stale} />
+        <ShipmentList key={member.id} userId={userId} business={member} canRepeat={mayAsk && !held} inProgress={rideId !== null && ended !== rideId} onEnded={over} onRepeat={(shipment) => { void repeat(shipment); }} onStale={stale} />
       )}
     </>
   );

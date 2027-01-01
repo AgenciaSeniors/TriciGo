@@ -31,14 +31,15 @@ type Step = (typeof STEPS)[number];
 const CLOCK_MS = 65 * 60_000;
 
 /** A shipment that is asked for again: a draft, that nobody confirmed. */
-export interface ShipmentDraft { fields: ParcelFields; address: string }
+export interface ShipmentDraft { fields: ParcelFields; address: string; point: AddressPoint | null }
 
-export function NewShipment({ userId, business, kept, draft, onHeld, onBooked, onStale }: {
+export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, onBooked, onStale }: {
   userId: string;
   business: Pick<MyBusiness, 'id' | 'name'> & { role?: MyBusiness['role'] };
   /** One that was confirmed in this tab and has no answer yet. */
   kept: ShipmentRequest | null;
   draft: ShipmentDraft | null;
+  onWritten: () => void;
   /** While a confirmation is on its way, or without an answer, the page stays with this business. */
   onHeld: (held: boolean) => void;
   onBooked: (rideId: string) => void;
@@ -48,7 +49,7 @@ export function NewShipment({ userId, business, kept, draft, onHeld, onBooked, o
   const { t } = useTranslation('web');
   const places = useRead(business.id, businessService.getPickups, { refresh: 'tab' });
   const [fields, setFields] = useState<ParcelFields>(kept?.form.fields ?? draft?.fields ?? emptyParcel);
-  const at = useAddressPoint(kept?.form.point ?? null, () => {});
+  const at = useAddressPoint(kept?.form.point ?? draft?.point ?? null, () => {});
   /** The destination as it was accepted, with its street. */
   const [dropoff, setDropoff] = useState<AddressPoint | null>(kept?.form.point ?? null);
   const [service, setService] = useState<ServiceTypeSlug | null>(kept?.form.service ?? null);
@@ -191,9 +192,9 @@ export function NewShipment({ userId, business, kept, draft, onHeld, onBooked, o
         {step !== 'confirm' && refusal && <FormMessage tone="error">{t(refusal)}</FormMessage>}
       </div>
       {step === 'parcel' || !pickup ? (
-        <ShipmentForm places={places.data} fields={fields} onChange={(next) => { setRefusal(null); setFields(next); }} onContinue={() => go('destination')} />
+        <ShipmentForm places={places.data} fields={fields} onChange={(next) => { onWritten(); setRefusal(null); setFields(next); }} onContinue={() => go('destination')} />
       ) : step === 'destination' || !dropoff ? (
-        <ShipmentDestination pickup={pickup} before={draft?.address ?? null} at={at} fields={fields} onChange={setFields} onBack={() => go('parcel')} onContinue={(point) => { setDropoff(point); go('confirm'); }} />
+        <ShipmentDestination pickup={pickup} before={draft} at={at} fields={fields} onChange={setFields} onBack={() => go('parcel')} onContinue={(point) => { setDropoff(point); go('confirm'); }} />
       ) : (
         <ShipmentConfirm
           userId={userId}

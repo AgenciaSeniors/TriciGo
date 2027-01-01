@@ -13,8 +13,8 @@ It replaces the draft of #2207, which filtered in the browser a list that had to
 - **The file asks the server again**, for all the pages of the filter on the screen. Whoever lost access gets no file.
   It is separated by semicolons in Spanish and Portuguese, as Excel expects there, and by commas in English. What was
   charged is a column only for an admin.
-- **Repeating makes a draft.** It copies the parcel and the recipient. The old address is shown, but it is no point: the
-  destination is chosen again, the price is a new quote, and the key is another one. With a shipment in progress it waits.
+- **Repeating makes a draft.** It copies the parcel and the recipient. The form opens at its first step, and the old
+  destination is on the map for the person to look at. The price is a new quote, and the key is another one. With a shipment in progress it waits.
 - **Canceling goes with the state that was on the screen** and says first what it does: the reserve, and the stars of who asked.
 
 ## Validation

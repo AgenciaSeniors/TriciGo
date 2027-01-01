@@ -11,7 +11,7 @@ import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18next from 'i18next';
 import { flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { formatTRC } from '@tricigo/utils';
 
@@ -45,10 +45,10 @@ function shipment(n: number, change: Partial<Shipment> = {}): Shipment {
   return {
     ride_id: uuid(7_000 + n), business_id: AZUL.id, requested_at: new Date(Date.UTC(2026, 11, 30, 14) - n * 60_000).toISOString(), status,
     state: status === 'completed' || status === 'canceled' ? status : 'active', requested_by: ANA.id, requested_by_name: 'Ana Prueba', requester_left: false, followed_by: ANA.id, followed_by_name: 'Ana Prueba',
-    pickup_id: PLACE.id, pickup_name: PLACE.name, service_type: 'moto_standard', dropoff_address: 'Calle 23 #100, Vedado, La Habana', recipient_name: `Cliente ${n}`, fare_cup: 1_200,
-    charged_cup: 1_350, extra_cup: 150, completed_at: '2026-12-30T15:00:00Z', canceled_at: null, cancellation_reason: null, can_cancel: false,
+    pickup_id: PLACE.id, pickup_name: PLACE.name, service_type: 'moto_standard', dropoff_address: 'Calle 23 #100, Vedado, La Habana', recipient_name: `Cliente ${n}`, fare_cup: 1_350,
+    charged_cup: 1_200, extra_cup: 150, completed_at: '2026-12-30T15:00:00Z', canceled_at: null, cancellation_reason: null, can_cancel: false,
     pickup_address: PLACE.address, dropoff_notes: 'Piso 2', recipient_phone: '+5355550199', description: 'Caja de prueba', category: 'fragil', weight_kg: 2.5, length_cm: 13, width_cm: null, height_cm: null,
-    instructions: 'No doblar', search_ends_at: null, driver: { name: 'Jorge V.', phone: null, vehicle_make: 'Suzuki', vehicle_model: 'GN', vehicle_color: 'rojo', vehicle_plate: 'P000001' },
+    instructions: 'No doblar', dropoff_lat: 23.1352, dropoff_lng: -82.3597, search_ends_at: null, driver: { name: 'Jorge V.', phone: null, vehicle_make: 'Suzuki', vehicle_model: 'GN', vehicle_color: 'rojo', vehicle_plate: 'P000001' },
     delivery_code: null, pickup_photo_url: null, delivery_photo_url: null, share_token: null, can_hand_over: false, ...change,
   };
 }
@@ -185,6 +185,7 @@ describe('the list', { timeout: 30_000 }, () => {
     expect(rowsShown()).toHaveLength(50);
     await press(getButton(t('more')));
     await waitFor(() => expect(rowsShown()).toHaveLength(100), 8_000);
+    expect(document.activeElement).toBe(rowsShown()[50]);
     await press(getButton(t('more')));
     await waitFor(() => expect(rowsShown()).toHaveLength(120), 8_000);
     expect(new Set(rowsShown().map((row) => row.textContent)).size).toBe(120);
@@ -228,15 +229,15 @@ describe('the list', { timeout: 30_000 }, () => {
   it('an admin can look for who left; an employee reads neither the staff nor what was charged', async () => {
     await openList();
     expect([...select('employee').options].map((o) => o.textContent)).toEqual([t('anybody'), 'Ana Prueba', 'Rigo Prueba', 'Sara Prueba', t('former', { name: 'Tomás Prueba' })]);
-    expect(screenText()).toContain(formatTRC(1_350));
+    expect(screenText()).toContain(formatTRC(1_200));
   });
 
   it('for an employee', async () => {
     businesses = [{ ...AZUL, role: 'employee' }];
     await openList();
     expect(screenText()).not.toContain(t('employee'));
-    expect(screenText()).toContain(formatTRC(1_200));
-    expect(screenText()).not.toContain(formatTRC(1_350));
+    expect(screenText()).toContain(formatTRC(1_350));
+    expect(screenText()).not.toContain(formatTRC(1_200));
     expect(backend.requests.some((req) => req.path.includes('get_corporate_employees'))).toBe(false);
   });
 
@@ -292,7 +293,7 @@ describe('the file', { timeout: 30_000 }, () => {
     const lines = text.slice(1).split('\r\n');
     expect(lines).toHaveLength(1 + 232 + 1);
     expect(lines[0]).toBe(['reference', 'requested_at', 'state', 'requested_by', 'followed_by', 'branch', 'destination', 'recipient', 'price', 'charged', 'extra', 'ended_at', 'reason'].map((key) => t(key) + (['price', 'charged', 'extra'].includes(key) ? ' (TriciCoin)' : '')).join(';'));
-    expect(lines[1]).toBe('00000000;2026-12-30 10:00;Entregado;Ana Prueba;;Almacén;"Calle 23 #100, Vedado, La Habana";Cliente 0;1200;1350;150;2026-12-30 11:00;');
+    expect(lines[1]).toBe('#00000000;2026-12-30 10:00;Entregado;Ana Prueba;;Almacén;"Calle 23 #100, Vedado, La Habana";Cliente 0;1350;1200;150;2026-12-30 11:00;');
     // The night before, in Cuba.
     expect(lines[231]).toContain(';2026-12-28 22:30;');
     expect(lines[231]).toContain(`"'=HYPERLINK(""https://x.invalid"")"`);
@@ -315,7 +316,7 @@ describe('the file', { timeout: 30_000 }, () => {
     await press(getButton(t('save')));
     const text = await table();
     for (const key of ['charged', 'extra']) expect(text).not.toContain(t(key));
-    expect(text).not.toContain('1350');
+    expect(text).not.toContain('1200');
   });
 
   it('is not written for somebody who left meanwhile, and the business goes from the page', async () => {
@@ -350,7 +351,7 @@ describe('one shipment', { timeout: 30_000 }, () => {
   it('says everything of it, and goes back to its row', async () => {
     await openList();
     await openOne('Cliente 1');
-    expect(document.activeElement?.textContent).toBe(t('one', { reference: '00000000' }));
+    expect(document.activeElement?.textContent).toBe(t('one', { reference: '#00000000' }));
     for (const text of ['Calle 23 #100', 'Piso 2', '5555 0199', 'Caja de prueba', 'No doblar', '2.5', 'Jorge V.', 'P000001', formatTRC(1_200), formatTRC(1_350)]) expect(screenText()).toContain(text);
     expect(queryAllButtons(t('cancel'))).toEqual([]);
     expect(screenText()).not.toContain(t('link'));
@@ -423,7 +424,23 @@ describe('one shipment', { timeout: 30_000 }, () => {
     expect(queryAllButtons(t('cancel'))).toEqual([]);
   });
 
-  it('asked for again, it is a draft: its destination is chosen, its price is new, and nothing is asked for before a yes', async () => {
+  it('asked for again, it is a draft: its destination is looked at on the map, its price is new, and nothing is asked for before a yes', async () => {
+    await openList();
+    await openOne('Cliente 1');
+    await press(getButton(t('repeat')));
+    await waitFor(() => expect(screenText()).toContain(t('repeating')), 8_000);
+    await press(getButton(one('to_destination')));
+    expect(screenText()).toContain(t('repeated_point'));
+    expect(screenText()).toContain('Calle 23 #100');
+    expect(backend.calls('quote-business-delivery')).toEqual([]);
+    await press(getButton(one('to_price')));
+    await waitFor(() => expect(screenText()).toContain(one('confirm', { price: formatTRC(1_900) })), 8_000);
+    expect(backend.calls('quote-business-delivery')[0]!.body).toMatchObject({ dropoff: { lat: 23.1352, lng: -82.3597 } });
+    expect(bodies('book_business_delivery')).toEqual([]);
+  });
+
+  it('without the point of before, its destination is chosen, its price is new, and nothing is asked for before a yes', async () => {
+    all = [shipment(1, { dropoff_lat: null, dropoff_lng: null })];
     await openList();
     await openOne('Cliente 1');
     await press(getButton(t('repeat')));
@@ -442,8 +459,75 @@ describe('one shipment', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screenText()).toContain('Reina e/ Águila y Ángeles'), 8_000);
     await press(getButton(one('to_price')));
     await waitFor(() => expect(screenText()).toContain(one('confirm', { price: formatTRC(1_900) })), 8_000);
-    expect(screenText()).not.toContain(formatTRC(1_200));
+    expect(screenText()).not.toContain(formatTRC(1_350));
     expect(bodies('book_business_delivery')).toEqual([]);
+  });
+
+  it('once it was asked for, the next one starts empty', async () => {
+    const booked = { id: uuid(7_950), customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'searching', created_at: new Date().toISOString(), estimated_fare_cup: 1_900, pickup_address: '', dropoff_address: '' };
+    backend.onPath('/rest/v1/rpc/book_business_delivery', () => json({ ride_id: booked.id, status: 'searching', fare_cup: 1_900, repeated: false }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, req.path.includes('id=eq.') && !req.path.includes('customer_id=eq.') ? [booked] : []));
+    await openList();
+    await openOne('Cliente 1');
+    await press(getButton(t('repeat')));
+    await waitFor(() => expect(screenText()).toContain(t('repeating')), 8_000);
+    await press(getButton(one('to_destination')));
+    await press(getButton(one('to_price')));
+    await waitFor(() => expect(screenText()).toContain(one('confirm', { price: formatTRC(1_900) })), 8_000);
+    await press(document.getElementById('shipment-confirm')!);
+    await waitFor(() => expect(screenText()).toContain(one('follow')), 8_000);
+    // On its way: the others wait, although the list was read before.
+    await press(getButton(t('list')));
+    await waitFor(() => expect(rowsShown()).toHaveLength(1), 8_000);
+    await openOne('Cliente 1');
+    expect(screenText()).toContain(t('repeat_later'));
+    booked.status = 'completed';
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(queryAllButtons(t('repeat'))).toHaveLength(1), 8_000);
+    await press(getButton(t('new')));
+    await press(getButton(one('another')));
+    await waitFor(() => expect(getField(one('recipient')).value).toBe(''), 8_000);
+    expect(screenText()).not.toContain(t('repeating'));
+  });
+
+  it('asks before it takes the place of one that is half written', async () => {
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(one('step_parcel')), 8_000);
+    await typeInto(getField(one('recipient')), 'Rosa Prueba');
+    await press(getButton(t('list')));
+    await waitFor(() => expect(rowsShown()).toHaveLength(1), 8_000);
+    await openOne('Cliente 1');
+    await press(getButton(t('repeat')));
+    await answer(tr('cancel', { ns: 'common' }));
+    expect(getField(one('recipient')).value).toBe('Rosa Prueba');
+    await press(getButton(t('repeat')));
+    await answer(t('replace'));
+    await waitFor(() => expect(getField(one('recipient')).value).toBe('Cliente 1'), 8_000);
+  });
+
+  it('a cancellation whose answer is lost says that it was done', async () => {
+    all = [onItsWay(1, { requested_by: RIGO })];
+    backend.onPath('/rest/v1/rpc/cancel_business_shipment', () => {
+      Object.assign(all[0]!, { status: 'canceled', state: 'canceled', can_cancel: false, canceled_at: '2026-12-30T15:00:00Z', cancellation_reason: 'business_canceled' });
+      throw new TypeError('Failed to fetch');
+    });
+    await openList();
+    await openOne('Cliente 1');
+    await press(getButton(t('cancel')));
+    await answer(t('cancel_yes'));
+    await waitFor(() => expect(screenText()).toContain(t('canceled_now')), 8_000);
+    expect(screenText()).not.toContain(one('error.network'));
+    expect(document.activeElement?.textContent).toContain('#00000000');
+    // Nothing was charged for it.
+    expect(screenText()).not.toContain(formatTRC(1_350));
+  });
+
+  it('who may not ask for shipments comes to the list', async () => {
+    businesses = [{ ...AZUL, role: 'employee', can_book: false }];
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(rowsShown()).toHaveLength(1), 8_000);
+    await openOne('Cliente 1');
+    expect(queryAllButtons(t('repeat'))).toEqual([]);
   });
 
   it('with another one on its way it has to wait', async () => {

@@ -21,10 +21,11 @@ import { SHIPMENT_STATES } from './shipmentStates';
 
 const READ_MS = 10_000;
 
-export function ShipmentStatus({ rideId, justBooked, onAnother }: {
+export function ShipmentStatus({ rideId, justBooked, onEnded, onAnother }: {
   rideId: string;
   /** It takes the place of the form that had the focus. */
   justBooked: boolean;
+  onEnded: (rideId: string) => void;
   onAnother: () => void;
 }) {
   const { t } = useTranslation('web');
@@ -37,12 +38,16 @@ export function ShipmentStatus({ rideId, justBooked, onAnother }: {
   const ride = read.data;
   const state = ride && SHIPMENT_STATES[ride.status];
   const over = state?.over === true;
-  const { reload } = read;
+  const { reload, busy } = read;
+  const ends = useRef(onEnded);
+  ends.current = onEnded;
+  useEffect(() => { if (over) ends.current(rideId); }, [over, rideId]);
+  // From its last answer: a slow one is not dropped for the next.
   useEffect(() => {
-    if (over) return;
+    if (over || busy) return;
     const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void reload(); }, READ_MS);
     return () => clearInterval(timer);
-  }, [over, reload]);
+  }, [over, busy, reload]);
   useSearchingRide(rideId, ride?.status === 'searching');
 
   const title = useRef<HTMLHeadingElement>(null);

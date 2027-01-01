@@ -31,6 +31,8 @@ const STARS_WAIT_MS = 5_000;
 const WITH_TIME: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' };
 
 type Said = { tone: 'error' | 'success'; text: string };
+/** What a button does here. */
+type Act = 'cancel' | 'hand_over' | BusinessLinkAction;
 
 /** What canceling does to the stars of who asked for it. Null: nobody knows in time. */
 const losesStars = (rideId: string): Promise<boolean | null> => Promise.race([
@@ -38,12 +40,13 @@ const losesStars = (rideId: string): Promise<boolean | null> => Promise.race([
   new Promise<null>((late) => { setTimeout(late, STARS_WAIT_MS, null); }),
 ]);
 
-export function ShipmentDetail({ rideId, userId, businessId, repeat, onRepeat, onBack }: {
+export function ShipmentDetail({ rideId, userId, businessId, repeat, onEnded, onRepeat, onBack }: {
   rideId: string;
   userId: string;
   businessId: string;
   /** 'later': they have another one on its way. */
   repeat: 'yes' | 'no' | 'later';
+  onEnded: (rideId: string) => void;
   onRepeat: (shipment: BusinessShipmentDetail) => void;
   onBack: () => void;
 }) {
@@ -64,12 +67,17 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onRepeat, o
   }, { refresh: true });
   const shipment = read.data;
   const active = shipment?.state === 'active';
-  const { reload } = read;
+  const ended = shipment !== undefined && !active;
+  const ends = useRef(onEnded);
+  ends.current = onEnded;
+  useEffect(() => { if (ended) ends.current(rideId); }, [ended, rideId]);
+  const { reload, busy: reading } = read;
+  // From its last answer: a slow one is not dropped for the next.
   useEffect(() => {
-    if (!active) return;
+    if (!active || reading) return;
     const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void reload(); }, READ_MS);
     return () => clearInterval(timer);
-  }, [active, reload]);
+  }, [active, reading, reload]);
 
   const title = useRef<HTMLHeadingElement>(null);
   const here = shipment !== undefined;
@@ -77,19 +85,21 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onRepeat, o
 
   const people = useRead(shipment?.can_hand_over ? businessId : null, businessService.getPeople);
   const [next, setNext] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [said, setSaid] = useState<Said | null>(null);
+  const [busy, setBusy] = useState<Act | null>(null);
+  const [said, setSaid] = useState<(Said & { failed?: Act }) | null>(null);
+  // The button that had the focus left with what it did.
+  useEffect(() => { if (said && !busy && document.activeElement === document.body) title.current?.focus(); }, [said, busy, shipment]);
   const once = useOneAtATime();
 
   /** Does one thing, says what came of it, and reads the shipment as it is now. */
-  const act = (name: string, action: () => Promise<Said>) => once(async () => {
+  const act = (name: Act, action: () => Promise<Said>) => once(async () => {
     setSaid(null);
     setBusy(name);
     try {
       setSaid(await action());
     } catch (err) {
       console.error(`The shipment: ${name} failed:`, err);
-      setSaid({ tone: 'error', text: t(shipmentErrorKey(err)) });
+      setSaid({ tone: 'error', text: t(shipmentErrorKey(err)), failed: name });
     }
     await reload();
     setBusy(null);
@@ -111,6 +121,11 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onRepeat, o
   const size = [shipment.length_cm, shipment.width_cm, shipment.height_cm];
   const category = shipment.category && (PACKAGE_CATEGORY_LABELS as Record<string, Record<string, string>>)[shipment.category]?.[reasonLang(i18n.language)];
   const noName = t('business_shipments.no_name');
+  // Its answer was lost and the shipment says that it was done.
+  const done = said?.failed === 'cancel' && shipment.state === 'canceled' ? t('business_shipments.canceled_now')
+    : said?.failed === 'revoke' && active && !shipment.share_token ? t('business_shipments.link_revoked')
+      : said?.failed === 'renew' && shipment.share_token ? t('business_shipments.link_renewed') : null;
+  const told: Said | null = done ? { tone: 'success', text: done } : said;
 
   const cancel = async () => {
     const { status } = shipment;
@@ -147,6 +162,7 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onRepeat, o
     } catch (err) {
       // About the person who was chosen, not about who chose.
       if (codeOf(err) !== 'BUSINESS_BOOKING_NOT_ALLOWED') throw err;
+      setNext('');
       void people.reload();
       return { tone: 'error', text: t('business_shipments.cannot_follow') };
     }
@@ -167,10 +183,10 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onRepeat, o
     [t('business_shipment.weight'), shipment.weight_kg !== null && String(shipment.weight_kg)],
     [t('business_shipment.size_short'), size.some((cm) => cm !== null) && size.map((cm) => cm ?? '–').join(' × ')],
     [t('business_shipments.driver'), driver && [driver.name, [driver.vehicle_make, driver.vehicle_model, driver.vehicle_color, driver.vehicle_plate].filter(Boolean).join(' · ')].filter(Boolean).join('\n')],
-    [t('business_shipments.price'), formatTRC(shipment.fare_cup)],
+    [t('business_shipments.price'), shipment.state !== 'canceled' && formatTRC(shipment.fare_cup)],
     // Only an admin gets these two.
     [t('business_shipments.extra'), !!shipment.extra_cup && formatTRC(shipment.extra_cup)],
-    [t('business_shipments.charged'), shipment.charged_cup !== null && formatTRC(shipment.charged_cup)],
+    [t('business_shipments.charged'), shipment.charged_cup !== null && shipment.state !== 'canceled' && formatTRC(shipment.charged_cup)],
     [t('business_shipments.ended_at'), day(shipment.completed_at ?? shipment.canceled_at)],
     [t('business_shipments.reason'), shipment.state === 'canceled' && cancellationReasonText(shipment.cancellation_reason, t)],
   ];
@@ -188,7 +204,7 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onRepeat, o
             </div>
             {shipment.search_ends_at && <p className={styles.text}>{t('business_shipments.search_ends', { time: formatProfileDate(shipment.search_ends_at, i18n.language, { hour: 'numeric', minute: '2-digit' }) })}</p>}
             {read.stale && <FormMessage tone="error">{t('business_shipments.stale')}</FormMessage>}
-            {said && <FormMessage tone={said.tone}>{said.text}</FormMessage>}
+            {told && <FormMessage tone={told.tone}>{told.text}</FormMessage>}
             <dl className={styles.route}>
               {rows.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd style={{ whiteSpace: 'pre-line' }}>{value}</dd></div>)}
             </dl>

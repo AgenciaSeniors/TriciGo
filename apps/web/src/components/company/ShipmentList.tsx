@@ -39,13 +39,14 @@ const asked = (written: Written): BusinessShipmentFilters => ({
   from: written.from || null, to: written.to || null, employeeId: written.employeeId || null, state: written.state || null, pickupId: written.pickupId || null,
 });
 
-export function ShipmentList({ userId, business, canRepeat, inProgress, onRepeat, onStale }: {
+export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded, onRepeat, onStale }: {
   userId: string;
   business: MyBusiness;
   /** This person may ask for shipments here. */
   canRepeat: boolean;
   /** They have one on its way: another one has to wait. */
   inProgress: boolean;
+  onEnded: (rideId: string) => void;
   onRepeat: (shipment: BusinessShipmentDetail) => void;
   /** They do not work here any more. */
   onStale: () => void;
@@ -88,19 +89,30 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onRepeat
     }
     return { rows, more: next !== null };
   }, { refresh: true });
-  const change = (next: Partial<Written>) => { wanted.current = PAGE; setWritten((now) => ({ ...now, ...next })); };
+  const change = (next: Partial<Written>) => { before.current = null; wanted.current = PAGE; setWritten((now) => ({ ...now, ...next })); };
 
-  const { reload } = list;
+  const { reload, busy } = list;
   const moving = list.data?.rows.some((row) => row.state === 'active') === true;
+  // From its last answer: a slow one is not dropped for the next.
   useEffect(() => {
-    if (!moving) return;
+    if (!moving || busy) return;
     const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void reload(); }, READ_MS);
     return () => clearInterval(timer);
-  }, [moving, reload]);
+  }, [moving, busy, reload]);
 
   const [open, setOpen] = useState<string | null>(null);
   const [from, setFrom] = useState<string | null>(null);
   const landing = useRef<HTMLLIElement>(null);
+  const filters = useRef<HTMLButtonElement>(null);
+  /** The rows there were when one page more was asked for: the first new one takes the focus. */
+  const before = useRef<number | null>(null);
+  const shown = list.data?.rows;
+  useEffect(() => {
+    const first = before.current !== null && shown?.[before.current];
+    if (!first) return;
+    before.current = null;
+    setFrom(first.ride_id);
+  }, [shown]);
   useEffect(() => { if (!open && from) landing.current?.focus(); }, [open, from]);
   const close = useCallback(() => { setFrom(open); setOpen(null); void reload(); }, [open, reload]);
 
@@ -136,6 +148,7 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onRepeat
         userId={userId}
         businessId={business.id}
         repeat={!canRepeat ? 'no' : inProgress ? 'later' : 'yes'}
+        onEnded={onEnded}
         onRepeat={onRepeat}
         onBack={close}
       />
@@ -149,8 +162,8 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onRepeat
   return (
     <>
       <div className={`${styles.buttons} ${styles.pageNotice}`}>
-        <Button small aria-expanded={filtering} aria-controls={`${id}-filters`} onClick={() => setFiltering(!filtering)}>{t('business_shipments.filters')}</Button>
-        {filtered && <Button small onClick={() => { wanted.current = PAGE; setWritten(ALL); }}>{t('business_shipments.clear')}</Button>}
+        <Button ref={filters} small aria-expanded={filtering} aria-controls={`${id}-filters`} onClick={() => setFiltering(!filtering)}>{t('business_shipments.filters')}</Button>
+        {filtered && <Button small onClick={() => { filters.current?.focus(); wanted.current = PAGE; setWritten(ALL); }}>{t('business_shipments.clear')}</Button>}
       </div>
       <div id={`${id}-filters`} hidden={!filtering} className={styles.pageNotice}>
         <Card padded>
@@ -219,7 +232,7 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onRepeat
               </List>
               {list.data.more && (
                 <div className={styles.after}>
-                  <Button wide busy={list.busy} onClick={() => { wanted.current = rows.length + PAGE; void reload(); }}>{t('business_shipments.more')}</Button>
+                  <Button wide busy={list.busy} onClick={() => { before.current = rows.length; wanted.current = rows.length + PAGE; void reload(); }}>{t('business_shipments.more')}</Button>
                 </div>
               )}
             </>

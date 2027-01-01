@@ -2224,7 +2224,7 @@ Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
 - **La dirección de un cliente de la tienda no queda en los recientes del navegador** (`AddressAutocomplete recents={false}`).
 - Ningún menú enlaza la página: solo `/profile/corporate`, a la gente de un negocio del piloto.
 - **El historial lo filtra y lo pagina el servidor** (00872, `ShipmentList.tsx`). Nunca filtrar en el navegador una página como si fuera todo.
-- **Repetir un envío solo llena el formulario:** el destino se elige otra vez y el precio y la clave son nuevos.
+- **Repetir un envío solo llena el formulario:** la persona ve el destino anterior en el mapa y lo confirma, y el precio y la clave son nuevos.
 - **Un CSV para Excel en español se separa con punto y coma** (`shipmentsCsv.ts`); con comas queda todo en una columna.
 
 ### Envíos de un negocio: quién los ve, los sigue y los cancela (00872, TG-446)
