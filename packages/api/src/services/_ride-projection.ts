@@ -47,9 +47,15 @@ export const OPTIONAL_RIDE_COLUMNS = [
   'search_started_at',
   // TG-160 (00783): the arrival request, its leg and the saved refusal.
   ...ARRIVAL_REQUEST_COLUMNS,
+  'scheduled_quoted_fare_cup',
+  'scheduled_repriced_fare_cup',
+  'scheduled_price_rose',
 ] as const;
 /** Columns one migration adds together: when the server lacks one, it lacks them all. */
-const OPTIONAL_COLUMN_GROUPS: readonly (readonly string[])[] = [ARRIVAL_REQUEST_COLUMNS];
+const OPTIONAL_COLUMN_GROUPS: readonly (readonly string[])[] = [
+  ARRIVAL_REQUEST_COLUMNS,
+  ['scheduled_quoted_fare_cup', 'scheduled_repriced_fare_cup', 'scheduled_price_rose'],
+];
 /**
  * How long a read trusts that a column is missing. Short on purpose: a migration applied while the
  * app is open (00783 during a session) must reach that session without a restart, so each column

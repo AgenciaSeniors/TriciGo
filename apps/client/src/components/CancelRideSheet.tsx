@@ -15,6 +15,7 @@ import {
 
 interface CancelRideSheetProps {
   visible: boolean;
+  scheduledPriceRise?: boolean;
   onClose: () => void;
   onConfirm: (reason: CancellationReasonCode) => void;
   /** Whether cancel is in progress */
@@ -76,6 +77,7 @@ function CancelRideSheetInner({
   onConfirm,
   isLoading,
   ratingImpact,
+  scheduledPriceRise,
   previewLoading,
   rideStatus,
   driverName,
@@ -95,7 +97,7 @@ function CancelRideSheetInner({
   // An exempt reason (safety) overrides the projected penalty client-side, so
   // the passenger sees "no penalty" the moment they pick it — matching what the
   // server will do (migration 00486).
-  const notice = cancelPenaltyNotice({ reason, ratingImpact, previewLoading });
+  const notice = cancelPenaltyNotice({ reason, ratingImpact, previewLoading, scheduledPriceRise });
   const hasStarFigures =
     typeof ratingImpact?.stars_before === 'number' &&
     typeof ratingImpact?.stars_after === 'number';

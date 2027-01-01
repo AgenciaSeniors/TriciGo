@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useMemo } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Text } from '@tricigo/ui/Text';
-import { createMapboxWebMap, HAVANA_CENTER, MAP_THEME, reverseGeocode } from '@tricigo/utils';
+import { createMapboxWebMap, CUBA_CENTER, CUBA_DEFAULT_ZOOM, MAP_THEME, reverseGeocode, searchOriginInCuba } from '@tricigo/utils';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { recentPosition } from '@/lib/latestPosition';
+import { readCachedLocation } from '@/lib/userLocation';
 import { useWebMapStyle } from '@/hooks/useWebMapStyle';
 import { ensureMapboxCSS, getWebMapbox, paintBase, webPins } from '@/lib/webMap';
 import { MapVeil } from './map/mapStyle';
@@ -40,6 +42,17 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const clickMarkerRef = useRef<mapboxgl.Marker | null>(null);
 
+  // Keep the original indices: the editor still points into the unfiltered list.
+  const places = useMemo(() => locations.flatMap((place, index) =>
+    searchOriginInCuba(place) ? [{ place, index }] : []), [locations]);
+  const selected = places.find(({ index }) => index === selectedIndex);
+  const frame = selected ? [selected] : places;
+  const first = frame[0]?.place;
+  const recent = first ? null : searchOriginInCuba(recentPosition());
+  const origin = first ?? recent ?? CUBA_CENTER;
+  const zoom = first ? 15 : recent ? 13 : CUBA_DEFAULT_ZOOM;
+  const framedMap = useRef<{ map: mapboxgl.Map; key: string } | null>(null);
+
   // Initialize map
   useEffect(() => {
     if (!mapboxgl || !containerRef.current || mapRef.current) return;
@@ -48,8 +61,8 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
     const map = createMapboxWebMap(mapboxgl, {
       container: containerRef.current,
       style: styleURL,
-      center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
-      zoom: 13,
+      center: [origin.longitude, origin.latitude],
+      zoom,
     }, 'bottom-left');
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('load', () => map.resize());
@@ -60,7 +73,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
     });
     mapRef.current = map;
 
-    return () => { map.remove(); mapRef.current = null; };
+    return () => { map.remove(); mapRef.current = null; clickMarkerRef.current = null; };
     // One map, and another one to try again: the theme has its own effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapboxgl, attempt]);
@@ -120,31 +133,54 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    if (locations.length === 0) return;
-
-    const bounds = new mapboxgl.LngLatBounds();
-    locations.forEach((loc, i) => {
-      if (!loc.latitude || !loc.longitude) return;
+    places.forEach(({ place: loc, index: i }) => {
       const marker = new mapboxgl.Marker({
         element: webPins.place(tokens, loc.label[0]?.toUpperCase() || '?', selectedIndex === i),
       })
         .setLngLat([loc.longitude, loc.latitude])
         .addTo(map);
       markersRef.current.push(marker);
-      bounds.extend([loc.longitude, loc.latitude]);
     });
+  }, [places, selectedIndex, tokens, mapboxgl, attempt]);
 
-    if (locations.length === 1) {
-      // Bugfix: guard `locations[0]` for noUncheckedIndexedAccess —
-      // length === 1 proves it exists but TS can't see that.
-      const first = locations[0]!;
-      map.flyTo({ center: [first.longitude, first.latitude], zoom: 15, duration: reducedMotion ? 0 : 800 });
-    } else {
-      map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: reducedMotion ? 0 : 800 });
+  // The parent rebuilds its array on each render. A new label or theme
+  // changes markers, not the camera the rider has just positioned.
+  const frameKey = JSON.stringify(frame.map(({ place }) => [place.longitude, place.latitude]));
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapboxgl || !map) return;
+    const opening = framedMap.current?.map !== map;
+    if (!opening && (selectMode || framedMap.current?.key === frameKey)) return;
+    framedMap.current = { map, key: frameKey };
+
+    const duration = reducedMotion ? 0 : 800;
+    if (frame.length > 1) {
+      const bounds = new mapboxgl.LngLatBounds();
+      for (const { place } of frame) bounds.extend([place.longitude, place.latitude]);
+      map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration });
+      return;
     }
-    // Only the places move the map; the setting says how.
+    if (!opening) map.flyTo({ center: [origin.longitude, origin.latitude], zoom, duration });
+    if (first || recent) return;
+
+    // A cached position is a camera hint only. Do not ask for GPS or let a
+    // late read override a gesture, a selected pin or a new list of places.
+    let cancelled = false;
+    const cancel = () => { cancelled = true; };
+    map.on('movestart', cancel);
+    void readCachedLocation().then((cached) => {
+      const point = searchOriginInCuba(cached);
+      if (!cancelled && !clickMarkerRef.current && point) {
+        map.flyTo({ center: [point.longitude, point.latitude], zoom: 13, duration });
+      }
+    });
+    return () => {
+      cancel();
+      map.off('movestart', cancel);
+    };
+    // The key represents the points. Motion preferences only control the next move.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locations, selectedIndex, tokens, mapboxgl, attempt]);
+  }, [frameKey, selectMode, mapboxgl, attempt]);
 
   if (!mapboxgl) {
     return (

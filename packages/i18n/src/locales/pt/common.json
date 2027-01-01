@@ -1,12 +1,12 @@
 {
   "schedule": {
-    "request_service": "Agendar {{service}} · {{price}}",
+    "request_service": "Agendar {{service}} · aprox. {{price}}",
     "toggle": "Agendar viagem",
     "toggle_hint": "Escolha o dia e a hora da partida",
     "cuba_time": "Hora de Cuba",
     "day": "Dia",
     "hour": "Hora",
-    "price_note": "O preço é o desse horário e não muda.",
+    "price_note": "Este é um preço estimado para esse horário. Pode mudar com o clima e a taxa de câmbio do momento; avisamos se mudar muito.",
     "confirm": "Agendar",
     "check_hour": "Confira a hora da viagem",
     "changed_confirm_again": "Você mudou a hora da viagem. Confira e confirme de novo.",
@@ -27,7 +27,16 @@
     "live_searching": "Já estamos procurando motorista para a sua viagem.",
     "live_taken": "Um motorista já aceitou a sua viagem.",
     "cancel_refused": "Nada foi cancelado: um motorista já aceitou a sua viagem. Abra para ver ou cancelar.",
-    "open_live": "Ver viagem"
+    "open_live": "Ver viagem",
+    "approx_price": "aprox. {{price}}",
+    "forecast_none": "Ainda não há previsão para esse horário. Este preço não inclui acréscimo por chuva.",
+    "forecast_applied": "Inclui acréscimo por chuva: a previsão indica {{pct}}% de probabilidade.",
+    "forecast_possible": "Se chover, o preço pode subir até {{price}}.",
+    "estimated_price": "Preço estimado: {{price}}",
+    "final_price": "Preço: {{price}}",
+    "updated_price": "Preço atualizado: {{price}} (antes {{previous}})",
+    "free_price_cancel": "O preço subiu. Você pode cancelar sem custo até a viagem começar.",
+    "free_cancel": "Você pode cancelar sem custo até a viagem começar."
   },
   "chat": {
     "in_chat": "O motorista está no chat",
@@ -101,6 +110,7 @@
     "company_no_longer_pays": "A empresa deixou de pagar a viagem",
     "business_search_expired": "Nenhum motorista aceitou o envio a tempo",
     "business_canceled": "O negócio cancelou o envio",
+    "scheduled_price_rose": "Cancelado porque o preço da viagem agendada subiu",
     "rider_canceled": "Cancelada pelo passageiro",
     "moto_deportiva_fallback": "Trocada por Moto",
     "delivery_details_failed": "Não foi possível salvar os dados da entrega",
