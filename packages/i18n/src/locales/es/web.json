@@ -1916,6 +1916,7 @@
     "status_error": "No pudimos cargar tu envío",
     "status_error_text": "El envío sigue en marcha. Revisa tu conexión e inténtalo de nuevo.",
     "status_stale": "Sin conexión. Esto es lo último que recibimos.",
+    "at_pickup": "El conductor llegó a recoger el envío",
     "delivered": "Entregado",
     "canceled": "Cancelado",
     "disputed": "En revisión",

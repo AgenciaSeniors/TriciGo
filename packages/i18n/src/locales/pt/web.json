@@ -1916,6 +1916,7 @@
     "status_error": "Não foi possível carregar o seu envio",
     "status_error_text": "O envio continua em andamento. Verifique a sua conexão e tente de novo.",
     "status_stale": "Sem conexão. Isto é o último que recebemos.",
+    "at_pickup": "O motorista chegou para buscar o envio",
     "delivered": "Entregue",
     "canceled": "Cancelado",
     "disputed": "Em análise",

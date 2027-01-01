@@ -24,7 +24,7 @@ const STATES: Record<string, { textKey: string; tone: BadgeTone; over?: true }> 
   searching: { textKey: 'active_ride_banner.status_searching', tone: 'amber' },
   accepted: ON_THE_WAY,
   driver_en_route: ON_THE_WAY,
-  arrived_at_pickup: { textKey: 'active_ride_banner.status_arrived_delivery', tone: 'orange' },
+  arrived_at_pickup: { textKey: 'business_shipment.at_pickup', tone: 'orange' },
   in_progress: { textKey: 'active_ride_banner.status_in_progress_delivery', tone: 'orange' },
   arrived_at_destination: { textKey: 'active_ride_banner.status_arriving_delivery', tone: 'orange' },
   completed: { textKey: 'business_shipment.delivered', tone: 'green', over: true },

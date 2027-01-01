@@ -1916,6 +1916,7 @@
     "status_error": "We could not load your delivery",
     "status_error_text": "The delivery is still under way. Check your connection and try again.",
     "status_stale": "No connection. This is the last we received.",
+    "at_pickup": "The driver is at the pickup point",
     "delivered": "Delivered",
     "canceled": "Canceled",
     "disputed": "Under review",
