@@ -522,15 +522,17 @@ $x$),
 $x$,
      $x$    (COALESCE(v_customer_id = auth.uid(), false) AND NOT public._business_requester_left(p_ride_id))  -- 00872
 $x$),
-    ('public.notify_ride_status_change()', '80550451c12466cc2f26f65c1c4e2280', '016acc623fc03aafa7cac4cdb5c74f28',
+    ('public.notify_ride_status_change()', '80550451c12466cc2f26f65c1c4e2280', '934ad92bb7e19e4387441d025ad8dd20',
      $x$  IF v_recipient_id IS NULL THEN
 $x$,
      $x$  -- 00872: a shipment of a business. Who follows it is told, with the reason, and not about what they did themselves.
   IF v_recipient_id = NEW.customer_id AND NEW.corporate_account_id IS NOT NULL THEN
     v_recipient_id := NULLIF(public._ride_contact(NEW.id, NEW.customer_id), NEW.canceled_by);
-    IF public._business_cancel_text(NEW) IS NOT NULL THEN
-      v_title := 'Envío cancelado';
-      v_body := public._business_cancel_text(NEW);
+    IF NEW.status = 'canceled' THEN  -- only here: a completed ride was read again into NEW, and is no longer a public.rides
+      IF public._business_cancel_text(NEW) IS NOT NULL THEN
+        v_title := 'Envío cancelado';
+        v_body := public._business_cancel_text(NEW);
+      END IF;
     END IF;
   END IF;
 

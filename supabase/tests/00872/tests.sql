@@ -126,6 +126,8 @@ BEGIN
     left_ || quiet || 'UPDATE public.rides SET gps_override_requested_at = now() + interval ''1 second'' RETURNING 1' || s || 'SELECT left(current_setting(''rehearsal.a''), 20) || '' | '' || rehearsal.sent()', 'push 3 Tu conductor  | nothing');
   PERFORM rehearsal.t('N6 and the receipt and the end go to who follows it', NULL, NULL, taken || left_ || picked || quiet || ended || 'SELECT rehearsal.run(''SET CONSTRAINTS ALL IMMEDIATE'')' || s ||
     'SELECT string_agg(COALESCE(body->>''recipient_email'', right(body->>''user_id'', 1)), '' '' ORDER BY n) FROM public.http_calls WHERE body ? ''recipient_email'' OR body ? ''user_id''', 'ana@example.invalid 1 1 6');
+  PERFORM rehearsal.t('N6b and to who asked when they are there', NULL, NULL, taken || picked || quiet || ended || 'SELECT rehearsal.run(''SET CONSTRAINTS ALL IMMEDIATE'')' || s || sent,
+    'sms 3 TriciGo: Tu paquete fue entregado. ¡Gracias! | push 3 Pago: 1,185 CUP. ¡Gracias por enviar con TriciGo! | push 6 Viaje completado. ¡Revisa tus ganancias!');
   PERFORM rehearsal.t('N7 a ride without a company says what it said', NULL, NULL, format('SELECT rehearsal.own(%L, ''searching'')', dani) || s || quiet || 'SELECT public.cleanup_orphan_searching_rides()' || s || sent,
     'push 4 Tu viaje fue cancelado | sms 4 TriciGo: Tu viaje fue cancelado.');
 
