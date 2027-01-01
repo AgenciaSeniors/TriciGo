@@ -32,6 +32,10 @@ CREATE FUNCTION public.get_driver_user_id(p_driver_profile_id uuid) RETURNS uuid
 CREATE TABLE public.freed_drivers (n bigserial, driver_id uuid);
 CREATE FUNCTION public.dispatch_searching_rides_for_driver(p_driver_profile_id uuid) RETURNS jsonb LANGUAGE sql AS
 $$ INSERT INTO public.freed_drivers (driver_id) VALUES (p_driver_profile_id); SELECT '{}'::jsonb $$;
+-- 00831: a ride that ends keeps its link, or none. The one of 00848 is from before.
+\set f `awk '/FUNCTION (public[.])?set_share_token_expiry\(/ { on = 1 } on { print } on && /^\$[a-z]*\$/ { exit }' ../../migrations/00135_*.sql`
+:f
+\ir ../../migrations/00831_shared_link_survives_the_end.sql
 DROP FUNCTION public._assist_claim_or_refuse(uuid);
 \set f `awk '/^CREATE OR REPLACE FUNCTION public._assist_claim_or_refuse\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { exit }' ../../migrations/00683_*.sql`
 :f
@@ -65,7 +69,8 @@ DO $same$
 DECLARE v_bad text;
 BEGIN
   SELECT string_agg(e.name || ' ' || coalesce(md5(p.prosrc), 'missing'), ', ') INTO v_bad
-  FROM (VALUES ('is_super_admin', '5655a4615e92e8b1e323d06c7566b058'),
+  FROM (VALUES ('complete_ride_and_pay', 'e94fc0e15abaf913e2f418d688c15202'),
+    ('is_super_admin', '5655a4615e92e8b1e323d06c7566b058'),
     ('is_ops_staff', 'd6774e4677be1072e66b247492e9cb9a'),
     ('_ops_allow', '4762cf93cce4a747dc420cf3cdd7c7e9'),
     ('_support_ride_push', '6c76e4ed818883ee43730d4b25b0ab11'),
