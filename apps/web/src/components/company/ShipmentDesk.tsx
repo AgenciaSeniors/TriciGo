@@ -9,7 +9,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
-import { ButtonLink } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { Choices } from '@/components/ui/Choice';
 import { Fields, SelectField } from '@/components/ui/Field';
 import { Card } from '@/components/ui/Group';
@@ -20,7 +20,7 @@ import { NewShipment, type ShipmentDraft } from './NewShipment';
 import { repeatedParcel } from './parcelDetails';
 import { ShipmentDebt } from './ShipmentDebt';
 import { ShipmentList } from './ShipmentList';
-import { forgetRequest, keptRequest } from './shipmentRequest';
+import { dropClosed, keptRequest, parkedRequest, settle } from './shipmentRequest';
 import { ShipmentStatus } from './ShipmentStatus';
 
 /** Where the person works, and their shipment in progress. */
@@ -49,6 +49,9 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const view = chosenView ?? 'new';
   const [kept, setKept] = useState(() => keptRequest(userId));
   const [picked, setPicked] = useState<string | null>(kept?.business.id ?? null);
+  /** One of this person that lost its place in this tab: only its key is left. */
+  const [parked, setParked] = useState(() => parkedRequest(userId));
+  const [settling, setSettling] = useState(false);
   const [held, setHeld] = useState(false);
   /** The shipment on the page that was just asked for. */
   const [shown, setShown] = useState<string | null>(null);
@@ -62,7 +65,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const [draft, setDraft] = useState<{ n: number; businessId: string; from: ShipmentDraft } | null>(null);
 
   // The one without an answer stays on the page even if this person leaves the business meanwhile.
-  const hold = useCallback((now: boolean) => { setHeld(now); setKept((was) => (now ? was ?? keptRequest(userId) : null)); }, [userId]);
+  const hold = useCallback((now: boolean) => { setHeld(now); setKept(keptRequest(userId)); }, [userId]);
 
   const businesses = desk.data?.businesses ?? [];
   const open = businesses.filter((one) => one.status === 'approved' && one.can_book);
@@ -76,23 +79,46 @@ export function ShipmentDesk({ userId }: { userId: string }) {
 
   const activeId = desk.data?.activeId ?? null;
   const rideId = shown ?? followed ?? activeId;
-  // With one at a time, the shipment in progress is the one that had no answer.
   useEffect(() => {
     setFollowed(rideId);
     if (!rideId) return;
     // The form is gone, with what was written in it.
     written.current = false;
     setDraft(null);
-    const request = keptRequest(userId);
-    if (!request) return;
-    forgetRequest(request.key);
-    setKept(null);
-  }, [rideId, userId]);
+  }, [rideId]);
+  // The shipment on the page may be the one that had no answer, or another one, of another tab: only the server knows.
+  // It is asked again each time the page looks for shipments, until it says.
+  const asking = useRef(false);
+  const { data } = desk;
+  useEffect(() => {
+    const request = rideId && keptRequest(userId);
+    if (!request || request.closed || asking.current) return;
+    asking.current = true;
+    settle({ businessId: request.business.id, key: request.key }, true)
+      .then(() => setKept(keptRequest(userId)), (err: unknown) => console.error('Could not settle the request:', err))
+      .finally(() => { asking.current = false; });
+  }, [rideId, userId, data]);
+  const settleParked = useCallback(async () => {
+    if (!parkedRequest(userId)) return;
+    setSettling(true);
+    try {
+      for (let request = parkedRequest(userId); request; request = parkedRequest(userId)) {
+        const settled = await settle(request);
+        if (settled.result === 'booked') setShown((now) => now ?? settled.ride_id);
+      }
+      setParked(null);
+    } catch (err) {
+      console.error('Could not settle the request:', err);
+    } finally {
+      setSettling(false);
+    }
+  }, [userId]);
+  useEffect(() => { void settleParked(); }, [settleParked]);
   const over = (id: string) => { if (id === rideId) setEnded(id); };
   // Who may not ask for shipments comes to look at them.
   useEffect(() => {
     if (!desk.data) return;
-    const first = desk.data.activeId || keptRequest(userId) || desk.data.businesses.some((one) => one.status === 'approved' && one.can_book) ? 'new' : 'list';
+    const first = desk.data.activeId || keptRequest(userId) || parkedRequest(userId) || desk.data.businesses.some((one) => one.status === 'approved' && one.can_book) ? 'new' : 'list';
     setView((now) => now ?? first);
   }, [desk.data, userId]);
   // The business they picked is not theirs any more: what was for it goes with it, and the page opens on what they have left.
@@ -117,7 +143,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
 
   const managed = businesses.filter((one) => one.role === 'admin').map((one) => one.id);
   const status = rideId && <ShipmentStatus key={rideId} rideId={rideId} justBooked={shown !== null} managed={managed} onEnded={over} onOpen={setShown} onAnother={startOver} />;
-  if (businesses.length === 0 && !kept) {
+  if (businesses.length === 0 && !kept && !parked) {
     // Nobody in the pilot: not a word about it.
     return status || (
       <StateMessage icon="building" title={t('business_shipment.none')} description={t('business_shipment.none_text')}>
@@ -130,9 +156,13 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const business = member ?? kept?.business;
   const mayAsk = open.some((one) => one.id === business?.id);
 
+  // Nobody knows yet whether there is one: until then there is no other.
+  const pending = held || !!parked || (!!kept && !kept.closed);
   const repeat = async (shipment: BusinessShipmentDetail) => {
-    if (written.current && !await confirm({ title: t('business_shipments.replace_ask'), message: t('business_shipments.replace_text'), confirmLabel: t('business_shipments.replace') })) return;
+    if ((written.current || kept?.closed) && !await confirm({ title: t('business_shipments.replace_ask'), message: t('business_shipments.replace_text'), confirmLabel: t('business_shipments.replace') })) return;
     written.current = false;
+    dropClosed();
+    setKept(null);
     const { dropoff_address: address, dropoff_lat: lat, dropoff_lng: lng } = shipment;
     const point = address && lat !== null && lng !== null ? { address, lat, lng } : null;
     setDraft((was) => ({ n: (was?.n ?? 0) + 1, businessId: shipment.business_id, from: { fields: repeatedParcel(shipment), address: address ?? '', point } }));
@@ -140,7 +170,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
     setView('new');
   };
   // At the limit nobody asks for shipments until all of it is paid. One without an answer is still asked about.
-  const blocked = debt.data?.blocked === true && !rideId && !held;
+  const blocked = debt.data?.blocked === true && !rideId && !pending;
   const again = draft?.businessId === business?.id ? draft : null;
 
   return (
@@ -164,8 +194,8 @@ export function ShipmentDesk({ userId }: { userId: string }) {
                 label={t('business_shipment.business')}
                 hint={business ? t('business_shipment.business_hint') : undefined}
                 value={business?.id ?? ''}
-                disabled={held}
-                onChange={(e) => { written.current = false; setKept(null); setDraft(null); setPicked(e.target.value || null); }}
+                disabled={pending}
+                onChange={(e) => { written.current = false; dropClosed(); setKept(null); setDraft(null); setPicked(e.target.value || null); }}
               >
                 <option value="">{t('business_shipment.select_business')}</option>
                 {businesses.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
@@ -182,7 +212,11 @@ export function ShipmentDesk({ userId }: { userId: string }) {
       )}
       {/* What was written, or is on its way, stays while they look through the others. */}
       <div hidden={view !== 'new' || blocked}>
-        {status || (business && (mayAsk || kept ? (
+        {status || (parked ? (
+          <StateMessage icon="clock" title={t('business_shipment.unanswered')} description={t('business_shipment.parked_text')}>
+            <Button look="primary" wide busy={settling} onClick={() => { void settleParked(); }}>{t(settling ? 'business_shipment.checking' : 'business_shipment.check')}</Button>
+          </StateMessage>
+        ) : business && (mayAsk || kept ? (
           <NewShipment key={`${business.id} ${again?.n ?? 0}`} userId={userId} business={business} kept={kept} draft={again?.from ?? null} onHeld={hold} onWritten={() => { written.current = true; }} onBooked={setShown} onStale={stale} />
         ) : (
           <StateMessage
@@ -195,7 +229,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
         )))}
       </div>
       {view === 'list' && member && (
-        <ShipmentList key={member.id} userId={userId} business={member} canRepeat={mayAsk && !held} inProgress={rideId !== null && ended !== rideId} onEnded={over} onRepeat={(shipment) => { void repeat(shipment); }} onStale={stale} />
+        <ShipmentList key={member.id} userId={userId} business={member} canRepeat={mayAsk && !pending} inProgress={rideId !== null && ended !== rideId} onEnded={over} onRepeat={(shipment) => { void repeat(shipment); }} onStale={stale} />
       )}
     </>
   );

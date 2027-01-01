@@ -1898,6 +1898,7 @@
     "unanswered_text": "A conexão caiu antes da resposta. Verifique: se já tinha sido pedido, mostramos esse mesmo; se não, ele é pedido agora por {{price}}. Nunca é pedido duas vezes.",
     "check": "Verificar o envio",
     "checking": "Verificando…",
+    "parked_text": "Antes de outra conta entrar neste navegador você confirmou um envio e a resposta não chegou. Verifique antes de pedir outro.",
     "leave": "Voltar sem pedir",
     "places_error": "Não foi possível carregar os locais de coleta.",
     "no_places": "Falta um local de coleta",
