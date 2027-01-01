@@ -170,8 +170,9 @@ ALTER TABLE public.business_holds
   ADD CONSTRAINT business_holds_amount_cup_check CHECK (amount_cup >= 0),
   ADD CONSTRAINT business_holds_captured CHECK ((status = 'captured') = (captured_cup IS NOT NULL) AND captured_cup BETWEEN 0 AND amount_cup);
 
--- owed: unpaid today. committed: what will be owed for sure, because it was authorized or the driver already waited, and
--- is not charged yet. blocked: nobody books, because both together are at the limit or were there and the debt is not paid.
+-- owed: unpaid today. committed: what is not charged yet and its reserve does not cover: a return that was authorized, and the
+-- wait of a driver at the shop, also the one that is running, up to now. It starts where the charge starts it (00740), and
+-- without an arrival, or on its way without a pickup, it is 0 as in the charge. blocked: nobody books, because both together are at the limit or were there and the debt is not paid.
 CREATE OR REPLACE FUNCTION public._business_pending(
   p_account_id uuid, OUT owed_cup integer, OUT committed_cup integer, OUT limit_cup integer, OUT blocked boolean)
  LANGUAGE plpgsql
@@ -183,7 +184,8 @@ BEGIN
   SELECT (SELECT COALESCE(sum(GREATEST(COALESCE(r.final_fare_cup, r.estimated_fare_cup + w.charge) - h.amount_cup, 0)), 0)
             FROM public.business_holds h
             JOIN public.rides r ON r.id = h.ride_id
-            CROSS JOIN LATERAL public._wait_charge_for(r.service_type, r.driver_arrived_at, r.pickup_at) w
+            CROSS JOIN LATERAL public._wait_charge_for(r.service_type, public._ride_wait_starts_at(r),
+              CASE WHEN r.status = 'arrived_at_pickup' THEN COALESCE(r.pickup_at, now()) ELSE r.pickup_at END) w
            WHERE h.corporate_account_id = p_account_id AND h.status = 'active'
              -- _business_settle() writes the charge before it closes the reserve: once.
              AND NOT EXISTS (SELECT 1 FROM public.business_extras x WHERE x.ride_id = h.ride_id))
@@ -231,6 +233,51 @@ $function$;
 CREATE OR REPLACE TRIGGER business_extras_limit
   AFTER INSERT ON public.business_extras
   FOR EACH ROW EXECUTE FUNCTION public.tg_business_extras_limit();
+
+-- The driver leaves the shop: with the parcel, or because somebody canceled or another driver has to come. What the wait had
+-- filled is remembered either way, if the business owes something. Somebody may have the account: then it is remembered without
+-- the lock, because a cancellation does not fail for it, and the worst is a row that a payment made meanwhile did not see.
+-- zz_: after the reserve went back (00847), and with its rule, only the first lock of a transaction waits.
+CREATE OR REPLACE FUNCTION public.tg_rides_business_wait_over()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+ SET lock_timeout TO '500ms'
+AS $function$
+DECLARE
+  v_wallet uuid;
+BEGIN
+  IF public._business_ride(NEW.id) THEN
+    BEGIN
+      v_wallet := public._business_wallet(NEW.corporate_account_id, 'corporate_cash');
+      IF current_setting('app.business_hold_tried', true) = '1' THEN
+        PERFORM 1 FROM public.wallet_accounts w WHERE w.id = v_wallet FOR UPDATE NOWAIT;
+      ELSE
+        PERFORM 1 FROM public.wallet_accounts w WHERE w.id = v_wallet FOR UPDATE;
+      END IF;
+      PERFORM public._business_block(NEW.corporate_account_id);
+    EXCEPTION WHEN lock_not_available THEN
+      PERFORM set_config('app.business_hold_tried', '1', true);
+    END;
+    IF NEW.status NOT IN ('in_progress', 'arrived_at_destination', 'completed', 'disputed') THEN
+      INSERT INTO public.business_order_blocks (corporate_account_id)
+      SELECT NEW.corporate_account_id
+        FROM public._business_pending(NEW.corporate_account_id) d, public._wait_charge_for(OLD.service_type, public._ride_wait_starts_at(OLD), now()) w
+       WHERE d.owed_cup + d.committed_cup > 0 AND d.owed_cup + d.committed_cup + w.charge >= d.limit_cup
+      ON CONFLICT (corporate_account_id) DO NOTHING;
+    END IF;
+  END IF;
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  PERFORM public.log_rpc_attempt('business_wait_over', auth.uid(), NEW.id, 'failed', jsonb_build_object('sqlstate', SQLSTATE, 'error', left(SQLERRM, 300)));
+  RETURN NULL;
+END;
+$function$;
+CREATE OR REPLACE TRIGGER zz_rides_business_wait_over
+  AFTER UPDATE OF status ON public.rides
+  FOR EACH ROW WHEN (OLD.status = 'arrived_at_pickup' AND NEW.status IS DISTINCT FROM OLD.status AND OLD.corporate_account_id IS NOT NULL)
+  EXECUTE FUNCTION public.tg_rides_business_wait_over();
 
 -- 3. What everybody is told. ---------------------------------------------------------------------
 -- How a ride of a business ended, when it did not deliver. NULL: nothing special to say.
@@ -968,7 +1015,8 @@ SELECT cron.schedule('run-business-parcels', '* * * * *', 'SELECT public.run_bus
 
 -- The trail of a parcel, a year after it ended. What is left says what was decided and paid: business_parcels (when, why, how far and
 -- how many calls), business_returns (who said yes, on what grounds and the price), admin_actions and the ledger. Whole shipments, and
--- none with a dispute open or money unpaid, on the way out or on the way back. No handler: check_cron_sql_failures has to see an error.
+-- none with money unpaid, a charge that was not made or a dispute nobody closed, on the way out or on the way back. The dispute and
+-- not the status of the ride: the app writes them one after the other, and the second may not arrive. No handler: check_cron_sql_failures has to see an error.
 CREATE OR REPLACE FUNCTION public.prune_business_parcel_events(p_shipments integer DEFAULT 1000)
  RETURNS integer
  LANGUAGE plpgsql
@@ -987,9 +1035,9 @@ BEGIN
           SELECT 1 FROM (SELECT p.ride_id AS id
                          UNION ALL SELECT t.return_ride_id FROM public.business_returns t WHERE t.ride_id = p.ride_id
                          UNION ALL SELECT t.ride_id FROM public.business_returns t WHERE t.return_ride_id = p.ride_id) leg
-            JOIN public.rides r ON r.id = leg.id
-            LEFT JOIN public.business_extras x ON x.ride_id = leg.id
-           WHERE r.status = 'disputed' OR x.paid_cup < x.amount_cup)
+           WHERE EXISTS (SELECT 1 FROM public.ride_disputes d WHERE d.ride_id = leg.id AND d.status NOT IN ('resolved_rider', 'resolved_driver', 'closed'))
+              OR EXISTS (SELECT 1 FROM public.business_extras x WHERE x.ride_id = leg.id AND x.paid_cup < x.amount_cup)
+              OR EXISTS (SELECT 1 FROM public.business_holds h WHERE h.ride_id = leg.id AND h.status = 'active'))
       ORDER BY p.state_since, p.ride_id LIMIT p_shipments);
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
   RETURN v_deleted;
@@ -1449,7 +1497,7 @@ REVOKE ALL ON FUNCTION
   public._parcel_refuse_changed(), public._driver_parcel_near(public.rides, double precision, double precision),
   public._business_return_terms(public.rides), public._parcel_staff_ride(uuid), public._business_return_move(uuid),
   public._business_return_give_back(uuid, text), public.run_business_parcels(), public.tg_rides_business_on_board(),
-  public.tg_rides_business_parcel_end()
+  public.tg_rides_business_parcel_end(), public.tg_rides_business_wait_over()
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION
   public._business_pending(uuid), public._business_block(uuid, boolean), public.prune_business_parcel_events(integer), public.tg_business_extras_limit(), public._business_parcel_news(uuid),
@@ -1458,7 +1506,7 @@ GRANT EXECUTE ON FUNCTION
   public._parcel_refuse_changed(), public._driver_parcel_near(public.rides, double precision, double precision),
   public._business_return_terms(public.rides), public._parcel_staff_ride(uuid), public._business_return_move(uuid),
   public._business_return_give_back(uuid, text), public.run_business_parcels(), public.tg_rides_business_on_board(),
-  public.tg_rides_business_parcel_end()
+  public.tg_rides_business_parcel_end(), public.tg_rides_business_wait_over()
   TO service_role;
 REVOKE ALL ON FUNCTION
   public.get_driver_parcel(uuid), public.driver_start_absence(uuid, double precision, double precision),
@@ -1486,7 +1534,7 @@ DECLARE
 BEGIN
   FOR v_fn IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0
     AND p.proname IN (
-      'get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_parcel_states', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending', '_business_pending', '_business_block', 'prune_business_parcel_events', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end')
+      'get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_parcel_states', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending', '_business_pending', '_business_block', 'prune_business_parcel_events', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end', 'tg_rides_business_wait_over')
   LOOP
     EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
   END LOOP;
@@ -1497,7 +1545,7 @@ $crlf$;
 DO $check$
 DECLARE
   c_app  CONSTANT text[] := ARRAY['get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_parcel_states', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending'];
-  c_all  CONSTANT text[] := c_app || ARRAY['_business_pending', '_business_block', 'prune_business_parcel_events', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end'];
+  c_all  CONSTANT text[] := c_app || ARRAY['_business_pending', '_business_block', 'prune_business_parcel_events', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end', 'tg_rides_business_wait_over'];
   r record;
 BEGIN
   IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (c_all)) <> cardinality(c_all) THEN
@@ -1523,7 +1571,7 @@ BEGIN
     END IF;
   END LOOP;
   IF (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = 'public.rides'::regclass AND t.tgenabled = 'O'
-        AND t.tgname IN ('trg_rides_business_on_board', 'trg_rides_business_parcel_end')) <> 2
+        AND t.tgname IN ('trg_rides_business_on_board', 'trg_rides_business_parcel_end', 'zz_rides_business_wait_over')) <> 3
      OR EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.rides'::regclass AND t.tgname = 'rides_client_write_guard'
                   AND t.tgname COLLATE "C" > 'trg_rides_business_on_board') THEN
     RAISE EXCEPTION '00873: the triggers of the ride are missing, off or too early';

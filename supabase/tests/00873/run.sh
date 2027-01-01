@@ -35,8 +35,14 @@ broken "a return that was not made"           "L25" 's/^  PERFORM public._busine
 broken "a charge that counts once"            "L32" 's/^             AND NOT EXISTS \(SELECT 1 FROM public.business_extras x WHERE x.ride_id = h.ride_id\)\)$/             )/'
 broken "the year of the trail"                "K2"  "s/now\(\) - interval '365 days'/now() - interval '1 day'/"
 broken "a parcel nobody decided about"        "K3"  "s/^      WHERE p.state IN \('delivered', 'returned', 'in_custody'\) AND /      WHERE /"
-broken "a dispute on the way back"            "K5"  "s/r.status = 'disputed' OR //"
-broken "a return that is not paid"            "K6"  "s/r.status = 'disputed' OR x.paid_cup < x.amount_cup\)/r.status = 'disputed')/"
+broken "a dispute on the way back"            "K5"  "s/^           WHERE EXISTS \(SELECT 1 FROM public.ride_disputes .*$/           WHERE false/"
+broken "a dispute that is not new"            "K11" "s/d.status NOT IN \('resolved_rider', 'resolved_driver', 'closed'\)/d.status = 'open'/"
+broken "a charge that was not made"           "K14" "s/^              OR EXISTS \(SELECT 1 FROM public.business_holds h WHERE h.ride_id = leg.id AND h.status = 'active'\)\)$/              )/"
+broken "a return that is not paid"            "K6"  "s/^              OR EXISTS \(SELECT 1 FROM public.business_extras x WHERE x.ride_id = leg.id .*$//"
+broken "a wait that runs"                     "W3"  "s/CASE WHEN r.status = 'arrived_at_pickup' THEN COALESCE\(r.pickup_at, now\(\)\) ELSE r.pickup_at END/r.pickup_at/"
+broken "the hour the wait starts"             "W22" 's/public._ride_wait_starts_at\(r\)/r.driver_arrived_at/'
+broken "a wait that ends with nothing to charge" "W17" 's/d.owed_cup \+ d.committed_cup \+ w.charge >= d.limit_cup/false/'
+broken "what a wait filled, at the pickup"    "W21" 's/^      PERFORM public._business_block\(NEW.corporate_account_id\);$//'
 broken "the vehicle that has the parcel"      "R5"  's/^  UPDATE public.rides SET vehicle_id = v_ride.vehicle_id WHERE id = v_new.*$//'
 broken "the commission of the pilot"          "R6"  's/commission_amount = round\(v_return.fare_cup \* c_commission\)::integer/commission_amount = commission_amount/'
 broken "the link of the recipient"            "R12" 's/^  PERFORM public._business_link_revoke\(v_ride.id\);$//'

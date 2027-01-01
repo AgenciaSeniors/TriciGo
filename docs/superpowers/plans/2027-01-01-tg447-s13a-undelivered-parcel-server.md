@@ -35,7 +35,7 @@ A row somebody else holds is tried again for 15 minutes.
 The mark is of the business and not of a charge: a return that is only authorized and a lower limit also take it to the
 limit. `_business_block()` writes it with the available account locked: after what adds (a charge, an authorized return, a lower limit)
 and before what takes away (a payment, a higher limit, a return that is not made, and the corrections of 00875), because a wait
-fills the limit with the clock and nobody writes then. It goes away when the charged debt is paid whole, or when nothing is owed
+fills the limit with the clock and nobody writes then. When the driver leaves the shop, `zz_rides_business_wait_over` writes what that wait had filled. It goes away when the charged debt is paid whole, or when nothing is owed
 nor committed. It has its own table because the row of the pilot is locked before the accounts, and a charge has them already.
 
 ## How long the trail is kept
@@ -43,14 +43,41 @@ nor committed. It has its own table because the row of the pilot is locked befor
 A year after the parcel ended, counted from `state_since`. Nothing of the product reads `business_parcel_events` afterwards: the
 number of calls the shop sees is in `business_parcels`. It is there for a person who checks a complaint. `ride_disputes` and
 the claims of 00875 have no deadline in the code, so a year is long on purpose: the trail is a few rows for each parcel that had
-a problem, not for each shipment. Kept longer, on either leg: a dispute that is open, or money that is not paid. What is never
+a problem, not for each shipment. Kept longer, on either leg: a dispute nobody closed (`ride_disputes`, and not the status of
+the ride, which the app changes in another request), money that is not paid, or a charge that was not made. What is never
 deleted answers the questions about money: `business_parcels`, `business_returns`, `admin_actions` and the ledger. A thousand
 shipments a day at most, each one whole.
 
+## Which check holds each rule
+
+| Rule | Checks of `tests.sql`, and races |
+| --- | --- |
+| The business pays the return, with its own price and charge | R1 to R3, R17, R18, R25, R48 to R50 |
+| What the balance does not cover is owed, and the driver is paid in full | L6, L9 |
+| One limit for waits and returns, of all its shops | L17 to L20, W3, W10, W11, W23, the race of two shops |
+| A wait for the recipient costs nothing | D18, W9 |
+| A return over the limit is not authorized, until a top-up or a higher limit | L1 to L7, W23 |
+| Price, balance and limit are read again when it is authorized | R17, R18, L2, the races of two shops and of the limit |
+| At the limit nobody books | L10, L11, W4, W5 |
+| A top-up, a part, the oldest charge or a higher limit does not open it | L12 to L14, L16, L21, L22, L28, L29, P11 |
+| Whatever took it there: a charge, a return, a lower limit, a wait | L30, L31, L22, W17, W20, W21, the races of the lower limit and of the cancellation |
+| The whole charged debt opens it, unless a return fills the limit alone | L15, L23, L24, L34, W18 |
+| A return that is not made opens it if nothing is owed | L25, L26, W19 |
+| A parcel on board still comes back | L35 |
+| Nothing charges the debt by itself | L33 |
+| The trail is kept a year from the end, and whole | K1, K2, K4, K7 |
+| And longer with a dispute, unpaid money or a charge not made, on either leg | K5, K6, K9 to K14 |
+| Never while the parcel is open | K3 |
+
+What may be missing in those queries has a check with it missing: the arrival (W2, W6, W7), the pickup (W3, W8), the final
+price (W3, W15) and the ride of the return (K15, L25). And each state of a shipment: searching W1, going to the shop W2, at the shop W3,
+on its way L17, at the recipient's door W9, return authorized W10, on its way back W11, back W12, delivered and not charged W13,
+in dispute W14 and W15, canceled W16.
+
 ## Checks
 
-`supabase/tests/00873/run.sh`: 139 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 16 races with real
-sessions; 30 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
+`supabase/tests/00873/run.sh`: 172 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 17 races with real
+sessions; 36 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
 service with the parameters the migration declares.
 
 Before applying: rehearse it in production in a block that is undone, with the QA accounts. The scaffold has a stand-in of
