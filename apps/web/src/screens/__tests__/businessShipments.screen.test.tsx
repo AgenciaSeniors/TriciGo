@@ -890,6 +890,17 @@ describe('what the business has not paid', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(d('blocked_committed'));
   });
 
+  it('a return that fills the limit by itself closes the form, and nobody is asked to pay 0', async () => {
+    debt = { ...NO_DEBT, limit_cup: 5_000, committed_cup: 5_000, blocked: true };
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(d('blocked_committed')), 8_000);
+    expect(getField(one('recipient')).closest('[hidden]')).not.toBeNull();
+    expect(screenText()).toContain(d('committed', { amount: formatTRC(5_000) }));
+    expect(screenText()).not.toContain(d('blocked'));
+    expect(screenText()).not.toContain(d('owed', { amount: formatTRC(0) }));
+    expect(queryAllButtons(d('pay', { amount: formatTRC(0) }))).toEqual([]);
+  });
+
   it('a payment without an answer goes again with its key', async () => {
     debt = DEBT;
     let lost = true;

@@ -72,3 +72,12 @@ is "two admins pay all of it at once: it is paid once" "$(said "owed [0-9]+|$ref
 again 1; db -c "SELECT rehearsal.owes(4800)" -c "SELECT rehearsal.has(0)" >/dev/null
 two 30000000-0000-4000-8000-000000000009 "SELECT 'limit ' || (public.admin_set_business_pending_limit('$account', 6000, 'Acordado') ->> 'changed')" $ana "$(back 1)"
 is "the limit goes up while the shop asks: the return waits and fits" "$(said "limit [a-z]+|return [a-z]+|$refused")" " 1 limit true; 1 return false;"
+
+# A part is paid while the limit goes down: what it has reached is counted once the payment is done.
+again 0; db -c "SELECT rehearsal.owes(3000)" -c "SELECT public.ensure_wallet_account('00000000-0000-0000-0000-000000000001', 'platform_revenue')" >/dev/null
+lower="SELECT 'limit ' || (public.admin_set_business_pending_limit('$account', 3000, 'Acordado') ->> 'changed')"
+two $ana "$(pay 1 $k1)" 30000000-0000-4000-8000-000000000009 "$lower"
+is "a payment, and then a limit it no longer reaches: open" "$(said "limit [a-z]+|owed [0-9]+|$refused") $(db -c "SELECT count(*) FROM public.business_order_blocks")" " 1 limit true; 1 owed 2999; 0"
+again 0; db -c "SELECT rehearsal.owes(3000)" -c "SELECT public.ensure_wallet_account('00000000-0000-0000-0000-000000000001', 'platform_revenue')" >/dev/null
+two 30000000-0000-4000-8000-000000000009 "$lower" $ana "$(pay 1 $k1)"
+is "the other way round: closed, with 2,999 to pay" "$(said "limit [a-z]+|owed [0-9]+|$refused") $(db -c "SELECT count(*) FROM public.business_order_blocks")" " 1 limit true; 1 owed 2999; 1"
