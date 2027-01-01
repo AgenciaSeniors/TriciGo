@@ -49,7 +49,7 @@ export default function ChatScreen() {
   const driverInChat = useChatStore((s) => s.remotePresent);
   const [text, setText] = useState('');
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
-  const lastMessageInView = useLastMessageInView(flatListRef);
+  const lastMessageInView = useLastMessageInView(flatListRef, messages[messages.length - 1]?.id);
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);

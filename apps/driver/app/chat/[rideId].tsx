@@ -53,7 +53,7 @@ export default function ChatScreen() {
   // Realtime presence on the chat channel: does the rider have THIS chat open?
   const riderInChat = useChatStore((s) => s.remotePresent);
   const flatListRef = useRef<FlatList<any>>(null);
-  const lastMessageInView = useLastMessageInView(flatListRef);
+  const lastMessageInView = useLastMessageInView(flatListRef, messages[messages.length - 1]?.id);
 
   const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
