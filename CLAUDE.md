@@ -2236,6 +2236,16 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **Nadie lee «entregado» de un paquete que no se entregó:** el push, el SMS y el recibo preguntan a `_business_parcel_news()`. Un aviso nuevo al terminar un envío también.
 - Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Va después de la 00872, que cambia tres de ellos; también se puede aplicar sin ella. **Estado:** sin aplicar en prod.
 
+### Corregir lo que se le cobró a un negocio, sus disputas y sus reclamos (00875, TG-447)
+
+- **Bajarle el cobro a un negocio pasa siempre por `_business_correct()`:** la llaman `admin_correct_business_charge` (solo admins) y `process_dispute_refund` cuando el viaje es un envío del piloto. Nunca con `admin_adjust_wallet` ni con un asiento propio.
+- **Primero perdona lo pendiente y después devuelve al saldo.** El conductor conserva lo suyo y el cobro original no se toca: la corrección lo señala (`business_corrections.corrects_transaction_id`). Nunca puede pasar de `_business_cost()`, lo que el envío cuesta hoy.
+- **`business_extras.paid_cup` incluye lo perdonado.** Lo que el negocio pagó de verdad es `paid_cup - forgiven_cup`; lo que debe, `amount_cup - paid_cup`.
+- **Perdonar la espera que cerró los pedidos no los abre** mientras quede deuda: la marca `blocks_orders` pasa a las demás líneas.
+- **El sí a un extra es pagarlo** (`pay_business_pending`, 00873). Hasta entonces no cuenta como ganado: un informe nuevo que sume `ride_pricing_snapshots.commission_amount` resta `amount_cup - paid_cup + forgiven_cup`, como los tres que cambia la 00875.
+- **Un reclamo es del envío (`business_claims`), no de quien lo escribió:** lo lee quien puede seguir ese envío (`_business_access`), y los de cobros, solo un administrador. Responderlo no mueve dinero.
+- Parcha cinco cuerpos con verja md5; una migración que los redefina conserva sus líneas `00875`. Va después de la 00872 y la 00873. Ensayo: `supabase/tests/00875/run.sh`. **Estado:** sin aplicar en prod.
+
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
 **Estado:** aplicada en prod el 2026-09-27, después de la 00599, la 00600 y la 00601, y ninguna de ellas redefine nada de la 00598. Los cuatro cuerpos de prod coinciden byte a byte con git. La prueba combinada de `supabase/tests/00600/run.sh` pasa en los dos órdenes.
