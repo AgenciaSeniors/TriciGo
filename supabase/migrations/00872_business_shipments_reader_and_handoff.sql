@@ -316,6 +316,8 @@ BEGIN
       'followed_by', v_contact, 'followed_by_name', (SELECT u.full_name FROM public.users u WHERE u.id = v_contact),
       'pickup_id', q.pickup_id, 'pickup_name', p.name, 'pickup_address', v_ride.pickup_address,
       'service_type', v_ride.service_type, 'dropoff_address', v_ride.dropoff_address, 'dropoff_notes', v_ride.dropoff_notes,
+      -- To ask for the same again. The return of a parcel has no quote.
+      'dropoff_lat', COALESCE(q.dropoff_lat, v_ride.dropoff_lat), 'dropoff_lng', COALESCE(q.dropoff_lng, v_ride.dropoff_lng),
       'recipient_name', d.recipient_name, 'recipient_phone', d.recipient_phone, 'description', d.package_description,
       'category', d.package_category, 'weight_kg', d.estimated_weight_kg, 'length_cm', d.package_length_cm,
       'width_cm', d.package_width_cm, 'height_cm', d.package_height_cm, 'instructions', d.special_instructions,

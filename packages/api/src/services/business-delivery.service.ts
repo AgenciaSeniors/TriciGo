@@ -82,6 +82,9 @@ export interface BusinessShipment {
 export interface BusinessShipmentDetail extends BusinessShipment {
   business_id: string;
   pickup_address: string | null;
+  /** Where it goes, to ask for the same again. */
+  dropoff_lat: number | null;
+  dropoff_lng: number | null;
   dropoff_notes: string | null;
   recipient_phone: string | null;
   description: string | null;
