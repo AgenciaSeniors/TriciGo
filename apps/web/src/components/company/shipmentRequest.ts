@@ -33,8 +33,8 @@ export interface ShipmentRequest {
   /** The server closed it without a shipment, and this person has not seen it: what they wrote goes back to the form. */
   closed?: true;
 }
-/** What is left of a request when another account signs in: enough to ask the server, and nothing of anybody. */
-export interface ParkedRequest { businessId: string; key: string }
+/** What is left of a request that lost its place here: enough to ask the server, and nothing of anybody. */
+export interface ParkedRequest { userId: string; businessId: string; key: string }
 
 const KEPT = 'tricigo_business_request';
 const PARKED = 'tricigo_business_request_keys';
@@ -60,7 +60,7 @@ function store(name: string, value: unknown): void {
   }
 }
 
-const parkedKeys = () => (load(PARKED) ?? {}) as Record<string, ParkedRequest>;
+const parkedKeys = () => (load(PARKED) ?? []) as ParkedRequest[];
 
 function read(): ShipmentRequest | null {
   const kept = load(KEPT) as ShipmentRequest | null;
@@ -68,22 +68,30 @@ function read(): ShipmentRequest | null {
 }
 
 export function keepRequest(request: ShipmentRequest): void {
+  park(request.key);
   store(KEPT, request);
+}
+
+/** There is room for one with its data. The one that leaves without an answer leaves its key. */
+function park(next?: string): void {
+  const kept = read();
+  if (!kept || kept.closed || kept.key === next) return;
+  store(PARKED, [...parkedKeys().filter((one) => one.key !== kept.key), { userId: kept.userId, businessId: kept.business.id, key: kept.key }]);
 }
 
 /** Only for an answer of the server about that key (THE RULE). Only that one: another account may have one of its own by now. */
 export function forgetRequest(key: string): void {
   if (read()?.key === key) store(KEPT, null);
   const parked = parkedKeys();
-  const left = Object.entries(parked).filter(([, one]) => one.key !== key);
-  if (left.length < Object.keys(parked).length) store(PARKED, left.length ? Object.fromEntries(left) : null);
+  const left = parked.filter((one) => one.key !== key);
+  if (left.length < parked.length) store(PARKED, left.length ? left : null);
 }
 
 /**
  * Asks the server what became of it, and only then erases its key. An error is no answer: it throws, and all of it stays.
  * `keepForm`: if there is no shipment, what was written waits for the form, which is not on the page.
  */
-export async function settle({ businessId, key }: ParkedRequest, keepForm = false): Promise<SettledRequest> {
+export async function settle({ businessId, key }: Pick<ParkedRequest, 'businessId' | 'key'>, keepForm = false): Promise<SettledRequest> {
   const settled = await businessDeliveryService.settleRequest(businessId, key);
   const kept = read();
   if (settled.result === 'closed' && keepForm && kept?.key === key) keepRequest({ ...kept, closed: true });
@@ -99,10 +107,10 @@ export async function settle({ businessId, key }: ParkedRequest, keepForm = fals
 export function keptRequest(userId: string): ShipmentRequest | null {
   const kept = read();
   if (kept?.userId === userId) return kept;
-  if (kept && !kept.closed) store(PARKED, { ...parkedKeys(), [kept.userId]: { businessId: kept.business.id, key: kept.key } });
+  park();
   store(KEPT, null);
   return null;
 }
 
-/** The key that this account left without an answer, when another one signed in after it. */
-export const parkedRequest = (userId: string): ParkedRequest | null => parkedKeys()[userId] ?? null;
+/** A key that this account left here without an answer. */
+export const parkedRequest = (userId: string): ParkedRequest | null => parkedKeys().find((one) => one.userId === userId) ?? null;

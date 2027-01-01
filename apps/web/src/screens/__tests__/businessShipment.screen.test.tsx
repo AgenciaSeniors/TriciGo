@@ -33,6 +33,7 @@ vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: t
 vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 
 import BusinessShipmentsPage from '@/app/negocios/page';
+import { keepRequest, keptRequest, parkedRequest } from '@/components/company/shipmentRequest';
 import { I18nProvider } from '@/app/providers';
 import { finishStyle, onMap, resetMapbox } from './support/fakeMapbox';
 
@@ -681,6 +682,19 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     await press(getButton(t('leave')));
     await priced();
     blocked.mockRestore();
+  });
+
+  it('another request never takes the place of one without an answer: that one leaves its key', async () => {
+    await withoutAnswer('never arrives');
+    const first = keptRequest(ANA.id)!;
+    keepRequest({ ...first, key: uuid(8_001) });
+    expect(parkedRequest(ANA.id)).toEqual({ userId: ANA.id, businessId: AZUL.id, key: first.key });
+    keptRequest(LUIS.id);
+    expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name);
+    await cleanupScreens();
+    await open();
+    expect(new Set(closings().map((one) => one.p_request_key))).toEqual(new Set([first.key, uuid(8_001)]));
+    expect(parkedRequest(ANA.id)).toBeNull();
   });
 
   it('only an answer about a key erases it: nothing else calls forgetRequest', () => {

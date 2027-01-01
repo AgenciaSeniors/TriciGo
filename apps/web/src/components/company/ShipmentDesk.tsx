@@ -61,13 +61,14 @@ export function ShipmentDesk({ userId }: { userId: string }) {
       .finally(() => { asking.current = false; });
   }, [rideId, userId, data]);
   const settleParked = useCallback(async () => {
-    const request = parkedRequest(userId);
-    if (!request) return;
+    if (!parkedRequest(userId)) return;
     setSettling(true);
     try {
-      const settled = await settle(request);
+      for (let request = parkedRequest(userId); request; request = parkedRequest(userId)) {
+        const settled = await settle(request);
+        if (settled.result === 'booked') setShown((now) => now ?? settled.ride_id);
+      }
       setParked(null);
-      if (settled.result === 'booked') setShown((now) => now ?? settled.ride_id);
     } catch (err) {
       console.error('Could not settle the request:', err);
     } finally {
