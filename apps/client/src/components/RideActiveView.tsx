@@ -1667,14 +1667,23 @@ export function RideActiveView() {
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
           ? formatRideAmount(activeRide, activeRide.estimated_fare_cup ?? 0)
           : null;
+        const byCompany = activeRide.payment_method === 'corporate' ? t('corporate.paid_by_company') : null;
+        const labelRoom = { flexGrow: 1, flexShrink: 1, flexBasis: '45%', ...fareLabelRoom } as const;
         return (
           <View
             className="flex-row justify-between items-center mb-6 px-2"
             style={{ flexWrap: 'wrap', columnGap: 8, rowGap: 4 }}
             accessible={true}
-            accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: fareDisplay })}
+            accessibilityLabel={[t('a11y.fare_amount', { ns: 'common', amount: fareDisplay }), byCompany].filter(Boolean).join('. ')}
           >
-            <Text variant="bodySmall" color="secondary" style={{ flexGrow: 1, flexShrink: 1, flexBasis: '45%', ...fareLabelRoom }}>{t('ride.estimated_fare')}</Text>
+            {byCompany ? (
+              <View style={labelRoom}>
+                <Text variant="bodySmall" color="secondary">{t('ride.estimated_fare')}</Text>
+                <Text variant="caption" color="secondary" style={{ fontWeight: '600' }}>{byCompany}</Text>
+              </View>
+            ) : (
+              <Text variant="bodySmall" color="secondary" style={labelRoom}>{t('ride.estimated_fare')}</Text>
+            )}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 0, maxWidth: '100%', justifyContent: 'flex-end', alignItems: 'baseline', gap: 6 }}>
               {fareOriginalDisplay ? (
                 <Text variant="caption" color="tertiary" style={{ textDecorationLine: 'line-through' }}>
