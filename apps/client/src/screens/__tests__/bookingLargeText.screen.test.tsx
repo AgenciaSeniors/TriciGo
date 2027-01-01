@@ -135,8 +135,15 @@ it.each([1, 2])('the payment options keep TriciCoin whole with font scale %s', a
   const row = option.parentElement!;
   if (scale === 2) {
     expect(row.style.flexWrap).toBe('wrap');
-    expect(parseFloat(option.style.minWidth)).toBeGreaterThanOrEqual(168);
+    // The width they ask for is the basis itself. `flex: 1` (basis 0) with a minimum wraps the same here, but on the
+    // phone Yoga made each one twice as high as the row counted, and they covered the promo code and the fare.
+    for (const method of ['Efectivo', 'TriciCoin', 'Mixto']) {
+      const { flexGrow, flexShrink, flexBasis, maxWidth } = getComputedStyle(getButton(method));
+      expect(parseFloat(flexBasis), method).toBeGreaterThanOrEqual(168);
+      expect([flexGrow, flexShrink, maxWidth], method).toEqual(['1', '0', '100%']);
+    }
   } else {
+    expect(getComputedStyle(option).flexGrow).toBe('1');
     expect(option.style.minWidth).toBe('');
     expect(row.style.flexWrap).not.toBe('wrap');
   }

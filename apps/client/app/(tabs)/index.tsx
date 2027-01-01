@@ -5752,6 +5752,8 @@ function SelectingView({ openPicker, homePromoCode, keptSizes, pricedSelection }
 
             {/* Payment method selector */}
             <Text variant="caption" color="secondary" style={{ marginBottom: 8, fontWeight: '600' }}>{t('ride.payment_method', { defaultValue: 'Método de pago' })}</Text>
+            {/* With large text they take a line each, from a width of their own. With flex: 1 (basis 0) Yoga gave each
+                one the height of its text in a column without width, and they covered what comes after the row. */}
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8, ...(fontScale > 1.3 ? { flexWrap: 'wrap' } : null) }}>
               {(['cash', 'tricicoin', 'mixed'] as const).map((method) => {
                 const chosen = draft.paymentMethod === method;
@@ -5763,7 +5765,7 @@ function SelectingView({ openPicker, homePromoCode, keptSizes, pricedSelection }
                   ? (walletBalance !== null ? t('ride.payment_balance', { amount: formatTRC(walletBalance), defaultValue: 'Saldo: {{amount}}' }) : null)
                   : t('ride.payment_mixed_hint', { defaultValue: 'TriciCoin + efectivo' });
                 return (
-                  <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, ...(fontScale > 1.3 ? { minWidth: 96 * Math.min(fontScale, 2) } : null), paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
+                  <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ ...(fontScale > 1.3 ? { flexGrow: 1, flexBasis: 96 * Math.min(fontScale, 2), maxWidth: '100%' } : { flex: 1 }), paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
                     <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>{methodLabel}</Text>
                     {hint ? (
                       <Text variant="caption" numberOfLines={fontScale > 1.3 ? undefined : 1} adjustsFontSizeToFit={fontScale <= 1.3} style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.secondary : colors.neutral[600] }}>{hint}</Text>
