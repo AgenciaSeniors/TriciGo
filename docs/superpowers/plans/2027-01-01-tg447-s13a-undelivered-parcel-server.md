@@ -31,7 +31,7 @@ A row somebody else holds is tried again for 15 minutes.
 
 ## Checks
 
-`supabase/tests/00873/run.sh`: 106 checks, over the bodies of today and over the ones 00872 leaves; 12 races with real
+`supabase/tests/00873/run.sh`: 106 checks, over the bodies of today and over the ones 00868 and 00872 leave; 12 races with real
 sessions; 16 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
 service with the parameters the migration declares.
 
