@@ -332,6 +332,8 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
   // it stays, and goes again as the same one, until the server refuses it or the driver leaves it aside.
   const [card, setCard] = useState<'open' | 'confirmed' | 'refused'>('open');
   const [cardEnded, setCardEnded] = useState(false);
+  // The ticket offered to one that it did not help: once it was sent or left aside, its question is answered.
+  const [personEnded, setPersonEnded] = useState<'sent' | 'cancelled' | null>(null);
   // An answer that did not help ends in a ticket, unless something of the driver's is on its way.
   const toPerson = helped === false && card !== 'confirmed';
   // What the answer says about its button goes with the button: the card ended, or another one takes its place.
@@ -387,10 +389,14 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
     const step = (now: CardStep) => {
       if (ofTheAnswer) setCard(now === 'cancelled' ? 'open' : now === 'refused' ? now : 'confirmed');
       if (ofTheAnswer && now !== 'sending') setCardEnded(true);
-      if (now === 'sent' || now === 'cancelled') outcome(now === 'sent' ? 'confirmed' : now);
+      if (now === 'sent' || now === 'cancelled') {
+        outcome(now === 'sent' ? 'confirmed' : now);
+        if (!ofTheAnswer) setPersonEnded(now);
+      }
     };
     return <ActionCard action={offered} facts={answer.facts} message={message} onMessage={setMessage} userId={userId} onStep={step} onSeeTicket={registering ? undefined : openTicket} />;
   };
+  const thanks = <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.secondary }}>{t('assistant.helped_thanks')}</Text>;
   return (
     <>
       {asked}
@@ -423,10 +429,11 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
         </View>
       ) : toPerson ? (
         <>
-          <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text>
+          {/* The question goes with its buttons: without them nobody could answer it. */}
+          {personEnded === null ? <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text> : personEnded === 'cancelled' ? thanks : null}
           {offer({ type: 'ticket' })}
         </>
-      ) : <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.secondary }}>{t('assistant.helped_thanks')}</Text>}
+      ) : thanks}
     </>
   );
 }
