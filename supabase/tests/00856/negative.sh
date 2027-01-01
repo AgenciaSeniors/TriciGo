@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Negative tests of 00856: a CRLF copy still passes; an unknown live body stops the migration
-# without changing anything; an open helper stops it; the notify body PR #2160 leaves is accepted; a
+# without changing anything; an open helper stops it; the notify bodies that 00855, 00872 and 00873 leave are accepted; a
 # function of its own that somebody changed is not written over; a pilot without a chosen, approved
 # moto stops it before the list is emptied.
 set -u
@@ -38,6 +38,19 @@ mkdir -p "$TMP/n4"; cp "$DIR"/run.sh "$DIR"/tests.sql "$TMP/n4/"
 cat "$DIR/scaffold.sql" "$DIR/pr2160-notify.sql" > "$TMP/n4/scaffold.sql"
 rehearse "$TMP/n4/run.sh" "$MIG"
 echo "$out" | tail -1 | grep -q "^PASS" && echo "PASS N4 body of PR 2160 accepted" || { echo "FAIL N4: $out" | tail -3; rc=1; }
+# The shipments of a business went first: 00872 (PR #2216), or 00872 and 00873 (PR #2214). Each leaves its own body over that one.
+mkdir -p "$TMP/n4b" "$TMP/n4c"; for d in n4b n4c; do cp "$DIR"/run.sh "$DIR"/tests.sql "$TMP/$d/"; done
+cat "$DIR/scaffold.sql" "$DIR/pr2160-notify.sql" "$DIR/pr2216-notify.sql" > "$TMP/n4b/scaffold.sql"
+cat "$DIR/scaffold.sql" "$DIR/pr2160-notify.sql" "$DIR/pr2216-notify.sql" "$DIR/pr2214-notify.sql" > "$TMP/n4c/scaffold.sql"
+for d in n4b:00872 n4c:00873; do
+  rehearse "$TMP/${d%:*}/run.sh" "$MIG"
+  echo "$out" | tail -1 | grep -q "^PASS" && echo "PASS ${d%:*} body of ${d#*:} accepted" || { echo "FAIL ${d%:*}: $out" | tail -3; rc=1; }
+done
+# A body that nobody knows is still refused.
+mkdir -p "$TMP/n4d"; cp "$DIR"/run.sh "$DIR"/tests.sql "$TMP/n4d/"
+{ cat "$DIR/scaffold.sql" "$DIR/pr2216-notify.sql" 2>/dev/null | sed "s/<> '934ad92bb7e19e4387441d025ad8dd20'/= 'none'/"; } > "$TMP/n4d/scaffold.sql"
+rehearse "$TMP/n4d/run.sh" "$MIG"
+echo "$out" | grep -q "notify_ride_status_change() is not the expected body" && echo "PASS n4d 00872 without 00855 refused" || { echo "FAIL n4d: $out" | tail -3; rc=1; }
 
 # refused <name> <what the error says> <SQL added to the scaffold>
 refused() {

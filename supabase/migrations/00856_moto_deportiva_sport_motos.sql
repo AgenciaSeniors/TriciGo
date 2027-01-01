@@ -508,29 +508,34 @@ $r$, '{}'::text[]),
      $r$           'is_active', v.is_active, 'review_status', v.review_status,
            'sport_status', v.sport_status,  -- 00856
            'sport_reason', CASE WHEN v.sport_status = 'rejected'
-                                THEN (SELECT n.sport_review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,$r$, '{}'::text[]),
-    ('public.notify_ride_status_change()', '5c674aa03360086d2ed4979e3213aaff', 'bba29993baa739211154805f0ecb5f8c',
-     $f$      v_body := 'Un conductor aceptó tu viaje';$f$,
-     $r$      v_body := 'Un conductor aceptó tu viaje';
-      -- 00856: a sport moto took a regular passenger ride: the rider is told.
-      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false) AND NEW.vehicle_is_sport THEN
-        v_body := 'Un conductor aceptó tu viaje. Viene en una moto deportiva.';
-      END IF;$r$, ARRAY['80550451c12466cc2f26f65c1c4e2280', '826f99877182c295ae5fc494a558e9c4']),
-    -- The same patch over the body PR #2160 (TG-492, company stops paying) leaves, if it goes first.
-    ('public.notify_ride_status_change()', '80550451c12466cc2f26f65c1c4e2280', '826f99877182c295ae5fc494a558e9c4',
-     $f$      v_body := 'Un conductor aceptó tu viaje';$f$,
-     $r$      v_body := 'Un conductor aceptó tu viaje';
-      -- 00856: a sport moto took a regular passenger ride: the rider is told.
-      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false) AND NEW.vehicle_is_sport THEN
-        v_body := 'Un conductor aceptó tu viaje. Viene en una moto deportiva.';
-      END IF;$r$, ARRAY['5c674aa03360086d2ed4979e3213aaff', 'bba29993baa739211154805f0ecb5f8c'])
+                                THEN (SELECT n.sport_review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,$r$, '{}'::text[])
   ) AS t(fn, old_md5, new_md5, find, repl, handled_by_other_row)
+  UNION ALL
+  -- The same patch over each body this function can have: the one of 00815, and the ones that 00855, 00872 and 00873
+  -- (the shipments of a business) leave over it, in that order.
+  SELECT 'public.notify_ride_status_change()', b.old_md5, b.new_md5,
+     $f$      v_body := 'Un conductor aceptó tu viaje';$f$,
+     $r$      v_body := 'Un conductor aceptó tu viaje';
+      -- 00856: a sport moto took a regular passenger ride: the rider is told.
+      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false) AND NEW.vehicle_is_sport THEN
+        v_body := 'Un conductor aceptó tu viaje. Viene en una moto deportiva.';
+      END IF;$r$,
+     ARRAY['5c674aa03360086d2ed4979e3213aaff', 'bba29993baa739211154805f0ecb5f8c',
+      '80550451c12466cc2f26f65c1c4e2280', '826f99877182c295ae5fc494a558e9c4',
+      '934ad92bb7e19e4387441d025ad8dd20', 'a8625a6d19f333b981cef45bf432e909',
+      '9a188083e6821a81422415c54a4b5d06', '054e75cbab17214a90bde42772719982']
+  FROM (VALUES
+    ('5c674aa03360086d2ed4979e3213aaff', 'bba29993baa739211154805f0ecb5f8c'),
+    ('80550451c12466cc2f26f65c1c4e2280', '826f99877182c295ae5fc494a558e9c4'),
+    ('934ad92bb7e19e4387441d025ad8dd20', 'a8625a6d19f333b981cef45bf432e909'),
+    ('9a188083e6821a81422415c54a4b5d06', '054e75cbab17214a90bde42772719982')
+  ) AS b(old_md5, new_md5)
   LOOP
     -- A copy pasted with CRLF line ends: the texts are compared as LF, like the live bodies.
     r.find := replace(r.find, chr(13), '');
     r.repl := replace(r.repl, chr(13), '');
     SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.fn::regprocedure;
-    IF v_md5 = r.new_md5 OR v_md5 = ANY (r.handled_by_other_row) THEN
+    IF v_md5 = r.new_md5 OR (v_md5 <> r.old_md5 AND v_md5 = ANY (r.handled_by_other_row)) THEN
       CONTINUE;
     END IF;
     IF v_md5 IS DISTINCT FROM r.old_md5 THEN
@@ -657,7 +662,8 @@ BEGIN
     IF v IS DISTINCT FROM r.m THEN RAISE EXCEPTION '00856: % has md5 %, expected %', r.fn, v, r.m; END IF;
   END LOOP;
   SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = 'public.notify_ride_status_change()'::regprocedure;
-  IF v NOT IN ('bba29993baa739211154805f0ecb5f8c', '826f99877182c295ae5fc494a558e9c4') THEN
+  IF v NOT IN ('bba29993baa739211154805f0ecb5f8c', '826f99877182c295ae5fc494a558e9c4',
+               'a8625a6d19f333b981cef45bf432e909', '054e75cbab17214a90bde42772719982') THEN
     RAISE EXCEPTION '00856: notify_ride_status_change has md5 %, without the sport notice', v;
   END IF;
   IF EXISTS (SELECT 1 FROM public.moto_deportiva_pilots) THEN
