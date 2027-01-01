@@ -82,7 +82,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
 // App routes that require a complete profile (full_name + phone). Marketing,
 // legal, auth and onboarding routes are intentionally NOT here so the guard
 // can never trap a user or loop. When adding a new protected route, add it here.
-const APP_ROUTES = ['/book', '/track', '/wallet', '/profile', '/chat', '/rides', '/notifications', '/gift'];
+const APP_ROUTES = ['/book', '/track', '/wallet', '/profile', '/chat', '/rides', '/notifications', '/gift', '/negocios'];
 
 /**
  * Session guard — parity con el guard de apps/client/app/_layout.tsx. If an

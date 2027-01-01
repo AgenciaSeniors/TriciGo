@@ -60,6 +60,7 @@ const PRIVATE = [
   '/wallet',
   '/profile/edit',
   '/notifications',
+  '/negocios',
 ];
 
 const PUBLIC = [

@@ -79,6 +79,8 @@ interface AddressAutocompleteProps {
   proximity?: { latitude: number; longitude: number };
   /** Label-only cross-street enrichment. Must NOT return coordinates: rows keep their own. */
   enrichAddress?: (lat: number, lng: number) => Promise<StreetLine | null>;
+  /** false: an address of somebody else. It is not kept among the recent ones of this browser, nor are they offered. */
+  recents?: boolean;
 }
 
 function getSavedIcon(loc: SavedLocationItem): string {
@@ -137,7 +139,7 @@ function formatSecondaryAddress(result: AddressResult): string {
   return full;
 }
 
-export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdit, onClear, mapboxToken, savedLocations, predictions, proximity, enrichAddress }: AddressAutocompleteProps) {
+export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdit, onClear, mapboxToken, savedLocations, predictions, proximity, enrichAddress, recents: keepsRecents = true }: AddressAutocompleteProps) {
   const { t } = useTranslation('web');
   // TG-105: stored places (recents, saved, suggestions) may carry text written
   // before addresses were cleaned. Shown cleaned, never a Plus code or a raw
@@ -229,6 +231,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
 
   // Load recent addresses from localStorage on mount (with validation)
   useEffect(() => {
+    if (!keepsRecents) return;
     try {
       const stored = localStorage.getItem('tricigo_recent_addresses');
       if (stored) {
@@ -244,7 +247,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
         }
       }
     } catch { /* ignore */ }
-  }, []);
+  }, [keepsRecents]);
 
   // Update query when value prop changes. While the rider types, the parent
   // passes undefined (onEdit), so its rerenders never replace the text.
@@ -531,6 +534,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   }
 
   function saveToRecent(result: AddressResult) {
+    if (!keepsRecents) return;
     try {
       const stored = localStorage.getItem('tricigo_recent_addresses');
       const parsed: unknown = stored ? JSON.parse(stored) : [];

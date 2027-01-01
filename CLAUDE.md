@@ -2215,6 +2215,15 @@ En una empresa del piloto de Negocios (00840) nadie agrega a una persona directa
 - **Quien cobre un envío (S7, 00846) lee la membresía (`is_active` y `can_book`) y el local (`corporate_account_id` e `is_active`) con `FOR SHARE`, antes del dinero.**
 - En la web, `PlaceForm` no guarda un texto sin punto. Un toque en el mapa a 150 m o menos de la dirección mueve solo la puerta; más lejos es otra dirección. Ensayo: `supabase/tests/00843/run.sh`.
 
+### `/negocios`: pedir un envío de un negocio del piloto (TG-446, 2027-01-01)
+
+Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
+- **El borrador es de una persona y un negocio** (las dos `key` de `ShipmentDesk` y `NewShipment`). Un dato nuevo del envío va ahí dentro, o aparece en la tienda siguiente.
+- **Un pedido sin respuesta se repite con la misma clave y los mismos datos,** guardados en `sessionStorage` (`shipmentRequest.ts`) hasta que el servidor conteste. Solo un `AppError` 400 de `businessDeliveryService.book` dice que no se pidió nada.
+- **El vencimiento del precio se cuenta desde que se pidió,** no contra `expires_at`: un navegador no lee la hora del servidor, y el reloj de la tienda puede ir una hora adelantado.
+- **La dirección de un cliente de la tienda no queda en los recientes del navegador** (`AddressAutocomplete recents={false}`).
+- Ningún menú enlaza la página: solo `/profile/corporate`, a quien puede pedir.
+
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
 **Estado:** aplicada en prod el 2026-09-27, después de la 00599, la 00600 y la 00601, y ninguna de ellas redefine nada de la 00598. Los cuatro cuerpos de prod coinciden byte a byte con git. La prueba combinada de `supabase/tests/00600/run.sh` pasa en los dos órdenes.
