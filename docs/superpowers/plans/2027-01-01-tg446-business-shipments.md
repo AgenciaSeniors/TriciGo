@@ -23,7 +23,7 @@ Nobody reads a balance.
   time, so a person who leaves, is blocked or loses the permission stops counting without a job.
 - **Who left is refused in two places for the tables** (a restrictive policy on `rides`, which the policies of its
   messages, parcel and trail read with the rights of the caller, and a trigger for what they would write) and in the
-  seven functions that read as their owner. `cancel_ride` is not patched: the trigger stops it.
+  eight functions that read as their owner. `cancel_ride` is not patched: the trigger stops it.
 - **D5 and 00855 together.** With a driver, the shipment goes on and an admin follows it. Without one it is canceled, as in
   any company, and now an admin is told instead of the person who left.
 - **Who asked cancels with `cancel_ride`**, with its policy, once. When somebody else of the business does, nobody loses stars.

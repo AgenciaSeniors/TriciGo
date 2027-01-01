@@ -30,7 +30,7 @@
 --      back. Who asked cancels with cancel_ride and its policy. For somebody else's shipment there is no star for anyone.
 --   5. Who left is refused in one place for the tables (a restrictive policy on rides: the policies of the messages, the
 --      parcel, the trail and the rest read rides with the rights of who asks) and in one for what is written on a ride (a
---      trigger, so cancel_ride is not touched). Seven functions that read as their owner ask too.
+--      trigger, so cancel_ride is not touched). Eight functions that read as their owner ask too.
 --   6. expire_business_searches(): a search of a business lasts business_search_minutes (60) from when it began, or from
 --      the last time a driver left it, with the page open or closed. cleanup_orphan_searching_rides leaves it alone.
 --      At the end it is canceled, the reserve goes back and the shop is told.
