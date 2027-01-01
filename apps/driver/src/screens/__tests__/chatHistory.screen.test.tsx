@@ -17,6 +17,7 @@ import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/sc
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { installFakeLayout, layoutView, scrollViewHolding } from '@tricigo/screen-test/layout';
 import { useAuthStore } from '@/stores/auth.store';
 import ChatScreen from '../../../app/chat/[rideId]';
 
@@ -34,6 +35,8 @@ const row = (id: number, body: string): ChatMessage => ({
   id: `77777777-7777-4777-8777-${String(id).padStart(12, '0')}`, ride_id: RIDE_ID, sender_id: OTHER, body,
   created_at: new Date(Date.UTC(2027, 0, 1, 15, id)).toISOString(), read_at: null,
 } as ChatMessage);
+
+installFakeLayout();
 
 let backend: FakeSupabase;
 /** What each GET /ride_messages answers. */
@@ -121,5 +124,29 @@ describe('driver chat: what was already in it', () => {
     await act(async () => { arrive(rows(row(1, 'Hola'))); });
     await waitFor(() => expect(screenText()).toContain('Hola'));
     expect(screenText()).toContain('Voy bajando');
+  });
+
+  it('the error scrolls, so "Reintentar" can be reached with large text and the keyboard open', async () => {
+    answer = down;
+    await renderScreen(ChatScreen);
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    const area = scrollViewHolding(FAILED);
+    expect(area.contains(getButton('Reintentar'))).toBe(true);
+    // The error fills the room there is, and can be taller than it: nothing below is pushed or covered.
+    expect(getComputedStyle(area.firstElementChild!).flexGrow).toBe('1');
+    const field = document.querySelector('input, textarea')!;
+    expect(area.contains(field)).toBe(false);
+  });
+
+  it('when the keyboard takes part of the list, the last message stays in view', async () => {
+    answer = () => rows(row(1, 'Ya voy'), row(2, 'Estoy en la esquina'));
+    await renderScreen(ChatScreen);
+    await waitFor(() => expect(screenText()).toContain('Estoy en la esquina'));
+    const list = scrollViewHolding('Estoy en la esquina');
+    Object.defineProperty(list, 'scrollHeight', { value: 900, configurable: true });
+    const scroll = vi.fn();
+    list.scroll = scroll as never;
+    await act(async () => { await layoutView(list, { y: 0, height: 250 }); });
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 900 }));
   });
 });

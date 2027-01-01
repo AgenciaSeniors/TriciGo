@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   View,
   FlatList,
+  ScrollView,
   Pressable,
   Platform,
   Alert,
@@ -29,6 +30,7 @@ import { ChatBubble } from '@/components/chat/ChatBubble';
 import { chatDelivery } from '@/lib/chatDelivery';
 import { ChatInput } from '@/components/chat/ChatInput';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { useLastMessageInView } from '@tricigo/ui/useLastMessageInView';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 
 interface RiderInfo { name: string; avatarUrl: string | null; userId: string | null }
@@ -51,6 +53,7 @@ export default function ChatScreen() {
   // Realtime presence on the chat channel: does the rider have THIS chat open?
   const riderInChat = useChatStore((s) => s.remotePresent);
   const flatListRef = useRef<FlatList<any>>(null);
+  const lastMessageInView = useLastMessageInView(flatListRef);
 
   const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
@@ -322,12 +325,16 @@ export default function ChatScreen() {
             <ActivityIndicator size="large" color={colors.brand.orange} />
           </View>
         ) : messages.length === 0 && history.state === 'failed' ? (
-          <ErrorState
-            title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
-            description={history.error ? t(history.error) : undefined}
-            onRetry={history.retry}
-            forceDark={dark}
-          />
+          // It scrolls: with large text and the keyboard open it is taller than the room left, and "Reintentar"
+          // stayed behind the input bar. "handled": that button works with the keyboard open.
+          <ScrollView testID="chat-failed" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            <ErrorState
+              title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
+              description={history.error ? t(history.error) : undefined}
+              onRetry={history.retry}
+              forceDark={dark}
+            />
+          </ScrollView>
         ) : (
         <FlatList
           ref={flatListRef}
@@ -358,9 +365,7 @@ export default function ChatScreen() {
               </Text>
             </View>
           }
-          onContentSizeChange={() =>
-            flatListRef.current?.scrollToEnd({ animated: true })
-          }
+          {...lastMessageInView}
         />
         )}
 
