@@ -43,6 +43,7 @@ const TEXTS: Record<string, { textKey: string }> = {
   BUSINESS_PICKED_UP: { textKey: 'business_shipment.error.picked_up' },
   BUSINESS_REQUESTER_STILL_HERE: { textKey: 'business_shipment.error.still_here' },
   BUSINESS_NOT_ADMIN: { textKey: 'business_shipment.error.not_admin' },
+  BUSINESS_REQUEST_CLOSED: { textKey: 'business_shipment.error.request_closed' },
   CITY_NOT_ACTIVE: { textKey: 'business_shipment.error.city' },
   FX_UNAVAILABLE: { textKey: 'business_shipment.error.later' },
   BUSINESS_UNAVAILABLE: { textKey: 'business_shipment.error.later' },

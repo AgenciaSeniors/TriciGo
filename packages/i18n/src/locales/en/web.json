@@ -1925,6 +1925,7 @@
     "see_details": "See the details",
     "open": "Request a delivery",
     "error": {
+      "request_closed": "This request was closed without being made. Confirm it again to request it.",
       "expired": "The price expired. Look at the new price and confirm it.",
       "place_moved": "The pickup place moved. Look at the new price and confirm it.",
       "place_gone": "That place is no longer in use. Choose another one.",

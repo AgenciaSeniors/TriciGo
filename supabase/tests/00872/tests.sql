@@ -233,7 +233,7 @@ BEGIN
   PERFORM rehearsal.t('Q1 it was booked: its shipment', NULL, NULL, asked || as_cora || settle, 'booked/searching/1185/true');
   PERFORM rehearsal.t('Q2 also when it is over', NULL, NULL, taken || picked || ended || as_cora || settle, 'booked/completed/1185/true');
   PERFORM rehearsal.t('Q2b or canceled', NULL, NULL, asked || as_cora || cancel || '''searching'')' || s || settle, 'booked/canceled/1185/true');
-  PERFORM rehearsal.t('Q2c and to who left the business, as a retry of the request does', NULL, NULL, asked || left_ || as_cora || settle, 'booked/searching/1185/true');
+  PERFORM rehearsal.t('Q2c and to who left the business, as a retry of the request does', NULL, NULL, taken || left_ || as_cora || settle, 'booked/accepted/1185/true');
   PERFORM rehearsal.t('Q3 it was not: it says so', NULL, NULL, as_cora || settle, 'closed');
   PERFORM rehearsal.t('Q4 and its key books nothing any more', NULL, NULL, closed || rehearsal.book(1), 'P0001:business_request_closed');
   PERFORM rehearsal.t('Q4b nor with another price', NULL, NULL, closed || replace(rehearsal.book(1), '66666666-0000-4000-8000-000000000001', '66666666-0000-4000-8000-000000000002'), 'P0001:business_request_closed');
