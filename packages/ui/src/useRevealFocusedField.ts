@@ -1,8 +1,8 @@
-import { useEffect, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { Keyboard, Platform, TextInput, type ScrollView, type View } from 'react-native';
 import { keyboardOverlap, type KeyboardEventLike } from './keyboardInset';
 
-/** Air between the field and the keyboard. */
+/** Air between the keyboard and the field, or what goes with it. */
 const GAP = 12;
 
 /** The ScrollView ref is its host view, and its type leaves out that and the view it moves. */
@@ -89,7 +89,8 @@ export function withFocusedField(
  * Scrolls until the field being typed in, and `gap` points under it, are above the keyboard.
  *
  * iOS says where the keyboard starts on the screen. Android does not: there `covered` is how
- * much of the end of the list is under it.
+ * much of the end of the list is under it. `under` is what goes with the field and has to be seen
+ * with it, like its button, however tall the person's text size makes it.
  */
 export function revealFocusedField(
   keyboard: ShownKeyboard,
@@ -97,6 +98,7 @@ export function revealFocusedField(
   content: View | null,
   gap = GAP,
   covered?: number,
+  under?: View | null,
 ): void {
   if (!scroll || !content) return;
   const list = scroll as ListRef;
@@ -107,14 +109,18 @@ export function revealFocusedField(
     content.measureInWindow((_cx, contentTop) => {
       moving.measureInWindow((_mx, movingTop) => {
         list.measureInWindow((_sx, listTop, _sw, listHeight) => {
-          if (!isCurrent()) return;
-          const bottom = contentTop + top + height + gap;
-          const hidden = covered === undefined
-            ? keyboardOverlap(keyboard.event, bottom)
-            : bottom - (listTop + listHeight - covered);
-          // A field taller than the room left keeps its start in view.
-          const move = Math.min(hidden, contentTop + top - listTop);
-          if (move > 0) list.scrollTo({ y: listTop - movingTop + move, animated: true });
+          const show = (bottom: number) => {
+            if (!isCurrent()) return;
+            const hidden = covered === undefined
+              ? keyboardOverlap(keyboard.event, bottom)
+              : bottom - (listTop + listHeight - covered);
+            // A field taller than the room left keeps its start in view.
+            const move = Math.min(hidden, contentTop + top - listTop);
+            if (move > 0) list.scrollTo({ y: listTop - movingTop + move, animated: true });
+          };
+          const fieldEnd = contentTop + top + height + gap;
+          if (!under) show(fieldEnd);
+          else under.measureInWindow((_ux, underTop, _uw, underHeight) => show(Math.max(fieldEnd, underTop + underHeight + GAP)));
         });
       });
     });
@@ -127,13 +133,27 @@ export function revealFocusedField(
  * `automaticallyAdjustKeyboardInsets` makes the room, but it brings only the line
  * with the cursor into view, once: the next lines of a longer text were typed
  * behind the keyboard (TG-150). `contentRef` is the form, inside the ScrollView.
+ *
+ * `underRef` is what has to be seen with the field (revealFocusedField). When it appears once
+ * something is typed, the keyboard is already up and tells nothing: what this returns goes on the
+ * `onLayout` of what holds both.
  */
 export function useRevealFocusedField(
   scrollRef: RefObject<ScrollView | null>,
   contentRef: RefObject<View | null>,
-): void {
+  underRef?: RefObject<View | null>,
+): () => void {
+  const shown = useRef<ShownKeyboard | null>(null);
+  const reveal = useCallback(() => {
+    if (!shown.current?.isUp()) return;
+    revealFocusedField(shown.current, scrollRef.current, contentRef.current, GAP, undefined, underRef?.current);
+  }, [scrollRef, contentRef, underRef]);
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
-    return onKeyboardShown((keyboard) => revealFocusedField(keyboard, scrollRef.current, contentRef.current));
-  }, [scrollRef, contentRef]);
+    return onKeyboardShown((keyboard) => {
+      shown.current = keyboard;
+      reveal();
+    });
+  }, [reveal]);
+  return reveal;
 }

@@ -107,6 +107,7 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 /**
  * Under the amount of a tip come its preview and "Dar propina", 111 points with the usual letter.
  * With only the amount in view, the button right under it was "Listo", which leaves without the tip.
+ * It is the room asked for on Android before they appear; then the button itself is measured.
  */
 const UNDER_THE_TIP = 124;
 
@@ -160,7 +161,9 @@ export function RideCompleteView() {
   // custom tip (iOS; TG-150).
   const listRef = useRef<ScrollView>(null);
   const listContentRef = useRef<View>(null);
-  useRevealFocusedField(listRef, listContentRef);
+  // "Dar propina" appears with the first digit, with the keyboard already up: an iPhone cut it.
+  const tipButtonRef = useRef<View>(null);
+  const revealOnIphone = useRevealFocusedField(listRef, listContentRef, tipButtonRef);
   // TG-479: on Android "Enviar calificación" stayed under the keyboard. The buttons are not in the
   // list, so the whole view ends over it: the list gets shorter and they stay right under it. The
   // view ends on the tab bar, which the keyboard covers too, and Android leaves the navigation bar out.
@@ -169,7 +172,7 @@ export function RideCompleteView() {
   const covered = keyboard + insets.bottom - tabBarHeight('completed', 'index', insets.bottom);
   const endPadding = rideFlowContentEndPadding(insets.bottom);
   const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + TALLER_KEYBOARD) : endPadding;
-  const revealField = useAndroidFieldReveal(listRef, listContentRef, keyboard > 0 ? 0 : null, UNDER_THE_TIP);
+  const revealField = useAndroidFieldReveal(listRef, listContentRef, keyboard > 0 ? 0 : null, UNDER_THE_TIP, tipButtonRef);
   const [tipSent, setTipSent] = useState(false);
   const [sendingTip, setSendingTip] = useState(false);
   // `sendingTip` arrives with the next render: a second tap before it would send another tip.
@@ -1046,7 +1049,7 @@ export function RideCompleteView() {
             </View>
           )}
           {takesTip && !tipSent && !tipUnknown && (
-            <View className="w-full mb-4" onLayout={revealField}>
+            <View className="w-full mb-4" onLayout={() => { revealField(); revealOnIphone(); }}>
               <Text variant="bodySmall" color="secondary" className="text-center">
                 {t('ride.tip_title')}
               </Text>
@@ -1140,16 +1143,18 @@ export function RideCompleteView() {
 
               {/* Single primary CTA — always carries the exact amount. */}
               {tipConfirmAmount > 0 && (
-                <Button
-                  title={`${t('ride.tip_confirm', { defaultValue: 'Dar propina' })} · ${formatRideAmount(activeRide, tipConfirmAmount)}`}
-                  variant="primary"
-                  size="md"
-                  fullWidth
-                  loading={sendingTip}
-                  disabled={sendingTip || !tipConfirmValid}
-                  onPress={() => { triggerHaptic('medium'); handleTip(tipConfirmAmount); }}
-                  className="mt-3"
-                />
+                <View ref={tipButtonRef} collapsable={false}>
+                  <Button
+                    title={`${t('ride.tip_confirm', { defaultValue: 'Dar propina' })} · ${formatRideAmount(activeRide, tipConfirmAmount)}`}
+                    variant="primary"
+                    size="md"
+                    fullWidth
+                    loading={sendingTip}
+                    disabled={sendingTip || !tipConfirmValid}
+                    onPress={() => { triggerHaptic('medium'); handleTip(tipConfirmAmount); }}
+                    className="mt-3"
+                  />
+                </View>
               )}
               {tipNote && (
                 <View ref={tipNoticeRef} collapsable={false}>
