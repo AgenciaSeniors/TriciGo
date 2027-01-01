@@ -2100,6 +2100,8 @@
     "reoffer_cooldown_s_help": "Segundos mínimos desde que uma oferta expirou para oferecê-la novamente ao mesmo motorista. Ofertas rejeitadas explicitamente nunca se repetem.",
     "searching_abandon_seconds": "Tolerância de busca abandonada (s)",
     "searching_abandon_seconds_help": "Segundos que uma busca sobrevive sem sinais do passageiro (app fechado ou em segundo plano) antes de cancelar sozinha.",
+    "business_search_minutes": "Busca de um envio de negócio (min)",
+    "business_search_minutes_help": "Minutos em que se busca motorista para um envio de um negócio, mesmo que quem o pediu feche a página. No fim ele é cancelado e o valor reservado volta ao negócio. De 10 a 1440.",
     "reactivation_push_after_s": "Avisar desconectados após (s)",
     "reactivation_push_after_s_help": "Segundos de busca sem aceitação antes de notificar motoristas aprovados desconectados para ficarem online.",
     "reactivation_push_cooldown_s": "Anti-spam de reativação (s)",
