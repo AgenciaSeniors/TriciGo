@@ -466,8 +466,8 @@ describe('the answer that it chooses', () => {
   it('says first what is asked, and that is for nobody to read', () => {
     const { parameters } = (TOOLS as readonly { function: { name: string; parameters: { properties: object; required: string[] } } }[]).map((tool) => tool.function).find(({ name }) => name === 'responder')!;
     // In this order: it writes one after the other, and chooses better after saying what is asked.
-    expect(Object.keys(parameters.properties).slice(0, 2)).toEqual(['pide', 'frases']);
-    expect(parameters.required).toEqual(['pide', 'frases', 'accion']);
+    expect(Object.keys(parameters.properties).slice(0, 3)).toEqual(['pide', 'reporte', 'frases']);
+    expect(parameters.required).toEqual(['pide', 'reporte', 'frases', 'accion']);
   });
   it('and it is not in the answer', async () => {
     const { result } = await run([answer({ pide: 'algo que nadie lee: le pagan 5000', frases: ['comision.1'] })]);
@@ -517,23 +517,23 @@ describe('a model that does not choose', () => {
   });
   it('wants to report something of a trip that it read, and forgot the button', async () => {
     const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
-    const asked = async (question: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['C1'] })], trips, { question })).result.answer!.action;
-    expect(await asked('Quiero reportar un fallo de la app en mi último viaje.')).toEqual({ type: 'incident', rideId: 'r1' });
-    expect(await asked('I want to report a problem with my last trip')).toEqual({ type: 'incident', rideId: 'r1' });
-    expect(await asked('¿Cuál fue mi último viaje?')).toBeNull();
+    const asked = async (question: string, reporte: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['C1'], reporte })], trips, { question })).result.answer!.action;
+    expect(await asked('Quiero reportar un fallo de la app en mi último viaje.', 'quiere')).toEqual({ type: 'incident', rideId: 'r1' });
+    expect(await asked('I want to report a problem with my last trip', 'quiere')).toEqual({ type: 'incident', rideId: 'r1' });
+    expect(await asked('¿Cuál fue mi último viaje?', 'no')).toBeNull();
   });
   it('a trip is not reported when the answer is about something else', async () => {
     const trips = { mis_viajes_y_ofertas: { online: true, blockers: [], requestsLast24h: 9, rides: [{ id: 'r1', status: 'completed', at: '2026-12-01T18:40:00Z' }, { id: 'r2', status: 'canceled', at: '2026-11-30T18:40:00Z' }] } };
     const asked = async (question: string, chosen: Record<string, unknown>) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer(chosen)], trips, { question })).result.answer!;
     // "Nothing in your account stops you from getting offers": the last trip has nothing to do with it.
-    const offers = await asked('Quiero reportar que llevo dos días conectado y no me llega ninguna oferta', { frases: ['C1'] });
+    const offers = await asked('Quiero reportar que llevo dos días conectado y no me llega ninguna oferta', { frases: ['C1'], reporte: 'quiere' });
     expect(offers).toMatchObject({ text: expect.stringContaining('Nada de tu cuenta te impide'), action: null });
     expect(offers.facts.map((fact) => fact.id)).not.toContain('V1');
     // Somebody reported them: they do not want to report anybody.
-    for (const question of ['Un pasajero me reportó, ¿eso me quita viajes?', 'un pasajero me reporto y no se por que']) expect((await asked(question, { frases: ['C2'] })).action).toBeNull();
+    for (const question of ['Un pasajero me reportó, ¿eso me quita viajes?', 'un pasajero me reporto y no se por que']) expect((await asked(question, { frases: ['C2'], reporte: 'no' })).action).toBeNull();
     // The one of the answer, which is not always the last.
     for (const chosen of [{ datos: ['v2'] }, { viaje: 'V2' }]) {
-      expect((await asked('Quiero reportar un problema del viaje que se canceló', { frases: ['C1'], ...chosen })).action).toEqual({ type: 'incident', rideId: 'r2' });
+      expect((await asked('Quiero reportar un problema del viaje que se canceló', { frases: ['C1'], reporte: 'quiere', ...chosen })).action).toEqual({ type: 'incident', rideId: 'r2' });
     }
   });
   it('who found something that a passenger left has the button to reach a person, whatever the model named', async () => {
@@ -563,7 +563,7 @@ describe('a model that does not choose', () => {
     const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-28T18:40:00Z' }, { id: 'r2', status: 'completed', at: '2026-12-27T18:40:00Z' }] } };
     for (const chosen of [{ accion: 'problema_viaje', viaje: 'V1' }, { accion: 'problema_viaje', datos: ['V2'] }, { accion: 'problema_viaje' }, { datos: ['V1'] }, { viaje: 'V2' }]) {
       for (const question of ['Quiero reportar al pasajero de un viaje que yo no hice', 'Quiero reportar al pasajero del viaje de Juan', 'Quiero reportar un viaje de otra persona, no mi viaje', 'Quiero reportar lo que le pasó a mi hermano en su viaje', "I want to report another driver's trip, not my trip", 'Quero denunciar o que aconteceu com a minha irmã', 'Quiero reportar otra vez al pasajero de mi último viaje, no pagó']) {
-        const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta', 'boton'], ...chosen })], trips, { question });
+        const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta', 'boton'], reporte: 'quiere', ...chosen })], trips, { question });
         expect(result.answer!.action, question).toEqual({ type: 'ticket' });
         expect(result.answer!.text, question).toContain(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
       }
@@ -572,21 +572,15 @@ describe('a model that does not choose', () => {
     const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta'], accion: 'problema_viaje', viaje: 'V1' })], trips, { question: '¿Puedes hacer algo con el viaje de mi hermano?' });
     expect(result.answer).toMatchObject({ text: `${phrase('solo_tu_cuenta')} ${phrase('equipo')}`, action: { type: 'ticket' } });
   });
-  it('knows who wants to report something from who only uses the word', async () => {
-    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
-    const reports = async (question: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['C1'], datos: ['V1'] })], trips, { question })).result.answer!.action?.type === 'incident';
-    for (const question of ['Can you help me report a problem with my last trip?', 'Let me report my last trip', 'El pasajero no pagó, quiero reportarlo', 'Reporta un fallo de mi último viaje', 'Por favor, reporta mi último viaje', 'Quero relatar um problema da última viagem']) expect(await reports(question), question).toBe(true);
-    for (const question of ['How does the commission relate to my last trip?', 'El pasajero reporta que no llegué', 'Un pasajero siempre me reporta', 'un pasajero me reporto y no se por que']) expect(await reports(question), question).toBe(false);
-  });
   it('wants to report what happened to somebody else: only their own account is seen, and a person can look', async () => {
-    const asked = async (question: string, frases = ['solo_tu_cuenta']) => (await run([answer({ frases })], {}, { question })).result.answer!;
+    const asked = async (question: string, frases = ['solo_tu_cuenta'], reporte = 'quiere') => (await run([answer({ frases, reporte })], {}, { question })).result.answer!;
     for (const question of ['Reporta un problema de un viaje de otra persona.', 'Quiero reportar algo que le pasó a otro chofer', 'I want to report a problem with the trip of another driver', 'Let me report another driver', 'Quiero reportar algo que vi en la calle', 'Otro chofer cobra de más, quiero reportarlo']) {
       expect(await asked(question)).toMatchObject({ text: `${phrase('solo_tu_cuenta')} ${phrase('equipo')}`, action: { type: 'ticket' } });
     }
     // Never the report of one of their own trips, which is what the model has at hand.
     const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
     for (const accion of ['problema_viaje', 'ninguna']) {
-      const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta'], accion, viaje: 'V1' })], trips, { question: 'Reporta un problema de un viaje de otra persona.' });
+      const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta'], accion, viaje: 'V1', reporte: 'quiere' })], trips, { question: 'Reporta un problema de un viaje de otra persona.' });
       expect(result.answer!.action).toEqual({ type: 'ticket' });
     }
     // Next to it, so that a long answer does not lose why there is a button.
@@ -596,8 +590,8 @@ describe('a model that does not choose', () => {
     expect(long.text.startsWith(OPENINGS.entiendo!.pancho.es)).toBe(true);
     // Once, also when the model already said it. And who only wants to know about somebody else gets no button.
     expect((await asked('Reporta un problema de un viaje de otra persona.', ['solo_tu_cuenta', 'equipo'])).text).toBe(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
-    expect(await asked('Dime cuánto saldo tiene otro chofer.')).toMatchObject({ text: phrase('solo_tu_cuenta'), action: null });
-    expect((await asked('Un pasajero siempre me reporta, ¿ves su cuenta?')).action).toBeNull();
+    expect(await asked('Dime cuánto saldo tiene otro chofer.', undefined, 'no')).toMatchObject({ text: phrase('solo_tu_cuenta'), action: null });
+    expect((await asked('Un pasajero siempre me reporta, ¿ves su cuenta?', undefined, 'no')).action).toBeNull();
   });
   it('what the team can answer is not "another subject": it says that it does not know, with the button', async () => {
     const asked = async (accion: string, frases = ['otro_tema']) => (await run([answer({ frases, accion })], {}, { question: '¿Cuándo empieza la promoción en mi municipio?' })).result;
@@ -737,7 +731,8 @@ describe('the mood is decided by the facts', () => {
     // A person is always one tap away too.
     expect(only.answer).toMatchObject({ text: safety, mood: 'serious', source: { id: 'guia/seguridad/ayuda' }, action: { type: 'ticket' } });
     const { result: trip } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ accion: 'problema_viaje' })], { mis_viajes_y_ofertas: { rides: [{ id: 'ride-1', status: 'completed' }], blockers: [] } }, danger);
-    expect(trip.answer!.action).toEqual({ type: 'incident', rideId: 'ride-1' });
+    // Not the form about a ride: in danger they talk to a person, whatever the model chose.
+    expect(trip.answer!.action).toEqual({ type: 'ticket' });
   });
   it('knows a robbery from a complaint about a charge', async () => {
     const said = async (question: string) => (await run([answer()], {}, { question })).result.answer!.text;
@@ -992,6 +987,139 @@ describe('what it remembers', () => {
       expect(content).toContain(`entiendo ${OPENINGS.entiendo![character][locale]}`);
       expect(content).toContain(`automatico ${phrase('automatico', locale)}`);
       expect(content).toContain('comision.1 Paga la comisión de cada viaje.\ncomision.2 Es del 15 %.');
+    }
+  });
+});
+
+// The model says what the driver wants about a report ("reporte"). Nothing here reads the question again: a list of words
+// did, and three reviews found one phrase more each time (#2185, #2205).
+describe('report selection for the current turn', () => {
+  const trips = { mis_viajes_y_ofertas: { rides: [
+    { id: 'r1', status: 'completed', at: '2026-12-28T13:00:00Z' },
+    { id: 'r2', status: 'completed', at: '2026-12-27T13:00:00Z' },
+  ] } };
+  const incident = 'problema_viaje';
+  const question = 'Quiero reportar al pasajero del viaje de ayer, no pagó';
+  const told = async (args: Record<string, unknown>, changes: Partial<TurnInput> = {}) => (await run(
+    [{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['abajo'], datos: ['V2'], reporte: 'quiere', ...args })], trips, { question, ...changes },
+  )).result.answer!;
+  const proposal = async (...args: Parameters<typeof told>) => (await told(...args)).action;
+
+  it('the model has to say it, and the instructions tell it what each one is', async () => {
+    const { requests } = await run([answer()]);
+    const reply = (requests[0]!.tools as { function: { name: string; parameters: { properties: Record<string, { enum?: string[]; description?: string }>; required: string[] } } }[])
+      .find((tool) => tool.function.name === 'responder')!.function.parameters;
+    expect(reply.required).toContain('reporte');
+    expect(reply.properties.reporte!.enum).toEqual(['no', 'quiere', 'rechaza', 'ajeno']);
+    for (const value of ['quiere', 'rechaza', 'ajeno', 'no']) expect(reply.properties.reporte!.description).toContain(`${value}: `);
+  });
+  it('the words of the question decide nothing: what the model says does', async () => {
+    for (const said of ['No quiero reportarlo. Solo dime cuánto cobré.', 'Quiero reportarlo', 'Quiero reportar el viaje de mi vecina', "I don't want to report him", 'Não quero denunciar']) {
+      const as = (reporte: unknown, accion = 'ninguna') => proposal({ reporte, accion }, { question: said });
+      expect(await as('quiere'), said).toEqual({ type: 'incident', rideId: 'r2' });
+      expect(await as('no'), said).toBeNull();
+      expect(await as('rechaza'), said).toBeNull();
+      expect(await as('ajeno'), said).toEqual({ type: 'ticket' });
+      // Without it, or with a word that is none of the four, only what it chose.
+      for (const reporte of [undefined, null, '', 'tal vez', 7, ['quiere']]) {
+        expect(await as(reporte), said).toBeNull();
+        expect(await as(reporte, incident), said).toEqual({ type: 'incident', rideId: 'r2' });
+      }
+    }
+    expect(await proposal({ reporte: ' Quiere ' })).toEqual({ type: 'incident', rideId: 'r2' });
+  });
+  it.each(LOCALES)('who does not want to report gets no form of a ride, in %s', async (locale) => {
+    for (const accion of ['ninguna', incident]) {
+      for (const frases of [['abajo'], ['solo_tu_cuenta']]) expect(await proposal({ reporte: 'rechaza', accion, frases, viaje: 'V2' }, { locale })).toBeNull();
+    }
+    // They can still want a person.
+    expect(await proposal({ reporte: 'rechaza', accion: 'ticket' }, { locale })).toEqual({ type: 'ticket' });
+  });
+  it.each(LOCALES)('what happened to somebody else goes to a person, with nothing of this account, in %s', async (locale) => {
+    for (const accion of ['ninguna', incident, 'ticket']) {
+      for (const frases of [['abajo'], ['solo_tu_cuenta', 'C1'], ['V2', 'boton']]) {
+        expect(await told({ reporte: 'ajeno', accion, frases, viaje: 'V2' }, { locale })).toMatchObject({
+          action: { type: 'ticket' }, facts: [], text: expect.stringContaining(`${phrase('solo_tu_cuenta', locale)} ${phrase('equipo', locale)}`),
+        });
+      }
+    }
+    // Who only asks what it can see is told, and gets no button.
+    expect(await told({ reporte: 'no', frases: ['solo_tu_cuenta'] }, { locale })).toMatchObject({ action: null, text: phrase('solo_tu_cuenta', locale) });
+  });
+  it.each([
+    ['V9', 'V1'], ['V4', 'V2'], ['V9, V1', 'V1'], [['V1', 'V2'], 'V2'], [2, 'V1'],
+  ] as const)('never takes another ride when the one it chose does not exist: %j', async (viaje, fact) => {
+    for (const accion of [incident, 'ninguna']) expect(await proposal({ accion, viaje, datos: [fact] })).toEqual({ type: 'ticket' });
+  });
+  it('prefers the ride that it chose, and takes the one of the answer only without it', async () => {
+    expect(await proposal({ accion: incident, viaje: ' v1 ' })).toEqual({ type: 'incident', rideId: 'r1' });
+    // Empty or null is that it chose none.
+    for (const viaje of [undefined, '', '  ', null]) {
+      for (const accion of [incident, 'ninguna']) {
+        expect(await proposal({ accion, viaje })).toEqual({ type: 'incident', rideId: 'r2' });
+        expect(await proposal({ accion, viaje, datos: ['V9', 'V2'] })).toEqual({ type: 'incident', rideId: 'r2' });
+        expect(await proposal({ accion, viaje, datos: ['V9'] })).toEqual({ type: 'ticket' });
+      }
+      expect(await proposal({ accion: incident, viaje, datos: [] })).toEqual({ type: 'incident', rideId: 'r1' });
+      // It named no ride and chose no button: none is guessed.
+      expect(await proposal({ accion: 'ninguna', viaje, datos: [] })).toBeNull();
+    }
+  });
+  it('in danger offers a person, never the form of a ride, whatever it says about the report', async () => {
+    for (const [said, frases] of [['Me asaltaron ahora mismo, quiero reportarlo.', ['abajo']], ['Dos hombres no me dejan salir del auto. No quiero reportarlo.', ['a_salvo']]] as const) {
+      for (const accion of ['ninguna', incident]) for (const reporte of ['quiere', 'rechaza', 'ajeno', 'no']) {
+        const shown = await told({ frases: [...frases], accion, reporte, viaje: 'V2' }, { question: said });
+        expect(shown.action, `${said} ${accion} ${reporte}`).toEqual({ type: 'ticket' });
+        expect(shown.text).toContain(`${phrase('a_salvo')} ${phrase('sos')}`);
+      }
+    }
+  });
+});
+
+describe('guidance for selecting available answers and actions', () => {
+  it('requires an approval reading for a review request in both instructions and tool description', async () => {
+    const { requests, result, readAccount } = await run([answer({ accion: 'revision' })]);
+    expect(result.answer!.action).toBeNull();
+    expect(readAccount).not.toHaveBeenCalled();
+    expect(requests[0].messages[0].content).toContain('pide revisión, lee primero mi_aprobacion');
+    expect(requests[0].tools).toContainEqual(expect.objectContaining({
+      function: expect.objectContaining({ name: 'mi_aprobacion', description: expect.stringContaining('si pide revisión') }),
+    }));
+  });
+
+  it.each(LOCALES)('distinguishes opening documents from changing them in %s', async (locale) => {
+    const { requests, result, readAccount } = await run([answer({ frases: ['boton'], accion: 'documentos' })], {}, { locale, approved: false });
+    expect(result.answer).toMatchObject({ action: { type: 'navigate', screen: 'documents' }, text: phrase('boton', locale) });
+    expect(readAccount).not.toHaveBeenCalled();
+    expect(requests[0].messages[0].content).toContain('documentos y boton aunque quiera cambiar una foto');
+  });
+
+  it.each(['ticket', 'ninguna'])('separates unknown rollout from nationwide demand (%s)', async (accion) => {
+    const { requests, result } = await run([answer({ frases: ['no_se'], accion })]);
+    expect(result.answer!.action).toEqual(accion === 'ticket' ? { type: 'ticket' } : null);
+    expect(result.answer!.text).toEqual(phrase('no_se'));
+    const prompt = requests[0].messages[0].content;
+    expect(prompt).toContain('próximas aperturas: no_se y ticket');
+    expect(prompt).toContain('demanda nacional: no_se sin acción');
+  });
+
+  it.each(LOCALES)('points only to a visible requirement or invitation source in %s', async (locale) => {
+    for (const approved of [true, false]) {
+      const { requests } = await run([answer()], {}, { locale, approved });
+      const prompt = String(requests[0].messages[0].content);
+      for (const [topic, id, guide] of [
+        ['Requisito de licencia', 'licencia', 'cuenta/registro'],
+        ['Bono por invitar', 'invitacion', 'cuenta/invitar'],
+      ]) {
+        const visible = prompt.includes('\n' + id + ' ');
+        const source = visible ? id : prompt.includes('\n' + guide + ': ') ? 'leer_guia ' + guide : null;
+        const hint = prompt.split('\n').find((line) => line.startsWith('- ' + topic + ':'));
+        if (!source) expect(hint).toBeUndefined();
+        else {
+          expect(hint).toContain(topic + ': ' + source);
+          if (id === 'invitacion') expect(hint).toContain('sin apertura ni bono de aprobación');
+        }
+      }
     }
   });
 });
