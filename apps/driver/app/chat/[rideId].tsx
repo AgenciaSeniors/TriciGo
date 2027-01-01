@@ -1,7 +1,9 @@
 import React, { useRef, useMemo, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   FlatList,
+  ScrollView,
   Pressable,
   Platform,
   Alert,
@@ -12,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@tricigo/ui/Screen';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Text } from '@tricigo/ui/Text';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, cubanDark, midnightEmberScreen } from '@tricigo/theme';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
@@ -27,6 +30,7 @@ import { ChatBubble } from '@/components/chat/ChatBubble';
 import { chatDelivery } from '@/lib/chatDelivery';
 import { ChatInput } from '@/components/chat/ChatInput';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { useLastMessageInView } from '@tricigo/ui/useLastMessageInView';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 
 interface RiderInfo { name: string; avatarUrl: string | null; userId: string | null }
@@ -49,8 +53,9 @@ export default function ChatScreen() {
   // Realtime presence on the chat channel: does the rider have THIS chat open?
   const riderInChat = useChatStore((s) => s.remotePresent);
   const flatListRef = useRef<FlatList<any>>(null);
+  const lastMessageInView = useLastMessageInView(flatListRef);
 
-  useChatInit(rideId!);
+  const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
 
   const userId = user?.id;
@@ -315,6 +320,22 @@ export default function ChatScreen() {
         </View>
 
         {/* Messages */}
+        {messages.length === 0 && history.state === 'loading' ? (
+          <View testID="chat-loading" className="flex-1 items-center justify-center">
+            <ActivityIndicator size="large" color={colors.brand.orange} />
+          </View>
+        ) : messages.length === 0 && history.state === 'failed' ? (
+          // It scrolls: with large text and the keyboard open it is taller than the room left, and "Reintentar"
+          // stayed behind the input bar. "handled": that button works with the keyboard open.
+          <ScrollView testID="chat-failed" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            <ErrorState
+              title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
+              description={history.error ? t(history.error) : undefined}
+              onRetry={history.retry}
+              forceDark={dark}
+            />
+          </ScrollView>
+        ) : (
         <FlatList
           ref={flatListRef}
           data={listItems}
@@ -344,10 +365,9 @@ export default function ChatScreen() {
               </Text>
             </View>
           }
-          onContentSizeChange={() =>
-            flatListRef.current?.scrollToEnd({ animated: true })
-          }
+          {...lastMessageInView}
         />
+        )}
 
         {/* Typing indicator */}
         {remoteTyping && <TypingIndicator theme={scheme} />}

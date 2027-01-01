@@ -100,3 +100,12 @@ describe('the Earnings headline (TG-109)', () => {
     expect(getComputedStyle(amount).marginLeft).toBe('auto');
   }, 30000);
 });
+
+it('the same as the period before is neither up nor down', async () => {
+  // Every read of rides answers the same trip: this period and the one before earned the same.
+  await renderScreen(EarningsScreen);
+  const same = `0% ${tr('earnings.vs_prev_period', { ns: 'driver' })}`;
+  await waitFor(() => expect(screenText()).toContain(same));
+  expect(screenText()).toContain('→');
+  expect(screenText()).not.toMatch(/[↑↓]/);
+});

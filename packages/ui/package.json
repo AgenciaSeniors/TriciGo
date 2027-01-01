@@ -38,6 +38,7 @@
     "./KeyboardAwareView": "./src/KeyboardAwareView.tsx",
     "./keyboardInset": "./src/keyboardInset.ts",
     "./largeText": "./src/largeText.ts",
+    "./useLastMessageInView": "./src/useLastMessageInView.ts",
     "./useRevealFocusedField": "./src/useRevealFocusedField.ts",
     "./QuickReplyBar": "./src/QuickReplyBar.tsx",
     "./RouteSummary": "./src/RouteSummary.tsx",
