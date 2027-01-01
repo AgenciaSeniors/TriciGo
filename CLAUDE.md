@@ -2237,6 +2237,19 @@ Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
 - **Un pedido sin respuesta lo cierra el servidor, por su clave:** `settle_business_request()` (`settleRequest` en `@tricigo/api`) devuelve su envío, también terminado, o cierra la clave para que una copia tardía no pida nada (`business_request_closed`). Nunca se busca en las listas: un envío que termina entre dos consultas no está en ninguna, y la página pedía otro. Las claves cerradas se borran a los 30 días (tarea `prune-business-closed-requests`, cada hora).
 - Parchea 16 funciones con verja md5 (también `book_business_delivery`); una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** sin aplicar en prod.
 
+### Un paquete de un negocio que se recogió y no se entregó (00873, TG-447)
+
+Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`. Un envío del piloto es un viaje con fila en `business_holds`. Ensayo: `supabase/tests/00873/run.sh`.
+
+- **Con el paquete a bordo nadie cancela** (`parcel_on_board`): `cancel_ride`, `admin_cancel_ride` y, para cualquier otro camino, `trg_rides_business_on_board`. Una función nueva que termine uno de estos viajes sin entregarlo lo completa y lo cobra entero, con `app.business_parcel_end` puesto solo alrededor de su cobro.
+- **La devolución es otro viaje.** `authorize_business_return` reserva el precio y la tarea `run-business-parcels`, sin sesión, hace el cambio en una transacción. Con la sesión de una persona, los triggers de `rides` lo deshacen.
+- **Lo que un negocio debe sale de `_business_pending()`:** lo pendiente de `business_extras` más lo comprometido (esperas ya hechas y vueltas autorizadas), siempre con su cuenta `corporate_cash` bloqueada. Una función nueva que le preste dinero a un negocio pregunta ahí.
+- **Al llegar al límite, los pedidos se cierran hasta pagar todo:** lo recuerda una marca en cada deuda sin pagar (`business_order_blocks`), que escribe solo `_business_block()`. Una función nueva que le sume deuda a un negocio o le baje el límite la llama después; una que le quite deuda o le suba el límite, antes, porque la espera de un conductor en la tienda cuenta mientras corre y llena el límite sola. Si no, un pago parcial abre los pedidos con deuda. Nadie borra marcas: la de una deuda pagada no vale. **No volver a una marca del negocio:** si un envío se cancelaba mientras se pagaba todo, quedaba cerrado sin deber nada.
+- **El rastro (`business_parcel_events`) se borra un año después de cerrado el envío** (`prune_business_parcel_events()`), salvo con una disputa sin cerrar o dinero sin cobrar o sin pagar. Si hay una disputa lo dice `ride_disputes`, nunca `rides.status`: la app cambia el viaje en otro pedido. Lo que una pantalla muestre de un envío viejo va en `business_parcels`, como `failed_contacts`.
+- **Orden de bloqueos:** viaje, `business_parcels`, devolución, fila del piloto, cuentas por id, extras.
+- **Nadie lee «entregado» de un paquete que no se entregó:** el push, el SMS y el recibo preguntan a `_business_parcel_news()`. Un aviso nuevo al terminar un envío también.
+- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00870 (la devolución tiene el clima de donde se recoge el paquete, no el del local) y la 00872 (quién sigue un envío y los cuerpos que deja), y va después de la 00868: ninguna de las tres puede ir después de esta. **Estado:** sin aplicar en prod.
+
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
 **Estado:** aplicada en prod el 2026-09-27, después de la 00599, la 00600 y la 00601, y ninguna de ellas redefine nada de la 00598. Los cuatro cuerpos de prod coinciden byte a byte con git. La prueba combinada de `supabase/tests/00600/run.sh` pasa en los dos órdenes.
