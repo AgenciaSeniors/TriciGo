@@ -1,4 +1,5 @@
-import type { BusinessParcel } from '@tricigo/api';
+import type { BusinessParcel, BusinessShipmentDetail } from '@tricigo/api';
+import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PackageCategory } from '@tricigo/types';
 import {
   deliveryAmount, deliveryFormProblems, normalizeRecipientPhone,
@@ -13,6 +14,17 @@ export const emptyParcel: ParcelFields = {
   pickupId: '', recipientName: '', recipientPhone: '', description: '', category: '', instructions: '',
   weightKg: '', lengthCm: '', widthCm: '', heightCm: '', dropoffNotes: '',
 };
+
+/** The same parcel for the same person again. Its destination is asked for, and its price is another one. */
+export function repeatedParcel(shipment: BusinessShipmentDetail): ParcelFields {
+  const text = (value: string | number | null) => (value === null ? '' : String(value));
+  return {
+    pickupId: text(shipment.pickup_id), recipientName: text(shipment.recipient_name), recipientPhone: text(shipment.recipient_phone),
+    description: text(shipment.description), category: PACKAGE_CATEGORIES.find((one) => one === shipment.category) ?? '',
+    instructions: text(shipment.instructions), dropoffNotes: text(shipment.dropoff_notes),
+    weightKg: text(shipment.weight_kg), lengthCm: text(shipment.length_cm), widthCm: text(shipment.width_cm), heightCm: text(shipment.height_cm),
+  };
+}
 
 /** rides.dropoff_notes and 00848. */
 export const NOTES_MAX = 200;

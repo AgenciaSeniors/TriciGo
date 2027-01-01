@@ -10,6 +10,7 @@ import type { CorporateAccountStatus, CorporateEmployeeRole } from '@tricigo/typ
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 import { corporateServerRejection } from './_corporate-rides';
+import { listCompanyEmployees } from './corporate.service';
 
 /** An invitation as the company sees it. */
 export interface BusinessInvitation {
@@ -53,6 +54,19 @@ export interface BusinessPickup {
   lng: number;
   instructions: string | null;
 }
+
+/** Somebody who works in a business, or did: an old shipment can be theirs. */
+export interface BusinessPerson {
+  id: string;
+  /** Empty: nobody has it. */
+  name: string;
+  works: boolean;
+  /** They may be named to follow a shipment: they manage the business, or may ask for shipments (00872). */
+  canFollow: boolean;
+}
+
+/** Where the rows of a deleted account end up (00657). */
+const DELETED_ACCOUNT = '00000000-0000-0000-0000-000000000099';
 
 type RpcError = { code?: string; message?: string; details?: string | null };
 
@@ -157,6 +171,17 @@ export const businessService = {
       ids.push(...data.map((row) => row.user_id as string));
       if (data.length < 1000) return ids;
     }
+  },
+
+  /** Everybody who works there or did, for its admins. Nobody, for somebody who does not manage it. */
+  async getPeople(accountId: string): Promise<BusinessPerson[]> {
+    const [people, bookers] = await Promise.all([listCompanyEmployees(accountId), businessService.getBookers(accountId)]);
+    return (people ?? []).filter((one) => one.user_id !== DELETED_ACCOUNT).map((one) => ({
+      id: one.user_id,
+      name: one.users.full_name,
+      works: one.is_active,
+      canFollow: one.is_active && (one.role === 'admin' || (bookers ?? []).includes(one.user_id)),
+    })).sort((a, b) => a.name.localeCompare(b.name));
   },
 
   /** Gives the permission to somebody who works there now, or takes it away. */

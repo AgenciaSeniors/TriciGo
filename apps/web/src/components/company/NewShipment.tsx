@@ -30,11 +30,15 @@ type Step = (typeof STEPS)[number];
 /** The clock of a computer in Cuba can be an hour ahead of the server's. */
 const CLOCK_MS = 65 * 60_000;
 
-export function NewShipment({ userId, business, kept, onHeld, onBooked, onStale }: {
+/** A shipment that is asked for again: a draft, that nobody confirmed. */
+export interface ShipmentDraft { fields: ParcelFields; address: string }
+
+export function NewShipment({ userId, business, kept, draft, onHeld, onBooked, onStale }: {
   userId: string;
   business: Pick<MyBusiness, 'id' | 'name'> & { role?: MyBusiness['role'] };
   /** One that was confirmed in this tab and has no answer yet. */
   kept: ShipmentRequest | null;
+  draft: ShipmentDraft | null;
   /** While a confirmation is on its way, or without an answer, the page stays with this business. */
   onHeld: (held: boolean) => void;
   onBooked: (rideId: string) => void;
@@ -43,7 +47,7 @@ export function NewShipment({ userId, business, kept, onHeld, onBooked, onStale 
 }) {
   const { t } = useTranslation('web');
   const places = useRead(business.id, businessService.getPickups, { refresh: 'tab' });
-  const [fields, setFields] = useState<ParcelFields>(kept?.form.fields ?? emptyParcel);
+  const [fields, setFields] = useState<ParcelFields>(kept?.form.fields ?? draft?.fields ?? emptyParcel);
   const at = useAddressPoint(kept?.form.point ?? null, () => {});
   /** The destination as it was accepted, with its street. */
   const [dropoff, setDropoff] = useState<AddressPoint | null>(kept?.form.point ?? null);
@@ -64,10 +68,15 @@ export function NewShipment({ userId, business, kept, onHeld, onBooked, onStale 
   const noAnswer = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   const view = unanswered ? 'unanswered' : step;
+  const ready = places.data !== undefined;
+  // A draft takes the place of the shipment whose button had it.
+  const takesFocus = draft !== null;
   useEffect(() => {
-    if (moved.current) (title.current ?? noAnswer.current)?.focus();
+    const target = title.current ?? noAnswer.current;
+    if (!target) return;
+    if (moved.current || takesFocus) target.focus();
     moved.current = true;
-  }, [view]);
+  }, [view, ready, takesFocus]);
   const go = useCallback((next: Step) => { setRefusal(null); setStep(next); }, []);
 
   const pickup = places.data?.find((place) => place.id === fields.pickupId);
@@ -178,12 +187,13 @@ export function NewShipment({ userId, business, kept, onHeld, onBooked, onStale 
         <h2 ref={title} tabIndex={-1} className={styles.companyName}>
           {step === 'parcel' ? t('business_shipment.step_parcel') : step === 'destination' ? t('business_shipment.step_destination') : t('business_shipment.step_confirm')}
         </h2>
+        {draft && step === 'parcel' && <p className={styles.text}>{t('business_shipments.repeating')}</p>}
         {step !== 'confirm' && refusal && <FormMessage tone="error">{t(refusal)}</FormMessage>}
       </div>
       {step === 'parcel' || !pickup ? (
         <ShipmentForm places={places.data} fields={fields} onChange={(next) => { setRefusal(null); setFields(next); }} onContinue={() => go('destination')} />
       ) : step === 'destination' || !dropoff ? (
-        <ShipmentDestination pickup={pickup} at={at} fields={fields} onChange={setFields} onBack={() => go('parcel')} onContinue={(point) => { setDropoff(point); go('confirm'); }} />
+        <ShipmentDestination pickup={pickup} before={draft?.address ?? null} at={at} fields={fields} onChange={setFields} onBack={() => go('parcel')} onContinue={(point) => { setDropoff(point); go('confirm'); }} />
       ) : (
         <ShipmentConfirm
           userId={userId}

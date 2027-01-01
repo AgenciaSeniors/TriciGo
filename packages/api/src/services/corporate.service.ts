@@ -186,7 +186,7 @@ function isMissingFunctionError(error: { code?: string; message?: string }): boo
  * function is not there yet or the caller is not an admin of the company;
  * callers then read what RLS lets them see.
  */
-async function listCompanyEmployees(accountId: string): Promise<CorporateEmployeeWithUser[] | null> {
+export async function listCompanyEmployees(accountId: string): Promise<CorporateEmployeeWithUser[] | null> {
   const listed: EmployeeRow[] = [];
   for (let last: EmployeeRow | undefined; ;) {
     let query = getSupabaseClient().rpc('get_corporate_employees', { p_account_id: accountId }, { count: 'exact' });

@@ -12,11 +12,15 @@ import { FieldError } from '@/components/FormField';
 import { Button } from '@/components/ui/Button';
 import { Fields, TextArea } from '@/components/ui/Field';
 import { Card } from '@/components/ui/Group';
+import styles from '@/components/ui/ui.module.css';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { AddressPointField, type AddressPoint, type useAddressPoint } from './AddressPoint';
 import { badNotes, NOTES_MAX, type ParcelFields } from './parcelDetails';
 
-export function ShipmentDestination({ pickup, at, fields, onChange, onBack, onContinue }: {
+export function ShipmentDestination({ pickup, before, at, fields, onChange, onBack, onContinue }: {
   pickup: BusinessPickup;
+  /** Where the shipment that is asked for again went. */
+  before: string | null;
   at: ReturnType<typeof useAddressPoint>;
   fields: ParcelFields;
   onChange: (fields: ParcelFields) => void;
@@ -24,6 +28,7 @@ export function ShipmentDestination({ pickup, at, fields, onChange, onBack, onCo
   onContinue: (point: AddressPoint) => void;
 }) {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const id = useId();
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,6 +70,7 @@ export function ShipmentDestination({ pickup, at, fields, onChange, onBack, onCo
     <form noValidate autoComplete="off" onSubmit={(event) => { void proceed(event); }}>
       <Card padded>
         <Fields>
+          {before && <p className={styles.text}>{t('business_shipments.repeated_address', { address: shownAddress(before) })}</p>}
           <div data-point={id} style={{ display: 'contents' }}>
             <AddressPointField
               at={at}

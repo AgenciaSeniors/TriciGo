@@ -10,27 +10,16 @@ import { formatTRC } from '@tricigo/utils';
 import { FormMessage } from '@/components/FormField';
 import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
-import { Badge, type BadgeTone } from '@/components/ui/Badge';
+import { Badge } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Group';
 import styles from '@/components/ui/ui.module.css';
 import { useSearchingRide } from '@/hooks/useSearchingRide';
 import { useRead } from '@/lib/useRead';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { SHIPMENT_STATES } from './shipmentStates';
 
 const READ_MS = 10_000;
-const ON_THE_WAY = { textKey: 'active_ride_banner.status_on_the_way', tone: 'orange' } as const;
-const STATES: Record<string, { textKey: string; tone: BadgeTone; over?: true }> = {
-  searching: { textKey: 'active_ride_banner.status_searching', tone: 'amber' },
-  accepted: ON_THE_WAY,
-  driver_en_route: ON_THE_WAY,
-  arrived_at_pickup: { textKey: 'business_shipment.at_pickup', tone: 'orange' },
-  in_progress: { textKey: 'active_ride_banner.status_in_progress_delivery', tone: 'orange' },
-  arrived_at_destination: { textKey: 'active_ride_banner.status_arriving_delivery', tone: 'orange' },
-  completed: { textKey: 'business_shipment.delivered', tone: 'green', over: true },
-  canceled: { textKey: 'business_shipment.canceled', tone: 'red', over: true },
-  disputed: { textKey: 'business_shipment.disputed', tone: 'amber', over: true },
-};
 
 export function ShipmentStatus({ rideId, justBooked, onAnother }: {
   rideId: string;
@@ -46,7 +35,7 @@ export function ShipmentStatus({ rideId, justBooked, onAnother }: {
     return ride;
   }, { refresh: true });
   const ride = read.data;
-  const state = ride && STATES[ride.status];
+  const state = ride && SHIPMENT_STATES[ride.status];
   const over = state?.over === true;
   const { reload } = read;
   useEffect(() => {
