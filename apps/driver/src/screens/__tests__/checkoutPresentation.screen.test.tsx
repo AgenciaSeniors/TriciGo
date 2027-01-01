@@ -67,7 +67,7 @@ it('the error scrolls between the header and the footer, with its two buttons in
   let scroller = retry.parentElement!;
   while (getComputedStyle(scroller).overflowY !== 'auto') scroller = scroller.parentElement!;
   for (const text of [tr('checkout.offline_title'), tr('checkout.offline_body'), tr('checkout.open_browser')]) expect(scroller.contains(getByText(text)), text).toBe(true);
-  expect(scroller.contains(getByText('$499.99'))).toBe(false);
+  expect(scroller.contains(getByText(formatUSDWithCode(499.99)))).toBe(false);
   expect(scroller.contains(getByText(tr('checkout.card_data_footer')))).toBe(false);
   // Centred while it fits.
   expect(getComputedStyle(scroller.firstElementChild!).flexGrow).toBe('1');
