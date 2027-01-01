@@ -52,6 +52,16 @@ s_ -c "$job" > "$TMP/two"; wait
 is "somebody has the ride: the job says so and leaves the return as it was" "$(grep -c 'nothing could be done' "$TMP/two") $(db -c "SELECT status FROM public.business_returns") $(db -c "SELECT rehearsal.money()")" "1 authorized 97630/9763.00/2370 0/0.00 0"
 is "and makes it the next minute" "$(db -c "$job") $(db -c "SELECT rehearsal.money()")" "job 1 97630/9763.00/1185 1007/100.70 178"
 
+# The shop asks for the return in the minute 30, and the job waits for it: less than the half second the job waits at most.
+late() { again 1; db -c "SELECT rehearsal.minutes_ago(30)" >/dev/null
+  s_ -c BEGIN -c "SELECT set_config('request.jwt.claim.sub', '$ana', true)" -c "$(back 1)" -c "SELECT pg_sleep(0.4)" -c COMMIT > "$TMP/one" & sleep 0.2
+  s_ -c "$job" > "$TMP/two"; wait
+  late="$(said "return [a-z]+|job [0-9]+|nothing could be done") $(db -c "SELECT count(*) FROM public.business_parcel_events WHERE event = 'shop_did_not_answer'")"; }
+late; is "the shop answers while the job looks: nobody is told that it did not" "$late" " 1 job 1; 1 return false; 0"
+whole="$MIG"; MIG="$TMP/late.sql"; sed '/^      PERFORM 1 FROM public.business_parcels p WHERE p.ride_id = v_ride FOR UPDATE;$/d' "$whole" > "$MIG"
+cmp -s "$whole" "$MIG" && { echo "could not break the migration: the lock of the job" >&2; exit 2; }
+late; MIG="$whole"; is "without the lock of the job first, they are told" "$late" " 1 job 2; 1 return false; 1"
+
 # The account of the commissions exists since the first ride; the stand-in that creates it is not made for two at once.
 again 0; db -c "SELECT rehearsal.owes(3000)" -c "SELECT public.ensure_wallet_account('00000000-0000-0000-0000-000000000001', 'platform_revenue')" >/dev/null
 two $ana "$(pay 1000 $k1)" $ana "$(pay 1000 $k1)"

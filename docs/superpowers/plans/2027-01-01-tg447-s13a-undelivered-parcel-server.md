@@ -31,7 +31,7 @@ A row somebody else holds is tried again for 15 minutes.
 
 ## Checks
 
-`supabase/tests/00873/run.sh`: 118 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 12 races with real
+`supabase/tests/00873/run.sh`: 118 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 14 races with real
 sessions; 20 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
 service with the parameters the migration declares.
 
