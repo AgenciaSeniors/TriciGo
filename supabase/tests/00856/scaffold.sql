@@ -59,6 +59,9 @@ CREATE TABLE public.ride_offers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), 
   driver_profile_id uuid NOT NULL REFERENCES public.driver_profiles(id), status text NOT NULL DEFAULT 'pending',
   expires_at timestamptz NOT NULL DEFAULT now() + interval '10 minutes', withdrawn_at timestamptz, vehicle_id uuid,
   UNIQUE (ride_id, driver_profile_id));
+-- 00713: taking a ride, or offering it, needs its vehicle to exist (FOR KEY SHARE on it).
+ALTER TABLE public.rides ADD CONSTRAINT rides_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id) ON DELETE SET NULL;
+ALTER TABLE public.ride_offers ADD CONSTRAINT ride_offers_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id) ON DELETE SET NULL;
 CREATE TABLE public.pricing_experiments (service_type text, status text, variant_a_multiplier numeric, variant_b_multiplier numeric);
 CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb);
 CREATE TABLE public.service_type_configs (slug text PRIMARY KEY, is_active boolean NOT NULL DEFAULT true,

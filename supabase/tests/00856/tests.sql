@@ -544,3 +544,62 @@ BEGIN
   END LOOP;
   PERFORM dblink_disconnect('one'), dblink_disconnect('two');
 EXCEPTION WHEN OTHERS THEN PERFORM pg_temp.t('X', false, SQLERRM); END $$;
+
+-- Y. Two sessions at once: an operator approves the mark while the driver takes a common moto ride, with the real
+-- accept_ride_v2. `ride`: the accept already has his profile when the review starts, and then needs the vehicle to
+-- exist (the foreign key of 00713). Both end, without a deadlock, and the ride keeps what the moto was when he took it.
+DO $$
+DECLARE
+  v_conn text := format('host=127.0.0.1 port=%s dbname=%s user=%s', inet_server_port(), current_database(), session_user);
+  v_case text; v_first text; v_second text; v_pid int; v_waits boolean; v_accept text; v_review text; v_ride public.rides; v text;
+  c_accept constant text := $q$SELECT coalesce(r->>'error', 'taken') FROM public.accept_ride_v2('00000000-0000-0000-0000-00000000ace2', '00000000-0000-0000-0000-0000000000d3') r$q$;
+  c_profile constant text := $q$SELECT 'profile' FROM public.driver_profiles WHERE id = '00000000-0000-0000-0000-0000000000d3' FOR NO KEY UPDATE$q$;
+  c_review constant text := $q$SELECT coalesce(r->>'error', r->>'sport_status') FROM public.ops_review_vehicle_sport('00000000-0000-0000-0000-0000000000e3', 'approve', public._vehicle_review_token('00000000-0000-0000-0000-0000000000e3'), NULL) r$q$;
+BEGIN
+  PERFORM dblink_connect(c, v_conn), dblink_exec(c, 'SET statement_timeout = ''10s''') FROM unnest(ARRAY['driver', 'operator']) c;
+  FOREACH v_case IN ARRAY ARRAY['ride', 'review'] LOOP
+    v_first := CASE v_case WHEN 'ride' THEN 'driver' ELSE 'operator' END;
+    v_second := CASE v_case WHEN 'ride' THEN 'operator' ELSE 'driver' END;
+    PERFORM dblink_exec('driver', $q$DELETE FROM public.ride_offers; DELETE FROM public.rides; DELETE FROM public.admin_actions;
+      UPDATE public.vehicles SET sport_status = 'pending' WHERE id = '00000000-0000-0000-0000-0000000000e3';
+      UPDATE public.driver_profiles SET is_online = true, last_heartbeat_at = now() WHERE id = '00000000-0000-0000-0000-0000000000d3';
+      INSERT INTO public.rides (id, customer_id, service_type) VALUES ('00000000-0000-0000-0000-00000000ace2', '00000000-0000-0000-0000-0000000000c1', 'moto_standard');
+      INSERT INTO public.ride_offers (ride_id, driver_profile_id, vehicle_id)
+      VALUES ('00000000-0000-0000-0000-00000000ace2', '00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000e3')$q$);
+    PERFORM dblink_exec('driver', $q$SET request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b3'$q$),
+            dblink_exec('operator', $q$SET request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1'$q$);
+    PERFORM dblink_exec('driver', 'BEGIN'), dblink_exec('operator', 'BEGIN');
+    v_pid := (SELECT r::int FROM dblink(v_second, 'SELECT pg_backend_pid()::text') t(r text));
+    SELECT r INTO v FROM dblink(v_first, CASE v_case WHEN 'ride' THEN c_profile ELSE c_review END) t(r text);
+    PERFORM dblink_send_query(v_second, CASE v_case WHEN 'ride' THEN c_review ELSE c_accept END);
+    v_waits := NULL;
+    FOR i IN 1..400 LOOP
+      IF EXISTS (SELECT 1 FROM pg_locks WHERE pid = v_pid AND NOT granted) THEN v_waits := true; EXIT; END IF;
+      IF dblink_is_busy(v_second) = 0 THEN v_waits := false; EXIT; END IF;
+      PERFORM pg_sleep(0.02);
+    END LOOP;
+    IF v_case = 'ride' THEN
+      SELECT r INTO v_accept FROM dblink('driver', c_accept) t(r text);
+    ELSE
+      v_review := v;
+    END IF;
+    PERFORM dblink_exec(v_first, 'COMMIT');
+    v := NULL;
+    SELECT r INTO v FROM dblink_get_result(v_second, false) t(r text);
+    v := coalesce(v, dblink_error_message(v_second));
+    PERFORM * FROM dblink_get_result(v_second, false) t(r text);
+    PERFORM dblink_exec(v_second, 'COMMIT', false);
+    IF v_case = 'ride' THEN v_review := v; ELSE v_accept := v; END IF;
+    PERFORM dblink_exec(c, 'RESET request.jwt.claim.sub') FROM unnest(ARRAY['driver', 'operator']) c;
+    PERFORM pg_temp.t('Y the second waits: ' || v_case, v_waits, v);
+    SELECT * INTO v_ride FROM public.rides WHERE id = '00000000-0000-0000-0000-00000000ace2';
+    PERFORM pg_temp.t('Y ' || v_case || ' first: the ride is his', v_accept = 'taken' AND v_ride.status = 'accepted'
+      AND v_ride.vehicle_id = '00000000-0000-0000-0000-0000000000e3', concat_ws(' ', v_accept, v_ride.status, v_ride.vehicle_id));
+    PERFORM pg_temp.t('Y ' || v_case || ' first: the mark is approved, once', v_review = 'approved'
+      AND (SELECT sport_status = 'approved' FROM public.vehicles WHERE id = '00000000-0000-0000-0000-0000000000e3')
+      AND (SELECT count(*) = 1 FROM public.admin_actions WHERE action = 'approve_vehicle_sport'
+             AND target_id = '00000000-0000-0000-0000-0000000000e3' AND admin_id = '00000000-0000-0000-0000-0000000000a1'), v_review);
+    PERFORM pg_temp.t('Y ' || v_case || ' first: what the moto was when he took it', v_ride.vehicle_is_sport IS NOT DISTINCT FROM (v_case = 'review'), v_ride.vehicle_is_sport::text);
+  END LOOP;
+  PERFORM dblink_disconnect('driver'), dblink_disconnect('operator');
+EXCEPTION WHEN OTHERS THEN PERFORM pg_temp.t('Y', false, SQLERRM); END $$;

@@ -59,7 +59,7 @@ BEGIN
     ('public.tg_driver_documents_sport_photo()', NULL, '1f82ff8beb2426565ec2f88b587bc5c7'),
     ('public.tg_rides_vehicle_is_sport()', NULL, '450f85e6007b30fb2c209a80090a2cc9'),
     ('public._moto_deportiva_has_sport_motos()', NULL, '1b77558cdf1f963d69f5c5d60bdf9c0b'),
-    ('public.ops_review_vehicle_sport(uuid,text,text,text)', NULL, 'db540d5281c01cb3680869363743edab')
+    ('public.ops_review_vehicle_sport(uuid,text,text,text)', NULL, 'c83a4ad29735c3146b01e5087da71f2d')
   ) AS t(fn, old_md5, new_md5)
   LOOP
     v := NULL;
@@ -315,8 +315,10 @@ BEGIN
   IF p_decision = 'reject' AND (v_reason IS NULL OR length(v_reason) < 3) THEN
     RETURN jsonb_build_object('error', 'reason_required');
   END IF;
-  -- The vehicle, then the profile: the order of every vehicle write (ops_review_vehicle).
-  SELECT * INTO v_vehicle FROM vehicles WHERE id = p_vehicle_id FOR UPDATE;
+  -- The vehicle, then the profile: the order of every vehicle write (ops_review_vehicle). Without the key: a ride
+  -- that is being taken holds the profile and then needs the vehicle to exist (rides.vehicle_id, FOR KEY SHARE).
+  -- FOR UPDATE refuses that, and the two waited for each other.
+  SELECT * INTO v_vehicle FROM vehicles WHERE id = p_vehicle_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('error', 'vehicle_not_found');
   END IF;
@@ -646,7 +648,7 @@ BEGIN
     ('public._moto_deportiva_has_sport_motos()', '1b77558cdf1f963d69f5c5d60bdf9c0b'),
     ('public._moto_deportiva_raw_status()', 'b8713a82e056b08fa50708763fbf74c4'),
     ('public.admin_moto_deportiva_overview()', '20d2c999f11722de42b262542c4fc436'),
-    ('public.ops_review_vehicle_sport(uuid,text,text,text)', 'db540d5281c01cb3680869363743edab'),
+    ('public.ops_review_vehicle_sport(uuid,text,text,text)', 'c83a4ad29735c3146b01e5087da71f2d'),
     ('public.tg_vehicles_sport()', 'd311acf32da4dc98609642146f6a1984'),
     ('public.tg_rides_vehicle_is_sport()', '450f85e6007b30fb2c209a80090a2cc9'),
     ('public.tg_driver_documents_sport_photo()', '1f82ff8beb2426565ec2f88b587bc5c7')) AS t(fn, m)
