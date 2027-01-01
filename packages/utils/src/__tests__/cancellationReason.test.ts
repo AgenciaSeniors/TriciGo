@@ -140,3 +140,7 @@ describe('cancel_reason texts in the locales', () => {
     }
   });
 });
+
+it('names a scheduled price-rise cancellation without exposing the server code', () => {
+  expect(cancellationReasonText('scheduled_price_rose', spanish)).toBe('Cancelado porque subió el precio del viaje programado');
+});

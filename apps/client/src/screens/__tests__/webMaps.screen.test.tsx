@@ -10,9 +10,10 @@
 import { createRequire } from 'node:module';
 import { act, createElement, useState, type ComponentType } from 'react';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
-import { mapBasePaint, mapStyleFor, routeDashArray, MAP_ROUTE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
+import { CUBA_CENTER, CUBA_DEFAULT_ZOOM, mapBasePaint, mapStyleFor, routeDashArray, MAP_ROUTE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
 import { contrast, parseColour } from './colour';
 
 interface FakeLayer { id: string; source?: string; layout?: Record<string, unknown>; paint: Record<string, unknown> }
@@ -57,7 +58,7 @@ class FakeMap {
   }
   removeSource(id: string) { this.sources.delete(id); }
   fitBounds(box: number[][], options: never) { this.fits.push({ box, options }); }
-  flyTo() {}
+  flyTo = vi.fn();
   easeTo() {}
   addControl() {}
   getCanvas() { return document.createElement('canvas'); }
@@ -241,6 +242,106 @@ describe('the ride on the web', () => {
     await screen.unmount();
     expect(map().removed).toBe(true);
     expect(markers).toEqual([]);
+  });
+});
+
+describe('TG-33 · opening the saved places map', () => {
+  const matanzas = { label: 'Casa', address: 'Matanzas', latitude: 23.046, longitude: -81.578 };
+  const havana = { label: 'Trabajo', address: 'La Habana', ...CAPITOLIO };
+  const abroad = { ...havana, latitude: 25.76, longitude: -80.19 };
+  const invalid = { ...matanzas, longitude: NaN };
+  const national = { center: lngLat(CUBA_CENTER), zoom: CUBA_DEFAULT_ZOOM };
+
+  it('starts on the selected place by its original index, keeping only usable markers', async () => {
+    const locations = [invalid, havana, abroad, matanzas];
+    await render(SavedMap, { locations, selectedIndex: 3 });
+    expect(map().options).toMatchObject({ center: lngLat(matanzas), zoom: 15 });
+    expect(markers.map((m) => m.at)).toEqual([lngLat(havana), lngLat(matanzas)]);
+    expect(map().fits).toHaveLength(0);
+    await setProps({ selectedIndex: 1 });
+    expect(map().flyTo).toHaveBeenCalledWith(expect.objectContaining({ center: lngLat(havana) }));
+    await setProps({ selectedIndex: 2 });
+    expect(map().fits).toHaveLength(1);
+  });
+
+  it('frames the only valid row, then resets to Cuba after a refresh removes it', async () => {
+    await render(SavedMap, { locations: [abroad, matanzas, invalid], selectedIndex: 0 });
+    expect(map().options).toMatchObject({ center: lngLat(matanzas), zoom: 15 });
+    expect(markers.map((m) => m.at)).toEqual([lngLat(matanzas)]);
+    await setProps({ locations: [abroad, invalid] });
+    expect(markers).toHaveLength(0);
+    expect(map().fits).toHaveLength(0);
+    expect(map().flyTo).toHaveBeenCalledWith(expect.objectContaining(national));
+  });
+
+  it('keeps the picker steady during a list refresh and theme change', async () => {
+    const locations = [matanzas, havana];
+    await render(SavedMap, { locations, selectMode: true });
+    expect(map().options).toMatchObject({ center: lngLat(matanzas) });
+    expect(map().fits).toHaveLength(1);
+    await setProps({ locations: locations.map((p) => ({ ...p })) });
+    await theme('dark');
+    await setProps({ locations: [havana] });
+    expect(map().fits).toHaveLength(1);
+    expect(map().flyTo).not.toHaveBeenCalled();
+    await setProps({ locations: [havana], selectMode: false });
+    expect(map().flyTo).toHaveBeenCalledWith(expect.objectContaining({ center: lngLat(havana) }));
+  });
+
+  it('does not pan back to the saved row when leaving the picker without a change', async () => {
+    await render(SavedMap, { locations: [matanzas] });
+    await setProps({ selectMode: true });
+    await setProps({ selectMode: false });
+    expect(map().flyTo).not.toHaveBeenCalled();
+  });
+
+  it('uses the last recent reading before an older storage hint', async () => {
+    const { useRideStore } = await import('@/stores/ride.store');
+    await AsyncStorage.setItem('last_known_location', JSON.stringify(havana));
+    useRideStore.setState({ latestPosition: { ...matanzas, askedAt: performance.now() } });
+    try {
+      await render(SavedMap, { locations: [] });
+      expect(map().options).toMatchObject({ center: lngLat(matanzas), zoom: 13 });
+      expect(map().flyTo).not.toHaveBeenCalled();
+    } finally {
+      useRideStore.setState({ latestPosition: null });
+    }
+  });
+
+  it('uses a local cached position for an empty list without making it a saved place', async () => {
+    await AsyncStorage.setItem('last_known_location', JSON.stringify(matanzas));
+    const onMapClick = vi.fn();
+    await render(SavedMap, { locations: [], onMapClick });
+    expect(map().options).toMatchObject(national);
+    expect(map().flyTo).toHaveBeenCalledWith(expect.objectContaining({ center: lngLat(matanzas), zoom: 13 }));
+    expect(markers).toHaveLength(0);
+    expect(onMapClick).not.toHaveBeenCalled();
+  });
+
+  it('keeps the national view for an out-of-country hint and an invalid saved record', async () => {
+    await AsyncStorage.setItem('last_known_location', JSON.stringify(abroad));
+    await render(SavedMap, { locations: [invalid] });
+    expect(map().options).toMatchObject(national);
+    expect(map().flyTo).not.toHaveBeenCalled();
+    expect(markers).toHaveLength(0);
+  });
+
+  it.each(['pan', 'refresh', 'unmount'])('discards a delayed cache hint after %s', async (action) => {
+    let resolve!: (value: string) => void;
+    const read = vi.spyOn(AsyncStorage, 'getItem').mockImplementationOnce(() => new Promise<string>((done) => { resolve = done; }));
+    try {
+      const screen = await render(SavedMap, { locations: [] });
+      const original = map();
+      expect(read).toHaveBeenCalledWith('last_known_location');
+      if (action === 'pan') original.emit('movestart');
+      if (action === 'refresh') await setProps({ locations: [matanzas] });
+      if (action === 'unmount') await screen.unmount();
+      await act(async () => { resolve(JSON.stringify(havana)); });
+      expect(original.flyTo).not.toHaveBeenCalledWith(expect.objectContaining({ center: lngLat(havana) }));
+      if (action === 'refresh') expect(original.flyTo).toHaveBeenCalledWith(expect.objectContaining({ center: lngLat(matanzas) }));
+    } finally {
+      read.mockRestore();
+    }
   });
 });
 
