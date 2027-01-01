@@ -485,11 +485,17 @@ describe('Editar vehículo: qué se pide a un vehículo aprobado', () => {
   }
   const save = () => press(getButton(driver('profile.cargo_save')));
   const said = () => vi.mocked(Alert.alert).mock.calls.at(-1)!;
+  /** What each photo row says under its name: needed, or optional. */
+  const rows = () => ['profile.vehicle_photo_label', 'profile.plate_photo', 'profile.license_photo'].map((key) => {
+    const text = getButton(driver(key)).textContent!;
+    return text.includes(driver('vehicles.doc_optional')) ? 'optional' : text.includes(driver('profile.photo_required')) ? 'needed' : text;
+  });
 
   it('another color needs no photo, and the screen says so', async () => {
     const { update, upload } = spies();
     await open(MOTO);
     expect(screenText()).toContain(driver('vehicles.photos_optional'));
+    expect(rows()).toEqual(['optional', 'optional', 'optional']);
     await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
     await save();
     await waitFor(() => expect(said()[1]).toBe(driver('profile.vehicle_update_success')));
@@ -511,6 +517,7 @@ describe('Editar vehículo: qué se pide a un vehículo aprobado', () => {
     await open(which);
     if (which === MOTO) await press(sportBox());
     expect(screenText()).toContain(driver('vehicles.photos_for_sport'));
+    expect(rows()).toEqual(['needed', 'optional', 'optional']);
     await save();
     expect(screenText()).toContain(driver('vehicles.sport_photo_required'));
     expect(update).not.toHaveBeenCalled();
@@ -551,6 +558,7 @@ describe('Editar vehículo: qué se pide a un vehículo aprobado', () => {
     await open(which);
     if (plate) await typeInto(getField(driver('onboarding.plate_number')), plate);
     expect(screenText()).toContain(driver('profile.verification_photos_desc'));
+    expect(rows()).toEqual(['needed', 'needed', 'needed']);
     await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
     await save();
     expect(screenText()).toContain(driver('profile.all_photos_required'));
