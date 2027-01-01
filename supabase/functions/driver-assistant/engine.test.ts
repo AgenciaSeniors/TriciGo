@@ -1043,6 +1043,18 @@ describe('report selection for the current turn', () => {
         });
       }
     }
+    // Nor a sentence that a reading said without naming a fact, nor that it could not be read.
+    const only = `${phrase('solo_tu_cuenta', locale)} ${phrase('equipo', locale)}`;
+    const about = async (reporte: string, frases: string[], reading: unknown) => (await run(
+      [{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ reporte, frases })], { mis_viajes_y_ofertas: reading }, { locale },
+    )).result.answer!;
+    const silent = { warnings: ['alerts'], rides: [] };
+    for (const [frase, reading] of [['C1', silent], ['no_veo', new Error('down')]] as const) {
+      const own = await about('no', [frase], reading);
+      expect(own.text.length, frase).toBeGreaterThan(10);
+      expect(own.facts, frase).toEqual([]);
+      expect(await about('ajeno', [frase], reading), frase).toMatchObject({ action: { type: 'ticket' }, facts: [], text: only });
+    }
     // Who only asks what it can see is told, and gets no button.
     expect(await told({ reporte: 'no', frases: ['solo_tu_cuenta'] }, { locale })).toMatchObject({ action: null, text: phrase('solo_tu_cuenta', locale) });
   });
