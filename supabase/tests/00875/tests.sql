@@ -23,6 +23,12 @@ DECLARE
   -- The second shipment is on its way and its driver waited the 20 minutes that are paid, at %s CUP each.
   waits text := 'SELECT rehearsal.on_way(2)' || s || 'UPDATE public.service_type_configs SET per_wait_minute_rate_cup = %s RETURNING 1' || s ||
     'UPDATE public.rides SET driver_arrived_at = pickup_at - interval ''30 minutes'' WHERE id = rehearsal.ride(2) RETURNING 1' || s;
+  -- Nobody was there, the shop asked for it back, and it is home. Then a claim of one of the two rides, and a year.
+  home  text := 'SELECT rehearsal.on_way()' || s || 'SELECT rehearsal.nobody()' || s || 'AS ' || ana || s || 'SELECT public.authorize_business_return(rehearsal.ride(), 1185)::text' || s ||
+    'SELECT rehearsal.run()' || s || 'SELECT rehearsal.deliver(rehearsal.back())' || s || 'AS ' || s;
+  claimed text := format('INSERT INTO public.business_claims (id, ride_id, corporate_account_id, kind, description, opened_by, status, answer, closed_at) VALUES (gen_random_uuid(), rehearsal.%%s, %L, ''damaged'', ''Llegó roto a la tienda'', %L, %%s) RETURNING 1', a, ana) || s;
+  trail text := 'UPDATE public.business_parcels SET state_since = now() - interval ''366 days'' RETURNING 1' || s || 'SELECT public.prune_business_parcel_events()' || s ||
+    'SELECT count(DISTINCT ride_id)::text FROM public.business_parcel_events';
   today text := 'SELECT public._team_digest_totals((now() AT TIME ZONE public.cuba_tz())::date) #>> ''{money,commission}''';
 BEGIN
   -- ── A correction ──
@@ -58,6 +64,11 @@ BEGIN
     'SELECT rehearsal.fix(200, 1185, 1, 1, ''cccccccc-0000-4000-8000-000000000001'')', 'P0001:claim_not_found');
   PERFORM rehearsal.t('C26 and one of this', NULL, NULL, done || 'AS ' || ana || s || 'SELECT rehearsal.claim()' || s || e_ ||
     'SELECT rehearsal.fix(200, 1185, 1, 1, ''cccccccc-0000-4000-8000-000000000001'')' || s || 'SELECT (claim_id IS NOT NULL)::text FROM public.business_corrections', 'true');
+
+  -- ── The trail of a parcel, a year later ──
+  PERFORM rehearsal.t('T1 it stays while a claim of the way out is open', NULL, NULL, home || format(claimed, 'ride()', '''open'', NULL, NULL') || trail, '1');
+  PERFORM rehearsal.t('T2 and while the team looks at one of the way back', NULL, NULL, home || format(claimed, 'back()', '''reviewing'', NULL, NULL') || trail, '1');
+  PERFORM rehearsal.t('T3 answered, it goes', NULL, NULL, home || format(claimed, 'ride()', '''resolved'', ''Lo pagamos'', now()') || format(claimed, 'back()', '''rejected'', ''No vino así'', now()') || trail, '0');
 
   -- ── The limit ──
   PERFORM rehearsal.t('L1 forgiving what closed the orders does not open them while something is owed', NULL, NULL, 'SELECT rehearsal.owes(4800)' || s || wait || e_ || 'SELECT rehearsal.fix(300, 1485)' || s || 'SELECT rehearsal.book(2)', 'P0001:business_pending_limit');

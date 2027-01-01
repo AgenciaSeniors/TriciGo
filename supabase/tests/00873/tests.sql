@@ -23,6 +23,10 @@ DECLARE
     'UPDATE public.rides SET driver_arrived_at = pickup_at - interval ''30 minutes'' WHERE id = rehearsal.ride() RETURNING 1' || s;  -- 2,000 CUP
   full_  text := 'SELECT rehearsal.has(10000)' || s;
   second text := 'SELECT rehearsal.book(2)';
+  sure   text := format('SELECT d.owed_cup || ''/'' || d.committed_cup || ''/'' || d.blocked FROM public._business_pending(%L) d', a);
+  shop   text := 'SELECT rehearsal.at_shop()' || s;
+  gone   text := 'UPDATE public.rides SET status = ''canceled'', canceled_at = now() WHERE id = rehearsal.ride() RETURNING 1' || s;
+  argued text := 'INSERT INTO public.ride_disputes (ride_id, status) VALUES (rehearsal.%s, %L) RETURNING 1' || s;
   closed text := 'SELECT count(*)::text FROM public.business_order_blocks';
   failed text := 'SELECT public._business_return_give_back((SELECT id FROM public.business_returns), ''No se pudo'')::text' || s;
   took   text;
@@ -188,6 +192,37 @@ BEGIN
   PERFORM rehearsal.t('L31 and a return', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || closed, '1');
   PERFORM rehearsal.t('L32 a wait counts once when it is charged', NULL, NULL, waited || 'UPDATE public.rides SET wait_time_charge_cup = 2000 RETURNING 1' || s || 'AS ' || hugo || s || format(limit_, 3999) || s || 'SELECT rehearsal.deliver(rehearsal.ride())' || s ||
     'SELECT sum(amount_cup) || ''/'' || (SELECT count(*) FROM public.business_order_blocks) FROM public.business_extras', '2000/0');
+  PERFORM rehearsal.t('L33 nothing charges the debt by itself, with money in the account', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || run || 'SELECT public.settle_business_shipments()' || s || money, '100000/10000.00/0 0/0.00 0 owes 3000');
+  PERFORM rehearsal.t('L34 the charged debt is paid, and a return fills the limit alone: closed', NULL, NULL, nobody || 'SELECT rehearsal.owes(515)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || 'AS ' || hugo || s || format(limit_, 1185) || s ||
+    full_ || 'AS ' || ana || s || format(pay, 515, 1) || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L35 closed for new shipments, and a parcel on board still comes back', NULL, NULL, nobody || 'SELECT rehearsal.owes(5000)' || s || 'AS ' || hugo || s || format(limit_, 9000) || s || 'AS ' || ana || s || yes, 'authorized');
+
+  -- ── What counts before it is charged, state by state ──
+  PERFORM rehearsal.t('W1 nobody took it yet', NULL, NULL, 'SELECT rehearsal.book()' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W2 the driver is on the way to the shop: no arrival', NULL, NULL, shop || 'SELECT rehearsal.ride_is(''status = ''''accepted'''', driver_arrived_at = NULL'')' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W3 the driver waits at the shop, and the wait runs', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || sure, '3000/2000/true');
+  PERFORM rehearsal.t('W4 so nobody books', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('W5 a minute before it fills the limit', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.at_shop(1, 24)' || s || second, 'searching');
+  PERFORM rehearsal.t('W6 at the shop without the hour of the arrival', NULL, NULL, shop || 'SELECT rehearsal.ride_is(''driver_arrived_at = NULL'')' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W7 on its way without the hour of the arrival', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''driver_arrived_at = NULL'')' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W8 on its way without the hour of the pickup: 0, as in the charge', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''pickup_at = NULL'')' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W9 at the door of the recipient: the wait at the shop, and no other', NULL, NULL, waited || 'SELECT rehearsal.nobody()' || s || sure, '0/2000/false');
+  PERFORM rehearsal.t('W10 and the return that was authorized', NULL, NULL, waited || 'SELECT rehearsal.nobody()' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || sure, '0/3185/false');
+  PERFORM rehearsal.t('W11 on its way back: one is charged and the other is not', NULL, NULL, waited || 'SELECT rehearsal.nobody()' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || 'SELECT rehearsal.ride_is(''wait_time_charge_cup = 2000'')' || s || run || sure, '2000/1185/false');
+  PERFORM rehearsal.t('W12 back at the shop: both are', NULL, NULL, waited || 'SELECT rehearsal.nobody()' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || 'SELECT rehearsal.ride_is(''wait_time_charge_cup = 2000'')' || s || run || 'SELECT rehearsal.deliver(rehearsal.back())' || s || sure, '3185/0/false');
+  PERFORM rehearsal.t('W13 delivered, and its charge failed: the final price', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''status = ''''completed'''', completed_at = now(), final_fare_cup = 1485'')' || s || sure, '0/300/false');
+  PERFORM rehearsal.t('W14 the same, in dispute', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''status = ''''disputed'''', completed_at = now(), final_fare_cup = 1485'')' || s || sure, '0/300/false');
+  PERFORM rehearsal.t('W15 in dispute without a final price: the agreed one and the wait', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''status = ''''disputed'''', final_fare_cup = NULL'')' || s || sure, '0/2000/false');
+  PERFORM rehearsal.t('W16 canceled at the shop: its wait is not charged', NULL, NULL, shop || gone || sure, '0/0/false');
+  PERFORM rehearsal.t('W17 but what it filled stays closed while there is a debt', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || gone || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('W18 until it is paid', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || gone || 'AS ' || ana || s || format(pay, 3000, 1) || s || second, 'searching');
+  PERFORM rehearsal.t('W19 with nothing owed it opens', NULL, NULL, 'AS ' || hugo || s || format(limit_, 2000) || s || shop || gone || second, 'searching');
+  PERFORM rehearsal.t('W20 another driver has to come: the same as canceled', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop ||
+    'UPDATE public.rides SET status = ''searching'', driver_id = NULL, driver_arrived_at = NULL WHERE id = rehearsal.ride() RETURNING 1' || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('W21 a wait that is over is remembered when the parcel is picked up', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop ||
+    'UPDATE public.rides SET status = ''in_progress'', pickup_at = now() WHERE id = rehearsal.ride() RETURNING 1' || s || closed, '1');
+  PERFORM rehearsal.t('W22 a wait starts at the agreed hour', NULL, NULL, shop || 'SELECT rehearsal.ride_is(''is_scheduled = true, scheduled_at = now() - interval ''''10 minutes'''''')' || s || sure, '0/500/false');
+  PERFORM rehearsal.t('W23 a driver waits at another shop: there is no room for a return', NULL, NULL, nobody || 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.at_shop(2)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes, 'P0001:return_over_limit');
 
   -- ── Paying ──
   PERFORM rehearsal.t('P1 what the business reads', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.owes(2000, 2)' || s || 'AS ' || ana || s || pending, '5000/0/5000/true/2');
@@ -206,9 +241,17 @@ BEGIN
   PERFORM rehearsal.t('K1 the calls and the steps go; what was decided stays', NULL, NULL, took || year_ || 'SELECT concat_ws(''/'', (SELECT count(*) FROM public.business_parcel_events), p.state, p.reason, p.failed_contacts) FROM public.business_parcels p', '0/in_custody/nobody_there/2');
   PERFORM rehearsal.t('K2 364 days: all of it stays', NULL, NULL, took || replace(year_, '366', '364') || trail, '1');
   PERFORM rehearsal.t('K3 nobody decided yet: it stays', NULL, NULL, nobody || year_ || trail, '1');
+  PERFORM rehearsal.t('K16 nor while its end is not written, with all of it charged', NULL, NULL, home || 'UPDATE public.business_parcels SET state = ''return_authorized'' RETURNING 1' || s || year_ || trail, '1');
   PERFORM rehearsal.t('K4 brought back: it goes', NULL, NULL, home || year_ || trail, '0');
-  PERFORM rehearsal.t('K5 but not with the return in dispute', NULL, NULL, home || 'SELECT set_config(''session_replication_role'', ''replica'', true)' || s || 'UPDATE public.rides SET status = ''disputed'' WHERE id = rehearsal.back() RETURNING 1' || s ||
-    'SELECT set_config(''session_replication_role'', ''origin'', true)' || s || year_ || trail, '1');
+  PERFORM rehearsal.t('K5 but not with a dispute of the way back, and the ride still completed', NULL, NULL, home || format(argued, 'back()', 'open') || year_ || trail, '1');
+  PERFORM rehearsal.t('K9 nor of the way out', NULL, NULL, home || format(argued, 'ride()', 'open') || year_ || trail, '1');
+  PERFORM rehearsal.t('K10 nor one that somebody reviews', NULL, NULL, home || format(argued, 'ride()', 'under_review') || year_ || trail, '1');
+  PERFORM rehearsal.t('K11 nor one that an admin has to refund', NULL, NULL, home || format(argued, 'ride()', 'escalated') || year_ || trail, '1');
+  PERFORM rehearsal.t('K12 closed: it goes', NULL, NULL, home || format(argued, 'ride()', 'resolved_rider') || format(argued, 'back()', 'closed') || year_ || trail, '0');
+  PERFORM rehearsal.t('K13 and for the driver', NULL, NULL, home || format(argued, 'ride()', 'resolved_driver') || year_ || trail, '0');
+  PERFORM rehearsal.t('K14 nor while the charge of the way back is not made', NULL, NULL, home || 'UPDATE public.business_holds SET status = ''active'', captured_cup = NULL, closed_at = NULL WHERE ride_id = rehearsal.back() RETURNING 1' || s || year_ || trail, '1');
+  PERFORM rehearsal.t('K15 a return that was not made has no ride: it goes', NULL, NULL, nobody || 'AS ' || ana || s || yes || s || failed || 'AS ' || olga || s ||
+    'SELECT public.admin_take_business_parcel(rehearsal.ride(), ''support'', ''Lo tiene Marta'')::text' || s || 'AS ' || s || year_ || trail, '0');
   PERFORM rehearsal.t('K6 nor while the return is not paid', NULL, NULL, way || 'SELECT rehearsal.has(0)' || s || 'SELECT rehearsal.nobody()' || s || 'AS ' || ana || s || yes || s || run || 'SELECT rehearsal.deliver(rehearsal.back())' || s || 'AS ' || s || year_ || trail, '1');
   PERFORM rehearsal.t('K7 a few shipments at a time, each one whole', NULL, NULL, 'SELECT rehearsal.on_way(2)' || s || 'SELECT rehearsal.nobody(2)' || s || 'SELECT rehearsal.minutes_ago(30, 2)' || s || took || 'AS ' || olga || s ||
     'SELECT public.admin_take_business_parcel(rehearsal.ride(2), ''support'', ''Lo tiene Marta'')::text' || s || 'AS ' || s || replace(year_, 'events()', 'events(1)') || trail, '1');

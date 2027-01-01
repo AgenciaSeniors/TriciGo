@@ -523,7 +523,14 @@ $x$]),
     -- The statement says which shipment was corrected.
     ('public.get_business_statement(uuid,integer,timestamptz,uuid)', 'cebfcf5da44b48f6095a436246503c98', 'af34efcf7e2ca702faec98c25f47005a',
      ARRAY[$x$CASE WHEN left(t.reference_type, 13) = 'business_hold' THEN$x$], 1,
-     ARRAY[$x$CASE WHEN left(t.reference_type, 13) = 'business_hold' OR t.reference_type = 'business_correction' THEN$x$])
+     ARRAY[$x$CASE WHEN left(t.reference_type, 13) = 'business_hold' OR t.reference_type = 'business_correction' THEN$x$]),
+    -- The trail of a parcel stays while somebody claims it, on the way out or on the way back.
+    ('public.prune_business_parcel_events(integer)', '67b597882088da8a9899fb34d30687f5', '81b5d2937ed90748d5687d32609e760d',
+     ARRAY[$x$              OR EXISTS (SELECT 1 FROM public.business_extras x WHERE x.ride_id = leg.id AND x.paid_cup < x.amount_cup)
+$x$], 1,
+     ARRAY[$x$              OR EXISTS (SELECT 1 FROM public.business_claims c WHERE c.ride_id = leg.id AND c.status IN ('open', 'reviewing'))  -- 00875
+              OR EXISTS (SELECT 1 FROM public.business_extras x WHERE x.ride_id = leg.id AND x.paid_cup < x.amount_cup)
+$x$])
   ) AS t(fn, before_md5, after_md5, old_text, times, new_text)
   LOOP
     IF to_regprocedure(r.fn) IS NULL THEN

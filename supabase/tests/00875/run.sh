@@ -24,6 +24,7 @@ broken "the business that left"                "C21" 's/ AND b.enrolled FOR SHAR
 broken "what it reached, before a part is forgiven" "L5" 's/^    PERFORM public._business_block\(v_hold.corporate_account_id\);.*$//'
 broken "all of it is forgiven"                 "L6"  's/^    PERFORM public._business_block\(v_hold.corporate_account_id, true\);$//'
 broken "forgiven is as paid"                   "L6"  's/^    PERFORM public._business_block\(v_hold.corporate_account_id, true\);$/    PERFORM public._business_block(v_hold.corporate_account_id);/'
+broken "the trail of an open claim"            "T1"  "s/c.ride_id = leg.id AND c.status IN \('open'/c.ride_id = leg.id AND c.status IN ('none'/; s/81b5d2937ed90748d5687d32609e760d/b871e00dae5304f2f88889ba283ac10d/"
 broken "the claims only of its shipments"      "K28" 's/^       AND public._business_access\(c.ride_id\) IS NOT NULL$//'
 broken "the claims about money"                "K26" "s/^       AND \(c.kind <> 'charge' OR .*$//"
 broken "the pickup"                            "K9"  's/^  ELSIF v_ride.pickup_at IS NULL THEN$/  ELSIF false THEN/'
@@ -34,6 +35,7 @@ broken "the REVOKE on the corrections"         "00875: business_corrections is o
 broken "the REVOKE on the functions"           "wrong permissions" 's/^  FROM PUBLIC, anon, authenticated, service_role;$/  FROM anon;/'
 unknown "public.process_dispute_refund(uuid,uuid,integer,text,text)" "Dispute not found" "No dispute"
 unknown "public.get_platform_earnings()" "admin role required" "admins only"
+unknown "public.prune_business_parcel_events(integer)" in_custody in_hand
 unknown "public._team_digest_totals(date)" team_digest_bad_day bad_day
 [ "$bad" -eq 0 ] && echo PASS
 exit "$bad"

@@ -81,3 +81,9 @@ is "a payment, and then a limit it no longer reaches: open" "$(said "limit [a-z]
 again 0; db -c "SELECT rehearsal.owes(3000)" -c "SELECT public.ensure_wallet_account('00000000-0000-0000-0000-000000000001', 'platform_revenue')" >/dev/null
 two 30000000-0000-4000-8000-000000000009 "$lower" $ana "$(pay 1 $k1)"
 is "the other way round: closed, with 2,999 to pay" "$(said "limit [a-z]+|owed [0-9]+|$refused") $(db -c "SELECT count(*) FROM public.business_order_blocks")" " 1 limit true; 1 owed 2999; 1"
+
+# Somebody has the account of the business when the shop cancels with the driver at its door.
+again 0; db -c "SELECT rehearsal.owes(3000)" -c "SELECT rehearsal.at_shop()" >/dev/null || exit 2
+s_ -c BEGIN -c "SELECT count(*) FROM (SELECT 1 FROM public.wallet_accounts WHERE corporate_account_id = '$account' FOR UPDATE) w" -c "SELECT pg_sleep(1.6)" -c COMMIT >/dev/null & sleep 0.2
+s_ -c "UPDATE public.rides SET status = 'canceled', canceled_at = now() WHERE id = rehearsal.ride()" > "$TMP/two"; wait
+is "canceled at the shop while somebody has the account: canceled, and what the wait filled stays" "$(grep -c ERROR "$TMP/two") $(db -c "SELECT status FROM public.rides WHERE id = rehearsal.ride()") $(db -c "SELECT count(*) FROM public.business_order_blocks")" "0 canceled 1"
