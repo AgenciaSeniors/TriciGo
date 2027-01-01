@@ -10,7 +10,8 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { canCancelScheduledPriceRise, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { ScheduledRidePriceNotice } from '@/components/ScheduledRidePriceNotice';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -717,7 +718,7 @@ export function RideActiveView() {
   // about reputation rather than a CUP fee.
   const cancelContext = useMemo(() => {
     if (!activeRide) return { emotion: '', fee: '' };
-    const willPenalize = !!ratingImpact?.rating_penalized;
+    const willPenalize = !!ratingImpact?.rating_penalized && !canCancelScheduledPriceRise(activeRide);
     const note = willPenalize
       ? `· ${t('ride.cancel_rating_short', { defaultValue: 'baja tu calificación' })}`
       : '';
@@ -730,7 +731,7 @@ export function RideActiveView() {
       fee: note,
     };
     return { emotion: '', fee: '' };
-  }, [activeRide?.status, ratingImpact, t]);
+  }, [activeRide, ratingImpact, t]);
 
   if (!activeRide) return null;
 
@@ -1599,6 +1600,9 @@ export function RideActiveView() {
         </View>
       )}
 
+      {['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(activeRide.status) && (
+        <ScheduledRidePriceNotice ride={activeRide} />
+      )}
       {/* Fare.
           BUG-293 (Round 3): cash and corporate rides settle in CUP, only
           payment_method='tricicoin' actually denominates in TRC. The
@@ -1916,6 +1920,7 @@ export function RideActiveView() {
         onConfirm={handleCancelConfirm}
         isLoading={isLoading}
         ratingImpact={ratingImpact}
+        scheduledPriceRise={canCancelScheduledPriceRise(activeRide)}
         previewLoading={previewLoading}
         rideStatus={activeRide?.status ?? null}
         driverName={rideWithDriver?.driver_name ?? null}

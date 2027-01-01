@@ -81,13 +81,13 @@ export function NewShipment({ userId, business, kept, onHeld, onBooked, onStale 
    * its way to the server is refused there. Without either of them it keeps its key and its data, and this throws.
    */
   const settle = async (request: ShipmentRequest): Promise<'booked' | 'closed'> => {
-    const { ride_id: rideId } = await businessDeliveryService.closeRequest(request.business.id, request.key);
+    const settled = await businessDeliveryService.settleRequest(request.business.id, request.key);
     forgetRequest(request.key);
-    if (!rideId) {
+    if (settled.result === 'closed') {
       setUnanswered(null);
       return 'closed';
     }
-    onBooked(rideId);
+    onBooked(settled.ride_id);
     return 'booked';
   };
 

@@ -117,11 +117,11 @@ beforeEach(async () => {
     if (quoteRefusal) return json({ error: quoteRefusal.error, message: 'Frase del servidor.' }, { status: quoteRefusal.status });
     return json({ quote_id: id, fare_cup: fare, surge_multiplier: 1, distance_m: 6_400, duration_s: 700, expires_at: '2020-01-01T00:00:00Z', enough_funds: funds });
   });
-  backend.onPath('/rest/v1/rpc/close_business_request', (req) => {
+  backend.onPath('/rest/v1/rpc/settle_business_request', (req) => {
     const key = (req.body as { p_request_key: string }).p_request_key;
     const ride = booked.get(key);
     if (!ride) closed.add(key);
-    return json({ ride_id: ride?.id ?? null, status: ride?.status ?? null });
+    return json(ride ? { result: 'booked', ride_id: ride.id, status: ride.status, fare_cup: ride.estimated_fare_cup } : { result: 'closed' });
   });
   backend.onPath('/rest/v1/rpc/book_business_delivery', (req) => {
     const body = req.body as Record<string, string>;
@@ -496,7 +496,7 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     await press(confirmButton());
     await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
   };
-  const closings = () => sent('/rest/v1/rpc/close_business_request');
+  const closings = () => sent('/rest/v1/rpc/settle_business_request');
 
   it('leaving finds the one that ended while it looked: no list of shipments has it', async () => {
     await withoutAnswer('lost');
@@ -523,7 +523,7 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
 
   it('without an answer of the server it is not left: the same key and the same data go again', async () => {
     await withoutAnswer('never arrives');
-    backend.onPath('/rest/v1/rpc/close_business_request', () => { throw new TypeError('Failed to fetch'); });
+    backend.onPath('/rest/v1/rpc/settle_business_request', () => { throw new TypeError('Failed to fetch'); });
     await press(getButton(t('leave')));
     await waitFor(() => expect(screenText()).toContain(t('error.network')), 8_000);
     expect(screenText()).toContain(t('unanswered'));
@@ -546,7 +546,7 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
   it('a second try that is refused, and cannot be closed, still waits for an answer', async () => {
     await withoutAnswer('never arrives');
     booking = { details: 'business_insufficient_funds' };
-    backend.onPath('/rest/v1/rpc/close_business_request', () => { throw new TypeError('Failed to fetch'); });
+    backend.onPath('/rest/v1/rpc/settle_business_request', () => { throw new TypeError('Failed to fetch'); });
     await press(getButton(t('check')));
     await waitFor(() => expect(screenText()).toContain(t('error.network')), 8_000);
     expect(screenText()).toContain(t('unanswered'));

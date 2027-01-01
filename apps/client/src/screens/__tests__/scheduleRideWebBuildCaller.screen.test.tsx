@@ -94,7 +94,7 @@ async function bookingAtThreeThirty() {
   await waitFor(() => expect(checkbox()).toBeTruthy(), 5000);
   await press(checkbox()!);
   await typeInto(field(), `${DAY}T03:30`);
-  return waitFor(() => getButton(/^Solicitar .*2,000 CUP/), 5000);
+  return waitFor(() => getButton(/^(?:Solicitar|Programar) .*2,000 CUP/), 5000);
 }
 
 describe("the rider app's web build, the schedule changes while GoTrue is asked (TG-90 v6 B1)", () => {
