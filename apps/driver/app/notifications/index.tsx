@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { View, FlatList, Pressable, RefreshControl } from 'react-native';
+import { View, FlatList, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -96,6 +96,8 @@ const MARK_ALL = { minHeight: 44, justifyContent: 'center' } as const;
 let loadingRead: ReturnType<typeof startInboxRequest> | null = null;
 
 export default function NotificationsScreen() {
+  const { width, fontScale } = useWindowDimensions();
+  const timeOnNextLine = width < 360 || fontScale > 1.3;
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const profile = useAuthStore((s) => s.user);
@@ -355,6 +357,7 @@ export default function NotificationsScreen() {
         className="flex-row px-3 py-3.5 rounded-xl mb-1"
         style={{
           marginHorizontal: SCREEN_GUTTER,
+          flexWrap: 'wrap',
           backgroundColor: !notif.read ? '#FFFFFF' : 'transparent',
           borderWidth: !notif.read ? 1 : 0,
           borderColor: !notif.read ? '#E2E8F0' : 'transparent',
@@ -384,7 +387,7 @@ export default function NotificationsScreen() {
             {notif.body}
           </Text>
         </View>
-        <View className="items-end pt-0.5">
+        <View className="items-end pt-0.5" style={timeOnNextLine ? { flexBasis: '100%', alignItems: 'flex-end' } : undefined}>
           <Text variant="caption" style={{ color: colors.neutral[600] }}>
             {notificationTimeAgo(notif.created_at, t)}
           </Text>

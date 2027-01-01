@@ -9,16 +9,20 @@
 
 import { resolve } from 'node:path';
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, pagesWithTheirOwnList, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RIDE_PANEL_END_MARGIN } from '@/lib/rideFlowLayout';
 import { tabBarHeight } from '@/lib/tabBar';
 import { RideCompleteView } from '@/components/RideCompleteView';
+
+installFakeLayout();
 
 const t = (key: string, options: Record<string, unknown> = {}) => tr(key, { ns: 'rider', ...options });
 
@@ -85,6 +89,54 @@ beforeEach(async () => {
   useRideStore.getState().setFlowStep('completed');
 });
 afterEach(() => { keyboard.restore(); });
+
+it('reveals a split total with extra glyph clearance above Listo at 200 percent', async () => {
+  keyboard = fakeKeyboard();
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    const split = { ...RIDE, is_split: true, payment_method: 'tricicoin', estimated_fare_cup: 1300, final_fare_cup: 1300 };
+    useRideStore.getState().setActiveRide(split as never);
+    useRideStore.getState().setRideWithDriver({ ...split, ...DRIVER } as never);
+    await renderScreen(RideCompleteView);
+    const list = document.querySelector<HTMLElement>('[data-testid="ride-complete-scroll"]')!;
+    const fare = document.querySelector<HTMLElement>('[data-testid="ride-complete-fare"]')!;
+    const scrollTo = vi.fn();
+    (list as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    await act(async () => {
+      await layoutView(list, { y: 24, height: 300, width: 280 });
+      await layoutView(fare, { y: 350, height: 120, width: 280 });
+    });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 226, animated: false }));
+    expect(fare.textContent).toContain('1,300 CUP');
+    expect(32 + 350 + 120 - 226).toBeLessThanOrEqual(300 - 24);
+  } finally { dimensions.mockRestore(); }
+});
+
+it.each(['viewport-first', 'fare-first'])('shows the whole total above Listo with three-button navigation and large text (%s)', async (order) => {
+  keyboard = fakeKeyboard();
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await renderScreen(RideCompleteView);
+    const list = document.querySelector<HTMLElement>('[data-testid="ride-complete-scroll"]')!;
+    const fare = document.querySelector<HTMLElement>('[data-testid="ride-complete-fare"]')!;
+    const scrollTo = vi.fn();
+    (list as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    const viewport = () => layoutView(list, { y: 24, height: 300, width: 280 });
+    const total = () => layoutView(fare, { y: 350, height: 120, width: 280 });
+    const layouts = order === 'viewport-first' ? [viewport, total] : [total, viewport];
+    await act(async () => { await layouts[0]!(); });
+    expect(scrollTo).not.toHaveBeenCalled();
+    await act(async () => { await layouts[1]!(); });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 218, animated: false }));
+    // The total ends 16 points before the list ends, which is above the actions.
+    expect(32 + 350 + 120 - 218).toBe(284);
+    expect(fare.textContent).toBe('1,544 CUP');
+    expect(endOfTheView()).toBe(END);
+    expect(list.contains(getButton('Listo'))).toBe(false);
+    await act(async () => { await layoutView(fare, { y: 400, height: 120, width: 280 }); });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  } finally { dimensions.mockRestore(); }
+});
 
 it('it is the only page of the app that does this in a list of its own', () => {
   keyboard = fakeKeyboard();

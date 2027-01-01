@@ -8,7 +8,7 @@ Decided by Eduardo on 2026-12-26: for Matanzas, the rain and the counter go firs
 - The rider home says how many drivers are online in the pickup area. Today `count_online_drivers` counts the whole country, so Matanzas looks full when nobody is there.
 - One rule says which area a point belongs to, for the weather now, the forecast of TG-90 and the counter.
 
-Base: `codex/tg90-forecast-price` (PR 2178). 00867 and 00868 are not applied in production and are not edited here. New migration: 00870.
+Base: PR 2178 (TG-90), in `master` since 2027-01-01. 00867 and 00868 are applied in production and are not edited here. New migration: 00870.
 
 ## Design
 
@@ -52,7 +52,7 @@ Base: `codex/tg90-forecast-price` (PR 2178). 00867 and 00868 are not applied in 
 - An app that declares Havana's surcharge for a ride in Matanzas (installed versions): accepted, as today, until people update. A scheduled ride quoted that way is charged the rain once (28/12).
 - A pickup near the edge of an area: the rider sees the price before asking, and the server uses the same rule.
 - Free OpenWeather calls: three more points every 15 minutes and every 3 hours.
-- Deploy order: 00867, 00868, 00870, the two functions, then the web and the apps. Each step alone changes nothing in Havana.
+- Deploy order: 00870 (00867 and 00868 are already applied), the two functions, then the web and the apps. In Havana only one thing changes on the way: the page of PR 2178, published first, asks for the forecast without a place, so from 00870 until this one is published it quotes a ride for later without it.
 
 ## Validation
 

@@ -49,7 +49,7 @@ import { beginBalanceRead, loadLastBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
-import { colors, darkColors, SCREEN_GUTTER } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER } from '@tricigo/theme';
 import { Platform, useColorScheme, Linking, AppState, Alert } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
@@ -725,7 +725,7 @@ function NativeWalletScreen() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
-  const giftLabelColor = isDark ? darkColors.text.tertiary : tokens.ink.subtle;
+  const giftLabelColor = tokens.ink.primary;
   const { fontScale } = useWindowDimensions();
   // Each action asks for the room its label needs with the text of this phone, and the row wraps: with
   // large text they go one under the other, with the same width, and no word is broken in two.

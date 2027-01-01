@@ -2,7 +2,7 @@
 
 00870 adds service areas, per-area current weather and forecasts, and a public driver band. The old Havana weather RPC, Havana forecast table, fare validator, completion function and global driver counter are unchanged. The legacy counter still returns an exact global count to installed apps; retiring it is a separate release decision.
 
-Apply in this order: 00867, 00868, 00870, deploy `sync-weather`, `sync-weather-forecast` and `track-competitor-prices`, then publish the web/admin/apps. No base tariff or dispatch behavior changes here.
+00867 and 00868 are already applied in production. Apply 00870, deploy `sync-weather`, `sync-weather-forecast` and `track-competitor-prices`, then publish the web/admin/apps. No base tariff or dispatch behavior changes here.
 
 ## Rain that was already in the quote
 
@@ -15,7 +15,7 @@ A page or an app from before 00870 asks for the forecast without a place, and th
 
 An app from before 00867 does not ask for the forecast at all: it quotes with the weather of that moment, and `get_weather_surge()` is Havana's for any pickup. 00867 keeps what it served for an hour and the booking accepts it in every place (L7).
 
-So an older client loses the forecast, in Havana too, until it is updated. Publish #2178 and this together and there is none.
+So an older client loses the forecast, in Havana too, until it is updated. #2178 was published first, so its page is one of those clients: apply 00870 right before this is published, and that time is short.
 
 ## Isolated SQL rehearsal
 

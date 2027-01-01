@@ -17,7 +17,7 @@ const PLACES = {
   Origen: { address: 'Camilo Cienfuegos, Habana del Este', latitude: 23.15941, longitude: -82.32786 },
   Destino: { address: 'Coppelia, Vedado', latitude: 23.13933, longitude: -82.38238 },
 };
-const h = vi.hoisted(() => ({ line: [] as [number, number][], roundIsDown: false }));
+const h = vi.hoisted(() => ({ line: [] as [number, number][], roundIsDown: false, carReads: 0, aroundReads: 0 }));
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
 vi.mock('@/components/WebMapView', () => ({
@@ -31,8 +31,8 @@ vi.mock('@/components/WebAddressInput', () => ({
 }));
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
-  fetchRoute: async () => routeFixture('habana-del-este', 'vedado', 'today'),
-  fetchMultiStopRoute: async () => (h.roundIsDown ? null : routeFixture('habana-del-este', 'vedado', 'allowed')),
+  fetchRoute: async () => { h.carReads++; return routeFixture('habana-del-este', 'vedado', 'today'); },
+  fetchMultiStopRoute: async () => { h.aroundReads++; return h.roundIsDown ? null : routeFixture('habana-del-este', 'vedado', 'allowed'); },
 }));
 
 import { useAuthStore } from '@/stores/auth.store';
@@ -41,17 +41,20 @@ import HomeScreen from '../../../app/(tabs)/index';
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Ana', role: 'customer' };
 const phone = Platform.OS;
 let backend: FakeSupabase;
+let switchOn: boolean;
 
 beforeEach(async () => {
   (Platform as { OS: string }).OS = 'web';
   h.roundIsDown = false;
+  h.carReads = h.aroundReads = 0;
+  switchOn = true;
   resetVehicleRoutes();
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
   backend.onPath('/rest/v1/feature_flags', (req) =>
-    restRowsResponse(req, req.path.includes('vehicle_routes_enabled') ? [{ value: true }] : []));
+    restRowsResponse(req, req.path.includes('vehicle_routes_enabled') ? [{ value: switchOn }] : []));
   backend.onPath('/rest/v1/service_type_configs', (req) => {
     const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
     return restRowsResponse(req, slug ? [{
@@ -73,6 +76,8 @@ it('draws and prices the way each vehicle can go', async () => {
   await press(getButton('elegir Destino'));
   await waitFor(() => expect(screenText()).toContain('2,677 CUP'), 15000);
   expect(screenText()).toContain(note);
+  expect(getButton(/^Triciclo/).contains(document.querySelector('[data-testid="vehicle-route-note"]'))).toBe(true);
+  expect(document.querySelectorAll('[data-testid="vehicle-route-note"]')).toHaveLength(1);
   await waitFor(() => expect(goesRound()).toBe(true));
 
   await press(getButton(/^Auto/));
@@ -94,4 +99,18 @@ it('a price without the way round keeps its line, although the map finds one lat
   expect(screenText()).toContain(tr('ride.route_may_be_longer', { ns: 'rider', place: 'Túnel de la bahía' }));
   await waitFor(() => expect(h.line.length).toBeGreaterThan(10));
   expect(h.line.some(([lat]) => lat < 23.121)).toBe(false);
+  expect(getButton(/^Triciclo/).contains(document.querySelector('[data-testid="vehicle-route-note"]'))).toBe(true);
+}, 40000);
+
+it('reads on opening, shares the off answer with the quote and never asks for a detour', async () => {
+  switchOn = false;
+  await renderScreen(HomeScreen);
+  await waitFor(() => expect(backend.requests.filter((r) => r.path.includes('vehicle_routes_enabled'))).toHaveLength(1));
+  expect([h.carReads, h.aroundReads]).toEqual([0, 0]);
+  await press(await waitFor(() => getButton('elegir Origen')));
+  await press(getButton('elegir Destino'));
+  await waitFor(() => getButton(/^Triciclo.*1,299/), 15000);
+  expect(h.aroundReads).toBe(0);
+  expect(backend.requests.filter((r) => r.path.includes('vehicle_routes_enabled'))).toHaveLength(1);
+  expect(document.querySelector('[data-testid="vehicle-route-note"]')).toBeNull();
 }, 40000);

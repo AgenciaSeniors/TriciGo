@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { isVehicleRoutesOn, rideAssistService, rideService, type RideAssistContext } from '@tricigo/api';
+import { isVehicleRoutesOn, warmVehicleRoutes, rideAssistService, rideService, type RideAssistContext } from '@tricigo/api';
 import type { ServiceTypeConfig, ServiceTypeSlug } from '@tricigo/types';
 import { formatCUP, formatDistance, cubaTimeZone } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
@@ -46,6 +46,7 @@ interface Props {
 }
 
 export function AssistServiceChange({ ride, configs, proposalLine, onChanged, disabled = false }: Props) {
+  useEffect(() => { warmVehicleRoutes(); }, []);
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
   const [target, setTarget] = useState<ServiceTypeSlug | ''>('');

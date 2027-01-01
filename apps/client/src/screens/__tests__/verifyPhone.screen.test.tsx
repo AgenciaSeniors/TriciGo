@@ -7,6 +7,7 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Dimensions } from 'react-native';
 import { advance, flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
@@ -31,6 +32,15 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   await backend.signIn({ id: ID, email: 'ana@example.com' });
   useAuthStore.setState({ user: { id: ID, full_name: 'Ana', phone: null } as never });
+});
+
+it('uses the short local phone example with large text at 320 points', async () => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await renderScreen(VerifyPhoneScreen);
+    expect(getField('5XXXXXXX').getAttribute('placeholder')).toBe('5XXXXXXX');
+    expect(document.querySelector('[placeholder="5XXXXXXX o 6XXXXXXX"]')).toBeNull();
+  } finally { dimensions.mockRestore(); }
 });
 
 async function sendCodeFor(phone: string) {
