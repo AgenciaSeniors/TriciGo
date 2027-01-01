@@ -1,0 +1,614 @@
+// ============================================================
+// /profile/fleet (TG-18): the fleet of drivers the app has had since TG-73,
+// for who uses TriciGo from the web.
+//
+// The two cases found on 2026-12-21 (comment 14258 of TG-18) are here: another
+// account that signs in saw the fleet of the one before, and two presses sent
+// two requests, which is two companies.
+//
+// The backend is the fake Supabase over HTTP: fleetService, corporateService
+// and the rules of @tricigo/utils/fleet are the real ones.
+// ============================================================
+
+import { act, type AnchorHTMLAttributes } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
+import type { DriverFleet, FleetInviteSend, FleetMember, FleetMembership } from '@tricigo/types';
+import { flush, getButton, getField, inAct, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/profile/fleet' }));
+vi.mock('next/link', () => ({ default: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} /> }));
+
+import FleetPage from '@/app/profile/fleet/page';
+import ProfilePage from '@/app/profile/page';
+import ProfileGuard from '@/app/profile/ProfileGuard';
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ANA = { id: uuid(1), phone: '+5355550101' };
+/** Came in with Google: no phone in the account nor in the session. */
+const BETO = { id: uuid(2) };
+const ACCOUNT = uuid(900);
+const FLEET = uuid(800);
+
+interface Account { id: string; name: string; status: 'pending' | 'approved' | 'suspended' | 'rejected'; commission_percent: number | null; suspended_reason: string | null; created_by: string; created_at: string; [key: string]: unknown }
+
+const account = (more: Partial<Account> = {}): Account => ({
+  id: ACCOUNT, name: 'TaxiHabana', status: 'approved', commission_percent: 12, suspended_reason: null, created_by: ANA.id, created_at: '2026-12-01T12:00:00Z', ...more,
+});
+const fleetRow = (more: Partial<DriverFleet> = {}): DriverFleet => ({
+  id: FLEET, corporate_account_id: ACCOUNT, name: 'TaxiHabana', city: 'La Habana', vehicle_count_estimate: 12, vehicle_types: ['moto_standard'],
+  operating_zones: ['Vedado', 'Miramar'], estimated_rides_per_day_per_vehicle: 8, operating_hours_start: '06:00:00', operating_hours_end: '22:00:00',
+  notes: 'Responsable: Ana', created_at: '2026-12-01T12:00:00Z', updated_at: '2026-12-01T12:00:00Z', ...more,
+});
+const driver = (n: number, name: string, more: Partial<FleetMember> = {}): FleetMember => ({
+  id: uuid(n), fleet_id: FLEET, driver_id: null, driver_name: name, driver_phone: `+535555${String(n).padStart(4, '0')}`, driver_email: null,
+  driver_license_number: null, driver_id_number: null, status: 'pending_review', license_doc_path: null, added_at: '2026-12-01T12:00:00Z',
+  reviewed_at: null, reviewed_by: null, rejected_reason: null, signed_up_at: null, ...more,
+});
+const membership = (n: number, more: Partial<FleetMembership> = {}): FleetMembership => ({
+  member_id: uuid(n), fleet_id: uuid(n + 1000), fleet_name: `Flota ${n}`, owner_label: 'Pedro G.', status: 'active', driver_name: 'Ana Pérez', driver_phone: ANA.phone, signed_up_at: null, ...more,
+});
+
+const text = (key: string, options?: Record<string, unknown>) => tr(`fleet.${key}`, { ns: 'web', ...options });
+const failed = () => json({ code: 'XX000', message: 'could not query the database for the schema cache' }, { status: 400 });
+
+let backend: FakeSupabase;
+let accounts: Account[];
+let fleets: DriverFleet[];
+let drivers: FleetMember[];
+let sends: FleetInviteSend[];
+let memberships: Record<string, FleetMembership[]>;
+/** What a request gets instead of its answer: '<method> <table or function>'. */
+let instead: Record<string, (req: FakeRequest) => Response | Promise<Response | undefined>>;
+let made = 0;
+
+const query = (req: FakeRequest) => new URL(req.path, 'https://screen-test.invalid').searchParams;
+const caller = (req: FakeRequest) => (JSON.parse(Buffer.from(req.headers['authorization']!.split('.')[1]!, 'base64url').toString()) as { sub: string }).sub;
+const requests = (method: string, name: string) => backend.requests.filter((r) => r.method === method && new RegExp(`/${name}(\\?|$)`).test(r.path));
+
+/** The eq. and in.() filters of PostgREST. */
+function matching<T extends object>(req: FakeRequest, rows: T[]): T[] {
+  return rows.filter((row) => [...query(req)].every(([column, filter]) => {
+    if (!(column in row)) return true;
+    const value = String((row as Record<string, unknown>)[column]);
+    if (filter.startsWith('eq.')) return value === filter.slice(3);
+    if (filter.startsWith('in.(')) return filter.slice(4, -1).split(',').map((v) => v.replace(/"/g, '')).includes(value);
+    return true;
+  }));
+}
+
+/** A table as PostgREST serves it: reads, inserts, upserts, updates and deletes of what the filters match. */
+function table<T extends { id: string }>(name: string, rows: () => T[], set: (rows: T[]) => void, same: (a: T, b: T) => boolean) {
+  backend.onPath(`/rest/v1/${name}`, async (req) => {
+    const other = await instead[`${req.method} ${name}`]?.(req);
+    if (other) return other;
+    if (req.method === 'POST') {
+      const fresh = ([req.body].flat() as T[]).map((row) => ({ ...row, id: uuid(5000 + made++), added_at: '2026-12-20T12:00:00Z' }));
+      const known = (row: T) => rows().find((r) => same(r, row));
+      const ignore = (req.headers['prefer'] ?? '').includes('ignore-duplicates');
+      const answer = fresh.map((row) => (known(row) ? { ...known(row)!, ...(ignore ? {} : { ...row, id: known(row)!.id }) } : row));
+      set([...rows().filter((r) => !answer.some((row) => row.id === r.id)), ...answer]);
+      return restRowsResponse(req, answer);
+    }
+    const hit = matching(req, rows());
+    if (req.method === 'PATCH') set(rows().map((row) => (hit.includes(row) ? { ...row, ...(req.body as Partial<T>) } : row)));
+    if (req.method === 'DELETE') set(rows().filter((row) => !hit.includes(row)));
+    return restRowsResponse(req, hit);
+  });
+}
+
+function rpc(name: string, answer: (req: FakeRequest) => unknown) {
+  backend.onPath(`/rest/v1/rpc/${name}`, async (req) => (await instead[`POST ${name}`]?.(req)) ?? json(answer(req)));
+}
+
+beforeEach(async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.clearAllMocks();
+  window.history.replaceState(null, '', '/profile/fleet');
+  accounts = [];
+  fleets = [];
+  drivers = [];
+  sends = [];
+  memberships = {};
+  instead = {};
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ phone: query(req).get('id') === `eq.${ANA.id}` ? ANA.phone : null }]));
+  table('corporate_accounts', () => accounts, (rows) => { accounts = rows; }, () => false);
+  table('driver_fleets', () => fleets, (rows) => { fleets = rows; }, (a, b) => a.corporate_account_id === b.corporate_account_id);
+  table('fleet_members', () => drivers, (rows) => { drivers = rows; }, (a, b) => a.fleet_id === b.fleet_id && a.driver_phone === b.driver_phone);
+  table('fleet_invite_sends', () => sends as unknown as { id: string }[], () => {}, () => false);
+  rpc('get_my_fleet_memberships', (req) => memberships[caller(req)] ?? []);
+  rpc('register_corporate_account', (req) => {
+    const asked = req.body as { p_created_by: string; p_name: string };
+    const created = account({ id: uuid(900 + accounts.length), name: asked.p_name, status: 'pending', commission_percent: null, created_by: asked.p_created_by });
+    accounts = [...accounts, created];
+    return created;
+  });
+  rpc('leave_fleet', () => ({ success: true }));
+  rpc('resend_fleet_invite', () => ({ success: true }));
+  backend.onFunction('storage-upload', () => json({ ok: true }));
+  await backend.signIn(ANA);
+});
+
+afterEach(async () => {
+  await i18n.changeLanguage('es');
+});
+
+/** An approved fleet of Ana with these drivers. */
+function owns(list: FleetMember[] = [], of: Partial<Account> = {}) {
+  accounts = [account(of)];
+  fleets = [fleetRow()];
+  drivers = list;
+}
+
+async function open(ready: string) {
+  const page = await renderScreen(FleetPage);
+  await waitFor(() => expect(screenText()).toContain(ready));
+  return page;
+}
+
+const field = (id: string) => document.getElementById(id) as HTMLInputElement;
+const row = (name: string) => [...document.querySelectorAll('li')].find((li) => li.textContent!.includes(name))!;
+const inRow = (name: string, label: string) => [...row(name).querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === label);
+const tabComesBack = () => inAct(() => { document.dispatchEvent(new Event('visibilitychange')); });
+
+async function pickPhoto(input: HTMLInputElement, file = new File(['photo'], 'licencia de Luis.png', { type: 'image/png' })) {
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+  await inAct(() => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  await flush();
+}
+
+/** The answer of a dialog, in <body>. */
+const inDialog = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')].find((b) => b.textContent === label)!;
+
+async function fillRequest() {
+  await typeInto(field('fleet-request-name'), ' TaxiHabana ');
+  await typeInto(field('fleet-request-city'), 'La Habana');
+  await press(getButton(text('vehicle_type.moto_standard')));
+  await typeInto(field('fleet-request-zones'), 'Vedado, Miramar');
+  await typeInto(field('fleet-request-start'), '06:00');
+  await typeInto(field('fleet-driver-0-name'), 'Luis Gómez');
+  await typeInto(field('fleet-driver-0-phone'), '5123 4567');
+}
+
+const send = () => getButton(text('request_submit'));
+
+describe('/profile/fleet, who sees what', () => {
+  it('is in the profile menu', async () => {
+    await renderScreen(ProfilePage);
+    await waitFor(() => expect(document.querySelector('a[href="/profile/fleet"]')?.textContent).toBe(text('entry_title')));
+  });
+
+  it('without a session goes to the login, to come back, and reads nothing of fleets', async () => {
+    await backend.client.auth.signOut();
+    await renderScreen(() => <ProfileGuard><FleetPage /></ProfileGuard>);
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/login?return=/profile/fleet'));
+    expect(screenText()).not.toContain(text('entry_title'));
+    expect(backend.requests.filter((r) => /fleet|corporate/.test(r.path))).toEqual([]);
+  });
+
+  it('offers the request to who has no fleet, and never says it is loading for ever', async () => {
+    await open(text('request_intro'));
+    expect(screenText()).toContain(text('request_drivers', { total: 1 }));
+    // Ana has a phone: it is the contact, and the form does not ask for it.
+    expect(field('fleet-request-phone')).toBeNull();
+  });
+
+  it.each([
+    ['the owned fleet', 'GET corporate_accounts'],
+    ['the fleets one drives for', 'POST get_my_fleet_memberships'],
+  ])('a failed read of %s is an error with Reintentar, never "no fleet"', async (_what, request) => {
+    instead[request] = failed;
+    await open(text('load_error_title'));
+    expect(screenText()).not.toContain(text('request_intro'));
+    expect(screenText()).not.toMatch(/schema cache/);
+
+    delete instead[request];
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(screenText()).toContain(text('request_intro')));
+    expect(screenText()).not.toContain(text('load_error_title'));
+  });
+
+  it('the owner still sees the fleet when the other read failed', async () => {
+    owns([driver(11, 'Luis Gómez')]);
+    instead['POST get_my_fleet_memberships'] = failed;
+    await open('Luis Gómez');
+    expect(screenText()).not.toContain(text('load_error_title'));
+  });
+
+  it('keeps the last thing it knew when a later read fails, and says so', async () => {
+    owns([driver(11, 'Luis Gómez')]);
+    await open('Luis Gómez');
+    instead['GET corporate_accounts'] = failed;
+    await tabComesBack();
+    await waitFor(() => expect(screenText()).toContain(tr('business_shipments.stale', { ns: 'web' })));
+    expect(screenText()).toContain('Luis Gómez');
+  });
+
+  it('with another account nothing of the one before is left, a late answer included', async () => {
+    owns([driver(11, 'Luis Gómez')]);
+    await open('Luis Gómez');
+
+    // A read of Ana is on its way when Beto signs in.
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    instead['GET driver_fleets'] = async () => { await held; return undefined; };
+    await tabComesBack();
+    await act(() => backend.signIn(BETO));
+    await waitFor(() => expect(screenText()).toContain(text('request_intro')));
+    expect(screenText()).not.toContain('Luis Gómez');
+
+    await inAct(() => answer());
+    await flush();
+    expect(screenText()).not.toMatch(/Luis Gómez|TaxiHabana/);
+    // Beto has no phone in the account: he is asked for one.
+    await waitFor(() => expect(field('fleet-request-phone')).not.toBeNull());
+  });
+
+  it('what one account typed is not there for the next one', async () => {
+    await open(text('request_intro'));
+    await typeInto(field('fleet-request-name'), 'Flota de Ana');
+    await act(() => backend.signIn(BETO));
+    await waitFor(() => expect(field('fleet-request-phone')).not.toBeNull());
+    expect(field('fleet-request-name').value).toBe('');
+  });
+});
+
+describe('/profile/fleet, the request', () => {
+  it('sends the company, the fleet and its drivers, and then shows it in review', async () => {
+    await open(text('request_intro'));
+    expect(isDisabled(send())).toBe(true);
+    await fillRequest();
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(text('status.pending')));
+
+    expect(requests('POST', 'register_corporate_account')[0]!.body).toMatchObject({ p_created_by: ANA.id, p_name: 'TaxiHabana', p_contact_phone: ANA.phone });
+    expect(fleets).toEqual([expect.objectContaining({
+      corporate_account_id: accounts[0]!.id, name: 'TaxiHabana', city: 'La Habana', vehicle_types: ['moto_standard'], operating_zones: ['Vedado', 'Miramar'], operating_hours_start: '06:00', operating_hours_end: null,
+    })]);
+    // In E.164, or the driver who signs up with that number never joins the fleet.
+    expect(drivers).toEqual([expect.objectContaining({ fleet_id: fleets[0]!.id, driver_name: 'Luis Gómez', driver_phone: '+5351234567' })]);
+    expect(screenText()).toContain(text('owner_in_review'));
+    expect(screenText()).toContain('Luis Gómez');
+    expect(screenText()).not.toContain(text('request_intro'));
+    // The form left with the focus in it.
+    expect(document.activeElement?.tagName).toBe('H1');
+  });
+
+  it('two presses before the page answers are one request', async () => {
+    await open(text('request_intro'));
+    await fillRequest();
+    const form = document.querySelector('form')!;
+    await inAct(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(screenText()).toContain(text('status.pending')));
+    expect(requests('POST', 'register_corporate_account')).toHaveLength(1);
+    expect(accounts).toHaveLength(1);
+  });
+
+  it('a failure keeps what was typed, and the retry uses the company that was created', async () => {
+    instead['POST driver_fleets'] = failed;
+    await open(text('request_intro'));
+    await fillRequest();
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(text('error_action_failed')));
+    expect(screenText()).not.toMatch(/schema cache|Fleet creation failed/);
+    expect(field('fleet-driver-0-name').value).toBe('Luis Gómez');
+
+    delete instead['POST driver_fleets'];
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(text('status.pending')));
+    expect(requests('POST', 'register_corporate_account')).toHaveLength(1);
+    expect(fleets).toHaveLength(1);
+  });
+
+  it('a fleet that cannot be read back after it was sent is an error, not a second form', async () => {
+    await open(text('request_intro'));
+    await fillRequest();
+    instead['GET driver_fleets'] = failed;
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(text('load_error_title')));
+    expect(screenText()).not.toContain(text('request_intro'));
+
+    delete instead['GET driver_fleets'];
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(screenText()).toContain(text('owner_in_review')));
+  });
+
+  it('a read in the middle of the request does not take the form away', async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    instead['POST fleet_members'] = async () => { await held; return failed(); };
+    await open(text('request_intro'));
+    await fillRequest();
+    await press(send());
+    await waitFor(() => expect(fleets).toHaveLength(1));
+    // The tab comes back: the server already has the fleet, without its drivers.
+    const reads = requests('GET', 'fleet_members').length;
+    await tabComesBack();
+    await waitFor(() => expect(requests('GET', 'fleet_members').length).toBeGreaterThan(reads));
+    await flush();
+    expect(field('fleet-driver-0-name')?.value).toBe('Luis Gómez');
+    await inAct(() => answer());
+  });
+
+  it('says under each field what is wrong and goes to the first one', async () => {
+    await act(() => backend.signIn(BETO));
+    await open(text('request_intro'));
+    await waitFor(() => expect(field('fleet-request-phone')).not.toBeNull());
+    await fillRequest();
+    await typeInto(field('fleet-request-phone'), '1234');
+    await typeInto(field('fleet-driver-0-phone'), '7 832 0000');
+    await press(send());
+    expect(document.activeElement).toBe(field('fleet-request-phone'));
+    expect(document.getElementById('fleet-request-phone-error')!.textContent).toBe(text('request_owner_phone_invalid'));
+    expect(document.getElementById('fleet-driver-0-phone-error')!.textContent).toBe(text('add_driver_phone_invalid'));
+    expect(requests('POST', 'register_corporate_account')).toHaveLength(0);
+
+    await typeInto(field('fleet-driver-0-phone'), '51234567');
+    expect(document.getElementById('fleet-driver-0-phone-error')).toBeNull();
+  });
+
+  it('takes several drivers, and one that is taken out leaves the others as they were', async () => {
+    await open(text('request_intro'));
+    await fillRequest();
+    await press(getButton(text('add_driver')));
+    expect(document.activeElement).toBe(field('fleet-driver-1-name'));
+    await typeInto(field('fleet-driver-1-name'), 'Marta Ruiz');
+    await typeInto(field('fleet-driver-1-phone'), '63334444');
+    await press(getButton(`${text('request_remove_driver')} 1`));
+    expect(field('fleet-driver-0-name')).toBeNull();
+    await press(send());
+    await waitFor(() => expect(drivers).toHaveLength(1));
+    expect(drivers[0]).toMatchObject({ driver_name: 'Marta Ruiz', driver_phone: '+5363334444' });
+  });
+
+  it('a rejected request shows the reason and the form to send another one', async () => {
+    owns([], { status: 'rejected', commission_percent: null, suspended_reason: 'Falta el NIT de la empresa' });
+    await open(text('rejected_reason', { reason: 'Falta el NIT de la empresa' }));
+    expect(screenText()).toContain(text('rejected_resubmit'));
+    expect(screenText()).toContain(text('request_intro'));
+    expect(queryAllButtons(text('add_driver'))).toHaveLength(1);
+  });
+});
+
+describe('/profile/fleet, the drivers of its owner', () => {
+  it('says the state of the fleet and of each driver, with the reason of a rejection', async () => {
+    owns([
+      driver(11, 'Luis Gómez', { status: 'active', driver_id: uuid(3) }),
+      driver(12, 'Marta Ruiz', { status: 'rejected', rejected_reason: 'La licencia está vencida' }),
+      driver(13, 'Raúl Soto', { status: 'approved' }),
+      driver(14, 'Iris Díaz', { license_doc_path: 'fleet-docs/a/b/c.jpg' }),
+    ]);
+    await open('Luis Gómez');
+    expect(screenText()).toContain(text('status.approved'));
+    expect(screenText()).toContain('12%');
+    expect(screenText()).toContain(text('members_registered', { active: 1, total: 4 }));
+    expect(row('Luis Gómez').textContent).toContain(text('member_status.active'));
+    expect(row('Marta Ruiz').textContent).toContain(text('rejected_reason', { reason: 'La licencia está vencida' }));
+    expect(inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))).toBeTruthy();
+    expect(inRow('Raúl Soto', text('action.resend_for', { name: 'Raúl Soto' }))).toBeTruthy();
+    expect(row('Iris Díaz').textContent).toContain(text('license_attached'));
+    expect(inRow('Iris Díaz', text('action.upload_license_for', { name: 'Iris Díaz' }))).toBeTruthy();
+    // A reviewed driver takes no other licence.
+    expect(inRow('Raúl Soto', text('action.upload_license_for', { name: 'Raúl Soto' }))).toBeUndefined();
+  });
+
+  it('a suspended fleet says why, and takes no drivers nor changes', async () => {
+    owns([driver(11, 'Luis Gómez')], { status: 'suspended', suspended_reason: 'Documentos vencidos' });
+    await open(text('suspended_reason', { reason: 'Documentos vencidos' }));
+    expect(queryAllButtons(text('add_driver'))).toHaveLength(0);
+    expect(queryAllButtons(text('edit_fleet'))).toHaveLength(0);
+  });
+
+  it('with the invitations unread it offers no resend: nothing is claimed about them', async () => {
+    owns([driver(13, 'Raúl Soto', { status: 'approved' })]);
+    instead['GET fleet_invite_sends'] = failed;
+    await open('Raúl Soto');
+    expect(inRow('Raúl Soto', text('action.resend_for', { name: 'Raúl Soto' }))).toBeUndefined();
+    expect(row('Raúl Soto').textContent).toContain(text('member_status.approved'));
+  });
+
+  it('a fleet without drivers says so', async () => {
+    owns();
+    await open(text('members_empty'));
+  });
+
+  it('invites a driver with the photo of the licence', async () => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('add_driver')));
+    expect(isDisabled(getButton(text('add_driver')))).toBe(true);
+    await typeInto(field('fleet-new-driver-name'), 'Luis Gómez');
+    await typeInto(field('fleet-new-driver-phone'), '51234567');
+    await pickPhoto(document.querySelector('input[type="file"]')!);
+    expect(screenText()).toContain(text('add_driver_license_change', { name: 'licencia de Luis.png' }));
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_done')));
+
+    expect(drivers[0]).toMatchObject({ fleet_id: FLEET, driver_name: 'Luis Gómez', driver_phone: '+5351234567', status: 'pending_review' });
+    const sent = backend.calls('storage-upload')[0]!.body as FormData;
+    expect(sent.get('bucket')).toBe('driver-documents');
+    expect(sent.get('path')).toMatch(new RegExp(`^fleet-docs/${ACCOUNT}/${drivers[0]!.id}/\\d+-license\\.png$`));
+    expect(drivers[0]!.license_doc_path).toBe(sent.get('path'));
+    await waitFor(() => expect(row('Luis Gómez').textContent).toContain(text('license_attached')));
+  });
+
+  it('a licence that did not upload leaves the driver in the list, and only the photo is sent again', async () => {
+    owns();
+    backend.onFunction('storage-upload', () => json({ error: 'upload_failed', reason: 'boom' }, { status: 500 }));
+    await open(text('members_empty'));
+    await press(getButton(text('add_driver')));
+    await typeInto(field('fleet-new-driver-name'), 'Luis Gómez');
+    await typeInto(field('fleet-new-driver-phone'), '51234567');
+    await pickPhoto(document.querySelector('input[type="file"]')!);
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_license_failed')));
+    await waitFor(() => expect(row('Luis Gómez')).toBeTruthy());
+
+    backend.onFunction('storage-upload', () => json({ ok: true }));
+    await pickPhoto(row('Luis Gómez').querySelector('input[type="file"]')!);
+    await waitFor(() => expect(row('Luis Gómez').textContent).toContain(text('license_done')));
+    expect(row('Luis Gómez').textContent).toContain(text('license_attached'));
+    expect(requests('POST', 'fleet_members')).toHaveLength(1);
+  });
+
+  it('a file that is not a photo is not sent', async () => {
+    owns([driver(11, 'Luis Gómez')]);
+    await open('Luis Gómez');
+    await pickPhoto(row('Luis Gómez').querySelector('input[type="file"]')!, new File(['x'], 'nota.txt', { type: 'text/plain' }));
+    expect(row('Luis Gómez').textContent).toContain(tr('account.photo_unreadable', { ns: 'web' }));
+    expect(backend.calls('storage-upload')).toHaveLength(0);
+  });
+
+  it('a licence of a driver TriciGo already reviewed says so and reads the list again', async () => {
+    owns([driver(11, 'Luis Gómez')]);
+    backend.onFunction('storage-upload', () => json({ error: 'member_reviewed' }, { status: 409 }));
+    await open('Luis Gómez');
+    drivers = [{ ...drivers[0]!, status: 'approved' }];
+    await pickPhoto(row('Luis Gómez').querySelector('input[type="file"]')!);
+    await waitFor(() => expect(row('Luis Gómez').querySelector('[role="alert"]')?.textContent).toBe(text('error_reviewed')));
+    expect(row('Luis Gómez').textContent).toContain(text('member_status.approved'));
+    expect(drivers[0]!.license_doc_path).toBeNull();
+  });
+
+  it('a phone that is already in the fleet is not invited again', async () => {
+    owns([driver(11, 'Luis Gómez', { driver_phone: '+5351234567' })]);
+    await open('Luis Gómez');
+    await press(getButton(text('add_driver')));
+    await typeInto(field('fleet-new-driver-name'), 'Otro Nombre');
+    await typeInto(field('fleet-new-driver-phone'), '5123 4567');
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_exists')));
+    expect(field('fleet-new-driver-name').value).toBe('Otro Nombre');
+    expect(drivers).toHaveLength(1);
+  });
+
+  it('takes a driver out after asking, and keeps the focus in the list', async () => {
+    owns([driver(11, 'Luis Gómez', { status: 'active' }), driver(12, 'Marta Ruiz')]);
+    await open('Luis Gómez');
+    await press(inRow('Luis Gómez', text('action.remove_for', { name: 'Luis Gómez' }))!);
+    expect(screenText()).toContain(text('remove_confirm_body_active', { name: 'Luis Gómez' }));
+    expect(drivers).toHaveLength(2);
+    await press(inDialog(text('action.remove')));
+    await waitFor(() => expect(screenText()).toContain(text('removed_done')));
+    expect(row('Luis Gómez')).toBeUndefined();
+    expect(drivers.map((d) => d.driver_name)).toEqual(['Marta Ruiz']);
+    expect(document.activeElement?.textContent).toContain(text('removed_done'));
+  });
+
+  it('a driver the server did not take out is said, never a silent success', async () => {
+    owns([driver(11, 'Luis Gómez')]);
+    instead['DELETE fleet_members'] = () => json([]);
+    await open('Luis Gómez');
+    await press(inRow('Luis Gómez', text('action.remove_for', { name: 'Luis Gómez' }))!);
+    await press(inDialog(text('action.remove')));
+    await waitFor(() => expect(screenText()).toContain(text('error_not_removed')));
+    expect(screenText()).not.toContain(text('removed_done'));
+  });
+
+  it('sends the invitation again, and says it when it is too soon', async () => {
+    owns([driver(13, 'Raúl Soto', { status: 'approved' })]);
+    await open('Raúl Soto');
+    instead['POST resend_fleet_invite'] = () => json({ error: 'too_soon', retry_at: '2026-12-21T12:00:00Z' });
+    await press(inRow('Raúl Soto', text('action.resend_for', { name: 'Raúl Soto' }))!);
+    await waitFor(() => expect(row('Raúl Soto').textContent).toContain(text('error_too_soon')));
+
+    delete instead['POST resend_fleet_invite'];
+    await press(inRow('Raúl Soto', text('action.resend_for', { name: 'Raúl Soto' }))!);
+    await waitFor(() => expect(row('Raúl Soto').textContent).toContain(text('resend_done', { name: 'Raúl Soto' })));
+    expect(requests('POST', 'resend_fleet_invite')[1]!.body).toEqual({ p_member_id: uuid(13) });
+  });
+
+  it('invites a rejected driver again, who goes back to review', async () => {
+    owns([driver(12, 'Marta Ruiz', { status: 'rejected', rejected_reason: 'La licencia está vencida' })]);
+    await open('Marta Ruiz');
+    await press(inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))!);
+    await waitFor(() => expect(screenText()).toContain(text('reinvite_done', { name: 'Marta Ruiz' })));
+    expect(row('Marta Ruiz').textContent).toContain(text('member_status.pending_review'));
+    expect(row('Marta Ruiz').textContent).not.toContain('vencida');
+  });
+});
+
+describe('/profile/fleet, the data of the fleet', () => {
+  it('starts from what the fleet has, and saves it', async () => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('edit_fleet')));
+    expect(getField(text('request_zones'))).toHaveProperty('value', 'Vedado, Miramar');
+    expect(field('fleet-edit-start').value).toBe('06:00');
+    await typeInto(field('fleet-edit-name'), 'TaxiHabana Este');
+    await typeInto(field('fleet-edit-count'), '20 motos');
+    await press(getButton(text('edit_save')));
+    await waitFor(() => expect(screenText()).toContain(text('edit_done')));
+    expect(fleets[0]).toMatchObject({ name: 'TaxiHabana Este', vehicle_count_estimate: 20, city: 'La Habana' });
+    expect(accounts[0]!.name).toBe('TaxiHabana Este');
+    expect(document.querySelector('h2')!.textContent).toBe('TaxiHabana Este');
+    expect(field('fleet-edit-name')).toBeNull();
+  });
+
+  it('says what is missing and what could not be saved, with what was typed still there', async () => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('edit_fleet')));
+    await typeInto(field('fleet-edit-city'), ' ');
+    await press(getButton(text('edit_save')));
+    expect(document.getElementById('fleet-edit-city-error')!.textContent).toBe(text('edit_city_required'));
+    expect(document.activeElement).toBe(field('fleet-edit-city'));
+    expect(requests('PATCH', 'driver_fleets')).toHaveLength(0);
+
+    await typeInto(field('fleet-edit-city'), 'Matanzas');
+    instead['PATCH driver_fleets'] = failed;
+    await press(getButton(text('edit_save')));
+    await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
+    // A read meanwhile does not write over it.
+    await tabComesBack();
+    await flush();
+    expect(field('fleet-edit-city').value).toBe('Matanzas');
+  });
+});
+
+describe('/profile/fleet, who drives for somebody else', () => {
+  it('shows each fleet, leaves one after asking, and can set up a fleet of its own', async () => {
+    memberships = { [ANA.id]: [membership(21), membership(22, { status: 'approved', fleet_name: null })] };
+    await open('Flota 21');
+    expect(screenText()).toContain(text('member_run_by', { owner: 'Pedro G.' }));
+    // Without the name of the fleet, its owner says nothing either.
+    expect(row(text('member_fleet_generic')).textContent).not.toContain('Pedro');
+    expect(screenText()).not.toContain(text('request_intro'));
+
+    await press(getButton(text('leave_fleet_for', { name: 'Flota 21' })));
+    expect(requests('POST', 'leave_fleet')).toHaveLength(0);
+    await press(inDialog(text('leave_fleet')));
+    await waitFor(() => expect(screenText()).toContain(text('left_done')));
+    expect(requests('POST', 'leave_fleet')[0]!.body).toEqual({ p_member_id: uuid(21) });
+    expect(screenText()).not.toContain('Flota 21');
+
+    await press(getButton(text('start_own_fleet')));
+    await waitFor(() => expect(screenText()).toContain(text('request_intro')));
+  });
+
+  it('a fleet that could not be left stays, and it says so', async () => {
+    memberships = { [ANA.id]: [membership(21)] };
+    instead['POST leave_fleet'] = () => json({ error: 'not_found' });
+    await open('Flota 21');
+    await press(getButton(text('leave_fleet_for', { name: 'Flota 21' })));
+    await press(inDialog(text('leave_fleet')));
+    await waitFor(() => expect(screenText()).toContain(text('error_leave_failed')));
+    expect(screenText()).toContain('Flota 21');
+  });
+
+  it('is in Portuguese when Portuguese is chosen', async () => {
+    await i18n.changeLanguage('pt');
+    owns([driver(12, 'Marta Ruiz', { status: 'rejected', rejected_reason: 'x' })]);
+    await open('Frota de motoristas');
+    await waitFor(() => expect(screenText()).toContain('Marta Ruiz'));
+    expect(screenText()).not.toMatch(/Flota|Conductores|Rechazado|Agregar|Editar datos/);
+  });
+});

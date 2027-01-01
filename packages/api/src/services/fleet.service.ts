@@ -21,7 +21,7 @@ import type {
 import { normalizeCubanPhone } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { AppError, AuthError } from '../errors';
-import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
+import { storageSafeFileName, uploadFileFromBlob, uploadFileFromUri } from './_storage-upload';
 import { onboardingService } from './onboarding.service';
 
 type OwnerAccount = Pick<CorporateAccount, 'id' | 'name' | 'status' | 'commission_percent' | 'suspended_reason'>;
@@ -50,6 +50,52 @@ const FLEET_DETAIL_COLUMNS = [
   'operating_hours_end',
   'notes',
 ] as const satisfies readonly (keyof FleetDetailsPatch)[];
+
+/** A name of its own per upload: the Edge Function never replaces a file under fleet-docs/. */
+function memberLicensePath(p: { corporate_account_id: string; fleet_member_id: string; file_name: string }): string {
+  return `fleet-docs/${p.corporate_account_id}/${p.fleet_member_id}/${Date.now()}-${storageSafeFileName(p.file_name)}`;
+}
+
+/**
+ * Uploads a licence to `path` and points the driver's row at it.
+ *
+ * The upload retries once after a timeout. With upsert false, a retry whose
+ * first attempt did land comes back as Storage's 409 (upload_failed: The
+ * resource already exists), and that one case is a success: the file is there.
+ * member_reviewed (also a 409) is not: the owner can no longer add a license,
+ * and it becomes AppError FLEET_MEMBER_REVIEWED. Saving license_doc_path asks
+ * for the touched row, and 0 rows is an error.
+ */
+async function saveMemberLicense(
+  fleetMemberId: string,
+  path: string,
+  upload: () => Promise<void>,
+): Promise<{ storage_path: string }> {
+  try {
+    await upload();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message === 'member_reviewed') {
+      throw new AppError(
+        'Esta invitación ya fue revisada y no se puede cambiar la licencia. Quita al conductor y vuelve a invitarlo.',
+        'FLEET_MEMBER_REVIEWED',
+        409,
+      );
+    }
+    if (!/^upload_failed\b.*already exists/i.test(message)) throw err;
+  }
+
+  const { data, error } = await getSupabaseClient()
+    .from('fleet_members')
+    .update({ license_doc_path: path })
+    .eq('id', fleetMemberId)
+    .select('id');
+  if (error) throw new Error(`Updating license_doc_path failed: ${error.message}`);
+  if (!data || data.length === 0) {
+    throw new AppError('No se pudo guardar la licencia. Inténtalo de nuevo.', 'FLEET_LICENSE_NOT_SAVED');
+  }
+  return { storage_path: path };
+}
 
 /** What resend_fleet_invite and leave_fleet answer: { success: true } or { error, ... }. */
 type FleetRpcAnswer = { success?: boolean; error?: string; retry_at?: string } | null;
@@ -578,7 +624,7 @@ export const fleetService = {
    * license_doc_path (00600). The EF never replaces a file under fleet-docs/,
    * so each upload gets a name of its own (the time, then the original
    * name). To replace a reviewed member's licence, delete the member and
-   * invite again.
+   * invite again. The errors are those of saveMemberLicense.
    */
   async uploadMemberLicense(params: {
     fleet_member_id: string;
@@ -587,52 +633,23 @@ export const fleetService = {
     file_name: string;
     mime_type: string;
   }): Promise<{ storage_path: string }> {
-    const supabase = getSupabaseClient();
-    const path = `fleet-docs/${params.corporate_account_id}/${params.fleet_member_id}/${Date.now()}-${storageSafeFileName(params.file_name)}`;
-
-    // A6-01: the old code uploaded straight to a 'driver-docs' BUCKET that
-    // doesn't exist in prod ('driver-docs' is a path PREFIX inside the
-    // 'driver-documents' bucket) — and direct authenticated Storage uploads
-    // fail RLS anyway since the ES256 signing-key migration. Route through
-    // the storage-upload EF (gotrue auth + per-path authz + service-role
-    // upload), like every other upload. Callers hold a Blob/File, so we
-    // send the multipart form directly (mirror of the web avatar flow).
-    const formData = new FormData();
-    formData.append('file', params.file, params.file_name);
-    formData.append('bucket', 'driver-documents');
-    formData.append('path', path);
-    formData.append('upsert', 'false');
-    formData.append('contentType', params.mime_type);
-
-    const { data, error: uploadErr } = await supabase.functions.invoke('storage-upload', {
-      body: formData,
-    });
-    if (uploadErr) throw new Error(`License upload failed: ${uploadErr.message}`);
-    const efError = (data as { error?: string } | null)?.error;
-    if (efError) throw new Error(`License upload failed: ${efError}`);
-
-    const { error: updateErr } = await supabase
-      .from('fleet_members')
-      .update({ license_doc_path: path })
-      .eq('id', params.fleet_member_id);
-
-    if (updateErr) throw new Error(`Updating license_doc_path failed: ${updateErr.message}`);
-
-    return { storage_path: path };
+    // A6-01: direct authenticated Storage uploads fail RLS since the ES256
+    // signing-key migration, and fleet-docs/ has no client policy at all. The
+    // storage-upload EF does it (gotrue auth + per-path authz + service-role
+    // upload), like every other upload.
+    const path = memberLicensePath(params);
+    return saveMemberLicense(params.fleet_member_id, path, () =>
+      uploadFileFromBlob('driver-documents', path, params.file, {
+        fileName: params.file_name,
+        mimeType: params.mime_type,
+        upsert: false,
+      }),
+    );
   },
 
   /**
    * uploadMemberLicense for a file picked on the phone (a file:// or content://
-   * URI), through the same storage-upload Edge Function and the same path rules:
-   * a name of its own per upload and upsert false, because the EF never replaces
-   * a file under fleet-docs/.
-   *
-   * uploadFileFromUri retries once after a timeout. With upsert false, a retry
-   * whose first attempt did land comes back as Storage's 409
-   * (upload_failed: The resource already exists), and that one case is a
-   * success: the file is there. member_reviewed (also a 409) is not: the owner
-   * can no longer add a license, and it becomes AppError FLEET_MEMBER_REVIEWED.
-   * Saving license_doc_path asks for the touched row, and 0 rows is an error.
+   * URI), through the same storage-upload Edge Function and the same path rules.
    */
   async uploadMemberLicenseFromUri(params: {
     fleet_member_id: string;
@@ -641,38 +658,14 @@ export const fleetService = {
     file_name: string;
     mime_type: string;
   }): Promise<{ storage_path: string }> {
-    const supabase = getSupabaseClient();
-    const path = `fleet-docs/${params.corporate_account_id}/${params.fleet_member_id}/${Date.now()}-${storageSafeFileName(params.file_name)}`;
-
-    try {
-      await uploadFileFromUri('driver-documents', path, params.uri, {
+    const path = memberLicensePath(params);
+    return saveMemberLicense(params.fleet_member_id, path, () =>
+      uploadFileFromUri('driver-documents', path, params.uri, {
         fileName: params.file_name,
         mimeType: params.mime_type,
         upsert: false,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '';
-      if (message === 'member_reviewed') {
-        throw new AppError(
-          'Esta invitación ya fue revisada y no se puede cambiar la licencia. Quita al conductor y vuelve a invitarlo.',
-          'FLEET_MEMBER_REVIEWED',
-          409,
-        );
-      }
-      if (!/^upload_failed\b.*already exists/i.test(message)) throw err;
-    }
-
-    const { data, error } = await supabase
-      .from('fleet_members')
-      .update({ license_doc_path: path })
-      .eq('id', params.fleet_member_id)
-      .select('id');
-    if (error) throw new Error(`Updating license_doc_path failed: ${error.message}`);
-    if (!data || data.length === 0) {
-      throw new AppError('No se pudo guardar la licencia. Inténtalo de nuevo.', 'FLEET_LICENSE_NOT_SAVED');
-    }
-
-    return { storage_path: path };
+      }),
+    );
   },
 
   /**

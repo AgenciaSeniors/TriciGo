@@ -43,6 +43,7 @@ const MENU: { titleKey: string; items: { labelKey: string; href: string; icon: I
     titleKey: 'profile.group_business',
     items: [
       { labelKey: 'profile.menu_corporate', href: '/profile/corporate', icon: 'building' },
+      { labelKey: 'fleet.entry_title', href: '/profile/fleet', icon: 'people' },
     ],
   },
   {

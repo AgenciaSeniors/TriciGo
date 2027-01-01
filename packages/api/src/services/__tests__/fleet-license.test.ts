@@ -3,9 +3,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // uploadMemberLicense sends the file to the storage-upload Edge Function and
 // then points fleet_members.license_doc_path at it. The EF refuses to replace
 // anything under fleet-docs/ (supabase/functions/_shared/fleet-docs.ts), so
-// each upload has to land on a name of its own.
+// each upload has to land on a name of its own. The browser's upload gives the
+// same errors as the phone's, so the web says why a licence was not taken (TG-18).
 const invoke = vi.fn();
 const eq = vi.fn();
+const select = vi.fn();
 const update = vi.fn();
 const from = vi.fn();
 
@@ -41,7 +43,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-09-27T12:00:00.000Z'));
   invoke.mockResolvedValue({ data: { ok: true }, error: null });
-  eq.mockResolvedValue({ error: null });
+  select.mockResolvedValue({ data: [{ id: MEMBER }], error: null });
+  eq.mockReturnValue({ select });
   update.mockReturnValue({ eq });
   from.mockReturnValue({ update });
 });
@@ -91,7 +94,28 @@ describe('fleetService.uploadMemberLicense', () => {
       data: null,
       error: new Error('Edge Function returned a non-2xx status code'),
     });
-    await expect(upload()).rejects.toThrow('License upload failed');
+    await expect(upload()).rejects.toMatchObject({ code: 'UPLOAD_FAILED' });
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('sends the file with its name and its type', async () => {
+    await upload();
+    const file = sentForm().get('file') as File;
+    expect(file.name).toBe('licencia.jpg');
+    expect(await file.text()).toBe('licence scan');
+    expect(sentForm().get('contentType')).toBe('image/jpeg');
+  });
+
+  it('says that the driver was already reviewed, and saves nothing', async () => {
+    const context = new Response(JSON.stringify({ error: 'member_reviewed' }), { status: 409 });
+    invoke.mockResolvedValueOnce({ data: null, error: Object.assign(new Error('non-2xx'), { name: 'FunctionsHttpError', context }) });
+    await expect(upload()).rejects.toMatchObject({ code: 'FLEET_MEMBER_REVIEWED' });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('is an error when no row took the path, never a silent success', async () => {
+    select.mockResolvedValueOnce({ data: [], error: null });
+    await expect(upload()).rejects.toMatchObject({ code: 'FLEET_LICENSE_NOT_SAVED' });
   });
 });
