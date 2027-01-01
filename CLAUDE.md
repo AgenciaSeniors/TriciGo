@@ -2224,6 +2224,18 @@ En una empresa del piloto de Negocios (00840) nadie agrega a una persona directa
 - **La búsqueda de un envío no depende de la página abierta:** `cleanup_orphan_searching_rides` no lo toca y `expire_business_searches()` (cada minuto) lo cancela a los `business_search_minutes` (60), contados desde que empezó o desde que un conductor lo dejó.
 - Parchea 15 funciones con verja md5; una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** sin aplicar en prod.
 
+### Un paquete de un negocio que se recogió y no se entregó (00873, TG-447)
+
+Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`. Un envío del piloto es un viaje con fila en `business_holds`. Ensayo: `supabase/tests/00873/run.sh`.
+
+- **Con el paquete a bordo nadie cancela** (`parcel_on_board`): `cancel_ride`, `admin_cancel_ride` y, para cualquier otro camino, `trg_rides_business_on_board`. Una función nueva que termine uno de estos viajes sin entregarlo lo completa y lo cobra entero, con `app.business_parcel_end` puesto solo alrededor de su cobro.
+- **La devolución es otro viaje.** `authorize_business_return` reserva el precio y la tarea `run-business-parcels`, sin sesión, hace el cambio en una transacción. Con la sesión de una persona, los triggers de `rides` lo deshacen.
+- **Lo que un negocio debe sale de `_business_pending()`:** lo pendiente de `business_extras` más lo comprometido (esperas ya hechas y vueltas autorizadas), siempre con su cuenta `corporate_cash` bloqueada. Una función nueva que le preste dinero a un negocio pregunta ahí.
+- **`business_extras.blocks_orders` cierra los pedidos hasta pagar todo.** Por eso `pay_business_pending` paga esas filas al final: cambiar ese orden abre los pedidos con deuda.
+- **Orden de bloqueos:** viaje, `business_parcels`, devolución, fila del piloto, cuentas por id, extras.
+- **Nadie lee «entregado» de un paquete que no se entregó:** el push, el SMS y el recibo preguntan a `_business_parcel_news()`. Un aviso nuevo al terminar un envío también.
+- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Va después de la 00872, que cambia tres de ellos; también se puede aplicar sin ella. **Estado:** sin aplicar en prod.
+
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
 **Estado:** aplicada en prod el 2026-09-27, después de la 00599, la 00600 y la 00601, y ninguna de ellas redefine nada de la 00598. Los cuatro cuerpos de prod coinciden byte a byte con git. La prueba combinada de `supabase/tests/00600/run.sh` pasa en los dos órdenes.

@@ -215,6 +215,7 @@ export {
   businessDeliveryService, type BookedDelivery, type BusinessLinkAction, type BusinessLinkAnswer, type BusinessParcel, type BusinessQuote,
   type BusinessShipment, type BusinessShipmentCursor, type BusinessShipmentDetail, type BusinessShipmentFilters, type BusinessShipmentState,
 } from './services/business-delivery.service';
+export { businessParcelService, type AuthorizedReturn, type BusinessPending, type OpenParcel, type ParcelReturn, type ReturnQuote, type ShopParcel, type ShopParcelState } from './services/business-parcel.service';
 export {
   corporateRequestKeys,
   corporateRequestKeyName,
