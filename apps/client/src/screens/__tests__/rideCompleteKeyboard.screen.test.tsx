@@ -153,6 +153,28 @@ it.each(['viewport-first', 'fare-first'])('shows the whole total above Listo wit
   } finally { dimensions.mockRestore(); }
 });
 
+it('the line that names the stars does not cover the total that large text brought up', async () => {
+  keyboard = fakeKeyboard();
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await renderScreen(RideCompleteView);
+    const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    const list = find('ride-complete-scroll');
+    const scrollTo = vi.fn();
+    (list as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    await act(async () => {
+      await layoutView(list, { y: 24, height: 300, width: 280 });
+      await layoutView(find('ride-complete-fare'), { y: 350, height: 120, width: 280 });
+      await layoutView(document.querySelector('[role="radiogroup"]')!, { y: 900, height: 44, width: 280 });
+    });
+    await waitFor(() => expect(scrollTo.mock.calls).toEqual([[{ y: 218, animated: false }]]));
+    await act(async () => { await layoutView(find('ride-complete-stars-below'), { y: 232, height: 68, width: 280 }); });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(2));
+    // The total ends 16 points over the line.
+    expect(32 + 350 + 120 - scrollTo.mock.calls[1]![0].y).toBe(300 - 68 - 16);
+  } finally { dimensions.mockRestore(); }
+});
+
 it('it is the only page of the app that does this in a list of its own', () => {
   keyboard = fakeKeyboard();
   // Another one needs its own test, with its own list.

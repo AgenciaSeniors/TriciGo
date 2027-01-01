@@ -40,6 +40,7 @@ import { Motion, PopIn, useMotionLevel } from '@tricigo/ui/motion';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { RidePaymentLine } from '@/components/RidePaymentLine';
 import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
+import { useTokens } from '@/hooks/useTokens';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
 import { tipKeeper } from '@/lib/tipKeeper';
@@ -48,6 +49,7 @@ import { tabBarHeight } from '@/lib/tabBar';
 import type { RideSplit } from '@tricigo/types';
 
 const LIST_TOP_PADDING = 32;
+const LIST_END_PADDING = 16;
 /** How often the ride is read again while nobody knows how its tip ended. */
 const TIP_RECHECK_MS = 15_000;
 
@@ -117,6 +119,7 @@ export function RideCompleteView() {
   const { shownAddress } = useShownAddress();
   const insets = useSafeAreaInsets();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
+  const tokens = useTokens();
   const activeRide = useRideStore((s) => s.activeRide);
   const fareRecord = useRideFareRecord(activeRide);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
@@ -287,8 +290,11 @@ export function RideCompleteView() {
   // TG-330: the fixed skip button shrinks the list while the comment mounts.
   // Wait for both new layouts, in either order, and reveal the form only once.
   const scrollOffset = useRef(0);
-  const openingFare = useRef<{ viewport?: number; bottom?: number; shown?: boolean }>({});
+  const openingFare = useRef<{ viewport?: number; bottom?: number; shown?: boolean; touched?: boolean; cue?: number }>({});
   const starsTop = useRef<number | null>(null);
+  const starsBottom = useRef<number | null>(null);
+  const listSize = useRef({ viewport: 0, content: 0 });
+  const [starsBelow, setStarsBelow] = useState(false);
   const reveal = useRef<{ viewport?: number; bottom?: number } | null>(null);
   useEffect(() => () => { reveal.current = null; openingFare.current = {}; }, [activeRide?.id]);
 
@@ -300,12 +306,29 @@ export function RideCompleteView() {
     pending.shown = true;
     // Split fares have an extra caption and Android's enlarged glyphs need more
     // clearance from the fixed actions than the regular single-line total.
-    const clearance = activeRide?.is_split ? 24 : 16;
+    const clearance = (activeRide?.is_split ? 24 : 16) + (pending.cue ?? 0);
     const target = Math.max(0, LIST_TOP_PADDING + pending.bottom + clearance - pending.viewport);
     if (target > scrollOffset.current) {
       scrollOffset.current = target;
       listRef.current?.scrollTo({ y: target, animated: false });
+      noteStars();
     }
+  }
+
+  // With a long summary (the first ride, a surcharge, a small phone) the list ends before the stars,
+  // right over "Listo", and nothing said that there was more. Then a line over its end names them and
+  // brings them up. It covers the list instead of making it shorter: nothing moves when it goes.
+  function noteStars() {
+    const { viewport } = listSize.current;
+    setStarsBelow(viewport > 0 && starsBottom.current !== null
+      && LIST_TOP_PADDING + starsBottom.current > scrollOffset.current + viewport);
+  }
+  function showStars() {
+    openingFare.current.touched = openingFare.current.shown = true;
+    // The stars first and what follows them, the tip, as far as the list goes: an iPhone scrolls past its end.
+    const { viewport, content } = listSize.current;
+    const end = LIST_TOP_PADDING + content + LIST_END_PADDING - viewport;
+    listRef.current?.scrollTo({ y: Math.min(LIST_TOP_PADDING + (starsTop.current ?? 0) - 16, end), animated: true });
   }
 
   function revealRating() {
@@ -699,6 +722,8 @@ export function RideCompleteView() {
     </Pressable>
   ) : null;
 
+  const offersStars = hasDriver && !reviewKept && !selectedRating && starsBelow && keyboard === 0;
+
   return (
     <View
       style={{ flex: 1, paddingBottom: viewEnd }}
@@ -706,17 +731,19 @@ export function RideCompleteView() {
       // actions end with that inset plus a margin and "Listo" is never cut.
       testID="ride-complete-content"
     >
+    <View style={{ flex: 1 }}>
     <ScrollView
       ref={listRef}
       style={{ flex: 1 }}
-      contentContainerStyle={{ paddingTop: LIST_TOP_PADDING, paddingBottom: 16 }}
-      onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
+      contentContainerStyle={{ paddingTop: LIST_TOP_PADDING, paddingBottom: LIST_END_PADDING }}
+      onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; noteStars(); }}
       scrollEventThrottle={16}
-      onScrollBeginDrag={() => { reveal.current = null; openingFare.current.shown = true; }}
-      onTouchStart={() => { reveal.current = null; openingFare.current.shown = true; }}
+      onScrollBeginDrag={() => { reveal.current = null; openingFare.current.touched = openingFare.current.shown = true; }}
+      onTouchStart={() => { reveal.current = null; openingFare.current.touched = openingFare.current.shown = true; }}
       onLayout={event => {
-        openingFare.current.viewport = event.nativeEvent.layout.height;
+        openingFare.current.viewport = listSize.current.viewport = event.nativeEvent.layout.height;
         revealOpeningFare();
+        noteStars();
         if (!reveal.current) return;
         reveal.current.viewport = event.nativeEvent.layout.height;
         revealRating();
@@ -727,7 +754,7 @@ export function RideCompleteView() {
       showsVerticalScrollIndicator={false}
       testID="ride-complete-scroll"
     >
-    <View ref={listContentRef} style={{ alignItems: 'center' }}>
+    <View ref={listContentRef} testID="ride-complete-summary" style={{ alignItems: 'center' }} onLayout={event => { listSize.current.content = event.nativeEvent.layout.height; }}>
       {showTipConfetti && <ConfettiOverlay />}
       {/* Success icon — U3.1: larger for first ride */}
       <PopIn>
@@ -986,8 +1013,11 @@ export function RideCompleteView() {
             accessibilityRole="radiogroup"
             accessibilityLabel={t('ride.rate_driver')}
             onLayout={event => {
-              starsTop.current = event.nativeEvent.layout.y;
+              const { y, height } = event.nativeEvent.layout;
+              starsTop.current = y;
+              starsBottom.current = y + height;
               revealRating();
+              noteStars();
             }}
           >
             {[1, 2, 3, 4, 5].map((star, index) => (
@@ -1250,6 +1280,30 @@ export function RideCompleteView() {
       ) : null}
     </View>
     </ScrollView>
+    {offersStars && (
+      <Pressable
+        testID="ride-complete-stars-below"
+        onPress={() => { triggerHaptic('light'); showStars(); }}
+        onLayout={event => {
+          // With large text the total was brought right over the end of the list, which this covers.
+          const fare = openingFare.current;
+          fare.cue = event.nativeEvent.layout.height;
+          if (fare.touched) return;
+          fare.shown = false;
+          revealOpeningFare();
+        }}
+        accessibilityRole="button"
+        className="bg-cuban-paper dark:bg-cuban-dark-paper"
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, minHeight: 44, paddingTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+      >
+        <Ionicons name="star-outline" size={18} color={tokens.ink.primary} />
+        <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: '600', flexShrink: 1, textAlign: 'center' }}>
+          {t(rideCopyKey('ride.rate_driver', isDelivery))}
+        </Text>
+        <Ionicons name="chevron-down" size={18} color={tokens.ink.primary} />
+      </Pressable>
+    )}
+    </View>
     <View
       style={actionsInOneLine ? { paddingTop: 12, flexDirection: 'row', alignItems: 'center', gap: 8 } : { paddingTop: 12 }}
       testID="ride-complete-actions"
