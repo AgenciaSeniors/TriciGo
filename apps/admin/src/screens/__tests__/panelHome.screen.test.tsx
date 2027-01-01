@@ -68,7 +68,7 @@ beforeEach(() => {
   vi.spyOn(backend.client, 'removeChannel').mockImplementation(async () => 'ok');
   panel.role = 'admin';
   nav.path = '/';
-  rpcs = { get_admin_dashboard_metrics: [METRICS], ops_vehicles_to_review: 4 };
+  rpcs = { get_admin_dashboard_metrics: [METRICS], ops_vehicles_to_review: 4, admin_open_business_parcels: [{ state: 'support', return_status: null }] };
   rows = {};
   openDisputes = 8;
   backend.onPath('/rest/v1/', (req) => {
@@ -127,6 +127,7 @@ describe('the panel home', () => {
     expect(linkText('/pois/submissions')).toContain('7');
     expect(linkText('/vehicle-review')).toContain('4');
     expect(linkText('/disputes?status=open')).toContain('8');
+    expect(linkText('/undelivered-parcels')).toContain('1');
   });
 
   // TG-496: a failed count is not "no dispute is open".
@@ -196,7 +197,7 @@ describe('the bell', () => {
     await show(NotificationBell);
     await press(getButton('Novedades'));
     // 2 incidents + 8 disputes + 5 drivers + 4 vehicles + 6 tickets + 14 businesses + 7 places.
-    await waitFor(() => expect(screenText()).toContain('46'), PATIENCE_MS);
+    await waitFor(() => expect(screenText()).toContain('47'), PATIENCE_MS);
     expect(linkText('/disputes?status=open')).toBe('Disputas abiertasNadie las tomó todavía8');
     expect(linkText('/drivers?status=under_review')).toBe('Conductores por aprobarEsperan aprobación5');
     expect(linkText('/vehicle-review')).toBe('Vehículos por revisarEsperan revisión o confirmar la chapa4');
@@ -211,7 +212,7 @@ describe('the bell', () => {
     await show(NotificationBell);
     await press(getButton('Novedades'));
     // The operator reviews vehicles (00745), so they count for him.
-    await waitFor(() => expect(screenText()).toContain('39'), PATIENCE_MS);
+    await waitFor(() => expect(screenText()).toContain('40'), PATIENCE_MS);
     expect(link('/pois/submissions')).toBeNull();
     expect(linkText('/vehicle-review')).toContain('4');
   });
@@ -232,6 +233,7 @@ describe('the bell', () => {
     rpcs.get_admin_dashboard_metrics = [EMPTY];
     rpcs.ops_vehicles_to_review = 0;
     openDisputes = 0;
+    rpcs.admin_open_business_parcels = [];
     await show(NotificationBell);
     await press(getButton('Novedades'));
     await waitFor(() => expect(screenText()).toContain('Sin novedades'), PATIENCE_MS);

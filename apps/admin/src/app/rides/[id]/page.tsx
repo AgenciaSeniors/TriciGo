@@ -167,6 +167,8 @@ function AdminRideDetailPage() {
             ? t('rides.cancel_forbidden', { defaultValue: 'No tienes permiso para cancelar viajes' })
             : code === 'ride_owned_by_other'
               ? t('rides.cancel_owned_by_other', { defaultValue: 'Este viaje lo atiende otra persona. Tómalo primero desde Asistir si vas a actuar.' })
+            : code === 'parcel_on_board'
+              ? t('rides.cancel_parcel_on_board')
             : code === 'self_ride'
               ? t('rides.cancel_self_ride', { defaultValue: 'No puedes cancelar como soporte un viaje en el que eres el pasajero o el conductor' })
               : t('rides.cancel_error', { defaultValue: 'No se pudo cancelar el viaje' });
