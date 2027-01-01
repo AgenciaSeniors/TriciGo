@@ -82,6 +82,9 @@ DECLARE
   old   text := 'UPDATE public.rides SET created_at = now() - interval ''%s minutes'' RETURNING 1' || s;
   expire text := 'SELECT public.expire_business_searches()';
   lost  text := 'P0001:business_shipment_not_found';
+  settle text := format('SELECT x ->> ''result'' || COALESCE(''/'' || (x ->> ''status'') || ''/'' || (x ->> ''fare_cup'') || ''/'' || (SELECT (x ->> ''ride_id'')::uuid = q.ride_id FROM public.business_quotes q WHERE q.ride_id IS NOT NULL), '''') FROM public.settle_business_request(%L, ''77777777-0000-4000-8000-000000000001'') AS x', a);
+  as_cora text := 'AS ' || cora || s;
+  closed text := as_cora || settle || s;
 BEGIN
   -- ── Who answers for a shipment ──
   PERFORM rehearsal.t('G0 who asked for it, while in the business', NULL, NULL, taken || who, '3');
@@ -225,6 +228,26 @@ BEGIN
   PERFORM rehearsal.t('C7c but yes who follows it', NULL, NULL, taken || left_ || 'AS ' || ana || s || format(hand, gil) || s || 'AS ' || gil || s || app || cancel || '''accepted'')' || s || db || state, 'canceled/business_canceled/7/released');
   PERFORM rehearsal.t('C8 and the session is still theirs afterwards', NULL, NULL, asked || 'AS ' || ana || s || cancel || '''searching'')' || s || 'SELECT right(auth.uid()::text, 1)', '1');
   PERFORM rehearsal.t('C9 what they write is one line, and short', NULL, NULL, asked || 'AS ' || ana || s || cancel || '''searching'', E'' Se\nequivocó '' || repeat(''x'', 300))' || s || 'SELECT left(cancellation_reason, 11) || length(cancellation_reason) FROM public.rides', 'Se equivocó199');
+
+  -- ── A request without an answer ──
+  PERFORM rehearsal.t('Q1 it was booked: its shipment', NULL, NULL, asked || as_cora || settle, 'booked/searching/1185/true');
+  PERFORM rehearsal.t('Q2 also when it is over', NULL, NULL, taken || picked || ended || as_cora || settle, 'booked/completed/1185/true');
+  PERFORM rehearsal.t('Q2b or canceled', NULL, NULL, asked || as_cora || cancel || '''searching'')' || s || settle, 'booked/canceled/1185/true');
+  PERFORM rehearsal.t('Q2c and to who left the business, as a retry of the request does', NULL, NULL, asked || left_ || as_cora || settle, 'booked/searching/1185/true');
+  PERFORM rehearsal.t('Q3 it was not: it says so', NULL, NULL, as_cora || settle, 'closed');
+  PERFORM rehearsal.t('Q4 and its key books nothing any more', NULL, NULL, closed || rehearsal.book(1), 'P0001:business_request_closed');
+  PERFORM rehearsal.t('Q4b nor with another price', NULL, NULL, closed || replace(rehearsal.book(1), '66666666-0000-4000-8000-000000000001', '66666666-0000-4000-8000-000000000002'), 'P0001:business_request_closed');
+  PERFORM rehearsal.t('Q5 asked again, the same, and it is written once', NULL, NULL, closed || closed || 'AS ' || s || 'SELECT count(*) FROM public.business_closed_requests', '1');
+  PERFORM rehearsal.t('Q6 another request is another one', NULL, NULL, closed || rehearsal.book(2) || s || 'SELECT status::text FROM public.rides', 'searching');
+  PERFORM rehearsal.t('Q7 of the key of another person it says what it says of none', NULL, NULL, asked || 'AS ' || gil || s || settle, 'closed');
+  PERFORM rehearsal.t('Q7b and it is not closed for that person', NULL, NULL, 'AS ' || gil || s || settle || s || as_cora || rehearsal.book(1) || s || settle, 'booked/searching/1185/true');
+  PERFORM rehearsal.t('Q8 a stranger reads nothing and writes nothing', NULL, NULL, asked || 'AS ' || dani || s || settle || s || 'AS ' || s || 'SELECT count(*) FROM public.business_closed_requests', '0');
+  PERFORM rehearsal.t('Q9 the old ones go', NULL, NULL, closed || format('INSERT INTO public.business_closed_requests VALUES (%L, %L, gen_random_uuid(), now() - interval ''31 days'') RETURNING 1', cora, a) || s || closed ||
+    'SELECT count(*) FROM public.business_closed_requests', '1');
+  PERFORM rehearsal.t('Q10 the app may call it', cora, 'authenticated', format('SELECT public.settle_business_request(%L, gen_random_uuid()) ->> ''result''', a), 'closed');
+  PERFORM rehearsal.t('Q10b not without a session', NULL, 'anon', format('SELECT public.settle_business_request(%L, gen_random_uuid())', a), '42501:permission denied for function settle_business_request');
+  PERFORM rehearsal.t('Q10c nor read the table', cora, 'authenticated', 'SELECT count(*) FROM public.business_closed_requests', '42501:permission denied for table business_closed_requests');
+  PERFORM rehearsal.t('Q11 nor without a key', cora, 'authenticated', format('SELECT public.settle_business_request(%L, NULL)', a), 'P0001:request_key_required');
 
   -- ── The search ──
   PERFORM rehearsal.t('S1 with the page closed it goes on, and the one of a passenger does not', NULL, NULL, asked || 'UPDATE public.rides SET searching_seen_at = now() - interval ''1 hour'' RETURNING 1' || s || format('SELECT rehearsal.own(%L, ''searching'')', dani) || s ||

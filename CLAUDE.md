@@ -2219,7 +2219,7 @@ En una empresa del piloto de Negocios (00840) nadie agrega a una persona directa
 
 Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
 - **El borrador es de una persona y un negocio** (las dos `key` de `ShipmentDesk` y `NewShipment`). Un dato nuevo del envío va ahí dentro, o aparece en la tienda siguiente.
-- **Un pedido sin respuesta se repite con la misma clave y los mismos datos,** guardados en `sessionStorage` (`shipmentRequest.ts`) hasta que el servidor conteste. Solo un `AppError` 400 de `businessDeliveryService.book` dice que no se pidió nada.
+- **Un pedido sin respuesta se repite con la misma clave y los mismos datos,** guardados en `sessionStorage` (`shipmentRequest.ts`) hasta que el servidor conteste. Solo un `AppError` 400 de `businessDeliveryService.book` dice que no se pidió nada. La clave se olvida solo con el envío, con ese 400 en el primer intento o con la respuesta de `settleRequest`; buscarlo en una lista de viajes no prueba nada.
 - **El vencimiento del precio se cuenta desde que se pidió,** no contra `expires_at`: un navegador no lee la hora del servidor, y el reloj de la tienda puede ir una hora adelantado.
 - **La dirección de un cliente de la tienda no queda en los recientes del navegador** (`AddressAutocomplete recents={false}`).
 - Ningún menú enlaza la página: solo `/profile/corporate`, a la gente de un negocio del piloto.
@@ -2234,7 +2234,8 @@ Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
 - **La tienda usa cinco funciones** (`businessDeliveryService` en `@tricigo/api`): `get_business_shipments`, `get_business_shipment`, `hand_over_business_shipment`, `manage_business_link` y `cancel_business_shipment`. Un administrador ve todo y lo cobrado; un empleado, lo que pidió o sigue, sin lo cobrado; nadie, un saldo.
 - **Cancelar va atado al estado que mostró la pantalla,** solo antes de recoger. Quien lo pidió cancela con las reglas de `cancel_ride`; si lo hace otra persona del negocio, nadie pierde estrellas.
 - **La búsqueda de un envío no depende de la página abierta:** `cleanup_orphan_searching_rides` no lo toca y `expire_business_searches()` (cada minuto) lo cancela a los `business_search_minutes` (60), contados desde que empezó o desde que un conductor lo dejó. **Una tarea que elige filas y después las bloquea vuelve a mirar todas las condiciones con la fila bloqueada, en otra sentencia** (`_business_search_is_over`): la que toma el bloqueo lee las demás tablas como estaban antes.
-- Parchea 15 funciones con verja md5; una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** sin aplicar en prod.
+- **Un pedido sin respuesta lo cierra el servidor, por su clave:** `settle_business_request()` (`settleRequest` en `@tricigo/api`) devuelve su envío, también terminado, o cierra la clave para que una copia tardía no pida nada (`business_request_closed`). Nunca se busca en las listas: un envío que termina entre dos consultas no está en ninguna, y la página pedía otro.
+- Parchea 16 funciones con verja md5 (también `book_business_delivery`); una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** sin aplicar en prod.
 
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 

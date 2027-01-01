@@ -30,9 +30,13 @@ broken "the state the screen showed"           "C4"  's/ELSIF v_ride.status::tex
 broken "the cancellation in the name of the business" "C2" "s/^    PERFORM set_config\('request.jwt.claim.sub', '', true\).*$//"
 broken "the time of a search"                  "S2"  's/AND public._business_search_ends_at\(p_ride\) <= now\(\)$//'
 broken "the help of support"                   "S4"  's/ra.help_requested_at > now\(\) - k.keep OR /false OR /'
+broken "whose request it is"                   "Q7"  's/ AND q.requested_by = v_uid AND q.request_key = p_request_key;$/ AND q.request_key = p_request_key;/'
+broken "who may close one"                     "Q8"  's/^  IF v_member THEN .*$/  IF true THEN/'
+broken "the REVOKE on the closed requests"     "business_closed_requests is open" 's/^REVOKE ALL ON public.business_closed_requests .*$//'
 broken "the REVOKE on who answers for a ride"  "wrong permissions" 's/^  public._business_staff\(uuid, uuid\), public._ride_contact\(uuid, uuid\), public._business_access/  public._business_staff(uuid, uuid), public._business_access/'
 unknown "public.get_ride_contact_info(uuid)" ride_not_found ride_lost
 unknown "public.notify_ride_status_change()" "Conductor asignado" "Hay conductor"
+unknown "public.book_business_delivery(uuid,uuid,uuid,text,text,text,text,text,numeric,integer,integer,integer,text,text)" business_request_changed request_changed
 unknown "public.cleanup_orphan_searching_rides()" searching_abandoned abandoned
 [ "$bad" -eq 0 ] && echo PASS
 exit "$bad"

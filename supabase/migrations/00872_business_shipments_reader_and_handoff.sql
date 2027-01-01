@@ -34,14 +34,17 @@
 --   6. expire_business_searches(): a search of a business lasts business_search_minutes (60) from when it began, or from
 --      the last time a driver left it, with the page open or closed. cleanup_orphan_searching_rides leaves it alone.
 --      At the end it is canceled, the reserve goes back and the shop is told.
+--   7. settle_business_request(): what became of a request whose answer got lost. Its shipment, or nothing, and then that
+--      key can never book one. The page looked for it in two lists, and a shipment that ended in between was in neither.
 --
 --   Without drivers the rule of 00855 comes first: when who asked leaves, a shipment nobody took yet is canceled. An admin
 --   is told, instead of the person who left.
 --
 --   Lock order: the ride, and then what its triggers take (00847). Who may do it is read before, without a lock.
+--   A request and its settling line up on the membership of who asks (00848).
 --   It changes no row, and while no company is in the pilot nobody notices it.
 --
--- Needs 00844, 00849 and 00855. Fifteen live bodies are patched, each in one place, md5-guarded: a later redefinition of one
+-- Needs 00844, 00849 and 00855. Sixteen live bodies are patched, each in one place, md5-guarded: a later redefinition of one
 -- has to keep its "00872" lines. Rehearsal: supabase/tests/00872/run.sh.
 -- ============================================================
 
@@ -487,6 +490,63 @@ BEGIN
 END;
 $function$;
 
+-- A request without an answer. ---------------------------------------------------------------
+-- The ones that were given up before they were booked. book_business_delivery() refuses them from then on.
+CREATE TABLE IF NOT EXISTS public.business_closed_requests (
+  user_id              uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  corporate_account_id uuid NOT NULL REFERENCES public.corporate_accounts(id) ON DELETE CASCADE,
+  request_key          uuid NOT NULL,
+  closed_at            timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, corporate_account_id, request_key)
+);
+COMMENT ON TABLE public.business_closed_requests IS
+  '00872: requests for a shipment that were closed without one, so that a late copy books nothing. Written only by settle_business_request(). A row goes after 30 days: the price of its request lasted ten minutes.';
+ALTER TABLE public.business_closed_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.business_closed_requests FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.business_closed_requests TO service_role;
+
+-- What became of a request whose answer got lost, for who made it: its shipment, however it stands now, or nothing, and then
+-- its key is closed in the same step. One or the other: booking takes the row of the membership too, so the two go one after
+-- the other, and each one reads what the first one left. Asked again it says the same. Of somebody else's key it says what it says of
+-- one that does not exist.
+CREATE OR REPLACE FUNCTION public.settle_business_request(p_account_id uuid, p_request_key uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_uid    uuid := auth.uid();
+  v_member boolean;
+  v_answer jsonb;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Inicia sesión para ver tu pedido.', DETAIL = 'not_authenticated';
+  ELSIF p_account_id IS NULL OR p_request_key IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Falta la clave del pedido.', DETAIL = 'request_key_required';
+  END IF;
+  PERFORM 1 FROM public.corporate_employees e
+   WHERE e.corporate_account_id = p_account_id AND e.user_id = v_uid
+   FOR NO KEY UPDATE OF e;
+  v_member := FOUND;
+
+  -- In a statement of its own: it sees the shipment of the booking that had the lock.
+  SELECT jsonb_build_object('result', 'booked', 'ride_id', r.id, 'status', r.status, 'fare_cup', q.fare_cup) INTO v_answer
+    FROM public.business_quotes q JOIN public.rides r ON r.id = q.ride_id
+   WHERE q.corporate_account_id = p_account_id AND q.requested_by = v_uid AND q.request_key = p_request_key;
+  IF v_answer IS NOT NULL THEN
+    RETURN v_answer;
+  END IF;
+
+  IF v_member THEN  -- nobody else can book for that business
+    INSERT INTO public.business_closed_requests (user_id, corporate_account_id, request_key)
+    VALUES (v_uid, p_account_id, p_request_key) ON CONFLICT DO NOTHING;
+    DELETE FROM public.business_closed_requests c WHERE c.user_id = v_uid AND c.closed_at < now() - interval '30 days';
+  END IF;
+  RETURN jsonb_build_object('result', 'closed');
+END;
+$function$;
+
 -- 5. The live bodies. ---------------------------------------------------------------------
 DO $patch$
 DECLARE
@@ -598,6 +658,18 @@ $x$,
      $x$  WHERE status = 'searching'
     -- 00872: expire_business_searches() ends the ones of a business.
     AND NOT EXISTS (SELECT 1 FROM public.business_holds h WHERE h.ride_id = rides.id)
+$x$),
+    ('public.book_business_delivery(uuid,uuid,uuid,text,text,text,text,text,numeric,integer,integer,integer,text,text)', '8942b1c308aa5aee199e056277e0f664', '1b711c8e3e7294390a180aa64f5e9232',
+     $x$  PERFORM public.business_quote_check(v_uid, v_quote.corporate_account_id);  -- who may, and whether the business can
+$x$,
+     $x$  -- 00872: settle_business_request() already answered that this one was not booked. It never is.
+  IF EXISTS (SELECT 1 FROM public.business_closed_requests c
+              WHERE c.user_id = v_uid AND c.corporate_account_id = v_quote.corporate_account_id AND c.request_key = p_request_key) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Este pedido se cerró sin hacerse. Confírmalo otra vez para pedirlo.', DETAIL = 'business_request_closed';
+  END IF;
+
+  PERFORM public.business_quote_check(v_uid, v_quote.corporate_account_id);  -- who may, and whether the business can
 $x$)
   ) AS t(fn, before_md5, after_md5, old_text, new_text)
   LOOP
@@ -638,11 +710,13 @@ REVOKE ALL ON FUNCTION public._business_requester_left(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public._business_requester_left(uuid) TO anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION
   public.get_business_shipments(uuid, date, date, uuid, text, uuid, timestamptz, uuid, integer), public.get_business_shipment(uuid),
-  public.hand_over_business_shipment(uuid, uuid), public.manage_business_link(uuid, text), public.cancel_business_shipment(uuid, text, text)
+  public.hand_over_business_shipment(uuid, uuid), public.manage_business_link(uuid, text), public.cancel_business_shipment(uuid, text, text),
+  public.settle_business_request(uuid, uuid)
   FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION
   public.get_business_shipments(uuid, date, date, uuid, text, uuid, timestamptz, uuid, integer), public.get_business_shipment(uuid),
-  public.hand_over_business_shipment(uuid, uuid), public.manage_business_link(uuid, text), public.cancel_business_shipment(uuid, text, text)
+  public.hand_over_business_shipment(uuid, uuid), public.manage_business_link(uuid, text), public.cancel_business_shipment(uuid, text, text),
+  public.settle_business_request(uuid, uuid)
   TO authenticated;
 
 -- 6. Who left. Last, because both lock rides until the end. ---------------------------------
@@ -684,7 +758,7 @@ BEGIN
   FOR v_fn IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0
     AND p.proname IN ('_business_staff', '_ride_contact', '_business_requester_left', '_business_access', '_business_stage', '_business_can_cancel',
       '_business_search_ends_at', '_business_search_is_over', 'expire_business_searches', '_business_cancel_text', 'get_business_shipments', '_business_shipment_refused',
-      'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'tg_rides_business_requester_left')
+      'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'settle_business_request', 'tg_rides_business_requester_left')
   LOOP
     EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
   END LOOP;
@@ -698,19 +772,24 @@ DECLARE
 BEGIN
   FOR r IN
     SELECT p.oid::regprocedure AS fn, p.proname, p.prosecdef,
-           p.proname IN ('get_business_shipments', 'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment') AS for_app,
+           p.proname IN ('get_business_shipments', 'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'settle_business_request') AS for_app,
            p.proname = '_business_requester_left' AS for_policy,
            has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_x, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_x
     FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('_business_staff', '_ride_contact', '_business_requester_left', '_business_access', '_business_stage', '_business_can_cancel',
         '_business_search_ends_at', '_business_search_is_over', 'expire_business_searches', '_business_cancel_text', 'get_business_shipments', '_business_shipment_refused',
-        'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'tg_rides_business_requester_left')
+        'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'settle_business_request', 'tg_rides_business_requester_left')
   LOOP
     IF r.anon_x <> r.for_policy OR r.auth_x <> (r.for_app OR r.for_policy)
        OR (NOT r.prosecdef AND r.proname NOT IN ('_business_stage', '_business_shipment_refused')) THEN
       RAISE EXCEPTION '00872: wrong permissions on %', r.fn;
     END IF;
   END LOOP;
+  IF NOT (SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = 'public.business_closed_requests'::regclass)
+     OR has_table_privilege('anon', 'public.business_closed_requests', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+     OR has_table_privilege('authenticated', 'public.business_closed_requests', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') THEN
+    RAISE EXCEPTION '00872: business_closed_requests is open';
+  END IF;
   IF (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'get_business_shipments') <> 1 THEN
     RAISE EXCEPTION '00872: get_business_shipments has to exist once, or PostgREST cannot choose';
   END IF;

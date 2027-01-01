@@ -10,7 +10,7 @@
 import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18next from 'i18next';
-import { flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { formatTRC } from '@tricigo/utils';
@@ -517,6 +517,68 @@ describe('one shipment', { timeout: 30_000 }, () => {
     await press(getButton(t('repeat')));
     await answer(t('replace'));
     await waitFor(() => expect(getField(one('recipient')).value).toBe('Cliente 1'), 8_000);
+  });
+
+  it.each(['the notes of its destination', 'the point of its destination', 'its vehicle'])('a draft where only %s changed is not replaced without asking', async (what) => {
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json(['moto', 'auto'].map((vehicle_type) => ({
+      vehicle_type, max_weight_kg: 20, max_length_cm: 100, max_width_cm: 100, max_height_cm: 100, accepted_categories: ['fragil'], available_count: 3,
+    }))));
+    const chosen = () => document.querySelector('.delivery-vehicle[aria-pressed="true"]')?.textContent;
+    let vehicle: string | undefined;
+    await openList();
+    await openOne('Cliente 1');
+    await press(getButton(t('repeat')));
+    await waitFor(() => expect(screenText()).toContain(t('repeating')), 8_000);
+    await press(getButton(one('to_destination')));
+    if (what === 'the notes of its destination') {
+      await typeInto(getField(one('notes')), 'Timbre de arriba');
+    } else if (what === 'the point of its destination') {
+      await press(getButton(tr('business_places.pick', { ns: 'web' })));
+      await finishStyle();
+      await onMap('click', { lngLat: { lat: 23.1302, lng: -82.3702 } });
+    } else {
+      await press(getButton(one('to_price')));
+      await waitFor(() => expect(screenText()).toContain(one('confirm', { price: formatTRC(1_900) })), 8_000);
+      const first = chosen();
+      await press(document.querySelector<HTMLElement>('.delivery-vehicle[aria-pressed="false"]:not(:disabled)')!);
+      await waitFor(() => expect(screenText()).toContain(one('confirm', { price: formatTRC(1_900) })), 8_000);
+      vehicle = chosen();
+      expect(vehicle).not.toBe(first);
+    }
+    await press(getButton(t('list')));
+    await waitFor(() => expect(rowsShown()).toHaveLength(1), 8_000);
+    await openOne('Cliente 1');
+    await press(getButton(t('repeat')));
+    expect(screenText()).toContain(t('replace_ask'));
+    await answer(tr('cancel', { ns: 'common' }));
+    await press(getButton(t('new')));
+    if (what === 'the notes of its destination') expect(getField(one('notes')).value).toBe('Timbre de arriba');
+    else if (what === 'its vehicle') expect(chosen()).toBe(vehicle);
+    else expect(screenText()).toContain('Reina e/ Águila y Ángeles');
+  });
+
+  it('one that was left without asking for it, in a page that was loaded again, is not replaced without asking', async () => {
+    backend.onPath('/rest/v1/rpc/book_business_delivery', () => { throw new TypeError('Failed to fetch'); });
+    backend.onPath('/rest/v1/rpc/settle_business_request', () => json({ result: 'closed' }));
+    await openList();
+    await openOne('Cliente 1');
+    await press(getButton(t('repeat')));
+    await waitFor(() => expect(screenText()).toContain(t('repeating')), 8_000);
+    await press(getButton(one('to_destination')));
+    await press(getButton(one('to_price')));
+    await waitFor(() => expect(screenText()).toContain(one('confirm', { price: formatTRC(1_900) })), 8_000);
+    await press(document.getElementById('shipment-confirm')!);
+    await waitFor(() => expect(screenText()).toContain(one('unanswered')), 8_000);
+    await cleanupScreens();
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(one('unanswered')), 8_000);
+    await press(getButton(one('leave')));
+    await waitFor(() => expect(screenText()).toContain(one('step_confirm')), 8_000);
+    await press(getButton(t('list')));
+    await waitFor(() => expect(rowsShown()).toHaveLength(1), 8_000);
+    await openOne('Cliente 1');
+    await press(getButton(t('repeat')));
+    expect(screenText()).toContain(t('replace_ask'));
   });
 
   it('a cancellation whose answer is lost says that it was done', async () => {
