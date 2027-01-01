@@ -673,7 +673,11 @@ export function RideCompleteView() {
   // Skip rating — only once the rider chose stars. Before that "Listo" already leaves the
   // ride, and a second exit next to it read as just as important (TG-107). After it, skipping
   // would discard real feedback, so it asks first.
-  const skipAction = hasDriver && !reviewKept && !!selectedRating && !hasSubmitted ? (
+  const offersSkip = hasDriver && !reviewKept && !!selectedRating && !hasSubmitted;
+  // With the keyboard up on Android the list gets what the actions leave. "Omitir" goes beside the
+  // button, not under it: on a 640-point phone its 44 points were the ones "Dar propina" missed (TG-479).
+  const actionsInOneLine = keyboard > 0 && offersSkip;
+  const skipAction = offersSkip ? (
     <Pressable
       onPress={() => {
         Toast.show({
@@ -684,7 +688,7 @@ export function RideCompleteView() {
           onPress: () => { resetAll(); Toast.hide(); },
         });
       }}
-      style={{ minHeight: 44, justifyContent: 'center' }}
+      style={{ minHeight: 44, minWidth: 44, paddingHorizontal: actionsInOneLine ? 12 : 0, justifyContent: 'center' }}
       accessibilityRole="button"
       accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir' })}
     >
@@ -1241,8 +1245,12 @@ export function RideCompleteView() {
       ) : null}
     </View>
     </ScrollView>
-    <View style={{ paddingTop: 12 }} testID="ride-complete-actions">
-      {primaryAction}
+    <View
+      style={actionsInOneLine ? { paddingTop: 12, flexDirection: 'row', alignItems: 'center', gap: 8 } : { paddingTop: 12 }}
+      testID="ride-complete-actions"
+    >
+      {/* Always in a View: the button is not remounted when the keyboard opens. */}
+      <View style={actionsInOneLine ? { flex: 1 } : undefined}>{primaryAction}</View>
       {skipAction}
     </View>
     </View>
