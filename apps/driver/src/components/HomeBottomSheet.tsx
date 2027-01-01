@@ -1472,7 +1472,7 @@ function HomeSummary({
         )}
         {unread && (
           <>
-            <RNText accessibilityRole="alert" style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
+            <RNText accessibilityRole="alert" style={[{ ...line, color: palette.ink.secondary }, shrinks(m.line)]} numberOfLines={1} adjustsFontSizeToFit>
               {t('earnings.amount_unread')}
             </RNText>
             {/* 44 pt to the finger: the slop covers the lines above, inside the card (a touch does not
@@ -1483,15 +1483,16 @@ function HomeSummary({
               accessibilityRole="button"
               accessibilityLabel={t('common.retry')}
             >
-              <RNText style={{ ...line, fontWeight: '700', color: palette.ink.primary, textDecorationLine: 'underline' }} numberOfLines={1}>
+              <RNText style={[{ ...line, fontWeight: '700', color: palette.ink.primary, textDecorationLine: 'underline' }, shrinks(m.line)]} numberOfLines={1} adjustsFontSizeToFit>
                 {t('common.retry')}
               </RNText>
             </Pressable>
           </>
         )}
-        {/* A line of its own: beside the trips it was cut on a narrow phone. The compact form has no room for it. */}
+        {/* A line of its own: beside the trips it was cut on a narrow phone. The compact form has no room for it.
+            With large text it is made smaller to fit, as the amounts are: it read "0% vs a…". */}
         {!compact && compare?.symbol && compare.delta !== null && (
-          <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
+          <RNText style={[{ ...line, color: palette.ink.secondary }, shrinks(m.line)]} numberOfLines={1} adjustsFontSizeToFit>
             {`${compare.symbol} ${Math.abs(compare.delta)}% ${t('home.compare_yesterday', { defaultValue: 'vs ayer' })}`}
           </RNText>
         )}
