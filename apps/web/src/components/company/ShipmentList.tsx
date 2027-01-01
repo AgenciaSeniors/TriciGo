@@ -23,7 +23,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { ShipmentDetail } from './ShipmentDetail';
 import { codeOf, NO_LONGER_ALLOWED } from './shipmentErrors';
 import { saveFile, shipmentsCsv } from './shipmentsCsv';
-import { SHIPMENT_STATES } from './shipmentStates';
+import { inList, readParcelStates, shipmentBadge } from './shopParcel';
 
 const PAGE = 50;
 /** The most the server gives at once. */
@@ -87,7 +87,7 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
       if (row.pickup_id && row.pickup_name) seen.current.places.set(row.pickup_id, row.pickup_name);
       if (row.requested_by_name) seen.current.people.set(row.requested_by, row.requested_by_name);
     }
-    return { rows, more: next !== null };
+    return { rows, parcels: await readParcelStates(rows.map((row) => row.ride_id)), more: next !== null };
   }, { refresh: true });
   const change = (next: Partial<Written>) => { before.current = null; wanted.current = PAGE; setWritten((now) => ({ ...now, ...next })); };
 
@@ -127,10 +127,13 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
     setNotSaved(false);
     try {
       const rows = await businessDeliveryService.allShipments(business.id, asked(written));
+      const parcels = await readParcelStates(rows.map((row) => row.ride_id));
+      // Without it the file would say «finished» of all of them.
+      if (!parcels) throw new Error('the parcels were not read');
       // Another business, or another person, is on the page by now.
       if (!here.current) return;
       const day = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
-      saveFile(`${t('business_shipments.file')}-${day}.csv`, shipmentsCsv(rows, { t, language: i18n.language, charges: manages, shownAddress }));
+      saveFile(`${t('business_shipments.file')}-${day}.csv`, shipmentsCsv(rows, { parcels, t, language: i18n.language, charges: manages, shownAddress }));
     } catch (err) {
       console.error('The shipments were not saved:', err);
       setNotSaved(true);
@@ -147,9 +150,11 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
         rideId={open}
         userId={userId}
         businessId={business.id}
+        manages={manages}
         repeat={!canRepeat ? 'no' : inProgress ? 'later' : 'yes'}
         onEnded={onEnded}
         onRepeat={onRepeat}
+        onOpen={setOpen}
         onBack={close}
       />
     );
@@ -209,7 +214,9 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
           ) : (
             <>
               <List label={t('business_shipments.title')}>
-                {rows.map((row) => (
+                {rows.map((row) => {
+                  const state = shipmentBadge(row.status, inList(list.data?.parcels, row.ride_id));
+                  return (
                   <Row
                     key={row.ride_id}
                     ref={row.ride_id === from ? landing : undefined}
@@ -222,13 +229,14 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
                           formatProfileDate(row.requested_at, i18n.language, WITH_TIME),
                           row.pickup_name,
                           manages && (row.requested_by_name || t('business_shipments.no_name')),
-                          row.state !== 'canceled' && formatTRC(row.charged_cup ?? row.fare_cup),
+                          row.state !== 'canceled' && row.pickup_id !== null && formatTRC(row.charged_cup ?? row.fare_cup),
                         ].filter(Boolean).join(' · ')}
                       </>
                     )}
-                    state={<Badge tone={SHIPMENT_STATES[row.status]?.tone}>{t(SHIPMENT_STATES[row.status]?.textKey ?? 'business_shipments.unknown')}</Badge>}
+                    state={<Badge tone={state.tone}>{t(state.textKey)}</Badge>}
                   />
-                ))}
+                  );
+                })}
               </List>
               {list.data.more && (
                 <div className={styles.after}>

@@ -112,7 +112,7 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
       if (PRICE_IS_OVER.includes(code)) setRound((n) => n + 1);
       if (PLACE_CHANGED.includes(code)) void places.reload();
       // The page looks for the one there is: another shipment, or this same one with other data.
-      if (NO_LONGER_ALLOWED.includes(code) || isOtherShipment(err) || code === 'BUSINESS_REQUEST_CHANGED') onStale();
+      if (NO_LONGER_ALLOWED.includes(code) || isOtherShipment(err) || code === 'BUSINESS_REQUEST_CHANGED' || code === 'BUSINESS_PENDING_LIMIT') onStale();
     } finally {
       setSending(false);
     }

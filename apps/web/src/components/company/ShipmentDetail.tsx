@@ -23,9 +23,12 @@ import { useRead } from '@/lib/useRead';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { codeOf, shipmentErrorKey } from './shipmentErrors';
 import { shipmentReference } from './shipmentsCsv';
-import { SHIPMENT_STATES } from './shipmentStates';
+import { ShipmentParcel, hasNews } from './ShipmentParcel';
+import { readParcel, shipmentBadge } from './shopParcel';
 
 const READ_MS = 15_000;
+/** From here on there can be something to say of the parcel (00873). */
+const PICKED_UP = ['in_progress', 'arrived_at_destination', 'completed', 'disputed'];
 /** A slow answer about the stars must not keep somebody from canceling. */
 const STARS_WAIT_MS = 5_000;
 const WITH_TIME: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' };
@@ -40,14 +43,18 @@ const losesStars = (rideId: string): Promise<boolean | null> => Promise.race([
   new Promise<null>((late) => { setTimeout(late, STARS_WAIT_MS, null); }),
 ]);
 
-export function ShipmentDetail({ rideId, userId, businessId, repeat, onEnded, onRepeat, onBack }: {
+export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, onEnded, onRepeat, onOpen, onBack }: {
   rideId: string;
   userId: string;
   businessId: string;
+  /** An admin of the business. */
+  manages: boolean;
   /** 'later': they have another one on its way. */
   repeat: 'yes' | 'no' | 'later';
   onEnded: (rideId: string) => void;
   onRepeat: (shipment: BusinessShipmentDetail) => void;
+  /** Another one: the return of this, or the one this brings back. */
+  onOpen: (rideId: string) => void;
   onBack: () => void;
 }) {
   const { t, i18n } = useTranslation('web');
@@ -67,17 +74,22 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onEnded, on
   }, { refresh: true });
   const shipment = read.data;
   const active = shipment?.state === 'active';
-  const ended = shipment !== undefined && !active;
+  const parcel = useRead(shipment && PICKED_UP.includes(shipment.status) ? rideId : null, readParcel, { refresh: true });
+  const { reload: reloadParcel } = parcel;
+  /** Its ride is over and the parcel is still on its way, back to the shop. */
+  const comingBack = parcel.data?.state === 'return_authorized';
+  const known = !shipment || !PICKED_UP.includes(shipment.status) || parcel.data !== undefined || parcel.failed;
+  const ended = shipment !== undefined && !active && known && !comingBack;
   const ends = useRef(onEnded);
   ends.current = onEnded;
   useEffect(() => { if (ended) ends.current(rideId); }, [ended, rideId]);
   const { reload, busy: reading } = read;
   // From its last answer: a slow one is not dropped for the next.
   useEffect(() => {
-    if (!active || reading) return;
-    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void reload(); }, READ_MS);
+    if (!(active || comingBack) || reading) return;
+    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') { void reload(); void reloadParcel(); } }, READ_MS);
     return () => clearInterval(timer);
-  }, [active, reading, reload]);
+  }, [active, comingBack, reading, reload, reloadParcel]);
 
   const title = useRef<HTMLHeadingElement>(null);
   const here = shipment !== undefined;
@@ -115,7 +127,9 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onEnded, on
   }
   if (!shipment) return <WebSkeletonRows count={4} />;
 
-  const state = SHIPMENT_STATES[shipment.status];
+  const state = shipmentBadge(shipment.status, parcel.data);
+  // Only the return of a parcel has no place where it was picked up. Its fare here is what was reserved, and not its price.
+  const isReturn = shipment.pickup_id === null;
   const day = (iso: string | null) => (iso ? formatProfileDate(iso, i18n.language, WITH_TIME) : '');
   const { driver } = shipment;
   const size = [shipment.length_cm, shipment.width_cm, shipment.height_cm];
@@ -177,13 +191,14 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onEnded, on
     [t('business_shipments.branch'), [shipment.pickup_name, shownAddress(shipment.pickup_address ?? '')].filter(Boolean).join('\n')],
     [t('business_shipments.destination'), [shownAddress(shipment.dropoff_address ?? ''), shipment.dropoff_notes].filter(Boolean).join('\n')],
     [t('business_shipments.recipient'), [shipment.recipient_name || noName, shipment.recipient_phone && formatPhoneForDisplay(shipment.recipient_phone)].filter(Boolean).join('\n')],
-    [t('business_shipments.code'), shipment.delivery_code],
+    // Nobody hands it over with the code while support keeps it.
+    [t('business_shipments.code'), parcel.data?.state !== 'held' && shipment.delivery_code],
     [t('business_shipment.parcel'), [category, shipment.description].filter(Boolean).join('\n')],
     [t('business_shipment.instructions_short'), shipment.instructions],
     [t('business_shipment.weight'), shipment.weight_kg !== null && String(shipment.weight_kg)],
     [t('business_shipment.size_short'), size.some((cm) => cm !== null) && size.map((cm) => cm ?? '–').join(' × ')],
     [t('business_shipments.driver'), driver && [driver.name, [driver.vehicle_make, driver.vehicle_model, driver.vehicle_color, driver.vehicle_plate].filter(Boolean).join(' · ')].filter(Boolean).join('\n')],
-    [t('business_shipments.price'), shipment.state !== 'canceled' && formatTRC(shipment.fare_cup)],
+    [t('business_shipments.price'), shipment.state !== 'canceled' && !isReturn && formatTRC(shipment.fare_cup)],
     // Only an admin gets these two.
     [t('business_shipments.extra'), !!shipment.extra_cup && formatTRC(shipment.extra_cup)],
     [t('business_shipments.charged'), shipment.charged_cup !== null && shipment.state !== 'canceled' && formatTRC(shipment.charged_cup)],
@@ -200,7 +215,7 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onEnded, on
           <div className={styles.fields}>
             <div className={styles.cardHead}>
               <h2 ref={title} tabIndex={-1} className={styles.companyName}>{t('business_shipments.one', { reference: shipmentReference(rideId) })}</h2>
-              <span role="status"><Badge tone={state?.tone}>{t(state?.textKey ?? 'business_shipments.unknown')}</Badge></span>
+              <span role="status"><Badge tone={state.tone}>{t(state.textKey)}</Badge></span>
             </div>
             {shipment.search_ends_at && <p className={styles.text}>{t('business_shipments.search_ends', { time: formatProfileDate(shipment.search_ends_at, i18n.language, { hour: 'numeric', minute: '2-digit' }) })}</p>}
             {read.stale && <FormMessage tone="error">{t('business_shipments.stale')}</FormMessage>}
@@ -213,12 +228,18 @@ export function ShipmentDetail({ rideId, userId, businessId, repeat, onEnded, on
             {active && driver?.phone && <ButtonLink wide href={`tel:${driver.phone}`}>{t('business_shipments.call_driver')}</ButtonLink>}
             {/* The map and the chat are of who asked for it. */}
             {active && shipment.requested_by === userId && <ButtonLink wide href={`/track/${rideId}`}>{t('business_shipment.follow')}</ButtonLink>}
-            {!active && repeat === 'yes' && <Button look="primary" wide onClick={() => onRepeat(shipment)}>{t('business_shipments.repeat')}</Button>}
-            {!active && repeat === 'later' && <p className={styles.text}>{t('business_shipments.repeat_later')}</p>}
+            {ended && !isReturn && repeat === 'yes' && <Button look="primary" wide onClick={() => onRepeat(shipment)}>{t('business_shipments.repeat')}</Button>}
+            {ended && !isReturn && repeat === 'later' && <p className={styles.text}>{t('business_shipments.repeat_later')}</p>}
           </div>
         </Card>
       </div>
-      {active && driver && (
+      {hasNews(parcel.data) ? (
+        <ShipmentParcel parcel={parcel.data} manages={manages} reload={async () => { void reload(); return reloadParcel(); }} onOpen={onOpen} />
+      ) : parcel.failed && (
+        <div className={styles.after}><WebErrorState compact title={t('business_parcel.failed')} onRetry={parcel.reload} retrying={parcel.busy} /></div>
+      )}
+      {/* The recipient of a return is the shop. */}
+      {active && driver && !isReturn && (
         <Group title={t('business_shipments.link')} note={t('business_shipments.link_note')}>
           <Card padded>
             <div className={styles.fields}>

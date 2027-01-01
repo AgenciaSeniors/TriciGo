@@ -91,6 +91,8 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_business_parcel', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_business_pending', () => json(null));
   backend.onPath('/rest/v1/rpc/get_my_businesses', () => json(businesses));
   backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json(['moto', 'auto'].map((vehicle_type) => ({
     vehicle_type, max_weight_kg: vehicle_type === 'moto' ? 20 : 200, max_length_cm: 100, max_width_cm: 100, max_height_cm: 100,

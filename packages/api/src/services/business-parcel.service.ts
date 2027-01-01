@@ -45,6 +45,14 @@ export interface ShopParcel {
   return: ParcelReturn | null;
 }
 
+/** One of a list: no money and no notes. */
+export interface ParcelStateRow extends Pick<ShopParcel, 'ride_id' | 'kind' | 'state' | 'outbound_ride_id'> {
+  return_ride_id: string | null;
+}
+
+/** The most get_business_parcel_states takes at once. */
+const MOST_STATES = 200;
+
 export interface ReturnQuote {
   fare_cup: number;
   surge_multiplier: number;
@@ -118,6 +126,15 @@ async function call<T>(rpc: string, args?: Record<string, unknown>): Promise<T> 
 export const businessParcelService = {
   /** Null: not a shipment this person can read. */
   get: (rideId: string) => call<ShopParcel | null>('get_business_parcel', { p_ride_id: rideId }),
+
+  /** The ones of a list that have something to say, among the shipments this person can read. */
+  async getStates(rideIds: readonly string[]): Promise<ParcelStateRow[]> {
+    const rows: ParcelStateRow[] = [];
+    for (let from = 0; from < rideIds.length; from += MOST_STATES) {
+      rows.push(...await call<ParcelStateRow[]>('get_business_parcel_states', { p_ride_ids: rideIds.slice(from, from + MOST_STATES) }));
+    }
+    return rows;
+  },
 
   /** What the way back costs now, and whether it fits. For the admins of the business and the team. */
   quoteReturn: (rideId: string) => call<ReturnQuote>('get_business_return_quote', { p_ride_id: rideId }),
