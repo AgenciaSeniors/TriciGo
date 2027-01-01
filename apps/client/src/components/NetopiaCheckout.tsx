@@ -43,6 +43,7 @@ import {
   Alert,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -495,24 +496,25 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
 
           {/* Branded loading state (first load + 3-D Secure handoff) */}
           {loading && !error ? (
-            <View
-              style={styles.overlay}
-              accessible
-              accessibilityLabel={t('checkout.connecting_a11y', { defaultValue: 'Conectando con el pago seguro' })}
-            >
-              <PaymentLoadingCard
-                title={t('checkout.connecting_title', { defaultValue: 'Conectando con el pago seguro…' })}
-                subtitle={t('checkout.connecting_hint', {
-                  defaultValue: 'Esto puede tardar unos segundos. No cierres esta pantalla.',
-                })}
-              />
-            </View>
+            <Cover>
+              <View
+                accessible
+                accessibilityLabel={t('checkout.connecting_a11y', { defaultValue: 'Conectando con el pago seguro' })}
+              >
+                <PaymentLoadingCard
+                  title={t('checkout.connecting_title', { defaultValue: 'Conectando con el pago seguro…' })}
+                  subtitle={t('checkout.connecting_hint', {
+                    defaultValue: 'Esto puede tardar unos segundos. No cierres esta pantalla.',
+                  })}
+                />
+              </View>
+            </Cover>
           ) : null}
 
           {/* Visible error + recovery (replaces the old silent browser jump) */}
           {error ? (
-            <View style={styles.overlay} accessibilityLiveRegion="polite" accessibilityRole="alert">
-              <View style={styles.overlayCard}>
+            <Cover>
+              <View style={styles.overlayCard} accessibilityLiveRegion="polite" accessibilityRole="alert">
                 <View style={styles.errIcon}>
                   <Ionicons name="cloud-offline-outline" size={30} color={PALETTE.error} />
                 </View>
@@ -545,7 +547,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
                   <Text style={styles.secondaryBtnText}>{t('checkout.open_browser', { defaultValue: 'Abrir en el navegador' })}</Text>
                 </TouchableOpacity>
               </View>
-            </View>
+            </Cover>
           ) : null}
         </View>
 
@@ -578,6 +580,18 @@ function PaymentLoadingCard({ title, subtitle }: { title: string; subtitle: stri
       <Text style={styles.overlayTitle}>{title}</Text>
       <Text style={styles.overlaySub}>{subtitle}</Text>
     </View>
+  );
+}
+
+/**
+ * What covers the page of the payment: waiting for it, or its error. Between the header and the footer it does not fit
+ * on a small phone with large text: it was drawn over both, and "Abrir en el navegador" could not be reached.
+ */
+function Cover({ children }: { children: React.ReactNode }) {
+  return (
+    <ScrollView style={styles.cover} contentContainerStyle={styles.coverContent} alwaysBounceVertical={false}>
+      {children}
+    </ScrollView>
   );
 }
 
@@ -680,6 +694,8 @@ const styles = StyleSheet.create({
     backgroundColor: PALETTE.bg,
     paddingHorizontal: 32,
   },
+  cover: { ...StyleSheet.absoluteFillObject, backgroundColor: PALETTE.bg },
+  coverContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 16 },
   overlayCard: { alignItems: 'center', maxWidth: 320 },
   loaderRing: {
     width: 64,
