@@ -8,14 +8,22 @@
 
 import { act, type ComponentProps } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getButton, getByText, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { phoneSchemeStore } from '@/stores/theme.store';
 import { cubanDark, midnightEmberScreen } from '@tricigo/theme';
-import { painted } from './renderedContrast';
+import { painted, textElement } from './renderedContrast';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+
+vi.mock('@expo/vector-icons', async () => {
+  const { createElement } = await import('react');
+  return {
+    Ionicons: ({ name, color }: { name: string; color: string }) =>
+      createElement('span', { 'data-icon': name, style: { color } }, '•'),
+  };
+});
 
 const D = { ns: 'driver' };
 const NAMES = ['es', 'en', 'pt'].map((code) => tr(`onboarding.lang_${code}`, D));
@@ -93,6 +101,25 @@ describe('the language menu', () => {
       }
       expect(option(NAMES[0]!).getAttribute('aria-checked')).toBe('true');
     }
+  });
+
+  it.each(['light', 'dark'] as const)('marks the chosen option with a check that can be seen (%s)', async (scheme) => {
+    phoneSchemeStore.setState({ scheme });
+    await open();
+    const marks = document.querySelectorAll('[role="radio"] [data-icon="checkmark"]');
+    expect(marks).toHaveLength(1);
+    expect(option(NAMES[0]!).contains(marks[0]!)).toBe(true);
+    const result = painted(marks[0]!, midnightEmberScreen.bg.surface);
+    expect(result.background).toBe((scheme === 'dark' ? cubanDark.bg.paper : midnightEmberScreen.bg.surface).toLowerCase());
+    expect(result.ratio, JSON.stringify(result)).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(['round', 'pill', 'compact'] as const)('has a button whose language can be read, over a light map too (%s)', async (variant) => {
+    await renderScreen(LanguageSwitcher, { variant });
+    const language = textElement('ES');
+    expect(trigger().contains(language)).toBe(true);
+    const result = painted(language, '#FFFFFF');
+    expect(result.ratio, JSON.stringify(result)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('has options of 44 points or more', async () => {
