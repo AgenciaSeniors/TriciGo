@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
-import { contentEndPadding, screenSafeAreaPadding, scrollViewHolding } from '@tricigo/screen-test/layout';
+import { screenSafeAreaPadding, scrollViewHolding } from '@tricigo/screen-test/layout';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import RidesScreen from '../../../app/(tabs)/rides';
@@ -51,34 +51,30 @@ describe.each([34, 48])('rider tabs with bottom inset %i', { timeout: 30_000 }, 
     ['rides', RidesScreen, 'Recogida 7'],
     ['wallet', WalletScreen, 'Movimiento 7'],
   ] as const) {
-    it.each(['idle', 'active', 'searching'] as const)(`${name}: %s protects the end of a long list`, async (flowStep) => {
+    it.each(['idle', 'active', 'searching'] as const)(`${name}: %s leaves the bottom edge to its bar`, async (flowStep) => {
       useRideStore.setState({ flowStep });
       await renderScreen(Screen);
       await waitFor(() => getByText(lastLabel));
       const scroll = scrollViewHolding(lastLabel);
       const safeArea = document.querySelector('[data-testid="safe-area-view"]')!;
       expect(safeArea.contains(scroll)).toBe(true);
-      const expected = flowStep === 'idle' ? 0 : bottom;
-      expect(screenSafeAreaPadding().bottom).toBe(expected);
-      // jsdom has no geometry. Read the actual Screen/list padding that keeps
-      // the last rendered row above the home indicator at the end of scrolling.
-      expect(screenSafeAreaPadding().bottom + contentEndPadding(scroll)).toBeGreaterThanOrEqual(expected);
-      await act(async () => useRideStore.setState({ flowStep: 'active' }));
-      expect(screenSafeAreaPadding().bottom).toBe(bottom);
-      await act(async () => useRideStore.setState({ flowStep: 'selecting' }));
+      // These tabs keep their bar during a ride too (TG-90): it is the one over the home indicator,
+      // and a second gap under the list would leave a stripe above the bar.
       expect(screenSafeAreaPadding().bottom).toBe(0);
+      for (const step of ['active', 'selecting'] as const) {
+        await act(async () => useRideStore.setState({ flowStep: step }));
+        expect(screenSafeAreaPadding().bottom).toBe(0);
+      }
     });
   }
 
-  it.each([false, true])('profile (loading: %s) follows bar visibility while mounted', async (isLoading) => {
+  it.each([false, true])('profile (loading: %s) leaves the bottom edge to its bar, ride or not', async (isLoading) => {
     useAuthStore.setState({ isLoading });
     await renderScreen(ProfileScreen);
     expect(screenSafeAreaPadding().bottom).toBe(0);
-    for (const flowStep of ['active', 'searching'] as const) {
+    for (const flowStep of ['active', 'searching', 'selecting'] as const) {
       await act(async () => useRideStore.setState({ flowStep }));
-      expect(screenSafeAreaPadding().bottom).toBe(bottom);
+      expect(screenSafeAreaPadding().bottom).toBe(0);
     }
-    await act(async () => useRideStore.setState({ flowStep: 'selecting' }));
-    expect(screenSafeAreaPadding().bottom).toBe(0);
   });
 });
