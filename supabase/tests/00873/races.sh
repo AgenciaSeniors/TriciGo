@@ -87,3 +87,25 @@ again 0; db -c "SELECT rehearsal.owes(3000)" -c "SELECT rehearsal.at_shop()" >/d
 s_ -c BEGIN -c "SELECT count(*) FROM (SELECT 1 FROM public.wallet_accounts WHERE corporate_account_id = '$account' FOR UPDATE) w" -c "SELECT pg_sleep(1.6)" -c COMMIT >/dev/null & sleep 0.2
 s_ -c "UPDATE public.rides SET status = 'canceled', canceled_at = now() WHERE id = rehearsal.ride()" > "$TMP/two"; wait
 is "canceled at the shop while somebody has the account: canceled, and what the wait filled stays" "$(grep -c ERROR "$TMP/two") $(db -c "SELECT status FROM public.rides WHERE id = rehearsal.ride()") $(db -c "SELECT count(*) FROM public.business_order_blocks")" "0 canceled 1"
+
+# The business pays while a shipment is canceled at the shop, and its wait had filled the limit: 3,000 owed, 2,000 of that wait
+# and 500 of another one that goes on. What the cancellation remembers is about a debt that somebody pays in that moment.
+# after: what is owed, is it closed, and the same with 100 more: what was remembered must not wait for the next debt.
+gone="UPDATE public.rides SET status = 'canceled', canceled_at = now() WHERE id = rehearsal.ride()"
+full() { again 0; db -c "SELECT rehearsal.at_shop()" -c "SELECT rehearsal.at_shop(2, 10)" -c "SELECT rehearsal.owes(3000)" \
+  -c "SELECT public.ensure_wallet_account('00000000-0000-0000-0000-000000000001', 'platform_revenue')" >/dev/null || { echo "could not fill the limit" >&2; exit 2; }; }
+after() { local due="SELECT concat_ws(' ', owed_cup, blocked, committed_cup > 0) FROM public._business_pending('$account')"
+  echo "$(said "owed [0-9]+|ERROR|$refused") $(db -c "SELECT status FROM public.rides WHERE id = rehearsal.ride()") $(db -c "$due") $(db -c "SELECT rehearsal.owes(100, 2)" >/dev/null; db -c "$due")"; }
+# meanwhile CUP -> the payment has the account, and the shop cancels before it commits.
+meanwhile() { full
+  s_ -c BEGIN -c "SELECT set_config('request.jwt.claim.sub', '$ana', true)" -c "$(pay "$1" $k1)" -c "SELECT pg_sleep(0.9)" -c COMMIT > "$TMP/one" & sleep 0.2
+  s_ -c "$gone" > "$TMP/two"; wait; }
+# late_cancel CUP -> the cancellation read the debt while somebody else had the account, and commits after the payment.
+late_cancel() { full
+  s_ -c BEGIN -c "SELECT count(*) FROM (SELECT 1 FROM public.wallet_accounts WHERE corporate_account_id = '$account' FOR UPDATE) w" -c "SELECT pg_sleep(1.4)" -c COMMIT >/dev/null & sleep 0.2
+  s_ -c BEGIN -c "$gone" -c "SELECT pg_sleep(2.5)" -c COMMIT > "$TMP/two" & sleep 1.5
+  s_ -c BEGIN -c "SELECT set_config('request.jwt.claim.sub', '$ana', true)" -c "$(pay "$1" $k1)" -c COMMIT > "$TMP/one"; wait; }
+meanwhile 3000; is "it pays everything and a shipment is canceled meanwhile: open" "$(after)" " 1 owed 0; canceled 0 f t 100 f t"
+late_cancel 3000; is "the same, and the cancellation commits last: open" "$(after)" " 1 owed 0; canceled 0 f t 100 f t"
+meanwhile 1; is "it pays 1 and a shipment is canceled meanwhile: closed" "$(after)" " 1 owed 2999; canceled 2999 t t 3099 t t"
+late_cancel 1; is "the same, and the cancellation commits last: closed" "$(after)" " 1 owed 2999; canceled 2999 t t 3099 t t"
