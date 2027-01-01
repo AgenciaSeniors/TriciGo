@@ -427,6 +427,7 @@ export function WebAddressInput({
             searchResultCap(searchQuery),
             supabase,
             !searchOriginInCuba(proximity ?? null),
+            searchQuery,
           );
 
           setResults(scored);

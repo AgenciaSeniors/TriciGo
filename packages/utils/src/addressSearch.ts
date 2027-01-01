@@ -456,7 +456,12 @@ export function rankSearchResults<T extends ScorableResult>(
  * zone ~180 m from ours, absorbed our row and then fell past the cap, so
  * neither was shown. A local row with nothing in `ranked` (dropped by a
  * filter) is skipped for the next one. With an origin in Cuba the proximity
- * buckets already rank it, so the list is just capped.
+ * buckets already rank it, so the list is just capped, except for a place that
+ * the rider wrote by its whole name (`query`): Google's zone absorbed ours and
+ * loses points against specific rows, so "reparto bahia" from El Capitolio
+ * showed six nearer places with "Bahía" in their name and not the neighbourhood
+ * (TG-43). That row keeps the last slot. The word of a category ("parque") is
+ * not the name of a place.
  */
 export function capSearchResults<
   T extends { place_name?: string; address?: string; latitude: number; longitude: number; received?: ReceivedText },
@@ -466,9 +471,14 @@ export function capSearchResults<
   cap: number,
   localRows: ReadonlyArray<L> | null | undefined,
   national: boolean,
+  query = '',
 ): T[] {
   const capped = ranked.slice(0, cap);
-  if (!national || !localRows || localRows.length === 0 || cap <= 0) return capped;
+  if (!localRows || cap <= 0) return capped;
+  const plain = (text: string | undefined) => stripAccents((text ?? '').toLowerCase()).trim().replace(/\s+/g, ' ');
+  const written = plain(query);
+  const named = written !== '' && !categoryQueryCategories(query);
+  const keep = national ? localRows : localRows.filter((l) => named && plain(asReceived(l).place_name) === written);
   const same = (r: T, l: L) =>
     (r as unknown) === (l as unknown) ||
     (r.place_name === l.place_name && r.latitude === l.latitude && r.longitude === l.longitude);
@@ -487,7 +497,7 @@ export function capSearchResults<
     }
     return best;
   };
-  for (const local of localRows) {
+  for (const local of keep) {
     const match = standsFor(local);
     if (!match) continue; // dropped by a filter: try the next one
     if (capped.includes(match)) return capped;

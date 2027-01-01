@@ -556,6 +556,7 @@ function AddressSearchInputInner({
           searchResultCap(text),
           poiResults,
           national,
+          text,
         ).map((r) => normalize(r));
 
         // The resolved corner goes first (displayName === address → it is a
