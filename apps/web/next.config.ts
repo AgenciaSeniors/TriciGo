@@ -138,7 +138,7 @@ const nextConfig: NextConfig = {
       // never in a search index (TG-16). A page with its own metadata.robots
       // keeps it; this header also covers the 'use client' pages that have none.
       {
-        source: '/(book|rides|wallet|profile|notifications)(.*)',
+        source: '/(book|rides|wallet|profile|notifications|negocios)(.*)',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],

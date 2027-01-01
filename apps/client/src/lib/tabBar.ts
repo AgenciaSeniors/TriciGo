@@ -1,14 +1,14 @@
 /**
- * Whether the tab bar is hidden for a tab.
+ * Whether the tab bar is hidden for a tab: only on the home tab, and only while it shows one task.
  *
- * BUG-235: no tabs during a ride, on any tab. TG-106: no tabs on the home tab
- * while booking either (a one-task flow: the bar took room from the sheet, and
- * a tap meant for "Guardar" once landed on "TriciCoin", TG-88). Only on the
- * home tab: "Recargar" opens the TriciCoin tab, which keeps its bar to come back.
+ * BUG-235: no tabs under the ride, so the rider looks at the map and the driver. TG-106: nor while
+ * booking (the bar took room from the sheet, and a tap meant for "Guardar" once landed on "TriciCoin",
+ * TG-88). Every other tab keeps its bar: on an iPhone it is the only way back to the ride, and one can
+ * start, or go on, while the rider is there. The server opens the search of a ride booked for later
+ * while they look at "Mis viajes" (TG-90), and the notice of a gift opens "TriciCoin".
  */
 export function tabBarHidden(flowStep: string, routeName: string): boolean {
-  if (flowStep === 'active' || flowStep === 'searching') return true;
-  return flowStep === 'selecting' && routeName === 'index';
+  return routeName === 'index' && ['selecting', 'searching', 'active'].includes(flowStep);
 }
 
 /** How tall the tab bar is, down to the bottom of the screen: 0 where it is hidden. */

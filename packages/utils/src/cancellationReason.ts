@@ -37,6 +37,9 @@ export type ServerCancellationReason =
   /** 00855: the person left the company that paid the ride, or the company was
    *  suspended, and the ride had no driver yet (TG-492). */
   | 'company_no_longer_pays'
+  /** 00872: a shipment of a business. Nobody took it in business_search_minutes, or the shop canceled it. */
+  | 'business_search_expired'
+  | 'business_canceled'
   /** 00868: a scheduled price rise grants cancellation without a rating event. */
   | 'scheduled_price_rose';
 
@@ -94,6 +97,8 @@ export const CANCELLATION_REASON_TEXT: Record<KnownCancellationReason, string> =
   auto_canceled_no_drivers_after_5min: 'Ningún conductor tomó el viaje',
   admin_cancel: 'Cancelado por el equipo de TriciGo',
   company_no_longer_pays: 'La empresa dejó de pagar el viaje',
+  business_search_expired: 'Ningún conductor tomó el envío a tiempo',
+  business_canceled: 'El negocio canceló el envío',
   scheduled_price_rose: 'Cancelado porque subió el precio del viaje programado',
   rider_canceled: 'Cancelado por el pasajero',
   moto_deportiva_fallback: 'Se cambió a Moto',

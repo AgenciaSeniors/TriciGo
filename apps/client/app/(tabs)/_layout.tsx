@@ -14,9 +14,7 @@ export default function TabLayout() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const insets = useSafeAreaInsets();
-  // BUG-235: hide tabs during active ride so the customer focuses on the
-  // map + driver tracking. Tabs aren't useful mid-trip.
-  // TG-106: and on the home tab while booking (tabBarHidden).
+  // BUG-235, TG-106: the home tab has no bar during a ride or while booking (tabBarHidden).
   const flowStep = useRideStore((s) => s.flowStep);
 
   return (

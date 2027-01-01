@@ -9,7 +9,7 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
   json,
@@ -36,6 +36,7 @@ vi.mock('@/lib/useAdminUser', () => ({
 }));
 
 import WeatherPage from '@/app/settings/weather/page';
+import PlatformConfigPage from '@/app/settings/platform-config/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 
 const at = (key: string, options: Record<string, unknown> = {}) => tr(key, { ns: 'admin', ...options });
@@ -250,5 +251,38 @@ describe('weather: look (TG-155 review R5, B-02)', () => {
       const { rgb, alpha } = colorOf(theme, fg!);
       expect(contrast(over(rgb, alpha, bg), bg), `${label} (${fg})`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe('weather and driver bands by area (TG-33)', () => {
+  it('shows both areas and declares rain only in the selected one', async () => {
+    config();
+    backend.onPath('/rest/v1/rpc/get_area_weather_status', () => json([
+      { area: 'habana', name: 'La Habana', multiplier: 1, condition: 'clear', manualUntil: null },
+      { area: 'matanzas', name: 'Matanzas', multiplier: 2, condition: 'heavy_rain', manualUntil: null },
+    ]));
+    await open();
+    await waitFor(() => getButton(/Matanzas/));
+    expect(getButton(/La Habana/).getAttribute('aria-pressed')).toBe('true');
+    await press(getButton(/Matanzas/));
+    expect(document.querySelector('[data-testid="weather-card"]')?.textContent).toContain('2.00x');
+    await press(getButton(at('weather.manual_turn_on')));
+    expect(dialog()?.textContent).toContain('Matanzas');
+    expect(dialog()?.textContent).not.toContain('todo el país');
+    await press(dialog()!.querySelectorAll('button')[1]!);
+    await waitFor(() => expect(rain).toHaveLength(1));
+    expect(rain[0]!.body).toEqual({ p_hours: 2, p_area: 'matanzas' });
+  });
+  it('edits driver thresholds as a numeric array, with a translated name and help', async () => {
+    backend.onPath('/rest/v1/platform_config', req => restRowsResponse(req, [{ key: 'area_driver_bands', value: [5,10,25] }]));
+    await renderScreen(() => <AdminToastProvider><PlatformConfigPage /></AdminToastProvider>);
+    await waitFor(() => expect(screenText()).toContain(at('platform_config.area_driver_bands')));
+    expect(screenText()).toContain(at('platform_config.area_driver_bands_help'));
+    const input = Array.from(document.querySelectorAll<HTMLInputElement>('input')).find(el => el.value === '5, 10, 25')!;
+    expect(input).toBeDefined();
+    await typeInto(input, '5, 8, 20');
+    await press(getButton(at('platform_config.save')));
+    await waitFor(() => expect(backend.requests.some(req => req.method === 'POST' && req.path.includes('/platform_config')
+      && JSON.stringify(req.body).includes('[5,8,20]'))).toBe(true));
   });
 });

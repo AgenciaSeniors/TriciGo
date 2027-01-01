@@ -347,6 +347,14 @@ export default function CorporatePage() {
         </>
       ) : branch === 'list' ? (
         <>
+          {/* Only a business of the pilot is in this list. Who may not ask for shipments looks through them (TG-446). */}
+          {pageLive && accountsRead?.ownerId === userId && accountsRead.businesses.length > 0 && (
+            <div className={styles.pageNotice}>
+              {accountsRead.businesses.some((one) => one.status === 'approved' && one.can_book)
+                ? <ButtonLink look="primary" wide href="/negocios">{t('business_shipment.open')}</ButtonLink>
+                : <ButtonLink wide href="/negocios">{t('business_shipments.open')}</ButtonLink>}
+            </div>
+          )}
           {accounts.map((account) => (
             <div key={account.id} className={styles.company}>
               <CompanyAccount

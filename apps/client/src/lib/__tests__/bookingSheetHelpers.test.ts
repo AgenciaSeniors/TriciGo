@@ -196,10 +196,10 @@ describe('tabBarHidden', () => {
     expect(tabBarHidden('idle', 'index')).toBe(false);
   });
 
-  it('keeps hiding it on every tab during a ride (BUG-235)', () => {
+  it('hides it during a ride on the home tab, where the ride is, and never on the others (BUG-235, TG-90)', () => {
     for (const step of ['searching', 'active']) {
       expect(tabBarHidden(step, 'index')).toBe(true);
-      expect(tabBarHidden(step, 'wallet')).toBe(true);
+      for (const tab of ['rides', 'wallet', 'profile']) expect(tabBarHidden(step, tab)).toBe(false);
     }
     expect(tabBarHidden('completed', 'index')).toBe(false);
   });
@@ -207,6 +207,7 @@ describe('tabBarHidden', () => {
   it('its height counts the navigation bar, and is 0 where it is hidden', () => {
     expect(tabBarHeight('completed', 'index', 48)).toBe(108);
     expect(tabBarHeight('active', 'index', 48)).toBe(0);
+    expect(tabBarHeight('active', 'rides', 48)).toBe(108);
   });
 });
 

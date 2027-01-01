@@ -16,6 +16,7 @@ import { router } from 'expo-router';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
@@ -712,6 +713,21 @@ describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => 
     await waitFor(() => expect(screenText()).toContain('980 CUP/USD'));
     expect(queryAllByText(SOURCE)).toHaveLength(1);
     expect(getByText(SOURCE).previousElementSibling!.textContent).toContain('980 CUP/USD');
+  });
+
+  it('the recharge sheet sends whoever wants to pay in person to support, with the message written (TG-35)', async () => {
+    backend.onPath('/rest/v1/rpc/get_support_contact', () => json({ phone: '+5350000099' }));
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    serve('eltoque_api', 0);
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText('0 TriciCoin'));
+    await settle();
+    await press(getButton('Recargar'));
+    await waitFor(() => getByText(tr('wallet.recharge_in_person')));
+    await settle();
+    await press(getByText(tr('wallet.recharge_support_link')));
+    expect(open).toHaveBeenLastCalledWith(
+      `https://wa.me/5350000099?text=${encodeURIComponent(tr('wallet.recharge_in_person_message'))}`);
   });
 
   it('the recharge sheet does not name elTOQUE for a rate typed by an admin', async () => {

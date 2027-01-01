@@ -62,7 +62,9 @@ export default function WeatherPage() {
   // The operator opens this page from the menu, not from the settings it cannot open.
   const canOpenSettings = canOpenPanelPath(menuRole(role), '/settings');
   const canOpenPlatformConfig = canOpenPanelPath(menuRole(role), '/settings/platform-config');
-  const [weather, setWeather] = useState<WeatherStatus | null>(null);
+  const [area, setArea] = useState('habana');
+  const [areaWeather, setAreaWeather] = useState<Array<WeatherStatus & { area: string; name: string }>>([]);
+  const weather = areaWeather.find(w => w.area === area) ?? null;
   const [enabled, setEnabled] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -93,11 +95,11 @@ export default function WeatherPage() {
     const read = ++reads.current.asked;
     try {
       const [w, configs] = await Promise.all([
-        adminService.getWeatherStatus(),
+        adminService.getAreaWeatherStatuses(),
         adminService.getPlatformConfig(),
       ]);
       if (!counts(read)) return;
-      setWeather(w);
+      setAreaWeather(w);
       const enabledRaw = configs.find((c) => c.key === 'weather_surge_enabled')?.value;
       setEnabled(!(enabledRaw != null && /false/i.test(String(enabledRaw))));
       setLastUpdated(new Date());
@@ -137,10 +139,10 @@ export default function WeatherPage() {
     setPendingRain(null);
     setSaving(true);
     try {
-      const { until, multiplier } = await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0);
+      const { until, multiplier } = await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0, area);
       written();
       // What the server answered, in case the read that follows fails.
-      setWeather((prev) => prev && { ...prev, manualUntil: until, manualMultiplier: multiplier });
+      setAreaWeather(prev => prev.map(w => w.area === area ? { ...w, manualUntil: until, manualMultiplier: multiplier } : w));
       showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));
       await refresh();
     } catch (err) {
@@ -173,7 +175,7 @@ export default function WeatherPage() {
       <SettingsHeader
         showBack={canOpenSettings}
         title={t('weather.title', { defaultValue: 'Clima: tarifa por mal tiempo' })}
-        description={t('weather.subtitle', { defaultValue: 'El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es lo único que sube la tarifa. Se mira el tiempo en cinco puntos de La Habana cada 15 minutos y el recargo se aplica en todo el país. Si llueve y no se prendió solo, préndelo aquí abajo.' })}
+        description={t('weather.subtitle', { defaultValue: 'El mal tiempo sube la tarifa según la zona de recogida. Revisa La Habana y Matanzas, o declara lluvia en la zona que elijas.' })}
         actions={(
           <>
             <label className="flex items-center gap-2 text-sm text-ink-muted">
@@ -207,6 +209,19 @@ export default function WeatherPage() {
 
       {/* TG-155: a skeleton on the first load only; later refreshes keep what is shown. */}
       {loading && !lastUpdated && <SettingsSkeleton rows={3} />}
+
+      {areaWeather.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4" role="group" aria-label={t('weather.pick_area')}>
+          {areaWeather.map(w => (
+            <button key={w.area} type="button" aria-pressed={area === w.area}
+              disabled={saving || pendingRain !== null} onClick={() => setArea(w.area)}
+              className={'admin-card p-4 text-left border-2 disabled:opacity-50 ' + (area === w.area ? 'border-primary-500' : 'border-transparent')}>
+              <span className="font-semibold">{w.name}</span>
+              <span className="ml-3 text-sm">{effectiveMultiplier(enabled, w, !!w.manualUntil && Date.parse(w.manualUntil) > serverNowMs()).toFixed(2)}x</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Weather status card */}
       {weather && (
@@ -297,8 +312,9 @@ export default function WeatherPage() {
         message={
           pendingRain === 'on'
             ? t('weather.manual_on_confirm', {
-                defaultValue: 'Los viajes nuevos de todo el país cuestan ×{{mult}} hasta las {{time}}, y después se apaga solo. Si el clima ya marca un recargo más alto, queda el más alto. Los viajes ya pedidos conservan su precio.',
+                defaultValue: 'Los viajes nuevos con recogida en {{area}} cuestan al menos ×{{mult}} hasta las {{time}}, y después se apaga solo. Si el clima ya marca un recargo más alto, queda el más alto. Los viajes ya pedidos conservan su precio.',
                 mult: manualMultiplier,
+                area: weather?.name ?? area,
                 time: formatAdminClock12(new Date(Date.now() + MANUAL_RAIN_HOURS * 3_600_000)),
               })
             : t('weather.manual_off_confirm', {
@@ -356,7 +372,7 @@ export default function WeatherPage() {
         message={
           pendingEnabled
             ? t('weather.enable_confirm', {
-                defaultValue: 'Los viajes nuevos de todo el país van a costar más cuando haya mal tiempo. El recargo empieza con el próximo chequeo del clima, en 15 minutos como máximo.',
+                defaultValue: 'Los viajes nuevos aplican el recargo del clima de su zona de recogida. Fuera de las zonas de servicio no se cobra recargo por lluvia.',
               })
             : t('weather.disable_confirm', {
                 defaultValue: 'Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio.',

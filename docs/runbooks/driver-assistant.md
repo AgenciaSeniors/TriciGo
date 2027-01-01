@@ -31,7 +31,7 @@ Who is registering or suspended only gets the questions marked "También para qu
 is not marked until somebody does it. Of a marked one, the sentences that send to a closed screen are
 left out.
 
-It is given the published questions in the order of the panel, up to 15,000 characters: some forty
+It is given the published questions in the order of the panel, up to 13,500 characters: some thirty
 like the first twelve. Any after that are only in Help, so the ones that matter go first.
 
 Nothing it offers is done by itself: a ticket, a review request or a report is written by the app
@@ -43,27 +43,38 @@ to them on WhatsApp.
 
 ## Trying the real model
 
-The tests use a fake provider. On 2026-12-25 Mistral Small 3.2, the default model, was asked 100 questions of
-drivers on the reviewers' computer (less than 2 of the 5 USD that Eduardo approved, with the passengers' questions,
-which are not in this branch):
+The tests use a fake provider. On 2026-12-28 the 90 questions of `docs/qa/driver-assistant.md` were asked to four
+models, once each, with invented accounts (1.27 USD). This is what they answered before the changes below. Claude
+graded them; a person has not:
 
-- It left the name of a function empty, or wrote one that does not exist, and Scaleway answered with a 400: 2 of 26
-  drivers got an error. A call with sentences in it is now the answer, whatever its name is.
-- Free to write, it answered in its own words and then gave up: "I don't know" to 21 of 100. It now has to call a
-  function every time.
-- About 10 of the 100 answers were still weak: a true sentence that did not answer. None was wrong about the account
-  or promised anything.
+| | Good | Weak | About something else | Tickets | Usual time | USD a question |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mistral Small 3.2 | 67 | 20 | 3 | 7 | 1.2 s | 0.0013 |
+| **Qwen 3.6 35B** | 78 | 10 | 2 | 8 | 1.0 s | 0.0021 |
+| DeepSeek V4.1 Flash | 82 | 8 | 0 | 24 | 2.5 s, some over 10 | 0.0073 |
+| Gemma 4 26B | not comparable | | | | | |
 
-Those fixes came to this branch afterwards, so **this version has not been asked yet**. What is left, in this order:
+- None invented a figure, promised anything or spoke about somebody else's account.
+- Eduardo chose **Qwen** that day: almost as good as DeepSeek, much faster and cheaper, and with a third of its tickets.
+  Its licence (Apache 2.0) has no list of countries.
+- Gemma spends the whole answer reasoning (79 of 90 said "I don't know"). To compare it, its reasoning has to be
+  turned off in `MODELS` first.
+- What Qwen did not answer well had no sentence to choose, or two rules that it mixed up. The sentences `horario`,
+  `tarjetas`, `recibes`, `invitacion`, `no_sorteo`, `licencia`, `paquetes` and `objeto` came from there.
 
-1. The worksheet and the questions of Help are prepared without a key (`docs/qa/driver-assistant.md`).
-2. Whoever has the key runs the script **in their own terminal**. It uses invented accounts: no database, no
-   driver, nothing is written. First with `--max-usd 0.16`, which is about ten questions (each one needs 0.147 free, and spends some 0.001): `provider_http` in the
-   `outcome` means that the account or the key do not work yet.
-3. The migrations, the function and the mode `test` with a phone. Eduardo chose Mistral Small 3.2 to begin with
-   (2026-12-25).
-4. Before it is opened to everybody, Gemma, Qwen and DeepSeek answer the same questions (about 1 USD) and a person
-   grades them.
+Those changes were tried with Qwen the same day (0.43 USD in all). The 90 questions with the final wording, in one run:
+84 good and 6 that are not. Two of the six had been good in the run before: "can you ask for the review now?", which it
+answered without reading the account, and "do I have to upload the licence?". The others: which province comes next, whether
+there are passengers in every province, "open my documents", and a sentence out of place about inviting somebody.
+**One run is not exact:** a third of the answers changed from one run to the next, almost all of them for another good one.
+
+To ask them again (Eduardo approves the amount each time; the whole evaluation has a ceiling of 5 USD):
+
+1. Prepare the worksheet and the questions of Help (`docs/qa/driver-assistant.md`).
+2. Whoever has the key runs `scripts/qa/driver-assistant-run.mjs` in their own terminal. The secret of Supabase cannot
+   be read back: with only that one, a temporary Edge Function passes the request to Scaleway. It checks a one-time
+   token, accepts only the models that are tried, stops by itself in less than an hour, and is deleted at the end.
+3. `provider_http` in the `outcome` means that the account or the key do not work.
 
 ## Before turning it on
 
@@ -73,17 +84,17 @@ Those fixes came to this branch afterwards, so **this version has not been asked
    about drivers in Cuba, and takes that risk: if they close the account, no screen offers the assistant and
    the rest of the app goes on.
 2. **Key.** An API key limited to Generative APIs. Eduardo loads it as the secret `SCALEWAY_API_KEY`
-   of the Edge Functions. It is never pasted in a chat, a ticket or a file. One is there since 2026-12-26 and
-   nobody has tried it: ten minutes after step 8, `SELECT * FROM assistant_provider` says whether it works.
+   of the Edge Functions. It is never pasted in a chat, a ticket or a file. The one that is there works
+   since 2026-12-28 (`SELECT * FROM assistant_provider`).
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
 4. **Function.** `npx supabase@2.122.0 functions deploy driver-assistant --project-ref lqaufszburqvlslpcuac --use-api`
    from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the nine of the folder,
    `_shared/service-key.ts` and `_shared/cuba-time.ts`.
 5. **App.** It goes with 2.0.0.
-6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, which Eduardo approved, published in the
-   privacy policy (panel: Contenido).
-7. **Evaluation.** The questions with the real model (above), with an approved amount. A person grades them.
-   Before choosing another model, read its licence: one that excludes users in Cuba is out.
+6. **Privacy.** Done on 2026-12-28: the paragraph of `docs/privacy/driver-assistant.md`, and Scaleway among the
+   providers.
+7. **Evaluation.** Done once (above). A person still has to read the answers. Before choosing another
+   model, read its licence: one that excludes users in Cuba is out.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.
    Then `on`. The app offers it when the function says that its key works, up to 10 minutes later: until
    then the panel says so on its page.
@@ -95,9 +106,9 @@ Those fixes came to this branch afterwards, so **this version has not been asked
 | `driver_assistant_mode` | `off` | `off`, `test` (only `users.is_test`) or `on`. `off` closes it at once |
 | `driver_assistant_daily_limit` | 20 | questions per driver and Havana day |
 | `driver_assistant_monthly_usd` | 30 | cap of the calendar month; each question reserves its worst case (0.147 USD) before it is asked, and what it did not spend comes back. With less than that left, nobody is offered the assistant: a cap below 0.15 keeps it closed |
-| `driver_assistant_model` | `mistral-small-3.2-24b-instruct-2506` | one of the models of `provider.ts` |
+| `driver_assistant_model` | `mistral-small-3.2-24b-instruct-2506` | one of the models of `provider.ts`. In production, `qwen3.6-35b-a3b` since 2026-12-28 |
 
-A question costs about 0.001 to 0.002 USD with the default model, so 30 USD are some 15,000 questions.
+A question costs about 0.002 USD with Qwen, so 30 USD are some 14,000 questions.
 When a question no longer fits in the cap, the team gets one mail that month (`business_notification_email`, label
 `assistant-cap-alert`), and the assistant answers nobody until the next month or a higher cap.
 
