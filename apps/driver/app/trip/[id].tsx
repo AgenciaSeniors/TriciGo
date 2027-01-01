@@ -40,6 +40,13 @@ export default function TripDetailScreen() {
 function TripDetail() {
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale > 1.3;
+  // With large text an amount goes whole to the next line, and its name keeps room to be read.
+  const rowRoom = (always = false) => (always || largeText ? { flexWrap: 'wrap' as const, columnGap: 8 } : undefined);
+  const nameRoom = (label: string, always = false) => (always || largeText ? {
+    flexGrow: 1, flexShrink: 1, flexBasis: label.includes(' ') ? '45%' as const : 'auto' as const,
+    ...(largeText ? { minWidth: 90 * Math.min(fontScale, 2) } : null),
+  } : null);
+  const amountRoom = (always = false) => (always || largeText ? { flexShrink: 0, maxWidth: '100%' as const, marginLeft: 'auto' as const } : null);
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, i18n } = useTranslation('driver');
   const [sendingReceipt, setSendingReceipt] = useState(false);
@@ -358,9 +365,9 @@ function TripDetail() {
               base + km x rate + min x rate from the stored rates never added up to the price
               agreed at request time (strict pricing parity). Distance and time are information. */}
           {rows.map((r) => (
-            <View key={r.key} className="flex-row justify-between mb-1">
-              <Text variant="bodySmall" className="shrink" style={softInk}>{r.label}</Text>
-              <Text variant="bodySmall" className="shrink text-right" style={ink}>{r.value}</Text>
+            <View key={r.key} className="flex-row justify-between mb-1" style={rowRoom()}>
+              <Text variant="bodySmall" className="shrink" style={{ ...softInk, ...nameRoom(r.label) }}>{r.label}</Text>
+              <Text variant="bodySmall" className="shrink text-right" style={{ ...ink, ...amountRoom() }}>{r.value}</Text>
             </View>
           ))}
 
@@ -373,18 +380,18 @@ function TripDetail() {
                 // TriciCoin equivalent, too long for that, so it still wraps.
                 const isPlus = r.value.startsWith('+');
                 return (
-                  <View key={r.key} className="flex-row justify-between mb-2" style={isPlus || largeText ? { flexWrap: 'wrap', columnGap: 8 } : undefined}>
+                  <View key={r.key} className="flex-row justify-between mb-2" style={rowRoom(isPlus)}>
                     <Text
                       variant="bodySmall"
                       className="shrink"
-                      style={isPlus || largeText ? { ...softInk, flexGrow: 1, flexShrink: 1, flexBasis: r.label.includes(' ') ? '45%' : 'auto', ...(largeText ? { minWidth: 90 * Math.min(fontScale, 2) } : null) } : softInk}
+                      style={{ ...softInk, ...nameRoom(r.label, isPlus) }}
                     >
                       {r.label}
                     </Text>
                     <Text
                       variant="bodySmall"
                       className="shrink text-right"
-                      style={isPlus ? { ...ink, flexShrink: 0, marginLeft: 'auto' } : ink}
+                      style={{ ...ink, ...amountRoom(isPlus) }}
                     >
                       {r.value}
                     </Text>
@@ -394,9 +401,9 @@ function TripDetail() {
               {keepRow && (
                 <>
                   <View className="h-px bg-[#E2E8F0] my-2" />
-                  <View className="flex-row justify-between mb-2">
-                    <Text variant="body" className="shrink font-semibold" style={ink}>{keepRow.label}</Text>
-                    <Text variant="body" className="shrink text-right font-semibold" style={ink}>{keepRow.value}</Text>
+                  <View className="flex-row justify-between mb-2" style={rowRoom()}>
+                    <Text variant="body" className="shrink font-semibold" style={{ ...ink, ...nameRoom(keepRow.label) }}>{keepRow.label}</Text>
+                    <Text variant="body" className="shrink text-right font-semibold" style={{ ...ink, ...amountRoom() }}>{keepRow.value}</Text>
                   </View>
                   <Text variant="caption" className="mt-1" style={softInk}>
                     {/* La comisión de un viaje cobrado se descuenta del saldo TriciCoin del conductor. */}

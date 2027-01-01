@@ -211,6 +211,19 @@ it('at 360 points with normal text the name and the price of the request stay in
   expect(document.querySelector<HTMLElement>('[data-testid="booking-request-button"]')!.style.flexDirection).toBe('row');
 }, 30_000);
 
+// "1,989 CU": beside «Tarifa estimada», the price left the box at 320 points with text at 200 %.
+it('puts the price of the fare box below its name when both do not fit', async () => {
+  await openSheet(2, 320);
+  const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="fare-box-price"]')!);
+  const amounts = row.lastElementChild as HTMLElement;
+  expect(row.firstElementChild!.textContent).toBe(es.ride.estimated_fare);
+  expect(amounts.textContent).toMatch(/CUP$/);
+  expect(row.style.flexWrap).toBe('wrap');
+  // A crossed-out price and the one to pay can need a line each.
+  expect(amounts.style.flexWrap).toBe('wrap');
+  expect(amounts.style.maxWidth).toBe('100%');
+}, 30_000);
+
 it('scrolls the offline notice and promo code with the cards, keeping room for a whole card', async () => {
   online.value = false;
   await openSheet(2, 320);

@@ -5916,9 +5916,10 @@ function SelectingView({ openPicker, homePromoCode, keptSizes, pricedSelection }
                   </View>
                 ) : (
                   <>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    {/* With large text the price goes below its name: "1,989 CU" was cut at the edge. */}
+                    <View testID="fare-box-price" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8 }}>
                       <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, maxWidth: '100%' }}>
                         {totalDiscountCup > 0 && (
                           <Text variant="caption" style={{ color: mode === 'dark' ? colors.neutral[400] : subtleText.light, textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
                         )}
