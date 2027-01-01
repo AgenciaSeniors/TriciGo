@@ -1,7 +1,7 @@
 ---
 {
   "title": "Recarregar com cartão para pagar as comissões das viagens",
-  "date": "2026-12-23",
+  "date": "2027-01-01",
   "audience": "conductor",
   "features": [
     "top-up"
@@ -16,6 +16,8 @@
 Com esse saldo você paga as comissões da plataforma. A recarga não é reembolsável.
 
 O pagamento com cartão não funciona a partir de Cuba. Se você está em Cuba, compartilhe [tricigo.com/recargar](https://tricigo.com/recargar) com quem vai pagar do exterior. Essa pessoa deve digitar o telefone da sua conta de motorista, e a recarga entra neste saldo.
+
+Você também pode recarregar pessoalmente. Na mesma tela, toque em **Falar com o suporte**: o WhatsApp abre com a mensagem escrita e eles explicam como.
 
 1. No app de motorista, abra **TriciCoin** e toque em **Recarregar**.
 2. Escolha uma opção ou digite entre 20 e 500 USD em **Valor personalizado (USD)**. O valor em CUP e o número de viagens que você vê são estimativas: a taxa de câmbio pode mudar até você iniciar o pagamento e a comissão depende de cada viagem.
