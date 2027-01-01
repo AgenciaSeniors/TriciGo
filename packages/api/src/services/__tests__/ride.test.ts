@@ -92,7 +92,7 @@ import { rideService } from '../ride.service';
 import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError, isRideRefusedByCompany, isRideTooFarError, isServiceNotPricedError } from '../../errors';
+import { AppError, NetworkError, isRideRefusedByCompany, isRideTooFarError, isServiceNotPricedError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -4819,6 +4819,79 @@ describe('rideService.getScheduledRides (R9-04 and 00739: the server says whethe
 });
 
 
+describe('TG-507 checked cancellation', () => {
+  const version = { status: 'accepted' as const, driver_id: 'driver-a', driver_redispatch_at: null };
+  const impact = { rating_penalized: false, is_grace: true, cancel_count_24h: 0,
+    rating_value: null, stars_before: 4.8, stars_after: 4.8 };
+  const submit = () => rideService.cancelRideWithImpact('ride-1', 'other', version, impact);
+  beforeEach(() => mockRpc.mockReset());
+
+  // A lost answer does not say whether the ride was canceled: the ride does, and nobody cancels twice to know.
+  it.each([
+    ['a refusal of ours', new AppError('closed', 'RIDE_ALREADY_CLOSED', 409), true],
+    ['a refusal of the database', { code: '42501', message: 'permission denied' }, true],
+    ['no answer', { code: '', message: 'TypeError: Network request failed' }, false],
+    ['no connection', new NetworkError(), false],
+    ['a connection lost halfway', { code: '08006', message: 'connection failure' }, false],
+    ['an answer that does not say', new Error('Incomplete cancellation outcome'), false],
+  ])('after %s, asks the ride only when it is not known', async (_name, err, refused) => {
+    const ride = { id: 'ride-1', status: 'canceled', canceled_by: 'user-1' };
+    const read = vi.spyOn(rideService, 'getRideById').mockResolvedValue(ride as never);
+    try {
+      await expect(rideService.readAfterCancelError('ride-1', 'user-1', err)).resolves.toEqual({ refused, ride: refused ? null : ride });
+      expect(read).toHaveBeenCalledTimes(refused ? 0 : 1);
+      read.mockRejectedValue(new Error('offline'));
+      await expect(rideService.readAfterCancelError('ride-1', 'user-1', err)).resolves.toEqual({ refused, ride: null });
+      expect(mockRpc).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('keeps the ride version and reports a new consequence without retrying', async () => {
+    const changedImpact = { ...impact, rating_penalized: true, is_grace: false, stars_after: 4.5 };
+    mockRpc.mockResolvedValueOnce({ data: { error: 'ride_cancel_impact_changed', ...changedImpact }, error: null });
+    await expect(submit()).resolves.toEqual({ changedImpact });
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('cancel_ride_with_impact', {
+      p_ride_id: 'ride-1', p_reason: 'other', p_expected_status: 'accepted',
+      p_expected_driver_id: 'driver-a', p_expected_driver_redispatch_at: null,
+      p_expected_penalized: false, p_expected_stars_before: 4.8, p_expected_stars_after: 4.8,
+    });
+  });
+
+  it.each(['PGRST202', '42883'])('without 00871 (%s) it cancels as before, once the impact was read again', async code => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code, message: 'could not find public.cancel_ride_with_impact' } })
+      .mockResolvedValueOnce({ data: impact, error: null })
+      .mockResolvedValueOnce({ data: { success: true, ...impact }, error: null });
+    await expect(submit()).resolves.toMatchObject({ ratingImpact: { rating_penalized: false } });
+    expect(mockRpc.mock.calls.map(([name]) => name))
+      .toEqual(['cancel_ride_with_impact', 'preview_cancellation_rating_impact', 'cancel_ride']);
+    expect(mockRpc.mock.calls[2]?.[1]).toMatchObject({ p_expected_status: 'accepted', p_expected_driver_id: 'driver-a' });
+  });
+
+  it('without 00871 it cancels nothing when the impact is another one, or cannot be read', async () => {
+    const missing = { data: null, error: { code: 'PGRST202', message: 'could not find public.cancel_ride_with_impact' } };
+    mockRpc.mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce({ data: { ...impact, rating_penalized: true, stars_after: 4.5 }, error: null });
+    await expect(submit()).resolves.toMatchObject({ changedImpact: { rating_penalized: true, stars_after: 4.5 } });
+    mockRpc.mockResolvedValueOnce(missing).mockResolvedValueOnce({ data: {}, error: null });
+    await expect(submit()).rejects.toMatchObject({ code: 'PGRST202' });
+    expect(mockRpc.mock.calls.some(([name]) => name === 'cancel_ride')).toBe(false);
+  });
+
+  it.each(['42501', 'timeout'])('never uses an unchecked fallback on %s', async code => {
+    const error = { code, message: 'could not find cancel_ride_with_impact p_expected_status' };
+    mockRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(submit()).rejects.toMatchObject({ code });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{}, { success: true }, { error: 'ride_cancel_impact_changed' }])('rejects incomplete data %j', async data => {
+    mockRpc.mockResolvedValueOnce({ data, error: null });
+    await expect(submit()).rejects.toThrow();
+  });
+});
+
 describe('TG-65 passenger cancellation version', () => {
   const expected = Object.freeze({ status: 'accepted' as const, driver_id: 'driver-a', driver_redispatch_at: null });
   beforeEach(() => mockRpc.mockReset());
@@ -5427,4 +5500,74 @@ describe('the arrival columns come back in the same session once 00783 is applie
     expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
     mockFrom.mockImplementation((_table?: string) => createMockQueryChain());
   });
+});
+
+describe('scheduled forecast quotes (TG-90)', () => {
+  const trip = { service_type: 'triciclo_basico' as const, pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
+  const at = '2026-12-29T12:30:00Z';
+  // The weather is shared between quotes for 20 seconds: a minute per test.
+  let minute = 0;
+  afterEach(() => { vi.useRealTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2099, 0, 1, 12, ++minute) });
+    vi.clearAllMocks(); mockRpc.mockReset();
+    const chain = createMockQueryChain({ data: [], error: null });
+    chain.single.mockResolvedValue({ data: { ...TRICICLO_CONFIG, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0 }, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    mockFetchRoute.mockResolvedValue({ distance_m: 4000, duration_s: 300, geometry: [] });
+  });
+  function weather(data: unknown, error: unknown = null) {
+    mockRpc.mockImplementation((name: string) => Promise.resolve(name === 'get_weather_forecast_surge'
+      ? { data, error } : { data: name === 'get_weather_surge' ? 3 : null, error: null }));
+  }
+  it('uses the forecast and never current weather, with the clear-price alternative', async () => {
+    weather({ source: 'forecast', multiplier: 1.7, potential_multiplier: 1.7, pop: 0.5, condition: 'rain' });
+    const fare = await rideService.getLocalFareEstimate({ ...trip, scheduled_at: at });
+    expect(fare).toMatchObject({ estimated_fare_cup: 5100, surge_multiplier: 1.7, is_forecast: true, forecast_pop: 0.5, fare_if_clear_cup: 3000 });
+    expect(mockRpc).toHaveBeenCalledWith('get_weather_forecast_surge', { p_at: at });
+    expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_surge')).toBe(false);
+  });
+  it.each([0.3, 0.49])('possible rain at %f stays at 3000, with a 5100 advisory', async pop => {
+    weather({ source: 'forecast', multiplier: 1, potential_multiplier: 1.7, pop, condition: 'rain' });
+    const fare = await rideService.getLocalFareEstimate({ ...trip, scheduled_at: at });
+    expect(fare).toMatchObject({ estimated_fare_cup: 3000, surge_multiplier: 1, fare_if_rain_cup: 5100 });
+    expect(fare.fare_if_clear_cup).toBeUndefined();
+  });
+  it.each([
+    [null, { code: 'PGRST202' }], [null, null],
+    [{ source: 'stale', multiplier: 1.7, pop: 0.9 }, null],
+  ])('an unavailable forecast is flat, without borrowing current rain', async (data, error) => {
+    weather(data, error);
+    expect(await rideService.getLocalFareEstimate({ ...trip, scheduled_at: '2027-01-02T12:30:00Z' }))
+      .toMatchObject({ estimated_fare_cup: 3000, surge_multiplier: 1, is_forecast: true, forecast_source: 'none' });
+    expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_surge')).toBe(false);
+  });
+  it('a thrown RPC failure also degrades to 1.0', async () => {
+    mockRpc.mockRejectedValue(new Error('offline'));
+    expect((await rideService.getLocalFareEstimate({ ...trip, scheduled_at: at })).surge_multiplier).toBe(1);
+  });
+  it('immediate quotes retain current weather and have no forecast note', async () => {
+    weather(null);
+    const fare = await rideService.getLocalFareEstimate(trip);
+    expect(fare.estimated_fare_cup).toBe(9000);
+    expect(fare.is_forecast).toBeUndefined();
+    expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_forecast_surge')).toBe(false);
+  });
+  it('different scheduled slots have separate deduplication keys', async () => {
+    weather({ source: 'forecast', multiplier: 1, potential_multiplier: 1, pop: 0, condition: 'clear' });
+    await Promise.all([rideService.getLocalFareEstimate({ ...trip, scheduled_at: at }),
+      rideService.getLocalFareEstimate({ ...trip, scheduled_at: '2026-12-29T15:30:00Z' })]);
+    expect(mockRpc.mock.calls.filter(([name]) => name === 'get_weather_forecast_surge')).toHaveLength(2);
+  });
+});
+
+it('scheduled rides project the server price after an early support offer (TG-90)', async () => {
+  resetRideProjectionSchemaCache();
+  const chain = createMockQueryChain({ data: [{ id: 'early', is_scheduled: true, status: 'searching', scheduled_notified: false,
+    scheduled_quoted_fare_cup: 2000, scheduled_repriced_fare_cup: 3400, scheduled_price_rose: true }], error: null });
+  mockFrom.mockImplementation(() => chain);
+  const rides = await rideService.getScheduledRides('user-1');
+  expect(chain.select.mock.calls[0]?.[0]).toContain('scheduled_repriced_fare_cup');
+  expect(rides[0]).toMatchObject({ scheduled_quoted_fare_cup: 2000, scheduled_repriced_fare_cup: 3400, scheduled_price_rose: true });
 });

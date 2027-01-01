@@ -925,6 +925,8 @@ export const rideService = {
         service_type: 'moto_deportiva',
         estimated_fare_cup: fare,
         estimated_fare_trc: fare,
+        ...(moto.fare_if_clear_cup !== undefined ? { fare_if_clear_cup: apply(moto.fare_if_clear_cup) } : {}),
+        ...(moto.fare_if_rain_cup !== undefined ? { fare_if_rain_cup: apply(moto.fare_if_rain_cup) } : {}),
         fare_range_min_cup: apply(moto.fare_range_min_cup),
         fare_range_max_cup: apply(moto.fare_range_max_cup),
         fare_range_min_trc: apply(moto.fare_range_min_trc),
@@ -956,7 +958,10 @@ export const rideService = {
     const routeKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${waypointKeyPart ? waypointKeyPart + '->' : ''}${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
     // Weather surge is global (city-wide), so one shared key dedupes the call
     // across all concurrent per-service-type estimates.
-    const surgeKey = 'weather_surge';
+    const forecastAt = params.scheduled_at ? Date.parse(params.scheduled_at) : Number.NaN;
+    const isForecast = params.scheduled_at !== undefined;
+    const slotStart = Number.isFinite(forecastAt) ? new Date(Math.floor(forecastAt / 10_800_000) * 10_800_000).toISOString() : 'none';
+    const surgeKey = isForecast ? `weather_forecast:${slotStart}` : 'weather_surge';
 
     const allRoutePoints = [
       { lat: params.pickup_lat, lng: params.pickup_lng },
@@ -997,12 +1002,16 @@ export const rideService = {
                 { lat: params.dropoff_lat, lng: params.dropoff_lng },
               ).catch(() => null),
         ),
-        dedupe(surgeKey, () =>
-          Promise.resolve(supabase.rpc('get_weather_surge')).catch(() => {
-            console.warn('[ride.service] Weather surge RPC failed, falling back to multiplier 1.0');
-            return { data: 1.0 as number, error: null };
-          }),
-        ),
+        dedupe(surgeKey, async () => {
+          try {
+            // A scheduled quote never substitutes current weather for an absent forecast.
+            return isForecast
+              ? Number.isFinite(forecastAt)
+                ? await supabase.rpc('get_weather_forecast_surge', { p_at: params.scheduled_at! })
+                : { data: null, error: null }
+              : await supabase.rpc('get_weather_surge');
+          } catch { return { data: null, error: null }; }
+        }),
         supabase
           .from('pricing_experiments')
           .select('*')
@@ -1164,9 +1173,14 @@ export const rideService = {
     // can raise fares. Zone-based and demand-based surge were removed.
     let surgeMultiplier = 1.0;
     let surgeType: SurgeType = 'none';
-    const surgeData = surgeResult?.data;
+    const forecast = isForecast && !surgeResult?.error && typeof surgeResult?.data === 'object' && surgeResult.data !== null
+      ? surgeResult.data as { multiplier?: number; potential_multiplier?: number; pop?: number; condition?: string; source?: string }
+      : null;
+    const forecastAvailable = forecast?.source === 'forecast' && typeof forecast.pop === 'number'
+      && forecast.pop >= 0 && forecast.pop <= 1;
+    const surgeData = isForecast ? (forecastAvailable && forecast.pop! >= 0.5 ? forecast.multiplier : 1) : surgeResult?.data;
     if (typeof surgeData === 'number' && surgeData > 1.0) {
-      surgeMultiplier = surgeData;
+      surgeMultiplier = Math.min(3, surgeData);
       surgeType = 'weather';
     }
 
@@ -1213,6 +1227,13 @@ export const rideService = {
         })
       : 0;
     const stopsSurchargeTrc = cupToTrc(stopsSurchargeCup);
+    const potentialSurge = forecastAvailable ? Math.min(3, Math.max(1, Number(forecast?.potential_multiplier) || 1)) : 1;
+    const alternateStops = async (surge: number) => hasStops
+      ? previewStopsSurcharge({ serviceType: params.service_type, pickup, dropoff, stops, surge, perKmCup: svcConfig.per_km_rate_cup })
+      : 0;
+    const [clearStops, rainStops] = isForecast
+      ? await Promise.all([alternateStops(1), alternateStops(potentialSurge)])
+      : [0, 0];
 
     // The quote for a fare (the passenger one, and the delivery one when a zone
     // minimum applies): surge, experiment, stops, range and insurance on top.
@@ -1242,6 +1263,8 @@ export const rideService = {
       const zoneSetFare = zone !== undefined
         && (zoneLifted || (fare.minFareApplied && zoneCup > bandMinFare));
       const totalFare = surgedFare + stopsSurchargeCup;
+      const alternativeFare = (weather: number, stopCup: number) =>
+        Math.max(applySurge(fare.fare, weather * experimentMultiplier), zoneCup) + stopCup;
 
       // ─── Exchange Rate: convert CUP → TRC ───
       const estimatedFareTrc = cupToTrc(totalFare);
@@ -1277,6 +1300,15 @@ export const rideService = {
         estimated_fare_cup: totalFare,
         estimated_fare_trc: estimatedFareTrc,
         stops_surcharge_cup: stopsSurchargeCup,
+        ...(isForecast ? {
+          is_forecast: true,
+          forecast_source: forecastAvailable ? 'forecast' as const : 'none' as const,
+          forecast_pop: forecastAvailable ? forecast!.pop : undefined,
+          forecast_condition: forecastAvailable ? forecast!.condition : undefined,
+          ...(surgeMultiplier > 1 ? { fare_if_clear_cup: alternativeFare(1, clearStops) } : {}),
+          ...(forecastAvailable && forecast!.pop! >= 0.3 && forecast!.pop! < 0.5 && potentialSurge > 1
+            ? { fare_if_rain_cup: alternativeFare(potentialSurge, rainStops) } : {}),
+        } : {}),
         estimated_distance_m: Math.round(roadDistance),
         // BUG-221 (final): expose PER-VEHICLE duration to the client so each
         // card shows the realistic ETA for that specific service (moto 25,
@@ -2564,6 +2596,66 @@ export const rideService = {
   },
 
   /**
+   * Cancel only if the consequence is still the one the rider confirmed (TG-507). An unknown result
+   * must never trigger a second write. Only a server without 00871 proves that nothing ran: the
+   * consequence is read again there and, if it is the same, the ride is canceled as before 00871.
+   */
+  async cancelRideWithImpact(
+    rideId: string,
+    reason: string,
+    expected: RideCancelExpectation,
+    impact: CancellationRatingImpact,
+  ): Promise<CancelRideResult | { changedImpact: CancellationRatingImpact } | null> {
+    const { data, error } = await getSupabaseClient().rpc('cancel_ride_with_impact', {
+      p_ride_id: rideId,
+      p_reason: reason,
+      p_expected_status: expected.status,
+      p_expected_driver_id: expected.driver_id,
+      p_expected_driver_redispatch_at: expected.driver_redispatch_at,
+      p_expected_penalized: impact.rating_penalized,
+      p_expected_stars_before: impact.stars_before,
+      p_expected_stars_after: impact.stars_after,
+    });
+    if (error && ['PGRST202', '42883'].includes(error.code ?? '') && /cancel_ride_with_impact/.test(error.message ?? '')) {
+      const now = await this.previewCancellationImpact(rideId, reason, true);
+      if (!now) throw error;
+      const same = now.rating_penalized === impact.rating_penalized
+        && (!now.rating_penalized || (now.stars_before === impact.stars_before && now.stars_after === impact.stars_after));
+      if (!same) return { changedImpact: now };
+      return this.cancelRide(rideId, undefined, reason, expected);
+    }
+    if (error) throw error;
+    const changed = data?.error === 'ride_cancel_impact_changed';
+    if (data?.error && !changed) return parseCancelRideResult(data);
+    if ((!changed && data?.success !== true) || typeof data?.rating_penalized !== 'boolean'
+      || ![data.stars_before, data.stars_after].every(value => value === null || Number.isFinite(value))) {
+      throw new Error('Incomplete cancellation outcome');
+    }
+    if (changed) {
+      const { ratingImpact } = parseCancelRideResult({ ...data, error: undefined });
+      return { changedImpact: ratingImpact };
+    }
+    return parseCancelRideResult(data);
+  },
+
+  /**
+   * What the ride says after a cancellation that ended in an error (TG-507). A lost answer does not say
+   * whether the server canceled, and nobody cancels twice to find out. `refused` is the server's own no:
+   * nothing was canceled. Without it and without `ride`, nobody knows.
+   */
+  async readAfterCancelError(
+    rideId: string,
+    customerId: string,
+    err: unknown,
+  ): Promise<{ refused: boolean; ride: RideWithRedispatch | null }> {
+    const code = (err as { code?: unknown } | null)?.code;
+    // postgrest-js leaves the code empty when there was no answer; class 08 is a connection lost halfway.
+    const refused = !(err instanceof NetworkError) && typeof code === 'string' && code !== '' && !code.startsWith('08');
+    if (refused) return { refused, ride: null };
+    return { refused: false, ride: await this.getRideById(rideId, customerId).catch(() => null) };
+  },
+
+  /**
    * Cancel a ride booked for later from its detail, which says it is free (00739, TG-90). The server
    * does it only while nobody took the ride, under the ride's lock. Once a driver has it, canceling
    * can cost stars: it cancels nothing and this throws RIDE_CHANGED. Without the RPC (a server before
@@ -2708,6 +2800,7 @@ export const rideService = {
   async previewCancellationImpact(
     rideId: string,
     reason?: string,
+    requireVerdict = false,
   ): Promise<CancellationRatingImpact | null> {
     const grace: CancellationRatingImpact = {
       rating_penalized: false,
@@ -2734,12 +2827,13 @@ export const rideService = {
         const missingRpc =
           error.code === 'PGRST202' ||
           /could not find the function|not found in the schema cache/i.test(error.message ?? '');
-        return missingRpc ? grace : null;
+        return missingRpc && !requireVerdict ? grace : null;
       }
 
       const row = (Array.isArray(data) ? data[0] : data) as
         | (Partial<CancellationRatingImpact> & { error?: string })
         | null;
+      if (requireVerdict && typeof row?.rating_penalized !== 'boolean') return null;
       if (!row) return grace;
       if (row.error) return null;
       return {
@@ -2868,16 +2962,16 @@ export const rideService = {
    */
   async getScheduledRides(userId: string): Promise<Ride[]> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    const { data, error } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select<string, ProjectedRide>(RIDE_COLUMNS)
+      .select<string, ProjectedRide>(columns)
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
       // No clock here: the server says whether the search opened. A phone an hour ahead (R9-04) lost
       // the next hour's rides when this compared scheduled_at with "now".
       .eq('scheduled_notified', false)
-      .order('scheduled_at', { ascending: true });
+      .order('scheduled_at', { ascending: true }));
     if (error) throw error;
     return (data ?? []).map(transformRideCoordinates);
   },

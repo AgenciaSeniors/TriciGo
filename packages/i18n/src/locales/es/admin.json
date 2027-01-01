@@ -2121,6 +2121,8 @@
     "missed_ride_auto_apology_enabled_help": "true/false: cuando un viaje se cancela sin conductor después de esperar el tiempo de abajo, le da al pasajero el cupón de disculpa (una vez por teléfono), le escribe desde soporte y le manda un push.",
     "missed_ride_auto_apology_since": "Disculpa automática desde",
     "missed_ride_auto_apology_since_help": "Fecha y hora (UTC) desde la que se mandan disculpas automáticas. La puso la migración 00681; los viajes anteriores no reciben nada.",
+    "scheduled_reprice_notice_pct": "Aviso de cambio de precio de un viaje programado (%)",
+    "scheduled_reprice_notice_pct_help": "Porcentaje mínimo de cambio del precio para avisar al pasajero, tanto si sube como si baja (por defecto 10). Si sube ese porcentaje o más, puede cancelar gratis hasta que empiece el viaje.",
     "scheduled_search_lead_min": "Buscar conductor antes de un viaje programado (minutos)",
     "scheduled_search_lead_min_help": "Minutos antes de la hora en que un viaje programado empieza a buscar conductor (por defecto 20; 0, a la hora del viaje; hasta 120). La espera que paga el pasajero se cuenta desde la hora acordada.",
     "scheduled_support_early_min": "Ofrecer o asignar un viaje programado antes de su búsqueda (minutos)",

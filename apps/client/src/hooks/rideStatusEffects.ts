@@ -15,6 +15,7 @@ import { invalidatePredictionCache } from '@/services/predictionCache';
 import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
+import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import type { Ride } from '@tricigo/types';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 
@@ -235,9 +236,8 @@ export function fireRideStatusEffects(
     // TG-80: an old cancellation is no longer news; the watcher just clears the screen.
     if (!isFreshCancellation(ride)) return;
 
-    triggerHaptic('error');
-
     if (ride.cancellation_reason === 'searching_abandoned') {
+      triggerHaptic('error');
       // `cleanup_orphan_searching_rides` reaped the search server-side. This
       // used to clear the screen in complete silence, which is exactly what
       // made riders think the app had swallowed their trip — and then their
@@ -259,6 +259,15 @@ export function fireRideStatusEffects(
       notify(title, body);
       return;
     }
+
+    // The rider canceled: in another device, or here and the answer was lost (TG-507). It is their own
+    // news, with no alarm, and never the driver's doing.
+    if (ride.canceled_by && ride.canceled_by === ride.customer_id) {
+      Toast.show({ type: 'info', ...riderCancelNotice(ride) });
+      return;
+    }
+
+    triggerHaptic('error');
 
     let notice: { title: string; body: string };
     if (prevStatus === 'in_progress') {

@@ -11,7 +11,8 @@
 // the ranking + label + constants layer on top.
 // ============================================================
 
-import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, asReceived, parseCornerQuery, parseCubanAddress, pointAddressText, type ReceivedText, type SearchBoxResult } from './geo';
+import { haversineDistance, usablePosition, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, asReceived, parseCornerQuery, parseCubanAddress, pointAddressText, type ReceivedText, type SearchBoxResult } from './geo';
+import { categoryQueryCategories } from './categoryQuery';
 import { isNearText } from './addressText';
 import { addressLostItsStreet, cleanAddress } from './addressPlaces';
 import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
@@ -31,6 +32,7 @@ export interface ScorableResult {
   /** Provider category (Google `types[0]` / Mapbox feature type) — lets the
    *  score sink zone-level rows. Optional: history rows don't carry it. */
   matchedCategory?: string | null;
+  tricigoCategory?: string | null;
   category?: string;
   address?: string;
   received?: ReceivedText;
@@ -404,10 +406,9 @@ export function scoreSearchResult(
 }
 
 /**
- * Stable ranking: proximity bucket dominates, then the multi-factor
- * score, then original order. Non-mutating. Within a single city every
- * result shares bucket 0, so the score decides as before — the bucket
- * only kicks in to push far-province results below nearby ones.
+ * A filtered category search asks for the nearest place of that kind.
+ * A named search or a mixed list still ranks by proximity band. Within
+ * equal distances or bands, use relevance, then the original order.
  */
 export function rankSearchResults<T extends ScorableResult>(
   results: ReadonlyArray<T>,
@@ -416,18 +417,25 @@ export function rankSearchResults<T extends ScorableResult>(
   frequentZones?: ReadonlyArray<GeoPointLike>,
 ): T[] {
   const origin = searchOriginInCuba(proximity);
+  const categories = origin && categoryQueryCategories(query);
+  const nearestFirst = categories && results.every((r) => categories.has(r.tricigoCategory ?? ''));
+
+  function proximityKey(row: T): number {
+    if (!origin) return 0;
+    // haversineDistance returns zero for a missing coordinate, which would win.
+    if (nearestFirst && !usablePosition(row.latitude, row.longitude)) return Infinity;
+    const meters = haversineDistance(row, origin);
+    return nearestFirst ? meters : proximityBucket(meters);
+  }
+
   return results
     .map((r, i) => ({
       r,
       i,
-      bucket: origin
-        ? proximityBucket(
-            haversineDistance({ latitude: r.latitude, longitude: r.longitude }, origin),
-          )
-        : 0,
+      proximity: proximityKey(r),
       score: scoreSearchResult(r, query, origin, frequentZones),
     }))
-    .sort((a, b) => a.bucket - b.bucket || b.score - a.score || a.i - b.i)
+    .sort((a, b) => a.proximity - b.proximity || b.score - a.score || a.i - b.i)
     .map((x) => x.r);
 }
 
