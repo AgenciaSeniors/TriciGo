@@ -2234,7 +2234,7 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **`business_extras.blocks_orders` cierra los pedidos hasta pagar todo.** Por eso `pay_business_pending` paga esas filas al final: cambiar ese orden abre los pedidos con deuda.
 - **Orden de bloqueos:** viaje, `business_parcels`, devolución, fila del piloto, cuentas por id, extras.
 - **Nadie lee «entregado» de un paquete que no se entregó:** el push, el SMS y el recibo preguntan a `_business_parcel_news()`. Un aviso nuevo al terminar un envío también.
-- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00872 (quién sigue un envío y los cuerpos que deja) y va después de la 00868: ninguna de las dos acepta los cuerpos de esta. **Estado:** sin aplicar en prod.
+- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00870 (la devolución tiene el clima de donde se recoge el paquete, no el del local) y la 00872 (quién sigue un envío y los cuerpos que deja), y va después de la 00868: ninguna de las tres puede ir después de esta. **Estado:** sin aplicar en prod.
 
 ### Corregir lo que se le cobró a un negocio, sus disputas y sus reclamos (00875, TG-447)
 
@@ -2585,6 +2585,8 @@ SELECT recompute_user_level('<user_id>');
 **Tunables `platform_config`** (sin redeploy): `cancel_rating_value_second` (3.0), `cancel_rating_value_third` (2.0), `cancel_rating_event_window_days` (90; 0 = permanente), `low_rating_rider_threshold` (3.0; **0 desactiva el gate**), `low_rating_rider_dispatch_limit` (5), `low_rating_rider_radius_m` (3000).
 
 **Frontend.** TS: `CancellationFeePreview` → `CancellationRatingImpact`; `cancelRide` devuelve `ratingImpact`; `previewCancellationImpact()` tolera RPC ausente. UI "Tu calificación bajará ★X→★Y" en `CancelRideSheet` / `RideActiveView` / `useRide` (cliente), `track/[id]` (web) y `trip.cancel_body` (driver) + i18n es/en/pt. **`cancel_ride` mantiene `fee_cup`/`penalty_amount`=0 → las apps móviles viejas muestran "gratis" sin romperse; la UI nueva requiere rebuild de las apps.**
+
+**El pasajero cancela con la consecuencia que leyó, o no cancela (00871, TG-507).** El plazo sin penalización puede terminar con la hoja abierta. Con un conductor asignado, la app y la web cancelan con `rideService.cancelRideWithImpact`: si la consecuencia ya es otra, el servidor deshace todo, no cancela, y la pantalla muestra la nueva. Una pantalla nueva que muestre el impacto usa esa función, nunca `cancelRide`. Si el impacto no se pudo leer se dice y se deja cancelar con `cancelRide`; «por seguridad» tampoco lo compara. Antes de aplicar la 00871, la función vuelve a leer el impacto y, si es el mismo, usa la cancelación de siempre. La nota que compara y devuelve es la que de verdad se mueve: `driver_profiles` si la cuenta es de conductor, aunque viaje como pasajero, y `customer_profiles` en las demás, igual que `apply_user_rating`. Una bajada cuenta como consecuencia aunque la cancelación sea «gratis», porque también recalcula el promedio. **Una respuesta perdida no se reintenta:** `rideService.readAfterCancelError` lee el viaje. Si lo canceló el pasajero, termina con un aviso neutro, sin decir qué pasó con la nota; si no se puede leer, la pantalla dice que no lo sabe. **Quién canceló lo dice `rides.canceled_by`**, nunca que el viaje tenga conductor: así el vigilante no culpa al conductor de lo que hizo el pasajero. Ensayo: `supabase/tests/00871/run.sh`. **Estado:** sin aplicar en prod.
 
 **Diagnóstico.**
 ```sql

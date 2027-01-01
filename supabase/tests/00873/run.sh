@@ -34,9 +34,19 @@ broken "the money of a return nobody made"    "R31" "s/^  IF v_return.covered_cu
 broken "the shipment of a return TriciGo took" "R42" "s/ AND p.state = 'return_authorized';$/ AND p.state = 'return_authorized' AND NOT EXISTS (SELECT 1 FROM public.business_parcels mine WHERE mine.ride_id = NEW.id AND mine.state = 'in_custody');/"
 broken "who follows the shipment"             "R44" 's/v_access text := public._business_access\(p_ride_id\);/v_access text;/'
 broken "who follows it on the way back"       "R45" "s/^ +\(SELECT h.followed_by FROM public.business_holds h WHERE h.ride_id = v_ride.id\)\);/          NULL);/"
+broken "the point the price is for"           "R48" 's/ST_Y\(p_ride.dropoff_location::geometry\), ST_X\(p_ride.dropoff_location::geometry\)/ST_Y(p_ride.pickup_location::geometry), ST_X(p_ride.pickup_location::geometry)/'
 broken "the REVOKE on the returns"            "00873: business_returns is open" 's/^REVOKE ALL ON public.business_returns .*$//'
 broken "the REVOKE on the functions"          "wrong permissions" 's/^  FROM PUBLIC, anon, authenticated;$/  FROM anon;/'
 unknown "public.cancel_ride(uuid,text)" ride_already_closed ride_closed
 unknown "public._business_hold_open(uuid,integer)" fx_unavailable fx_missing
+# before NUMBER FUNCTION -> without what that migration made, this one stops and leaves nothing.
+before() { fresh
+  db -c "DROP FUNCTION $2" >/dev/null || { echo "could not take $2 away" >&2; exit 2; }
+  if apply "$MIG"; then echo "FAIL it runs before $1"; bad=1
+  elif ! grep -q "00873: apply $1 first" "$TMP/apply.err"; then echo "FAIL before $1: $(grep -m1 ERROR "$TMP/apply.err")"; bad=1
+  elif [ "$(db -c "SELECT to_regclass('public.business_parcels') IS NULL" | tr -d '\r')" != t ]; then echo "FAIL before $1 it leaves something"; bad=1
+  else echo "PASS before $1 it does not run, and changes nothing"; fi; }
+before 00870 "public._business_quote_fare(text,integer,integer,double precision,double precision,timestamptz)"
+before 00872 "public._business_access(uuid)"
 [ "$bad" -eq 0 ] && echo PASS
 exit "$bad"

@@ -207,6 +207,20 @@ it.each(['in_progress', 'arrived_at_destination'])('%s: at 320 dp and 200 percen
   } finally { dimensions.mockRestore(); }
 });
 
+it('at 320 dp and 200 percent text the label of a ride the company pays keeps the same room (TG-486)', async () => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await showActive(ride('in_progress', { payment_method: 'corporate', estimated_fare_cup: 2600, estimated_fare_trc: 2600 }));
+    const label = elementWithText(rt('corporate.paid_by_company')).parentElement!;
+    expect(label.textContent).toBe(`${rt('ride.estimated_fare')}${rt('corporate.paid_by_company')}`);
+    expect(parseFloat(label.style.minWidth)).toBeGreaterThanOrEqual(160);
+    expect(label.style.flexBasis).toBe('45%');
+    const row = label.parentElement!;
+    expect(row.style.flexWrap).toBe('wrap');
+    expect(row.lastElementChild!.textContent).toContain('2,600');
+  } finally { dimensions.mockRestore(); }
+});
+
 describe('a cash ride says the amount and "efectivo" in every state', () => {
   it.each(BEFORE_STATUSES)('%s: "Pago en efectivo: ~1,544 CUP", as an estimate', async (status) => {
     await showActive(ride(status));

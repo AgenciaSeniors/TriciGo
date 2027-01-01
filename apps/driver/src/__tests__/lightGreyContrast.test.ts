@@ -12,6 +12,7 @@ const serviceCard = read('../../../../packages/ui/src/ServiceTypeCard.tsx');
 
 const tokens: Record<string, string> = {
   'colors.text.tertiary': colors.text.tertiary,
+  'midnightEmberScreen.bg.sunken': midnightEmberScreen.bg.sunken,
   'midnightEmberScreen.text.primary': midnightEmberScreen.text.primary,
   'midnightEmberScreen.text.secondary': midnightEmberScreen.text.secondary,
   'midnightEmberScreen.text.tertiary': midnightEmberScreen.text.tertiary,
@@ -66,7 +67,8 @@ describe('TG-100 driver light surfaces', () => {
   });
 
   it('makes the placeholder readable inside the field', () => {
-    const placeholder = capture(composer, /placeholderTextColor=\{([^}]+)\}/);
+    const placeholder = capture(composer, /const hint = ([^;]+);/);
+    expect(composer).toContain('placeholderTextColor={hint}');
     expectContrast(lightBranch(placeholder), background(composer, 'textInputLight'), 4.5);
   });
 

@@ -65,6 +65,10 @@ describe('ride events: same names and properties as the app', () => {
     trackRideCanceled('r1', 'moto_deportiva_fallback', null);
     const [, props] = sent();
     expect(props).toEqual({ ride_id: 'r1', reason: 'moto_deportiva_fallback', rating_penalized: false, stars_after: null });
+    // The answer was lost: the event does not say that it was free (TG-507).
+    analytics.trackEvent.mockReset();
+    trackRideCanceled('r1', 'other', 'unknown');
+    expect(sent()[1]).toEqual({ ride_id: 'r1', reason: 'other', rating_penalized: null, stars_after: null });
     expect(Object.keys(props).sort()).toEqual(appProps('apps/client/src/hooks/useRide.ts', 'ride_canceled'));
   });
 

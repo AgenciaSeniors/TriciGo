@@ -30,7 +30,7 @@
 --   account.
 --
 -- The screens of the shop and of the panel are other slices. Nobody is in the pilot: applying this changes nothing for
--- any ride of today. Needs 00844, 00849 and 00872. Rehearsal: supabase/tests/00873/run.sh.
+-- any ride of today. Needs 00844, 00849, 00870 and 00872. Rehearsal: supabase/tests/00873/run.sh.
 -- ============================================================
 
 -- Half of production's deadlock_timeout (1 s): if this migration and the app wait for each other, the
@@ -41,6 +41,9 @@ DO $needs$
 BEGIN
   IF to_regprocedure('public._business_access(uuid)') IS NULL OR to_regprocedure('public._ride_contact(uuid,uuid)') IS NULL THEN
     RAISE EXCEPTION '00873: apply 00872 first';
+  END IF;
+  IF to_regprocedure('public._business_quote_fare(text,integer,integer,double precision,double precision,timestamptz)') IS NULL THEN
+    RAISE EXCEPTION '00873: apply 00870 first';
   END IF;
 END
 $needs$;
@@ -484,11 +487,13 @@ CREATE OR REPLACE FUNCTION public._business_return_terms(
   OUT uncovered_cup integer, OUT owed_cup integer, OUT committed_cup integer, OUT limit_cup integer, OUT missing_cup integer)
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO ''
+ SET search_path TO 'public', 'extensions', 'pg_temp'
 AS $function$
 BEGIN
+  -- The way back is picked up where the parcel was going (_business_return_move): the weather is the one of there.
   SELECT f.fare_cup, f.surge_multiplier INTO fare_cup, surge_multiplier
-  FROM public._business_quote_fare(p_ride.service_type, p_ride.estimated_distance_m, p_ride.estimated_duration_s) f;
+  FROM public._business_quote_fare(p_ride.service_type, p_ride.estimated_distance_m, p_ride.estimated_duration_s,
+                                   ST_Y(p_ride.dropoff_location::geometry), ST_X(p_ride.dropoff_location::geometry)) f;
   IF fare_cup IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Ese vehículo no está disponible para envíos ahora.', DETAIL = 'service_not_available';

@@ -100,6 +100,7 @@ export function useHomePromo({
   code,
   readyToPrefill,
   eligible,
+  paused = false,
   fareCup,
   validatingPromo,
   validatePromo,
@@ -107,6 +108,8 @@ export function useHomePromo({
   code: string | null;
   readyToPrefill: boolean;
   eligible: boolean;
+  /** A company pays this booking: keep the code, without filling in or checking it. */
+  paused?: boolean;
   fareCup: number;
   validatingPromo: boolean;
   validatePromo: (opts?: { auto?: boolean }) => Promise<void>;
@@ -120,16 +123,17 @@ export function useHomePromo({
   const proof = useRideStore((s) => s.homeHistory.proof);
 
   useEffect(() => {
+    if (paused) return;
     if (code && eligible && readyToPrefill && signupKnown && proof === 'empty') useRideStore.getState().prefillHomePromo(code);
-  }, [code, eligible, readyToPrefill, signupKnown, proof]);
+  }, [code, eligible, paused, readyToPrefill, signupKnown, proof]);
 
   useEffect(() => {
-    if (!fromHome) return;
+    if (!fromHome || paused) return;
     // A completed ride, or a ride the home's code does not apply to, takes it out.
     if (proof === 'completed' || !eligible) {
       useRideStore.getState().removeHomePromo();
     } else if (signupKnown && proof === 'empty' && autoCheck && fareCup > 0 && !validatingPromo && !hasResult) {
       void validatePromo({ auto: true });
     }
-  }, [fromHome, eligible, signupKnown, proof, autoCheck, fareCup, validatingPromo, hasResult, validatePromo]);
+  }, [fromHome, eligible, paused, signupKnown, proof, autoCheck, fareCup, validatingPromo, hasResult, validatePromo]);
 }

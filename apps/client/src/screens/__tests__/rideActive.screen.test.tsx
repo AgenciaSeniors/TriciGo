@@ -371,6 +371,15 @@ describe('during the trip', () => {
     expect(screenText()).toContain('~9 min');
   }, 15_000);
 
+  it('says that a company pays, and only then (TG-486)', async () => {
+    await startAt('in_progress', null);
+    expect(screenText()).toContain('Tarifa estimada');
+    expect(screenText()).not.toContain('Lo paga tu empresa');
+    await act(async () => { useRideStore.getState().setActiveRide({ ...useRideStore.getState().activeRide!, payment_method: 'corporate' }); });
+    expect(screenText()).toContain('Lo paga tu empresa');
+    expect(document.querySelector('[aria-label*="Lo paga tu empresa"]')).not.toBeNull();
+  });
+
   it('says "Llegaste" at the destination, never "Llegando" next to it', async () => {
     mapbox.toDropoffMin = 1;
     await startAt('in_progress', point(9.8));
