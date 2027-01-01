@@ -144,7 +144,7 @@ BEGIN
         WHERE e.corporate_account_id = p_account_id AND e.is_active
           AND CASE WHEN e.user_id = p_also THEN public._business_staff(p_account_id, e.user_id) IS NOT NULL
                    ELSE public._business_staff(p_account_id, e.user_id) = 'admin' END
-        ORDER BY e.user_id LIMIT 20) t),
+        ORDER BY (e.user_id = p_also) DESC, e.user_id LIMIT 20) t),  -- p_also is never the one left out
     p_title, p_body, '{"event": "business_case"}'::jsonb);
 END;
 $function$;
@@ -524,6 +524,11 @@ $x$]),
     ('public.get_business_statement(uuid,integer,timestamptz,uuid)', 'cebfcf5da44b48f6095a436246503c98', 'af34efcf7e2ca702faec98c25f47005a',
      ARRAY[$x$CASE WHEN left(t.reference_type, 13) = 'business_hold' THEN$x$], 1,
      ARRAY[$x$CASE WHEN left(t.reference_type, 13) = 'business_hold' OR t.reference_type = 'business_correction' THEN$x$]),
+    -- The driver cannot deliver: who answers for the shipment has 30 minutes to decide, and is always told.
+    ('public._business_parcel_tell_shop(public.rides,text,text)', 'f1a79241cbeaabe9eea6af8462e0c8c2', '82b557728d553285b2b39abed1438ca5',
+     ARRAY[$x$ORDER BY e.user_id LIMIT 20 LOOP$x$], 1,
+     ARRAY[$x$-- 00875: who answers for it first, whatever their id: the rest are cut at 20.
+                 ORDER BY (e.user_id = public._ride_contact(p_ride.id, p_ride.customer_id)) DESC, e.user_id LIMIT 20 LOOP$x$]),
     -- The trail of a parcel stays while somebody claims it, on the way out or on the way back.
     ('public.prune_business_parcel_events(integer)', '67b597882088da8a9899fb34d30687f5', '81b5d2937ed90748d5687d32609e760d',
      ARRAY[$x$              OR EXISTS (SELECT 1 FROM public.business_extras x WHERE x.ride_id = leg.id AND x.paid_cup < x.amount_cup)

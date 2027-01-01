@@ -23,6 +23,8 @@ broken "the rate of today"                     "C19" 's/^    IF COALESCE\(public
 broken "the business that left"                "C21" 's/ AND b.enrolled FOR SHARE;$/ FOR SHARE;/'
 broken "what it reached, before a part is forgiven" "L5" 's/^    PERFORM public._business_block\(v_hold.corporate_account_id\);.*$//'
 broken "forgiven is as paid"                   "L6"  's/SET paid_cup = paid_cup \+ v_forgiven, forgiven_cup/SET forgiven_cup/; s/CHECK \(forgiven_cup BETWEEN 0 AND paid_cup\)/CHECK (forgiven_cup >= 0)/'
+broken "who answers for the shipment, first"   "H1"  's/(p_ride.id, p_ride.customer_id\)\)) DESC, e.user_id LIMIT 20 LOOP/\1 ASC, e.user_id LIMIT 20 LOOP/; s/82b557728d553285b2b39abed1438ca5/507eb8ac94cd49356c0978ff838d21cc/'
+broken "who wrote the claim, first"            "H2"  's/ORDER BY \(e.user_id = p_also\) DESC, /ORDER BY /'
 broken "the trail of an open claim"            "T1"  "s/c.ride_id = leg.id AND c.status IN \('open'/c.ride_id = leg.id AND c.status IN ('none'/; s/81b5d2937ed90748d5687d32609e760d/b871e00dae5304f2f88889ba283ac10d/"
 broken "the claims only of its shipments"      "K28" 's/^       AND public._business_access\(c.ride_id\) IS NOT NULL$//'
 broken "the claims about money"                "K26" "s/^       AND \(c.kind <> 'charge' OR .*$//"

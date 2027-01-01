@@ -70,6 +70,12 @@ BEGIN
   PERFORM rehearsal.t('T2 and while the team looks at one of the way back', NULL, NULL, home || format(claimed, 'back()', '''reviewing'', NULL, NULL') || trail, '1');
   PERFORM rehearsal.t('T3 answered, it goes', NULL, NULL, home || format(claimed, 'ride()', '''resolved'', ''Lo pagamos'', now()') || format(claimed, 'back()', '''rejected'', ''No vino así'', now()') || trail, '0');
 
+  -- ── More than 20 to tell ──
+  PERFORM rehearsal.t('H1 the driver cannot deliver: who follows the shipment is told, among 24', NULL, NULL, 'SELECT rehearsal.more_admins()' || s || 'SELECT rehearsal.on_way()' || s || 'SELECT rehearsal.nobody()' || s ||
+    format('SELECT count(*) || ''/'' || bool_or(body ->> ''user_id'' = %L) FROM public.http_calls WHERE body #>> ''{data,event}'' = ''business_parcel''', cora), '20/true');
+  PERFORM rehearsal.t('H2 the answer of a claim: who wrote it is told', NULL, NULL, 'SELECT rehearsal.more_admins()' || s || done || 'AS ' || cora || s || 'SELECT rehearsal.claim()' || s || 'AS ' || olga || s || 'SELECT rehearsal.answer(''open'', ''resolved'')' || s ||
+    format('SELECT jsonb_array_length(body -> ''user_ids'') || ''/'' || ((body -> ''user_ids'') ? %L) FROM public.http_calls WHERE body ->> ''title'' = ''Respondimos tu reclamo''', cora), '20/true');
+
   -- ── The limit ──
   PERFORM rehearsal.t('L1 forgiving what closed the orders does not open them while something is owed', NULL, NULL, 'SELECT rehearsal.owes(4800)' || s || wait || e_ || 'SELECT rehearsal.fix(300, 1485)' || s || 'SELECT rehearsal.book(2)', 'P0001:business_pending_limit');
   PERFORM rehearsal.t('L2 paying the rest does', NULL, NULL, 'SELECT rehearsal.owes(4800)' || s || wait || e_ || 'SELECT rehearsal.fix(300, 1485)' || s || 'AS ' || ana || s || format(pay, 4800, 1) || 'SELECT rehearsal.book(2)', 'searching');

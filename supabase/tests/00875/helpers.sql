@@ -33,6 +33,12 @@ CREATE FUNCTION rehearsal.claim(p_kind text DEFAULT 'lost', k integer DEFAULT 1,
   FROM public.open_business_claim(rehearsal.ride(n), p_kind, 'El paquete no aparece por ningún lado', ('cccccccc-0000-4000-8000-00000000000' || k)::uuid) q $$;
 CREATE FUNCTION rehearsal.answer(p_from text, p_to text, p_text text DEFAULT 'Lo revisamos con el conductor', k integer DEFAULT 1) RETURNS text LANGUAGE sql AS $$
   SELECT public.ops_answer_business_claim(('cccccccc-0000-4000-8000-00000000000' || k)::uuid, p_from, p_to, p_text) ->> 'status' $$;
+-- 21 more admins of company A, with ids before the one of everybody else.
+CREATE FUNCTION rehearsal.more_admins() RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+  INSERT INTO public.users (id, role, full_name) SELECT ('01000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid, 'customer', 'Admin ' || i FROM generate_series(1, 21) i;
+  INSERT INTO public.corporate_employees (corporate_account_id, user_id, role, added_by)
+  SELECT 'aaaaaaaa-0000-4000-8000-00000000000a', ('01000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid, 'admin', 'a0000000-0000-4000-8000-000000000001' FROM generate_series(1, 21) i;
+  RETURN 'more'; END $$;
 -- Who was told, by the last figure of their id.
 CREATE FUNCTION rehearsal.heard(p_title text) RETURNS text LANGUAGE sql AS $$
   SELECT COALESCE(string_agg(right(u.id, 1), ',' ORDER BY u.id), 'nobody') FROM public.http_calls c

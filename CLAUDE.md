@@ -2259,7 +2259,8 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **El sí a un extra es pagarlo** (`pay_business_pending`, 00873). Hasta entonces no cuenta como ganado: un informe nuevo que sume `ride_pricing_snapshots.commission_amount` resta `amount_cup - paid_cup + forgiven_cup`, como los tres que cambia la 00875.
 - **Un reclamo es del envío (`business_claims`), no de quien lo escribió:** lo lee quien puede seguir ese envío (`_business_access`), y los de cobros, solo un administrador. Responderlo no mueve dinero.
 - **Un reclamo abierto conserva el rastro del paquete,** el de la ida y el de la vuelta: la 00875 lo agrega a `prune_business_parcel_events()`.
-- Parcha seis cuerpos con verja md5; una migración que los redefina conserva sus líneas `00875`. Va después de la 00872 y la 00873. Ensayo: `supabase/tests/00875/run.sh`. **Estado:** sin aplicar en prod.
+- **Un aviso con tope de destinatarios pone primero a quien tiene que actuar** (`ORDER BY (e.user_id = …) DESC`): ordenado solo por id, el responsable del envío podía quedar fuera.
+- Parcha siete cuerpos con verja md5; una migración que los redefina conserva sus líneas `00875`. Va después de la 00872 y la 00873. Ensayo: `supabase/tests/00875/run.sh`. **Estado:** sin aplicar en prod.
 
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
