@@ -895,7 +895,7 @@ function NativeRidesScreen() {
         </Pressable>
       </AnimatedCard>
     );
-  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled, usdCupRate]);
+  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled, usdCupRate, largeText]);
 
   return (
     <Screen bg="cuban" padded edges={screenEdges}>
