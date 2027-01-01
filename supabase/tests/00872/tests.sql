@@ -85,6 +85,9 @@ DECLARE
   settle text := format('SELECT x ->> ''result'' || COALESCE(''/'' || (x ->> ''status'') || ''/'' || (x ->> ''fare_cup'') || ''/'' || (SELECT (x ->> ''ride_id'')::uuid = q.ride_id FROM public.business_quotes q WHERE q.ride_id IS NOT NULL), '''') FROM public.settle_business_request(%L, ''77777777-0000-4000-8000-000000000001'') AS x', a);
   as_cora text := 'AS ' || cora || s;
   closed text := as_cora || settle || s;
+  -- Of people who are not active any more: two rows of a month and some days, and two that are newer.
+  olds  text := format('INSERT INTO public.business_closed_requests (user_id, corporate_account_id, request_key, closed_at) SELECT u::uuid, %L, gen_random_uuid(), now() - make_interval(days => d) FROM (VALUES (%L, 31), (%L, 40), (%L, 29), (%L, 0)) AS v(u, d) RETURNING 1', a, cora, dani, eva, gil) || s ||
+    'UPDATE public.users SET is_active = false WHERE id IN (SELECT user_id FROM public.business_closed_requests) RETURNING 1' || s;
 BEGIN
   -- ── Who answers for a shipment ──
   PERFORM rehearsal.t('G0 who asked for it, while in the business', NULL, NULL, taken || who, '3');
@@ -242,8 +245,14 @@ BEGIN
   PERFORM rehearsal.t('Q7 of the key of another person it says what it says of none', NULL, NULL, asked || 'AS ' || gil || s || settle, 'closed');
   PERFORM rehearsal.t('Q7b and it is not closed for that person', NULL, NULL, 'AS ' || gil || s || settle || s || as_cora || rehearsal.book(1) || s || settle, 'booked/searching/1185/true');
   PERFORM rehearsal.t('Q8 a stranger reads nothing and writes nothing', NULL, NULL, asked || 'AS ' || dani || s || settle || s || 'AS ' || s || 'SELECT count(*) FROM public.business_closed_requests', '0');
-  PERFORM rehearsal.t('Q9 the old ones go', NULL, NULL, closed || format('INSERT INTO public.business_closed_requests VALUES (%L, %L, gen_random_uuid(), now() - interval ''31 days'') RETURNING 1', cora, a) || s || closed ||
-    'SELECT count(*) FROM public.business_closed_requests', '1');
+  PERFORM rehearsal.t('Q9 after 30 days they go, also of people who never come back, and only those', NULL, NULL, olds || 'SELECT public.prune_business_closed_requests()' || s ||
+    'SELECT string_agg(right(user_id::text, 1), '' '' ORDER BY user_id) FROM public.business_closed_requests', '7 5');
+  PERFORM rehearsal.t('Q9b a few at a time, oldest first', NULL, NULL, olds || 'SELECT public.prune_business_closed_requests(1)' || s ||
+    'SELECT string_agg(right(user_id::text, 1), '' '' ORDER BY user_id) FROM public.business_closed_requests', '7 3 5');
+  PERFORM rehearsal.t('Q9c the job runs every hour, once', NULL, NULL, 'SELECT string_agg(schedule || '' '' || command, ''|'') FROM cron.job WHERE jobname = ''prune-business-closed-requests''', '47 * * * * SELECT public.prune_business_closed_requests();');
+  PERFORM rehearsal.t('Q9d and when it cannot, it fails', NULL, NULL, olds ||
+    'SELECT rehearsal.run(''CREATE FUNCTION pg_temp.no() RETURNS trigger LANGUAGE plpgsql AS $n$ BEGIN RAISE EXCEPTION ''''no''''; END $n$; CREATE TRIGGER a_no BEFORE DELETE ON public.business_closed_requests FOR EACH ROW EXECUTE FUNCTION pg_temp.no()'')' || s ||
+    'SELECT rehearsal.error(''SELECT public.prune_business_closed_requests()'')', 'no');
   PERFORM rehearsal.t('Q10 the app may call it', cora, 'authenticated', format('SELECT public.settle_business_request(%L, gen_random_uuid()) ->> ''result''', a), 'closed');
   PERFORM rehearsal.t('Q10b not without a session', NULL, 'anon', format('SELECT public.settle_business_request(%L, gen_random_uuid())', a), '42501:permission denied for function settle_business_request');
   PERFORM rehearsal.t('Q10c nor read the table', cora, 'authenticated', 'SELECT count(*) FROM public.business_closed_requests', '42501:permission denied for table business_closed_requests');
