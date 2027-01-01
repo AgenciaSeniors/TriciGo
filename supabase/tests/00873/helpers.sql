@@ -51,6 +51,10 @@ BEGIN
   SET LOCAL session_replication_role = origin;
   INSERT INTO public.business_extras (ride_id, corporate_account_id, amount_cup, created_at) VALUES (v_ride, 'aaaaaaaa-0000-4000-8000-00000000000a', p_cup, now() - make_interval(hours => 10 - k));
   RETURN 'owes'; END $$;
+-- Cora, who asked for the first shipment, leaves the business, and Gil follows it (00872). He may ask for shipments and is no admin.
+CREATE FUNCTION rehearsal.handed() RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+  UPDATE public.corporate_employees SET is_active = false WHERE user_id = 'c0000000-0000-4000-8000-000000000003';
+  UPDATE public.business_holds SET followed_by = '10000000-0000-4000-8000-000000000007' WHERE ride_id = rehearsal.ride(); RETURN 'handed'; END $$;
 CREATE FUNCTION rehearsal.run() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM rehearsal.act_as(''); RETURN public.run_business_parcels(); END $$;
 -- The driver hands it over, with the code, the photo and the function the app calls.
 CREATE FUNCTION rehearsal.deliver(p_ride uuid, n integer DEFAULT 1) RETURNS text LANGUAGE plpgsql AS $$ BEGIN

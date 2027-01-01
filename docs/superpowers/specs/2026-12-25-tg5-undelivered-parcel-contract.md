@@ -48,7 +48,7 @@ or it offers them another ride.
 
 Nobody accepts a return, so the message with the code does not go out by itself. S13a
 sends it to the contact phone of the business (a place has no phone of its own), and
-`get_business_parcel` shows it to the admins and to who asked for the shipment.
+`get_business_parcel` shows it to the admins and to who follows the shipment today: who asked for it, or who was named after they left (00872).
 
 ## States
 
@@ -196,7 +196,7 @@ Eduardo's answers of 28 December. They win over anything above that says otherwi
 
 | For | Function |
 | --- | --- |
-| The shop and the team | `get_business_parcel`, `get_business_return_quote`, `authorize_business_return`, `get_business_pending` |
+| The shop and the team | `get_business_parcel`, `get_business_parcel_states` (a list, 200 at most), `get_business_return_quote`, `authorize_business_return`, `get_business_pending` |
 | The shop | `pay_business_pending` |
 | The team | `admin_open_business_parcels`, `admin_update_business_parcel`, `admin_take_business_parcel` |
 | A super admin | `admin_set_business_pending_limit` |

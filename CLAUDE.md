@@ -2249,7 +2249,7 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **Las pantallas tampoco:** en la tienda el estado sale de `shipmentBadge()` (`shopParcel.ts`), que dice «Terminado» si no se pudo leer el paquete. Un viaje `completed` de un negocio, solo, no prueba que se entregó.
 - **Una devolución es el envío sin local** (`pickup_id` vacío). En la lista de S9 su `fare_cup` es lo que se reservó, no su precio: el precio está en la ida (`return.fare_cup`).
 - **El equipo decide en `/undelivered-parcels`** (capacidad `parcels.act`: operador y admins). Lo que debe un negocio se ve en su ficha; el límite lo cambia solo un super admin, y pagar, solo un administrador del negocio.
-- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Va después de la 00868 (`cancel_ride`) y de la 00872 (otros tres): acepta los cuerpos de antes y los que dejan ellas, pero ellas no aceptan los suyos. **Estado:** sin aplicar en prod.
+- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00872 (quién sigue un envío y los cuerpos que deja) y va después de la 00868: ninguna de las dos acepta los cuerpos de esta. **Estado:** sin aplicar en prod.
 
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 

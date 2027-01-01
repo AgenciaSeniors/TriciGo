@@ -30,12 +30,20 @@
 --   account.
 --
 -- The screens of the shop and of the panel are other slices. Nobody is in the pilot: applying this changes nothing for
--- any ride of today. Needs 00844 and 00849. Rehearsal: supabase/tests/00873/run.sh.
+-- any ride of today. Needs 00844, 00849 and 00872. Rehearsal: supabase/tests/00873/run.sh.
 -- ============================================================
 
 -- Half of production's deadlock_timeout (1 s): if this migration and the app wait for each other, the
 -- migration is the one that gives up, whole. On 55P03 or 40P01, run it again.
 SET lock_timeout = '500ms';
+
+DO $needs$
+BEGIN
+  IF to_regprocedure('public._business_access(uuid)') IS NULL OR to_regprocedure('public._ride_contact(uuid,uuid)') IS NULL THEN
+    RAISE EXCEPTION '00873: apply 00872 first';
+  END IF;
+END
+$needs$;
 
 -- 1. Where the parcel is. ------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.business_parcels (
@@ -210,7 +218,7 @@ AS $function$
   LEFT JOIN public.business_returns t ON t.return_ride_id = r.id;
 $function$;
 
--- The admins of the business, and who asked for the shipment while they work there.
+-- The admins of the business, and who answers for the shipment today: who asked for it, or follows it since they left.
 CREATE OR REPLACE FUNCTION public._business_parcel_tell_shop(p_ride public.rides, p_title text, p_body text)
  RETURNS void
  LANGUAGE plpgsql
@@ -222,7 +230,7 @@ DECLARE
 BEGIN
   FOR v_user IN SELECT e.user_id FROM public.corporate_employees e
                  WHERE e.corporate_account_id = p_ride.corporate_account_id AND e.is_active
-                   AND (e.role = 'admin' OR e.user_id = p_ride.customer_id)
+                   AND (e.role = 'admin' OR e.user_id = public._ride_contact(p_ride.id, p_ride.customer_id))
                  ORDER BY e.user_id LIMIT 20 LOOP
     PERFORM public._support_ride_push('business_parcel', p_ride.id, v_user, p_title, p_body, 'system', '{"event": "business_parcel"}'::jsonb);
   END LOOP;
@@ -505,14 +513,10 @@ AS $function$
 DECLARE
   v_ride   public.rides;
   v_staff  boolean := public.is_ops_staff();
-  v_admin  boolean;
-  v_asked  boolean;
+  v_access text := public._business_access(p_ride_id);  -- admin, staff (who asked for it or follows it now) or NULL
 BEGIN
   SELECT r.* INTO v_ride FROM public.rides r JOIN public.business_holds h ON h.ride_id = r.id WHERE r.id = p_ride_id;
-  v_admin := public.is_corp_admin(v_ride.corporate_account_id);
-  v_asked := v_ride.customer_id = auth.uid() AND EXISTS (SELECT 1 FROM public.corporate_employees e
-    WHERE e.corporate_account_id = v_ride.corporate_account_id AND e.user_id = auth.uid() AND e.is_active);
-  IF v_ride.id IS NULL OR NOT (v_staff OR v_admin OR COALESCE(v_asked, false)) THEN
+  IF v_ride.id IS NULL OR NOT (v_staff OR v_access IS NOT NULL) THEN
     RETURN NULL;
   END IF;
   RETURN (SELECT jsonb_build_object(
@@ -529,14 +533,36 @@ BEGIN
     || CASE WHEN t.id IS NULL THEN jsonb_build_object('return', NULL) ELSE jsonb_build_object('return', jsonb_build_object(
       'status', t.status, 'basis', t.basis, 'authorized_at', t.authorized_at, 'ride_id', t.return_ride_id,
       'failure', CASE WHEN v_staff THEN t.failure END,
-      'fare_cup', CASE WHEN v_staff OR v_admin THEN t.fare_cup END,
-      'covered_cup', CASE WHEN v_staff OR v_admin THEN t.covered_cup END,
-      -- The shop gives it to the driver. The team reads it with the shipment, as with any delivery.
-      'code', CASE WHEN v_admin OR v_asked THEN (SELECT d.delivery_otp FROM public.delivery_details d WHERE d.ride_id = t.return_ride_id) END)) END
+      'fare_cup', CASE WHEN v_staff OR v_access = 'admin' THEN t.fare_cup END,
+      'covered_cup', CASE WHEN v_staff OR v_access = 'admin' THEN t.covered_cup END,
+      -- The shop gives it to the driver, while the parcel is on its way. The team reads it with the shipment, as with any delivery.
+      'code', CASE WHEN v_access IS NOT NULL AND p.state = 'return_authorized' THEN (SELECT d.delivery_otp FROM public.delivery_details d WHERE d.ride_id = t.return_ride_id) END)) END
     FROM (SELECT 1) one
     LEFT JOIN public.business_parcels p ON p.ride_id = v_ride.id
     LEFT JOIN public.business_returns back ON back.return_ride_id = v_ride.id
     LEFT JOIN LATERAL (SELECT * FROM public.business_returns x WHERE x.ride_id = v_ride.id ORDER BY x.authorized_at DESC, x.id LIMIT 1) t ON true);
+END;
+$function$;
+
+-- The ones of a list that had a problem, or are a return: a shipment without a row here goes as any other. Who may read each
+-- one, and its state, are the ones of get_business_parcel. No money, no notes and no code.
+CREATE OR REPLACE FUNCTION public.get_business_parcel_states(p_ride_ids uuid[])
+ RETURNS TABLE (ride_id uuid, kind text, state text, outbound_ride_id uuid, return_ride_id uuid)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+  IF cardinality(p_ride_ids) > 200 THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Pide como mucho 200 envíos a la vez.', DETAIL = 'parcel_too_many';
+  END IF;
+  RETURN QUERY
+    SELECT i.id, p.j ->> 'kind', p.j ->> 'state', (p.j ->> 'outbound_ride_id')::uuid, (p.j #>> '{return,ride_id}')::uuid
+    FROM (SELECT DISTINCT u.id FROM unnest(p_ride_ids) AS u(id)
+          WHERE EXISTS (SELECT 1 FROM public.business_parcels b WHERE b.ride_id = u.id)
+             OR EXISTS (SELECT 1 FROM public.business_returns t WHERE t.return_ride_id = u.id)) i
+    CROSS JOIN LATERAL (SELECT public.get_business_parcel(i.id) AS j) p
+    WHERE p.j IS NOT NULL;
 END;
 $function$;
 
@@ -762,8 +788,9 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'The price of the return was not saved.', DETAIL = 'business_price_not_saved';
   END IF;
   -- Its money is in the reserved account since the yes: this row says whose it is.
-  INSERT INTO public.business_holds (ride_id, corporate_account_id, amount_cup, anchor_usd_cents, unbacked_cup)
-  VALUES (v_new, v_ride.corporate_account_id, v_return.covered_cup, v_return.anchor_usd_cents, v_return.unbacked_cup);
+  INSERT INTO public.business_holds (ride_id, corporate_account_id, amount_cup, anchor_usd_cents, unbacked_cup, followed_by)
+  VALUES (v_new, v_ride.corporate_account_id, v_return.covered_cup, v_return.anchor_usd_cents, v_return.unbacked_cup,
+          (SELECT h.followed_by FROM public.business_holds h WHERE h.ride_id = v_ride.id));
   PERFORM set_config('app.business_booking', '', true);
   UPDATE public.business_returns SET status = 'moved', return_ride_id = v_new, closed_at = now() WHERE id = p_return_id;
 
@@ -1176,10 +1203,11 @@ BEGIN
   UPDATE public.business_parcels p
      SET state = CASE WHEN EXISTS (SELECT 1 FROM public.business_returns t WHERE t.return_ride_id = NEW.id) THEN 'returned' ELSE 'delivered' END, state_since = now()
    WHERE p.ride_id = NEW.id AND p.state IN ('at_door', 'waiting', 'support', 'held');
-  UPDATE public.business_parcels p SET state = 'returned', state_since = now()
+  -- The shipment a return brings back ends as the return does: at the shop, or with TriciGo.
+  UPDATE public.business_parcels p
+     SET state = COALESCE((SELECT mine.state FROM public.business_parcels mine WHERE mine.ride_id = NEW.id AND mine.state = 'in_custody'), 'returned'), state_since = now()
     FROM public.business_returns t
-   WHERE t.return_ride_id = NEW.id AND p.ride_id = t.ride_id AND p.state = 'return_authorized'
-     AND NOT EXISTS (SELECT 1 FROM public.business_parcels mine WHERE mine.ride_id = NEW.id AND mine.state = 'in_custody');
+   WHERE t.return_ride_id = NEW.id AND p.ride_id = t.ride_id AND p.state = 'return_authorized';
   RETURN NULL;
 EXCEPTION WHEN OTHERS THEN
   -- It was handed over: that stands.
@@ -1192,8 +1220,8 @@ CREATE OR REPLACE TRIGGER trg_rides_business_parcel_end
   FOR EACH ROW WHEN (NEW.status = 'completed' AND OLD.status IS DISTINCT FROM 'completed' AND NEW.corporate_account_id IS NOT NULL)
   EXECUTE FUNCTION public.tg_rides_business_parcel_end();
 
--- 10. The live bodies, each changed in one place. Four of them have two known bodies: the one of today, and the
--- one 00868 (cancel_ride) or 00872 (the other three) leaves.
+-- 10. The live bodies, each changed in one place. Three of them are the ones 00872 leaves, and cancel_ride may
+-- have the change of 00868 or not.
 DO $patch$
 DECLARE
   r       record;
@@ -1262,7 +1290,7 @@ $x$,
   END IF;
   -- A card recharge already open would credit the wallet of the creator.
 $x$),
-    ('public.notify_ride_status_change()', ARRAY['80550451c12466cc2f26f65c1c4e2280', '934ad92bb7e19e4387441d025ad8dd20'], ARRAY['2f3b8116c571007aee2be17661aa93c3', '9a188083e6821a81422415c54a4b5d06'],
+    ('public.notify_ride_status_change()', ARRAY['934ad92bb7e19e4387441d025ad8dd20'], ARRAY['9a188083e6821a81422415c54a4b5d06'],
      $x$  v_service_key := get_service_role_key();
   IF v_service_key IS NULL OR v_service_key = '' THEN
 $x$,
@@ -1275,14 +1303,14 @@ $x$,
   v_service_key := get_service_role_key();
   IF v_service_key IS NULL OR v_service_key = '' THEN
 $x$),
-    ('public.notify_ride_status_sms()', ARRAY['025b1e953bdbb327648ad0d4413290b6', '0a88fd2294cb1efe8619d270a91fbd4f'], ARRAY['d1fa007deee9414367fbce25c2b915c3', 'cdb64c5949724bc3480cd127b620ade1'],
+    ('public.notify_ride_status_sms()', ARRAY['0a88fd2294cb1efe8619d270a91fbd4f'], ARRAY['cdb64c5949724bc3480cd127b620ade1'],
      $x$  SELECT phone, sms_notifications_enabled INTO v_phone, v_sms_enabled FROM users$x$,
      $x$  -- 00873: a parcel of a business that came back, or that TriciGo keeps, was not delivered.
   IF NEW.status = 'completed' AND NEW.corporate_account_id IS NOT NULL THEN
     v_body := COALESCE((SELECT 'TriciGo: ' || (n ->> 'title') || '. ' || (n ->> 'body') FROM public._business_parcel_news(NEW.id) n), v_body);
   END IF;
   SELECT phone, sms_notifications_enabled INTO v_phone, v_sms_enabled FROM users$x$),
-    ('public.send_delivery_receipt_email()', ARRAY['74abee2cf4a87acb3c3f045bb520575b', '16bfdfdb0154b23b2dcff74e3cae7317'], ARRAY['6257bd2066af65b85c012c40d1f93453', '54eeceb5a68f21d80f27d90a091b6cce'],
+    ('public.send_delivery_receipt_email()', ARRAY['16bfdfdb0154b23b2dcff74e3cae7317'], ARRAY['54eeceb5a68f21d80f27d90a091b6cce'],
      $x$  IF v_customer_email IS NULL OR v_customer_email = '' THEN RETURN NEW; END IF;
 $x$,
      $x$  IF v_customer_email IS NULL OR v_customer_email = '' THEN RETURN NEW; END IF;
@@ -1345,7 +1373,7 @@ GRANT EXECUTE ON FUNCTION
 REVOKE ALL ON FUNCTION
   public.get_driver_parcel(uuid), public.driver_start_absence(uuid, double precision, double precision),
   public.driver_log_failed_contact(uuid, uuid),
-  public.driver_report_parcel(uuid, text, text, double precision, double precision), public.get_business_parcel(uuid),
+  public.driver_report_parcel(uuid, text, text, double precision, double precision), public.get_business_parcel(uuid), public.get_business_parcel_states(uuid[]),
   public.get_business_return_quote(uuid), public.authorize_business_return(uuid, integer, text, boolean),
   public.admin_update_business_parcel(uuid, text, text, text, text), public.admin_take_business_parcel(uuid, text, text),
   public.admin_open_business_parcels(), public.admin_set_business_pending_limit(uuid, integer, text),
@@ -1354,7 +1382,7 @@ REVOKE ALL ON FUNCTION
 GRANT EXECUTE ON FUNCTION
   public.get_driver_parcel(uuid), public.driver_start_absence(uuid, double precision, double precision),
   public.driver_log_failed_contact(uuid, uuid),
-  public.driver_report_parcel(uuid, text, text, double precision, double precision), public.get_business_parcel(uuid),
+  public.driver_report_parcel(uuid, text, text, double precision, double precision), public.get_business_parcel(uuid), public.get_business_parcel_states(uuid[]),
   public.get_business_return_quote(uuid), public.authorize_business_return(uuid, integer, text, boolean),
   public.admin_update_business_parcel(uuid, text, text, text, text), public.admin_take_business_parcel(uuid, text, text),
   public.admin_open_business_parcels(), public.admin_set_business_pending_limit(uuid, integer, text),
@@ -1368,7 +1396,7 @@ DECLARE
 BEGIN
   FOR v_fn IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0
     AND p.proname IN (
-      'get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending', '_business_pending', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end')
+      'get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_parcel_states', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending', '_business_pending', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end')
   LOOP
     EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
   END LOOP;
@@ -1378,7 +1406,7 @@ $crlf$;
 -- Assert the end state. ---------------------------------------------------------------------
 DO $check$
 DECLARE
-  c_app  CONSTANT text[] := ARRAY['get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending'];
+  c_app  CONSTANT text[] := ARRAY['get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_parcel_states', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending'];
   c_all  CONSTANT text[] := c_app || ARRAY['_business_pending', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end'];
   r record;
 BEGIN

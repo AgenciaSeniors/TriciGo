@@ -31,8 +31,8 @@ A row somebody else holds is tried again for 15 minutes.
 
 ## Checks
 
-`supabase/tests/00873/run.sh`: 106 checks, over the bodies of today and over the ones 00868 and 00872 leave; 12 races with real
-sessions; 16 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
+`supabase/tests/00873/run.sh`: 115 checks, over the bodies 00872 leaves, with the `cancel_ride` of before and after 00868; 12 races with real
+sessions; 19 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
 service with the parameters the migration declares.
 
 Before applying: rehearse it in production in a block that is undone, with the QA accounts. The scaffold has a stand-in of
@@ -42,5 +42,3 @@ Before applying: rehearse it in production in a block that is undone, with the Q
 
 - The screens: the shop (S10), the panel, and the texts of the rider app and the web for a shipment that ended without being
   delivered.
-- S9 (00872) names who follows a shipment after the employee who asked for it leaves: `get_business_parcel` shows it to the
-  admins, and has to ask `_business_access()` once both are on master.
