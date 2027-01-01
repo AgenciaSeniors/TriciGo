@@ -20,7 +20,7 @@ DECLARE
   moved  text;
   home   text;
   waited text := 'SELECT rehearsal.on_way()' || s || 'UPDATE public.service_type_configs SET per_wait_minute_rate_cup = 100 RETURNING 1' || s ||
-    'UPDATE public.rides SET driver_arrived_at = pickup_at - interval ''30 minutes'' RETURNING 1' || s;  -- 2,000 CUP
+    'UPDATE public.rides SET driver_arrived_at = pickup_at - interval ''30 minutes'' WHERE id = rehearsal.ride() RETURNING 1' || s;  -- 2,000 CUP
   full_  text := 'SELECT rehearsal.has(10000)' || s;
   second text := 'SELECT rehearsal.book(2)';
   closed text := 'SELECT count(*)::text FROM public.business_order_blocks';
@@ -179,11 +179,11 @@ BEGIN
   PERFORM rehearsal.t('L22 a lower limit did: the old one does not open it', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || hugo || s || format(limit_, 3000) || s || format(limit_, 5000) || s || 'SELECT rehearsal.book()', 'P0001:business_pending_limit');
   PERFORM rehearsal.t('L23 the whole debt opens it, with the return still on its way', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || full_ || format(pay, 1, 1) || s || format(pay, 3814, 2) || s || second, 'searching');
   PERFORM rehearsal.t('L24 the whole debt opens what a lower limit closed', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || hugo || s || format(limit_, 3000) || s || 'AS ' || ana || s || format(pay, 3000, 1) || s || 'SELECT rehearsal.book()', 'searching');
-  PERFORM rehearsal.t('L25 the return that closed it is not made, and nothing is owed: it opens', NULL, NULL, nobody || 'SELECT rehearsal.has(0)' || s || 'AS ' || hugo || s || format(limit_, 1185) || s || 'AS ' || ana || s || yes || s || failed || full_ || second, 'searching');
+  PERFORM rehearsal.t('L25 the return that closed it is not made, and nothing is owed: it opens, and a small debt later does not close it', NULL, NULL, nobody || 'SELECT rehearsal.has(0)' || s || 'AS ' || hugo || s || format(limit_, 1185) || s || 'AS ' || ana || s || yes || s || failed || 'SELECT rehearsal.owes(100)' || s || full_ || second, 'searching');
   PERFORM rehearsal.t('L26 and with a debt it stays closed', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || failed || full_ || second, 'P0001:business_pending_limit');
   PERFORM rehearsal.t('L27 a return alone reached it: a higher limit does not open it', NULL, NULL, nobody || 'SELECT rehearsal.has(0)' || s || 'AS ' || hugo || s || format(limit_, 1185) || s || 'AS ' || ana || s || yes || s || 'AS ' || hugo || s || format(limit_, 9000) || s || full_ || second, 'P0001:business_pending_limit');
-  PERFORM rehearsal.t('L28 a wait filled it by itself: a payment of 1 does not open it', NULL, NULL, waited || 'SELECT rehearsal.owes(3000)' || s || 'AS ' || ana || s || format(pay, 1, 1) || s || second, 'P0001:business_pending_limit');
-  PERFORM rehearsal.t('L29 nor a higher limit', NULL, NULL, waited || 'SELECT rehearsal.owes(3000)' || s || 'AS ' || hugo || s || format(limit_, 9000) || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L28 a wait filled it by itself: a payment of 1 does not open it', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || waited || 'AS ' || ana || s || format(pay, 1, 1) || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L29 nor a higher limit', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || waited || 'AS ' || hugo || s || format(limit_, 9000) || s || second, 'P0001:business_pending_limit');
   PERFORM rehearsal.t('L30 a charge that reaches it is remembered then', NULL, NULL, 'SELECT rehearsal.owes(5000)' || s || closed, '1');
   PERFORM rehearsal.t('L31 and a return', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || closed, '1');
   PERFORM rehearsal.t('L32 a wait counts once when it is charged', NULL, NULL, waited || 'UPDATE public.rides SET wait_time_charge_cup = 2000 RETURNING 1' || s || 'AS ' || hugo || s || format(limit_, 3999) || s || 'SELECT rehearsal.deliver(rehearsal.ride())' || s ||

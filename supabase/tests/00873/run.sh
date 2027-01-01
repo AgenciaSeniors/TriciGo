@@ -30,7 +30,7 @@ broken "what a charge reached"                "L30" 's/^  PERFORM public._busine
 broken "what a return reached"                "L31" 's/^  PERFORM public._business_block\(v_account\);$//'
 broken "what a wait reached, before a payment" "L28" 's/^    PERFORM public._business_block\(p_account_id\);  -- what it reached, before.*$//'
 broken "what a wait reached, before a new limit" "L29" 's/^    PERFORM public._business_block\(p_account_id\);  -- what it reached with.*$//'
-broken "the whole debt opens it"              "L15" 's/^    PERFORM public._business_block\(p_account_id, true\);$//'
+broken "the whole debt opens it"              "L23" 's/^    PERFORM public._business_block\(p_account_id, true\);$//'
 broken "a return that was not made"           "L25" 's/^  PERFORM public._business_block\(v_return.corporate_account_id\);  -- with no debt.*$//'
 broken "a charge that counts once"            "L32" 's/^             AND NOT EXISTS \(SELECT 1 FROM public.business_extras x WHERE x.ride_id = h.ride_id\)\)$/             )/'
 broken "the year of the trail"                "K2"  "s/now\(\) - interval '365 days'/now() - interval '1 day'/"
