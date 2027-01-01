@@ -465,3 +465,95 @@ describe('Editar vehículo: bicicleta', () => {
     expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
   });
 });
+
+// TG-100: what an approved moto is asked for. Every save wanted the three photos again, also to take the sport mark off.
+describe('Editar vehículo: qué se pide a un vehículo aprobado', () => {
+  const SPORT = vehicle({ id: '00000000-0000-4000-8000-0000000000a5', sport_status: 'approved' });
+  const REJECTED_MARK = vehicle({ id: '00000000-0000-4000-8000-0000000000a6', sport_status: 'rejected', sport_reason: 'No se ve la moto' });
+  const REJECTED = vehicle({ id: '00000000-0000-4000-8000-0000000000a7', review_status: 'rejected', is_active: false });
+  const sportBox = () => document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${driver('vehicles.sport_checkbox')}"]`)!;
+  const spies = () => ({
+    update: vi.spyOn(driverService, 'updateVehicle').mockImplementation(async (_id, fields) => ({ ...MOTO, ...fields }) as Vehicle),
+    upload: vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never),
+  });
+  async function open(which: Vehicle) {
+    installFakeSupabase().onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, [which]));
+    setSearchParams({ vehicleId: which.id });
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+    vi.mocked(Alert.alert).mockClear();
+  }
+  const save = () => press(getButton(driver('profile.cargo_save')));
+  const said = () => vi.mocked(Alert.alert).mock.calls.at(-1)!;
+
+  it('another color needs no photo, and the screen says so', async () => {
+    const { update, upload } = spies();
+    await open(MOTO);
+    expect(screenText()).toContain(driver('vehicles.photos_optional'));
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    await save();
+    await waitFor(() => expect(said()[1]).toBe(driver('profile.vehicle_update_success')));
+    expect(update.mock.calls[0]![1]).toMatchObject({ color: 'Azul' });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('a photo he adds anyway is uploaded', async () => {
+    const { update, upload } = spies();
+    await open(MOTO);
+    await attachPhoto(driver('profile.plate_photo'), 'file:///b.jpg');
+    await save();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_registration']);
+  });
+
+  it.each([['a moto without the mark', MOTO], ['a mark that was not approved', REJECTED_MARK]] as const)('%s: asking for it needs only the photo of the moto, and says that it goes to review', async (_, which) => {
+    const { update, upload } = spies();
+    await open(which);
+    if (which === MOTO) await press(sportBox());
+    expect(screenText()).toContain(driver('vehicles.photos_for_sport'));
+    await save();
+    expect(screenText()).toContain(driver('vehicles.sport_photo_required'));
+    expect(update).not.toHaveBeenCalled();
+
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
+    await save();
+    await waitFor(() => expect(said()[1]).toBe(driver('vehicles.sport_sent')));
+    expect(update.mock.calls[0]![1]).toMatchObject({ sport_status: 'pending' });
+    expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
+  });
+
+  it('taking an approved mark off needs no photo, and asks first', async () => {
+    const { update, upload } = spies();
+    await open(SPORT);
+    await press(sportBox());
+    await save();
+    const [title, body, buttons] = said();
+    expect([title, body]).toEqual([driver('vehicles.sport_off_title'), driver('vehicles.sport_off_body')]);
+    expect(update).not.toHaveBeenCalled();
+    expect(buttons!.map((b) => b.text)).toEqual([tr('cancel'), driver('vehicles.sport_off_ok')]);
+    buttons![1]!.onPress!();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0]![1]).toMatchObject({ sport_status: null });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('an approved mark that stays is not asked about', async () => {
+    const { update } = spies();
+    await open(SPORT);
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    await save();
+    await waitFor(() => expect(said()[1]).toBe(driver('profile.vehicle_update_success')));
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['another plate', MOTO, 'M623904'], ['a vehicle that was not approved', REJECTED, null]] as const)('%s still needs the three photos', async (_, which, plate) => {
+    const { update } = spies();
+    await open(which);
+    if (plate) await typeInto(getField(driver('onboarding.plate_number')), plate);
+    expect(screenText()).toContain(driver('profile.verification_photos_desc'));
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
+    await save();
+    expect(screenText()).toContain(driver('profile.all_photos_required'));
+    expect(update).not.toHaveBeenCalled();
+  });
+});
