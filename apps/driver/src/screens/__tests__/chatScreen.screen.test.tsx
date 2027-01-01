@@ -16,10 +16,15 @@
 // test can bring the network back) are replaced.
 // ============================================================
 
+import { act } from 'react';
+import { phoneSchemeStore } from '@/stores/theme.store';
+import { useChatStore } from '@/stores/chat.store';
+import { cubanDark, midnightEmberScreen } from '@tricigo/theme';
+import { contrast, parseColor } from './support/nativewindColors';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { chatService } from '@tricigo/api';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   emptyRestResponse,
@@ -242,6 +247,55 @@ describe('driver chat: day separators follow Cuba\'s calendar', () => {
       expect(text).toMatch(/Ayer.*¿Ya viene\?.*Hoy.*Estoy en la puerta/);
     } finally {
       process.env.TZ = 'Asia/Tokyo';
+    }
+  });
+});
+
+describe('TG-7 chat follows the phone without resetting the conversation', () => {
+  it('changes the field, incoming message and date without sending or losing a draft', async () => {
+    const original = phoneSchemeStore.getState().scheme;
+    phoneSchemeStore.setState({ scheme: 'light' });
+    try {
+      serverMessages = [serverRow('Ya llegué', { sender_id: RIDER_ID })];
+      await renderScreen(ChatScreen);
+      await waitFor(() => getByText('Ya llegué'));
+      const field = getField(tr('chat.input_placeholder', D));
+      await typeInto(field, 'Te espero');
+      const paint = (el: Element) => parseColor(getComputedStyle(el).backgroundColor);
+      for (const scheme of ['dark', 'light'] as const) {
+        await act(async () => phoneSchemeStore.setState({ scheme }));
+        const dark = scheme === 'dark';
+        expect(paint(field)).toEqual(parseColor(dark ? cubanDark.bg.elev1 : '#F1F5F9'));
+        expect(paint(getByText('Ya llegué').parentElement!)).toEqual(parseColor(dark ? cubanDark.bg.elev1 : '#E5E7EB'));
+        const day = getByText(tr('notifications.today', D));
+        expect(paint(day)).toEqual(parseColor(dark ? cubanDark.bg.elev2 : midnightEmberScreen.bg.sunken));
+        expect(contrast(parseColor(getComputedStyle(day).color)!, paint(day)!)).toBeGreaterThanOrEqual(4.5);
+        expect(getField(tr('chat.input_placeholder', D)).value).toBe('Te espero');
+      }
+      expect(backend.requests.filter(r => r.path.startsWith('/rest/v1/ride_messages') && r.method === 'POST')).toHaveLength(0);
+    } finally {
+      await act(async () => phoneSchemeStore.setState({ scheme: original }));
+    }
+  });
+
+  it('uses legible empty text and presence in both themes', async () => {
+    const original = phoneSchemeStore.getState().scheme;
+    try {
+      await renderScreen(ChatScreen);
+      await act(async () => useChatStore.setState({ remotePresent: true }));
+      for (const scheme of ['light', 'dark'] as const) {
+        await act(async () => phoneSchemeStore.setState({ scheme }));
+        const dark = scheme === 'dark';
+        const presence = getByText(tr('chat.in_chat', D));
+        const header = parseColor(getComputedStyle(presence.parentElement!.parentElement!).backgroundColor)!;
+        expect(header).toEqual(parseColor(dark ? cubanDark.bg.elev1 : midnightEmberScreen.bg.surface));
+        expect(contrast(parseColor(getComputedStyle(presence).color)!, header)).toBeGreaterThanOrEqual(4.5);
+        const hint = getByText(tr('chat.no_messages_hint', D));
+        const bg = parseColor(dark ? cubanDark.bg.paper : midnightEmberScreen.bg.canvas)!;
+        expect(contrast(parseColor(getComputedStyle(hint).color)!, bg)).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      await act(async () => phoneSchemeStore.setState({ scheme: original }));
     }
   });
 });
