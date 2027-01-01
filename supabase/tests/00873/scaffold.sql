@@ -93,3 +93,4 @@ BEGIN
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'scaffold: not the production body: %', v_bad; END IF;
 END
 $same$;
+\ir from-00872.sql

@@ -48,7 +48,7 @@ or it offers them another ride.
 
 Nobody accepts a return, so the message with the code does not go out by itself. S13a
 sends it to the contact phone of the business (a place has no phone of its own), and
-`get_business_parcel` shows it to the admins and to who asked for the shipment.
+`get_business_parcel` shows it to the admins and to who follows the shipment today: who asked for it, or who was named after they left (00872).
 
 ## States
 
