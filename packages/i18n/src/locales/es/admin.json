@@ -4093,7 +4093,7 @@
     "agreed_hint": "Sin su sí, solo se puede cuando pasen los 30 minutos que tiene para responder. Lo paga el negocio en los dos casos.",
     "quote_loading": "Calculando el precio…",
     "quote_failed": "No pudimos calcular el precio.",
-    "quote_price": "Precio de la vuelta",
+    "quote_price": "Precio de la devolución",
     "quote_covered": "Lo paga su saldo",
     "quote_owed": "Queda por pagar",
     "pending_now": "Debe ahora",
@@ -4116,7 +4116,7 @@
     "limit_invalid": "Escribe un monto en CUP, de 0 a 1,000,000.",
     "limit_confirm": "Guardar el límite",
     "limit_saved": "Límite guardado.",
-    "return_confirm_price": "Pedir la vuelta por {{price}}"
+    "return_confirm_price": "Pedir la devolución por {{price}}"
   },
   "vehicle_review": {
     "page_eyebrow": "Gente · revisión",
