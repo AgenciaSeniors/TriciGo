@@ -552,6 +552,18 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     expect(screenText()).toContain(t('unanswered'));
   });
 
+  it('one that another tab closed says so, and the next confirmation is another request', async () => {
+    await withoutAnswer('never arrives');
+    closed.add(bookings()[0]!.p_request_key as string);
+    booking = 'ok';
+    await press(getButton(t('check')));
+    await waitFor(() => expect(screenText()).toContain(t('error.request_closed')), 8_000);
+    await priced();
+    await press(confirmButton());
+    await inProgress();
+    expect(booked.size).toBe(1);
+  });
+
   it('a second try that is refused shows the one that was booked', async () => {
     await withoutAnswer('lost');
     backend.onPath('/rest/v1/rpc/book_business_delivery', () => json({ code: 'P0001', message: 'x', details: 'business_request_changed', hint: null }, { status: 400 }));
