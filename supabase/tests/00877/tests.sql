@@ -100,6 +100,7 @@ DO $$
 DECLARE
   everybody constant text := 'matanzas moved-away moved-here near05 near29 none-empty none-habana none-matanzas none-null none-typo out31 santiago';
   thirty    constant text := 'moved-here near05 near29 none-empty none-habana none-null none-typo';
+  with_position constant text := 'matanzas moved-away moved-here near05 near29 none-empty none-habana none-null none-typo out31 santiago';
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
@@ -110,8 +111,9 @@ BEGIN
     ('R5 what is not a number counts as 30', '"many"', thirty),
     ('R6 an empty text counts as 30', '""', thirty),
     ('R7 a negative number is no limit', '-5', everybody),
-    ('R8 a huge number does not break it', '99999999999999', everybody),
-    ('R9 NaN does not silence it', '"NaN"', everybody)) AS v(name, value, want)
+    -- Any other number, however big, still asks for the province of who has no position.
+    ('R8 a huge number reaches the whole country', '99999999999999', with_position),
+    ('R9 NaN does not silence it', '"NaN"', with_position)) AS v(name, value, want)
   LOOP
     PERFORM rehearsal.cast_of_havana();
     PERFORM rehearsal.radius(r.value);
