@@ -2225,7 +2225,7 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **`business_extras.blocks_orders` cierra los pedidos hasta pagar todo.** Por eso `pay_business_pending` paga esas filas al final: cambiar ese orden abre los pedidos con deuda.
 - **Orden de bloqueos:** viaje, `business_parcels`, devolución, fila del piloto, cuentas por id, extras.
 - **Nadie lee «entregado» de un paquete que no se entregó:** el push, el SMS y el recibo preguntan a `_business_parcel_news()`. Un aviso nuevo al terminar un envío también.
-- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00872 (quién sigue un envío y los cuerpos que deja) y va después de la 00868: ninguna de las dos acepta los cuerpos de esta. **Estado:** sin aplicar en prod.
+- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00870 (la devolución tiene el clima de donde se recoge el paquete, no el del local) y la 00872 (quién sigue un envío y los cuerpos que deja), y va después de la 00868: ninguna de las tres puede ir después de esta. **Estado:** sin aplicar en prod.
 
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 

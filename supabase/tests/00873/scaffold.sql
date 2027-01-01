@@ -94,3 +94,4 @@ BEGIN
 END
 $same$;
 \ir from-00872.sql
+\ir from-00870.sql
