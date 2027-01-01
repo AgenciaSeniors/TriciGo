@@ -1,12 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { AddressSearchResult } from '@tricigo/utils';
+import type { AddressSearchResult, GeoPoint } from '@tricigo/utils';
 
 const CACHE_KEY = '@tricigo/geocode_cache';
 const MAX_ENTRIES = 100;
 const TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-interface CacheEntry {
+interface CachedSearch {
   results: AddressSearchResult[];
+  /** Where the search was made from, to about 1 km: enough to tell whether the
+   *  rider left that area, without keeping a trail of exact points. Missing for
+   *  a nationwide search and in what an older version saved. */
+  origin?: GeoPoint;
+}
+
+interface CacheEntry extends CachedSearch {
   timestamp: number;
 }
 
@@ -39,8 +46,8 @@ async function persistCache(): Promise<void> {
   } catch { /* silent */ }
 }
 
-/** Get cached results for a query. Returns null on cache miss or expired entry. */
-export async function getCachedResults(query: string): Promise<AddressSearchResult[] | null> {
+/** Get the saved search for a query. Returns null on cache miss or expired entry. */
+export async function getCachedResults(query: string): Promise<CachedSearch | null> {
   const cache = await loadCache();
   const key = normalizeKey(query);
   const entry = cache[key];
@@ -49,16 +56,22 @@ export async function getCachedResults(query: string): Promise<AddressSearchResu
     delete cache[key];
     return null;
   }
-  return entry.results;
+  return { results: entry.results, origin: entry.origin };
 }
 
-/** Store results in cache for a query. Evicts oldest entries if over limit. */
-export async function setCachedResults(query: string, results: AddressSearchResult[]): Promise<void> {
+const aboutOneKm = (degrees: number) => Math.round(degrees * 100) / 100;
+
+/** Store results in cache for a query, with the point it was asked from. Evicts oldest entries if over limit. */
+export async function setCachedResults(query: string, results: AddressSearchResult[], origin?: GeoPoint | null): Promise<void> {
   if (results.length === 0) return; // don't cache empty results
   const cache = await loadCache();
   const key = normalizeKey(query);
 
-  cache[key] = { results, timestamp: Date.now() };
+  cache[key] = {
+    results,
+    origin: origin ? { latitude: aboutOneKm(origin.latitude), longitude: aboutOneKm(origin.longitude) } : undefined,
+    timestamp: Date.now(),
+  };
 
   // Evict oldest entries if over limit
   const keys = Object.keys(cache);

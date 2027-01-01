@@ -60,7 +60,11 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
   const [impact, setImpact] = useState<CancellationRatingImpact | null>(null);
   const [previewLoading, setPreviewLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | 'failed' | 'unknown'>(false);
+  /** After a failure the impact is read again: without it, she may still cancel. */
+  const [previewRound, setPreviewRound] = useState(0);
+  /** The server refused: the impact was another by then (TG-507). Nothing was canceled. */
+  const [impactChanged, setImpactChanged] = useState(false);
   const [refused, setRefused] = useState(false);
   // While it is sending, the server says whether it canceled the ride of the question.
   const movedOn = !busy && (refused || !sameRide(displayed, current));
@@ -80,12 +84,13 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
       setPreviewLoading(false);
     };
     const timer = setTimeout(() => done(null), PREVIEW_TIMEOUT_MS);
-    rideService.previewCancellationImpact(rideId).then(done, () => done(null));
+    // Only a verdict of the server says "free": without one, the impact is unknown.
+    rideService.previewCancellationImpact(rideId, undefined, true).then(done, () => done(null));
     return () => {
       waiting = false;
       clearTimeout(timer);
     };
-  }, [rideId, searching]);
+  }, [rideId, searching, previewRound]);
 
   useDialog(dialogRef, onClose, busy);
   // The button that had the focus is gone.
@@ -102,9 +107,19 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
     if (!canConfirm) return;
     setBusy(true);
     setFailed(false);
+    setImpactChanged(false);
     try {
       const sent = searching ? 'rider_canceled' : reason ?? 'other';
-      const canceled = await rideService.cancelRide(rideId, userId, sent, displayed);
+      // The grace period may end while this is open: the ride is canceled only with the impact that was read.
+      const canceled = !searching && impact && sent !== 'safety'
+        ? await rideService.cancelRideWithImpact(rideId, sent, displayed, impact)
+        : await rideService.cancelRide(rideId, userId, sent, displayed);
+      if (canceled && 'changedImpact' in canceled) {
+        setImpact(canceled.changedImpact);
+        setImpactChanged(true);
+        setBusy(false);
+        return;
+      }
       trackRideCanceled(rideId, sent, canceled?.ratingImpact);
     } catch (err) {
       if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
@@ -114,9 +129,15 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
         return;
       }
       if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
-        setFailed(true);
-        setBusy(false);
-        return;
+        // The answer may be what was lost: the ride says whether it was canceled, and by whom.
+        const { refused, ride } = await rideService.readAfterCancelError(rideId, userId, err);
+        if (ride?.status !== 'canceled') {
+          setFailed(refused || ride ? 'failed' : 'unknown');
+          setBusy(false);
+          setPreviewRound((round) => round + 1);
+          return;
+        }
+        if (ride.canceled_by === userId) trackRideCanceled(rideId, searching ? 'rider_canceled' : reason ?? 'other', 'unknown');
       }
     }
     onCanceled();
@@ -180,7 +201,12 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
           </>
         )}
 
-        {failed && !movedOn && <p role="alert" className="track-dialog-error">{t('web:track.cancel_failed')}</p>}
+        {impactChanged && !movedOn && reason !== 'safety' && (
+          <p role="alert" className="track-dialog-error">
+            {impact?.rating_penalized ? t('ride.cancel_impact_changed_drop') : t('ride.cancel_impact_changed_free')}
+          </p>
+        )}
+        {failed && !movedOn && <p role="alert" className="track-dialog-error">{failed === 'unknown' ? t('ride.cancel_unconfirmed') : t('web:track.cancel_failed')}</p>}
 
         {movedOn ? cancelable && (
           <button type="button" className="track-dialog-btn track-dialog-btn--danger" disabled={reading} onClick={onReview}>
