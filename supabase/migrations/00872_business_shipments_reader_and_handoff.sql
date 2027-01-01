@@ -30,7 +30,7 @@
 --      back. Who asked cancels with cancel_ride and its policy. For somebody else's shipment there is no star for anyone.
 --   5. Who left is refused in one place for the tables (a restrictive policy on rides: the policies of the messages, the
 --      parcel, the trail and the rest read rides with the rights of who asks) and in one for what is written on a ride (a
---      trigger, so cancel_ride is not touched). Seven functions that read as their owner ask too.
+--      trigger, so cancel_ride is not touched). Eight functions that read as their owner ask too.
 --   6. expire_business_searches(): a search of a business lasts business_search_minutes (60) from when it began, or from
 --      the last time a driver left it, with the page open or closed. cleanup_orphan_searching_rides leaves it alone.
 --      At the end it is canceled, the reserve goes back and the shop is told.
@@ -316,6 +316,8 @@ BEGIN
       'followed_by', v_contact, 'followed_by_name', (SELECT u.full_name FROM public.users u WHERE u.id = v_contact),
       'pickup_id', q.pickup_id, 'pickup_name', p.name, 'pickup_address', v_ride.pickup_address,
       'service_type', v_ride.service_type, 'dropoff_address', v_ride.dropoff_address, 'dropoff_notes', v_ride.dropoff_notes,
+      -- To ask for the same again. The return of a parcel has no quote.
+      'dropoff_lat', COALESCE(q.dropoff_lat, v_ride.dropoff_lat), 'dropoff_lng', COALESCE(q.dropoff_lng, v_ride.dropoff_lng),
       'recipient_name', d.recipient_name, 'recipient_phone', d.recipient_phone, 'description', d.package_description,
       'category', d.package_category, 'weight_kg', d.estimated_weight_kg, 'length_cm', d.package_length_cm,
       'width_cm', d.package_width_cm, 'height_cm', d.package_height_cm, 'instructions', d.special_instructions,
