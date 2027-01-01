@@ -3728,7 +3728,9 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
         <Text style={{ fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 2, color: tokens.ink.subtle, marginBottom: 10 }}>
           {t('home.services_label', { defaultValue: 'SERVICIOS' })}
         </Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {/* The key draws the cards again when Moto Deportiva comes in after the first five: on Android the ones
+            already there kept the width of five in a line, and their drawings ran into each other. */}
+        <View key={servicesInRow} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {services.map((slug) => (
             <View key={slug} style={{ flexDirection: 'row', flexGrow: 1, flexBasis: servicesInRow === 3 ? '30%' : 0 }}>
               <ServiceIconButton
@@ -5578,8 +5580,9 @@ function SelectingView({ openPicker, companies, homePromoCode, keptSizes, priced
                      can do its job at submit time. */}
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.vehicle', { defaultValue: 'Vehículo de envío' })}</Text>
                 {/* Five vehicles do not fit in one line of a small phone, and with larger text not even
-                    four: "Triciclo" was cut in the middle at 200 %. Two to a line then (TG-480). */}
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+                    four: "Triciclo" was cut in the middle at 200 %. Two to a line then (TG-480). The key draws
+                    them again when the bicycle comes in later, like the services of the home. */}
+                <View key={deliveryVehicleOptions.length > 4 ? 'threes' : 'line'} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
                   {deliveryVehicleOptions.map((opt) => {
                     const vt = opt.type;
                     const vLabel = deliveryVehicleLabels[vt];

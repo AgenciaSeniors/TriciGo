@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getButton, getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { cubanDark, cubanLight } from '@tricigo/theme';
 import { BalanceHeroCard, servicesPerRow } from '@tricigo/ui';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
@@ -46,8 +46,10 @@ async function openHome() {
   await waitFor(() => expect(byTestId('home-unread-badge').textContent).toBe('99+'));
 }
 
+let backend: FakeSupabase;
+
 beforeEach(async () => {
-  const backend = installFakeSupabase();
+  backend = installFakeSupabase();
   backend.onPath('/rest/v1/', req => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/feature_flags', req =>
@@ -135,4 +137,24 @@ it.each([[1, '0px'], [2, '30%']])('with text at %s each service starts from %s o
   const row = getComputedStyle(button.parentElement!.parentElement!);
   const inner = (360 - 2 * 20 - 4 * px(row.columnGap || row.gap)) / 5 - 2 * px(getComputedStyle(button).paddingLeft) - 2;
   expect(inner / 62).toBeGreaterThanOrEqual(0.85);
+}, 30_000);
+
+// Android, 1 January 2027: with a slow connection the first five cards kept the width of five in a line when
+// Moto Deportiva came in, and their drawings ran into each other. Drawn again, they take the new width; jsdom
+// has no layout, so this checks that they are new cards.
+it('when Moto Deportiva comes in late, every service is drawn again in threes', async () => {
+  let answer!: () => void;
+  const waiting = new Promise<void>((resolve) => { answer = resolve; });
+  backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', async () => {
+    await waiting;
+    return json({ status: 'available', waiting: false });
+  });
+  fontScale(1);
+  await openHome();
+  const five = ['Triciclo', 'Moto', 'Auto', 'Confort', 'Mensajería'].map((name) => getButton(name).parentElement!);
+  expect(five.map((cell) => getComputedStyle(cell).flexBasis)).toEqual(Array(5).fill('0px'));
+  answer();
+  await waitFor(() => getButton('Moto Deportiva'));
+  expect(five.map((cell) => cell.isConnected)).toEqual(Array(5).fill(false));
+  expect(getComputedStyle(getButton('Triciclo').parentElement!).flexBasis).toBe('30%');
 }, 30_000);
