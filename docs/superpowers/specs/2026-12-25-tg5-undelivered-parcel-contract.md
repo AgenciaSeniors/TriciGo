@@ -7,6 +7,9 @@ full, the return is a second trip quoted and authorized beforehand, nobody cance
 free after pickup, and if the shop does not answer the driver keeps the parcel 30
 minutes and then support decides.
 
+The server half is migration 00873, with Eduardo's answers of 28 December (TG-5, comment
+15444): see "The money of a return".
+
 ## The return is another trip
 
 A return is **a second ride**, not a new kind of screen. When it is authorized, one
@@ -44,8 +47,8 @@ vehicle are set, and its estimate snapshot carries the 15% like any booking of t
 or it offers them another ride.
 
 Nobody accepts a return, so the message with the code does not go out by itself. S13a
-sends it to the contact phone of the place it goes back to, and shows it on the page of
-the shipment to the admins and to who asked for it.
+sends it to the contact phone of the business (a place has no phone of its own), and
+`get_business_parcel` shows it to the admins and to who asked for the shipment.
 
 ## States
 
@@ -66,7 +69,7 @@ How it ends. In all three the ride leaves the driver's screen:
 | End | Who | Trip out | Return |
 | --- | --- | --- | --- |
 | Delivered, from `on_board`, `at_door`, `waiting` or `support` | The driver, with the code and the photo, as always | Charged in full | — |
-| `return_authorized`, then `returned` when the second ride is delivered. From `waiting`, `support` or `held` | An admin of the shop, or support with the shop's yes on record. Silence is not a yes | Charged in full when it is authorized | Its own hold, charged in full when it is handed back |
+| `return_authorized`, then `returned` when the second ride is delivered. From `waiting`, `support` or `held` | An admin of the shop; or support, with the shop's yes on record or once the 30 minutes of the shop are over | Charged in full when it is authorized | Its own hold, charged in full when it is handed back |
 | `in_custody`. From `support` or `held` | Support, when TriciGo has the parcel | Charged in full | — |
 
 The first ride ends `completed`, not `canceled`: it was driven and it is charged, and
@@ -172,13 +175,38 @@ read from the `final` snapshot.
 
 S7 also requires the recipient's phone: without it the driver cannot make the two calls.
 
+## The money of a return
+
+Eduardo's answers of 28 December. They win over anything above that says otherwise.
+
+- **The business pays the return, also the one support orders** because nobody answered
+  in 30 minutes. It has its own price and its own charge: the distance of the way out, at
+  the rates and the weather of the moment.
+- **What the balance does not cover is owed**, and shares one limit per business with the
+  waits at the shop that are not paid: 5,000 CUP (`pending_limit_cup`). TriciGo pays the
+  driver in full meanwhile. The wait for an absent recipient costs nothing in the pilot.
+- **A return that passes the limit is not authorized.** With 4,800 CUP pending and 700
+  uncovered, 500 are missing. Support keeps the parcel (`held`) until the business tops up
+  enough or a super admin raises the limit. Price, balance and limit are read again, with
+  the accounts locked, when it is authorized.
+- **At the limit no new shipment is booked** until the whole debt is paid with
+  `pay_business_pending`. A top-up alone, a part of the debt or a higher limit does not
+  open it. Nothing charges this debt by itself, and it is apart from the recovery of a
+  recharge that was returned (TG-493).
+
+| For | Function |
+| --- | --- |
+| The shop and the team | `get_business_parcel`, `get_business_return_quote`, `authorize_business_return`, `get_business_pending` |
+| The shop | `pay_business_pending` |
+| The team | `admin_open_business_parcels`, `admin_update_business_parcel`, `admin_take_business_parcel` |
+| A super admin | `admin_set_business_pending_limit` |
+
+`packages/api/src/services/business-parcel.service.ts` calls them.
+
 ## What this leaves to decide
 
-They do not stop the app. My recommendation is in each one. The 5% bonus for
-shipments (`apply_cargo_completion_bonus`) is not here: S8 decides it with the money.
-
 1. **The driver's 35 minutes.** Nothing pays the wait at the door or for the answer of
-   the shop. I would start without paying it and measure how often it happens.
-2. **A return that support orders without the shop's yes.** The shop did not authorize
-   it. I would have TriciGo pay the driver, and leave the amount pending with the shop as
-   an extra (D3), until somebody approves or drops it.
+   the shop. Measure how often it happens before deciding.
+2. **The terms of the business** have to say that it pays a return it did not answer
+   about, before the first company is in the pilot.
+3. **After `in_custody`** the way back of the parcel is arranged outside the app.
