@@ -388,8 +388,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const promised = new Set([trip?.id, ...chosen.map((sentence) => sentence.facts?.[0])]);
     let room = MAX_FACTS - facts.filter((fact) => promised.has(fact.id)).length;
     const sources = chosen.map((sentence) => sentence.source).filter((source): source is Source => source !== undefined);
+    const said = (some: Sentence[]) => some.map(({ text }) => (/[.!?…]["”»)]?$/.test(text) ? text : `${text}.`)).join(' ');
     return {
-      text: chosen.map((sentence) => (/[.!?…]["”»)]?$/.test(sentence.text) ? sentence.text : `${sentence.text}.`)).join(' '),
+      text: said(chosen),
+      ...(chosen.some((sentence) => sentence.button) ? { withoutButton: said(chosen.filter((sentence) => !sentence.button)) } : null),
       mood: feeling,
       facts: facts.filter((fact) => promised.has(fact.id) || room-- > 0),
       // The app knows it by its id, and puts the number of the police next to it.

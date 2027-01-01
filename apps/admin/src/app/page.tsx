@@ -102,7 +102,7 @@ export default function DashboardPage() {
           loading={loading}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-2">
-          <TestAccountsNote className="text-[11.5px] text-ink-subtle sm:col-span-2" />
+          <TestAccountsNote className="text-11.5 text-ink-subtle sm:col-span-2" />
           <KpiCard
             tone="success"
             icon={Car}
@@ -163,7 +163,7 @@ export default function DashboardPage() {
                 tone={q.count ? q.tone : 'default'}
                 primary={t(q.labelKey)}
                 secondary={t(q.bodyKey)}
-                trailing={<span className="font-mono text-[15px] font-semibold text-ink">{loading ? '…' : shown(q.count)}</span>}
+                trailing={<span className="font-mono text-15 font-semibold text-ink">{loading ? '…' : shown(q.count)}</span>}
                 href={q.href}
               />
             ))}
@@ -188,7 +188,7 @@ export default function DashboardPage() {
               ))}
             </div>
           ) : toReview === null ? (
-            <p className="py-8 text-center text-[12px] text-ink-muted">{t('home.review_error')}</p>
+            <p className="py-8 text-center text-12 text-ink-muted">{t('home.review_error')}</p>
           ) : toReview.length === 0 ? (
             <EmptyState icon={UserCheck} tone="success" title={t('home.review_empty_title')} body={t('home.review_empty_body')} />
           ) : (
@@ -203,7 +203,7 @@ export default function DashboardPage() {
                     primary={d.users?.full_name || 'Sin nombre'}
                     secondary={d.users?.phone || 'Sin teléfono registrado'}
                     trailing={
-                      <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:text-ink">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-10 font-medium text-ink-muted hover:text-ink">
                         Revisar <ArrowRight className="h-3 w-3" />
                       </span>
                     }
@@ -217,7 +217,7 @@ export default function DashboardPage() {
           {metrics?.unfinished_signups != null && (
             <a
               href="/drivers?status=pending_verification"
-              className="mt-3 block border-t border-line pt-3 text-[12px] text-ink-muted hover:text-ink"
+              className="mt-3 block border-t border-line pt-3 text-12 text-ink-muted hover:text-ink"
             >
               {t('home.unfinished', { total: metrics.unfinished_signups })}
             </a>
@@ -269,13 +269,13 @@ export default function DashboardPage() {
                   }
                   secondary={
                     <span className="flex items-center gap-1.5">
-                      <span className="font-mono text-[10px]">{ride.id.slice(0, 8)}</span>
+                      <span className="font-mono text-10">{ride.id.slice(0, 8)}</span>
                       <span aria-hidden="true">·</span>
                       <span>{relativeTime(ride.created_at)}</span>
                     </span>
                   }
                   trailing={
-                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${toneBadge(meta.tone)}`}>
+                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${toneBadge(meta.tone)}`}>
                       {meta.label}
                     </span>
                   }
@@ -337,7 +337,7 @@ function EmptyState({
       </span>
       <div>
         <p className="font-display text-title-sm font-semibold text-ink">{title}</p>
-        <p className="mt-1 max-w-[28ch] text-[12px] text-ink-muted">{body}</p>
+        <p className="mt-1 max-w-[28ch] text-12 text-ink-muted">{body}</p>
       </div>
     </div>
   );

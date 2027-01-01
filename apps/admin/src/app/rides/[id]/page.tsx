@@ -257,7 +257,7 @@ function AdminRideDetailPage() {
             <p className="text-sm text-ink-subtle line-through">{formatCUP(ride.estimated_fare_cup)} {t('rides.estimated')}</p>
           )}
           {/* empty:hidden keeps the row from adding its margin when no button shows */}
-          <div className="mt-3 flex justify-end gap-2 empty:hidden">
+          <div className="mt-3 flex flex-wrap justify-end gap-2 empty:hidden">
             {canAssistRide(ride.status) && (
               <Link
                 href={rideAssistHref(ride.id)}

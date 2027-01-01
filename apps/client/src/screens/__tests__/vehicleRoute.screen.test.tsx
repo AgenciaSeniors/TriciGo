@@ -9,24 +9,25 @@
 // ============================================================
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { clearRouteCache } from '@tricigo/utils';
+import { clearRouteCache, tunnelBetween } from '@tricigo/utils';
 import { resetVehicleRoutes } from '@tricigo/api';
 import { setFakeLocation } from '../../../../../packages/screen-test/src/stubs/expo-location';
 import { routeFixture } from '../../../../../packages/utils/src/__tests__/fixtures/vehicleRoutes';
 
-const h = vi.hoisted(() => ({ line: null as { latitude: number; longitude: number }[] | null, roundIsDown: false }));
+const h = vi.hoisted(() => ({ line: null as { latitude: number; longitude: number }[] | null, roundIsDown: false, carReads: 0, aroundReads: 0 }));
 vi.mock('@/components/RideMapView', () => ({
   RideMapView: ({ routeCoordinates }: { routeCoordinates?: typeof h.line }) => { h.line = routeCoordinates ?? null; return null; },
 }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null }));
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
-  fetchRoute: async () => routeFixture('habana-del-este', 'vedado', 'today'),
-  fetchMultiStopRoute: async () => (h.roundIsDown ? null : routeFixture('habana-del-este', 'vedado', 'allowed')),
+  fetchRoute: async () => { h.carReads++; return routeFixture('habana-del-este', 'vedado', 'today'); },
+  fetchMultiStopRoute: async () => { h.aroundReads++; return h.roundIsDown ? null : routeFixture('habana-del-este', 'vedado', 'allowed'); },
 }));
 
 import { useAuthStore } from '@/stores/auth.store';
@@ -45,6 +46,7 @@ beforeEach(async () => {
   switchOn = true;
   h.line = null;
   h.roundIsDown = false;
+  h.carReads = h.aroundReads = 0;
   clearRouteCache();
   resetVehicleRoutes();
   setFakeLocation(23.15941, -82.32786);
@@ -71,6 +73,8 @@ beforeEach(async () => {
 async function chooseTrip(price: string) {
   await renderScreen(HomeScreen);
   await waitFor(() => getByText('¿A dónde vamos hoy?'));
+  await waitFor(() => expect(backend.requests.filter((r) => r.path.includes('vehicle_routes_enabled'))).toHaveLength(1));
+  expect([h.carReads, h.aroundReads]).toEqual([0, 0]);
   await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
   await waitFor(() => getByText('Lugares populares'));
   await press(getByText('Hotel Nacional'));
@@ -82,6 +86,9 @@ describe('a tricycle across the bay', { timeout: 40_000 }, () => {
   it('with the switch on: price, kilometres and line go round the bay, and it says why', async () => {
     await chooseTrip(ROUND);
     expect(screenText()).toContain(tr('ride.route_goes_around', { ns: 'rider', place: 'Túnel de la bahía', distance: '17.8 km' }));
+    const note = document.querySelector('[data-testid="vehicle-route-note"]')!;
+    expect(getButton(/^Triciclo/).contains(note)).toBe(true);
+    expect(document.querySelectorAll('[data-testid="vehicle-route-note"]')).toHaveLength(1);
     await waitFor(() => expect(goesRound()).toBe(true));
 
     // A car may use the tunnel: its own price, no note, the short line.
@@ -97,12 +104,15 @@ describe('a tricycle across the bay', { timeout: 40_000 }, () => {
     expect(screenText()).not.toContain('Túnel de la bahía');
     await waitFor(() => expect(h.line?.length).toBeGreaterThan(10));
     expect(goesRound()).toBe(false);
+    expect(h.aroundReads).toBe(0);
+    expect(backend.requests.filter((r) => r.path.includes('vehicle_routes_enabled'))).toHaveLength(1);
   });
 
   it('when the way round does not come: the ride can still be asked for, and it warns', async () => {
     h.roundIsDown = true;
     await chooseTrip(TUNNEL);
     expect(screenText()).toContain(tr('ride.route_may_be_longer', { ns: 'rider', place: 'Túnel de la bahía' }));
+    expect(getButton(/^Triciclo/).contains(document.querySelector('[data-testid="vehicle-route-note"]'))).toBe(true);
     expect(isDisabled(getButton(`Solicitar viaje Triciclo · ${TUNNEL}`))).toBe(false);
 
     // The network is back and the map finds the way round: the line stays the one of the price.
@@ -113,5 +123,25 @@ describe('a tricycle across the bay', { timeout: 40_000 }, () => {
     await new Promise((done) => { setTimeout(done, 300); });
     await waitFor(() => expect(h.line?.length).toBeGreaterThan(10));
     expect(goesRound()).toBe(false);
+  });
+
+  it('keeps Auto selected while Moto is priced round the bay when only the direct leg crosses', async () => {
+    await chooseTrip(ROUND);
+    await press(getButton(/^Auto/));
+    const stop = { lat: 23.11, lng: -82.33 };
+    const ends = [{ lat: 23.15941, lng: -82.32786 }, { lat: 23.13933, lng: -82.38238 }];
+    expect(tunnelBetween([ends[0]!, stop, ends[1]!], 'moto_standard')).toBeNull();
+    expect(tunnelBetween(ends, 'moto_standard')).not.toBeNull();
+    backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(500));
+    await act(async () => {
+      useRideStore.getState().addWaypoint();
+      useRideStore.getState().updateWaypoint(0, 'Test stop', { latitude: stop.lat, longitude: stop.lng });
+    });
+    await waitFor(() => getButton('Solicitar viaje Auto · 1,799 CUP'), WAIT);
+    expect(getButton(/^Moto/).textContent).toContain('3,177 CUP');
+    expect(document.querySelector('[data-testid="vehicle-route-note"]')).toBeNull();
+    await press(getButton(/^Moto/));
+    expect(getButton(/^Moto/).contains(document.querySelector('[data-testid="vehicle-route-note"]'))).toBe(true);
+    expect(backend.requests.filter((r) => r.path.includes('vehicle_routes_enabled'))).toHaveLength(1);
   });
 });

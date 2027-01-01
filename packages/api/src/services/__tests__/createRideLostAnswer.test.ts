@@ -264,6 +264,44 @@ beforeEach(() => {
   resetRideProjectionSchemaCache();
 });
 
+describe('the booking choice goes with the request (TG-355)', () => {
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const params = { ...base, ride_mode: 'passenger' as const };
+
+  it('tells the caller before the write, also when it is then refused', async () => {
+    const onSend = vi.fn();
+    server.refuseWith.set('insert:rides', { code: 'P0001', message: 'city_not_active' });
+    await expect(rideService.createRide(params, { onSend })).rejects.toThrow('city_not_active');
+    expect(onSend).toHaveBeenCalled();
+    expect(server.rides.size).toBe(0);
+  });
+
+  it('a recovered request still tells the caller which booking consumed its choice', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(rideService.createRide(params, { recoverResponse: true })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    const id = [...server.rides.keys()][0]!;
+    server.loseAnswerOf.clear();
+    const onSend = vi.fn();
+    const ride = await rideService.createRide(params, { recoverResponse: true, onSend });
+    expect(ride.id).toBe(id);
+    expect(onSend).toHaveBeenCalledExactlyOnceWith(id);
+    expect(server.rides.size).toBe(1);
+  });
+
+  it('recovering a different earlier pickup never credits it with the new pickup choice', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(rideService.createRide(params, { recoverResponse: true })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    server.loseAnswerOf.clear();
+    const onSend = vi.fn();
+    await expect(rideService.createRide({ ...params, pickup_latitude: 23.14 }, { recoverResponse: true, onSend }))
+      .rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(server.rides.size).toBe(1);
+  });
+});
+
 describe('createRide for a delivery when an answer is lost (TG-117)', () => {
   it('a lost answer never leaves a delivery without its package details', async () => {
     // Every answer from the server is lost: the first request is the one that matters.

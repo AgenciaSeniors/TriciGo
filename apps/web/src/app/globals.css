@@ -2413,7 +2413,71 @@ a.bento-tile:hover {
   transition: color var(--transition-fast);
 }
 
+.home-places {
+  padding: 2.5rem min(5vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+.home-places h2 {
+  color: var(--text-primary);
+  font-size: 1.35rem;
+}
+.home-places p {
+  color: var(--text-secondary);
+  margin-top: 0.4rem;
+  line-height: 1.6;
+}
+.home-places .link-list {
+  display: grid;
+  /* Up to four columns, with space for two on a typical phone. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9.5rem, 25% - 0.75rem)), 1fr));
+  column-gap: 1rem;
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+.home-places > a {
+  display: inline-block;
+  color: var(--primary-text);
+  font-weight: 600;
+  text-decoration: underline;
+  padding-block: 0.65rem;
+}
+.province-directory {
+  padding: 0;
+  list-style: none;
+}
+.province-directory > li {
+  min-width: 0;
+  padding: 0.5rem 1rem 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: 0.75rem;
+}
+.province-directory h3 {
+  font-size: 1rem;
+}
+.province-directory h3 a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.province-directory span {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.province-directory .link-list {
+  border-top: 1px solid var(--border-light);
+  margin-top: 0.6rem;
+  padding: 0.5rem 0 0;
+  list-style: none;
+}
+
 /* The header is sticky: a link reached with Shift+Tab stops below it, not under it (TG-129). */
+.home-places a,
+[data-other-cities] a,
 .transport-hub a {
   scroll-margin-block: min(6rem, 35vh) 6px;
 }

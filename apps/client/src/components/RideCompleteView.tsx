@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Pressable, Share, Animated, ScrollView, type GestureResponderEvent } from 'react-native';
+import { View, Pressable, Share, Animated, ScrollView, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
@@ -11,7 +11,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
-import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
+import { TALLER_KEYBOARD, useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
 import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, isCompanyChargeUnknown, sayFigure, confirmedFigure, estimatedFigure, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -43,7 +43,7 @@ import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
 import { tipKeeper } from '@/lib/tipKeeper';
-import { RIDE_PANEL_END_MARGIN, rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 import { tabBarHeight } from '@/lib/tabBar';
 import type { RideSplit } from '@tricigo/types';
 
@@ -111,6 +111,7 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 const UNDER_THE_TIP = 124;
 
 export function RideCompleteView() {
+  const { fontScale } = useWindowDimensions();
   const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const insets = useSafeAreaInsets();
@@ -163,10 +164,11 @@ export function RideCompleteView() {
   // TG-479: on Android "Enviar calificación" stayed under the keyboard. The buttons are not in the
   // list, so the whole view ends over it: the list gets shorter and they stay right under it. The
   // view ends on the tab bar, which the keyboard covers too, and Android leaves the navigation bar out.
+  // The keyboard may grow without telling: that much stays free, or it covers part of "Omitir".
   const keyboard = useAndroidKeyboardInset(listContentRef);
   const covered = keyboard + insets.bottom - tabBarHeight('completed', 'index', insets.bottom);
   const endPadding = rideFlowContentEndPadding(insets.bottom);
-  const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + RIDE_PANEL_END_MARGIN) : endPadding;
+  const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + TALLER_KEYBOARD) : endPadding;
   const revealField = useAndroidFieldReveal(listRef, listContentRef, keyboard > 0 ? 0 : null, UNDER_THE_TIP);
   const [tipSent, setTipSent] = useState(false);
   const [sendingTip, setSendingTip] = useState(false);
@@ -282,9 +284,26 @@ export function RideCompleteView() {
   // TG-330: the fixed skip button shrinks the list while the comment mounts.
   // Wait for both new layouts, in either order, and reveal the form only once.
   const scrollOffset = useRef(0);
+  const openingFare = useRef<{ viewport?: number; bottom?: number; shown?: boolean }>({});
   const starsTop = useRef<number | null>(null);
   const reveal = useRef<{ viewport?: number; bottom?: number } | null>(null);
-  useEffect(() => () => { reveal.current = null; }, [activeRide?.id]);
+  useEffect(() => () => { reveal.current = null; openingFare.current = {}; }, [activeRide?.id]);
+
+  // Large text can put the total below the first viewport, behind the fixed actions.
+  // Reveal it once, after both layouts, without moving a list the rider already touched.
+  function revealOpeningFare() {
+    const pending = openingFare.current;
+    if (fontScale <= 1.3 || pending.shown || !pending.viewport || !pending.bottom || keyboard > 0 || (selectedRating ?? 0) > 0) return;
+    pending.shown = true;
+    // Split fares have an extra caption and Android's enlarged glyphs need more
+    // clearance from the fixed actions than the regular single-line total.
+    const clearance = activeRide?.is_split ? 24 : 16;
+    const target = Math.max(0, LIST_TOP_PADDING + pending.bottom + clearance - pending.viewport);
+    if (target > scrollOffset.current) {
+      scrollOffset.current = target;
+      listRef.current?.scrollTo({ y: target, animated: false });
+    }
+  }
 
   function revealRating() {
     const pending = reveal.current;
@@ -686,9 +705,11 @@ export function RideCompleteView() {
       contentContainerStyle={{ paddingTop: LIST_TOP_PADDING, paddingBottom: 16 }}
       onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
       scrollEventThrottle={16}
-      onScrollBeginDrag={() => { reveal.current = null; }}
-      onTouchStart={() => { reveal.current = null; }}
+      onScrollBeginDrag={() => { reveal.current = null; openingFare.current.shown = true; }}
+      onTouchStart={() => { reveal.current = null; openingFare.current.shown = true; }}
       onLayout={event => {
+        openingFare.current.viewport = event.nativeEvent.layout.height;
+        revealOpeningFare();
         if (!reveal.current) return;
         reveal.current.viewport = event.nativeEvent.layout.height;
         revealRating();
@@ -738,6 +759,14 @@ export function RideCompleteView() {
       )}
 
       {/* Fare */}
+      <View
+        testID="ride-complete-fare"
+        style={{ alignItems: 'center' }}
+        onLayout={event => {
+          openingFare.current.bottom = event.nativeEvent.layout.y + event.nativeEvent.layout.height;
+          revealOpeningFare();
+        }}
+      >
       {/* A company's shipment too: this is its price, not what the company was charged (TG-109). */}
       {(splitBreakdown || activeRide.is_split || isCompanyChargeUnknown(activeRide)) && (
         <Text variant="caption" color="secondary">
@@ -752,6 +781,7 @@ export function RideCompleteView() {
           {t('ride.split_ride_total')} {formatCUP(fareCup)}
         </Text>
       )}
+      </View>
       {activeRide.actual_distance_m != null && (() => {
         // BUG-291: defensive display clamp. The legacy
         // calculate_ride_distance RPC could produce 1000s of km
