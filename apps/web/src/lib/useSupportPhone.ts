@@ -74,10 +74,10 @@ export function useSupportPhone(): { phone: string | null; loading: boolean } {
  * The link to the support WhatsApp: the operator on shift when the server names
  * one (get_support_contact, 00683) and else the first number of platform_config
  * (00682). Both are public reads. Never empty: until they answer, and in the
- * server's HTML, it is the built-in number.
+ * server's HTML, it is the built-in number. `text` is typed in the chat.
  */
-export function useSupportWhatsApp(): string {
+export function useSupportWhatsApp(text?: string): string {
   const { phone: onShift } = useSupportPhone();
   const configPhones = useSupportPhones();
-  return supportWhatsAppUrl(primarySupportPhone(orderSupportPhones(onShift, configPhones)));
+  return supportWhatsAppUrl(primarySupportPhone(orderSupportPhones(onShift, configPhones)), text);
 }

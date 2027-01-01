@@ -29,6 +29,7 @@ import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payme
 import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
+import { InPersonRecharge } from '@/components/InPersonRecharge';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
 import { rechargeCreditCup } from '@/lib/rechargeCredit';
 import { useRechargeRate } from '@/hooks/useRechargeRate';
@@ -667,7 +668,11 @@ export default function RechargeScreen() {
               }}
             />
           )}
-          <NoticeLink text={t('common:wallet.recharge_support_link')} onPress={() => router.push('/profile/help')} />
+          <InPersonRecharge
+            message={t('common:wallet.recharge_in_person_message_driver')}
+            textStyle={{ color: midnightEmber.map.text.secondary, marginTop: 16 }}
+            linkStyle={{ color: colors.brand.orange, fontWeight: '700', textDecorationLine: 'underline' }}
+          />
         </View>
 
         {/* Closed-loop notice — recharge credits pay platform commissions only */}
