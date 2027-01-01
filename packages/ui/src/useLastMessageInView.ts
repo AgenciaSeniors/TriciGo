@@ -16,6 +16,8 @@ const SETTLED_MS = 350;
  */
 export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>) {
   const readingOlder = useRef(false);
+  /** The scroll in progress was started by a finger. */
+  const byHand = useRef(false);
 
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stop = () => clearTimeout(again.current);
@@ -29,6 +31,7 @@ export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>) {
     else listRef.current?.scrollToEnd({ animated });
   };
   const toEnd = (animated: boolean) => {
+    byHand.current = false;
     scrollToEnd(animated);
     // Android runs a scroll before it puts the new rows on screen (MountItemDispatcher), so its end is the
     // one of before: a chat that came back with the keyboard open stayed at the tenth of twelve messages,
@@ -36,8 +39,10 @@ export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>) {
     stop();
     again.current = setTimeout(() => scrollToEnd(false), SETTLED_MS);
   };
-  // Only a drag says where the person wants to be: a scroll of ours does not.
+  // Only a drag says where the person wants to be. Android says that a scroll of ours ended too, at the end there was
+  // before the last rows: counted as somebody reading, the keyboard covered the last message the next time it opened.
   const settle = ({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!byHand.current) return;
     readingOlder.current = contentSize.height - layoutMeasurement.height - contentOffset.y > NEAR_END;
   };
 
@@ -45,7 +50,7 @@ export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>) {
     onContentSizeChange: () => { readingOlder.current = false; toEnd(true); },
     onLayout: () => { if (!readingOlder.current) toEnd(false); },
     // A finger on the list wins over the second scroll.
-    onScrollBeginDrag: stop,
+    onScrollBeginDrag: () => { byHand.current = true; stop(); },
     onScrollEndDrag: settle,
     onMomentumScrollEnd: settle,
   };

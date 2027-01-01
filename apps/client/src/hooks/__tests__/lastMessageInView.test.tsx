@@ -34,6 +34,7 @@ it('goes to the real end when a message arrives and when the list gets shorter',
 it('the keyboard does not move somebody who is reading older messages; a new message does', async () => {
   const scrollToEnd = vi.fn();
   const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onScrollBeginDrag();
   chat.onScrollEndDrag(dragEnded(300));
   chat.onLayout();
   expect(scrollToEnd).not.toHaveBeenCalled();
@@ -42,9 +43,22 @@ it('the keyboard does not move somebody who is reading older messages; a new mes
   expect(scrollToEnd).toHaveBeenCalledTimes(2);
 });
 
+it('Android: the end of a scroll of ours is not somebody reading, so the keyboard does not cover the last message', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onContentSizeChange();
+  // It ended at the tenth message, with two more below by then.
+  chat.onMomentumScrollEnd(dragEnded(200));
+  await vi.advanceTimersByTimeAsync(1000);
+  scrollToEnd.mockClear();
+  chat.onLayout();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+});
+
 it('coming back to the end by hand counts as being there', async () => {
   const scrollToEnd = vi.fn();
   const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onScrollBeginDrag();
   chat.onScrollEndDrag(dragEnded(300));
   chat.onMomentumScrollEnd(dragEnded(20));
   chat.onLayout();
