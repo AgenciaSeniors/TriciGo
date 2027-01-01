@@ -878,8 +878,11 @@ BEGIN
   FOR v_ride IN SELECT p.ride_id FROM public.business_parcels p
                  WHERE p.state = 'waiting' AND p.reported_at <= now() - interval '30 minutes' ORDER BY p.reported_at, p.ride_id LOOP
     BEGIN
+      -- The lock first, and what is true now in another statement. The shop that asks for the return holds this row without
+      -- changing it: an UPDATE that waits for it goes on with what it had read, and does not see the return.
+      PERFORM 1 FROM public.business_parcels p WHERE p.ride_id = v_ride FOR UPDATE;
       UPDATE public.business_parcels p SET state = 'support', state_since = now()
-       WHERE p.ride_id = v_ride AND p.state = 'waiting'
+       WHERE p.ride_id = v_ride AND p.state = 'waiting' AND p.reported_at <= now() - interval '30 minutes'
          AND NOT EXISTS (SELECT 1 FROM public.business_returns t WHERE t.ride_id = p.ride_id AND t.status <> 'failed');
       IF FOUND THEN
         INSERT INTO public.business_parcel_events (ride_id, event) VALUES (v_ride, 'shop_did_not_answer');
