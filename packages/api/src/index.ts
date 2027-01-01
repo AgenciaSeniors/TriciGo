@@ -214,6 +214,7 @@ export { businessService, type BusinessInvitation, type BusinessPickup, type MyB
 export {
   businessDeliveryService, type BookedDelivery, type BusinessLinkAction, type BusinessLinkAnswer, type BusinessParcel, type BusinessQuote,
   type BusinessShipment, type BusinessShipmentCursor, type BusinessShipmentDetail, type BusinessShipmentFilters, type BusinessShipmentState,
+  type SettledRequest,
 } from './services/business-delivery.service';
 export {
   corporateRequestKeys,
