@@ -17,9 +17,7 @@ import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
 export default function TabLayout() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
-  // BUG-235: hide bottom tabs during an active trip so the driver focuses
-  // on the map + trip controls. Tabs (Earnings, Billetera, Mis viajes,
-  // Perfil) aren't relevant while driving and steal ~80pt of screen.
+  // BUG-235: no bar on the home tab during a trip (tabBarHidden).
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const inActiveTrip = tabBarHidden(activeTrip);
   const phoneScheme = usePhoneScheme();
@@ -34,19 +32,17 @@ export default function TabLayout() {
           tabBarInactiveTintColor: colors.neutral[400],
           // A name has 72 points at 360 wide: with the phone's text at 130 % it read «Gananc…».
           tabBarAllowFontScaling: false,
-          tabBarStyle: inActiveTrip
-            ? { display: 'none' }
-            : {
-                backgroundColor: cubanDark.bg.paper,
-                borderTopColor: 'rgba(255,255,255,0.06)',
-                borderTopWidth: 1,
-                paddingBottom: 8 + insets.bottom,
-                paddingTop: 8,
-                height: homeTabBarHeight(insets.bottom),
-                ...(Platform.OS === 'web'
-                  ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', backgroundColor: 'rgba(10,14,26,0.92)' } as any
-                  : {}),
-              },
+          tabBarStyle: {
+            backgroundColor: cubanDark.bg.paper,
+            borderTopColor: 'rgba(255,255,255,0.06)',
+            borderTopWidth: 1,
+            paddingBottom: 8 + insets.bottom,
+            paddingTop: 8,
+            height: homeTabBarHeight(insets.bottom),
+            ...(Platform.OS === 'web'
+              ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', backgroundColor: 'rgba(10,14,26,0.92)' } as any
+              : {}),
+          },
           tabBarLabelStyle: {
             fontFamily: 'Inter',
             fontSize: 11,
@@ -60,6 +56,7 @@ export default function TabLayout() {
           options={{
             title: t('common.home_tab', { defaultValue: 'Inicio' }),
             sceneStyle: mapSceneStyle(phoneScheme),
+            ...(inActiveTrip && { tabBarStyle: { display: 'none' as const } }),
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="navigate" size={size} color={color} />
             ),
