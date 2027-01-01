@@ -18,7 +18,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Dimensions } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { advance, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -29,6 +29,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
+import { setThemeMode } from '@/stores/theme.store';
 
 vi.mock('@/components/RideMapView', () => ({
   RideMapView: () => createElement('div', { 'data-testid': 'ride-map' }),
@@ -157,6 +158,54 @@ const rt = (key: string, values: Record<string, unknown> = {}) => tr(key, { ns: 
 const cup = (n: number) => formatCUP(n);
 const trc = (n: number) => formatTRC(n);
 const BEFORE_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'] as const;
+
+it.each(['cash', 'mixed', 'split'].flatMap(method =>
+  ['in_progress', 'arrived_at_destination'].flatMap(status =>
+    (['light', 'dark'] as const).map(theme => ({ method, status, theme })))),
+)('$theme $method $status: a whole label word keeps its room before the amount wraps', async ({ method, status, theme }) => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  setThemeMode(theme);
+  const split = method === 'split';
+  if (split) backend.onPath('/rest/v1/ride_splits', req => restRowsResponse(req, [{
+    id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null,
+    payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString(),
+  }]));
+  try {
+    await showActive(ride(status, { payment_method: split ? 'tricicoin' : method, is_split: split, estimated_fare_cup: 2600, estimated_fare_trc: 2600, wallet_ratio: method === 'mixed' ? 0.5 : null }));
+    const keys = split ? ['ride.estimated_fare', 'ride.split_estimated_share'] : ['ride.estimated_fare'];
+    for (const key of keys) {
+      const label = elementWithText(rt(key));
+      expect(parseFloat(label.style.minWidth)).toBeGreaterThanOrEqual(160);
+      expect(label.parentElement!.style.flexWrap).toBe('wrap');
+    }
+    expect(elementWithText(rt('ride.estimated_fare')).parentElement!.textContent).toContain('~2,600 CUP');
+  } finally {
+    dimensions.mockRestore();
+    setThemeMode('light');
+  }
+});
+
+it.each(['in_progress', 'arrived_at_destination'])('%s: at 320 dp and 200 percent text keeps CUP with both estimated amounts', async (status) => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 800, scale: 2, fontScale: 2 });
+  const splits = [{
+    id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null,
+    payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString(),
+  }];
+  backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
+  try {
+    await showActive(ride(status, { is_split: true, estimated_fare_cup: 2600, estimated_fare_trc: 2600 }));
+    await waitFor(() => expect(elementWithText(rt('ride.split_estimated_share')).parentElement!.textContent)
+      .toBe(`${rt('ride.split_estimated_share')}~1,300 CUP`));
+    for (const [key, amount] of [['ride.estimated_fare', '~2,600 CUP'], ['ride.split_estimated_share', '~1,300 CUP']] as const) {
+      const label = elementWithText(rt(key));
+      const row = label.parentElement!;
+      expect(row.lastElementChild!.textContent).toBe(amount);
+      expect(row.style.flexWrap).toBe('wrap');
+      expect(label.style.flexBasis).toBe('45%');
+      expect((row.lastElementChild as HTMLElement).style.flexShrink).toBe('0');
+    }
+  } finally { dimensions.mockRestore(); }
+});
 
 describe('a cash ride says the amount and "efectivo" in every state', () => {
   it.each(BEFORE_STATUSES)('%s: "Pago en efectivo: ~1,544 CUP", as an estimate', async (status) => {

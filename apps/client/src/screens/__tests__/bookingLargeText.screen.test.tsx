@@ -4,9 +4,9 @@
 // itself was measured with Yoga, the engine that lays out the app (see the pull request).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { Dimensions } from 'react-native';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getButton, getByText, isDisabled, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { AccessibilityInfo, Dimensions, Platform } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, getByText, getField, isDisabled, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import en from '@tricigo/i18n/locales/en/rider.json';
 import es from '@tricigo/i18n/locales/es/rider.json';
@@ -14,9 +14,15 @@ import pt from '@tricigo/i18n/locales/pt/rider.json';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
+import { fakeKeyboard, KEYBOARD_HEIGHT, NAVIGATION_BAR } from '@tricigo/screen-test/android-keyboard';
+import { installFakeLayout } from '@tricigo/screen-test/layout';
+import { layOut } from './mapStandIn';
+import { setThemeMode } from '@/stores/theme.store';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+const online = vi.hoisted(() => ({ value: true }));
+vi.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => online.value }));
 
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba',
@@ -28,17 +34,130 @@ const PLACE = {
 };
 const VEHICLES = ['Triciclo', 'Moto', 'Auto', 'Confort', 'Mensajería'];
 
+it.each(['light', 'dark'] as const)('%s: a promo notice and an error leave the handle below the addresses', async (theme) => {
+  setThemeMode(theme);
+  try {
+    await openSheet(2, 320);
+    await waitFor(() => getButton(/^Solicitar viaje /));
+    await act(async () => {
+      const store = useRideStore.getState();
+      store.choosePromoCode('BIENVENIDA', 'link');
+      store.failPromoAutoCheck(useRideStore.getState().promoEntry.id);
+      store.setError('Test request refusal');
+    });
+    await waitFor(() => expect(document.querySelector('[data-testid="promo-check-failed-line"]')).not.toBeNull());
+    const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+    const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+    const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+    await layOut(sheet.parentElement, { width: 320, height: 640 });
+    await layOut(document.querySelector('[data-testid="address-bar"]'), { width: 296, y: 36, height: 204 });
+    await layOut(footer, { width: 288, height: 264 });
+    const maximum = parseFloat(sheet.style.maxHeight);
+    expect(maximum).toBeLessThanOrEqual(356);
+    expect(24 + 264 + parseFloat(sheet.style.paddingBottom) + parseFloat(list.style.minHeight)).toBeLessThanOrEqual(maximum);
+    expect(footer.textContent).toContain('Test request refusal');
+    expect(footer.contains(document.querySelector('[data-testid="promo-check-failed-line"]'))).toBe(false);
+    expect(list.contains(footer)).toBe(false);
+  } finally { setThemeMode('light'); }
+}, 30_000);
+
+it('long addresses and an answer of many lines share the screen: the button is on it and both scroll', async () => {
+  await openSheet(2, 320);
+  await waitFor(() => getButton(/^Solicitar viaje /));
+  await act(async () => { useRideStore.getState().setError('Test request refusal'); });
+  const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+  const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const bar = document.querySelector<HTMLElement>('[data-testid="address-bar"]')!;
+  await layOut(sheet.parentElement, { width: 320, height: 640 });
+  await layOut(document.querySelector('[data-testid="booking-sheet-footer"]'), { width: 288, height: 264 });
+  // The rows ask for 392: they get what is left over the button and some of the list, and scroll.
+  const rows = document.querySelector<HTMLElement>('[data-testid="address-rows"]')!;
+  const height = parseFloat(rows.style.maxHeight);
+  const top = parseFloat(bar.style.top);
+  expect(rows.contains(getButton('Agregar parada'))).toBe(true);
+  await layOut(bar, { width: 296, y: top, height });
+  const fixed = 24 + 264 + parseFloat(sheet.style.paddingBottom);
+  const maximum = parseFloat(sheet.style.maxHeight);
+  expect(maximum).toBeGreaterThanOrEqual(fixed + parseFloat(list.style.minHeight));
+  expect(parseFloat(list.style.minHeight)).toBeGreaterThan(0);
+  expect(top + height + maximum).toBeLessThanOrEqual(640);
+  // Before the rows are measured again the button is not lost either.
+  await layOut(bar, { width: 296, y: 8, height: 392 });
+  expect(parseFloat(sheet.style.maxHeight)).toBeGreaterThanOrEqual(fixed);
+}, 30_000);
+
+it('with normal text the addresses are not in a list of their own', async () => {
+  await openSheet(1, 360);
+  expect(document.querySelector('[data-testid="address-rows"]')).toBeNull();
+}, 30_000);
+
+// At 320 and 200 % its four lines left 59 of list, and a vehicle is 144 high (Android).
+it.each([[1.3, false], [2, true]] as const)('the notice of a code with no answer at scale %s scrolls with the list: %s', async (scale, scrolls) => {
+  await openSheet(scale, 320);
+  await waitFor(() => getButton(/^Solicitar viaje /));
+  await act(async () => {
+    useRideStore.getState().choosePromoCode('BIENVENIDA', 'link');
+    useRideStore.getState().failPromoAutoCheck(useRideStore.getState().promoEntry.id);
+  });
+  const notice = await waitFor(() => { const line = document.querySelector('[data-testid="promo-check-failed-line"]'); if (!line) throw new Error('not yet'); return line; });
+  expect(document.querySelectorAll('[data-testid="promo-check-failed-line"]')).toHaveLength(1);
+  expect(document.querySelector('[data-testid="booking-sheet-list"]')!.contains(notice)).toBe(scrolls);
+  expect(document.querySelector('[data-testid="booking-sheet-footer"]')!.contains(notice)).toBe(!scrolls);
+}, 30_000);
+
+it('keeps both lines of the request above the Android keyboard by shrinking the list', async () => {
+  installFakeLayout();
+  const keyboard = fakeKeyboard();
+  try {
+    await openSheet(2, 320);
+    await waitFor(() => getButton(/^Solicitar viaje /));
+    await press(getByText(es.ride.promo_code));
+    const field = getField(es.ride.enter_code);
+    const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+    const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+    const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+    await layOut(sheet.parentElement, { width: 320, height: 640 });
+    await layOut(document.querySelector('[data-testid="address-bar"]'), { width: 296, y: 36, height: 204 });
+    await layOut(footer, { width: 288, height: 180 });
+    await keyboard.open(field);
+    expect(parseFloat(sheet.style.bottom)).toBe(KEYBOARD_HEIGHT + NAVIGATION_BAR);
+    expect(24 + 180 + parseFloat(sheet.style.paddingBottom) + parseFloat(list.style.minHeight)).toBeLessThanOrEqual(parseFloat(sheet.style.maxHeight));
+    const button = document.querySelector<HTMLElement>('[data-testid="booking-request-button"]')!;
+    expect(button.style.flexShrink).toBe('0');
+    expect(button.closest<HTMLElement>('[role="button"]')!.style.flexShrink).toBe('0');
+    expect(footer.contains(document.querySelector('[data-testid="booking-request-price"]'))).toBe(true);
+  } finally { keyboard.restore(); }
+}, 30_000);
+
+it.each([1, 2])('the payment options keep TriciCoin whole with font scale %s', async (scale) => {
+  await openSheet(scale, scale === 1 ? 360 : 320);
+  const option = getButton('TriciCoin');
+  const row = option.parentElement!;
+  if (scale === 2) {
+    expect(row.style.flexWrap).toBe('wrap');
+    expect(parseFloat(option.style.minWidth)).toBeGreaterThanOrEqual(168);
+  } else {
+    expect(option.style.minWidth).toBe('');
+    expect(row.style.flexWrap).not.toBe('wrap');
+  }
+}, 30_000);
+
 /** Points of a name per letter at the normal size, with the widest letters of both phones («Motorcycle», 77 in 10). */
 const LETTER = 7.7;
 
 /** What the server says of the sport motorbike: null leaves its row out. */
 let moto: { status: string; waiting: boolean } | null;
+/** The TriciCoin balance: null, no wallet yet. */
+let balance: number | null;
 
 beforeEach(async () => {
+  online.value = true;
   moto = null;
+  balance = null;
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/wallet_accounts', (req) => balance === null ? emptyRestResponse(req) : restRowsResponse(req, [{ balance, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null }]));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
   backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json(moto));
   backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => json(JSON.stringify(req.body).includes(PLACE.name) ? [PLACE] : []));
@@ -63,8 +182,8 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 /** The booking sheet with the prices, on a phone 360 points wide with this font size setting. */
-async function openSheet(fontScale: number) {
-  vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale });
+async function openSheet(fontScale: number, width = 360) {
+  vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 800, scale: 2, fontScale });
   await renderScreen(HomeScreen);
   await waitFor(() => getByText('¿A dónde vamos hoy?'));
   await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
@@ -73,6 +192,122 @@ async function openSheet(fontScale: number) {
   await waitFor(() => getByText('Según vehículo'));
   await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
 }
+
+it('at 320 points and 200 percent text puts the request name above its price without shrinking', async () => {
+  await openSheet(2, 320);
+  const fill = document.querySelector<HTMLElement>('[data-testid="booking-request-button"]')!;
+  expect(fill.style.flexDirection).toBe('column');
+  for (const id of ['booking-request-label', 'booking-request-price']) {
+    const text = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    expect(text).not.toBeNull();
+    expect(parseFloat(getComputedStyle(text).fontSize)).toBeGreaterThanOrEqual(12);
+    expect(getComputedStyle(text).whiteSpace).not.toBe('nowrap');
+    expect(getComputedStyle(text).textOverflow).not.toBe('ellipsis');
+  }
+}, 30_000);
+
+it('at 360 points with normal text the name and the price of the request stay in one line', async () => {
+  await openSheet(1);
+  expect(document.querySelector<HTMLElement>('[data-testid="booking-request-button"]')!.style.flexDirection).toBe('row');
+}, 30_000);
+
+it('scrolls the offline notice and promo code with the cards, keeping room for a whole card', async () => {
+  online.value = false;
+  await openSheet(2, 320);
+  await press(getByText(es.ride.promo_code));
+  const field = getField(es.ride.enter_code);
+  await typeInto(field, 'TESTCODE');
+  const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+  const offline = getByText(es.ride.request_offline);
+  expect(list.contains(field)).toBe(true);
+  expect(list.contains(offline)).toBe(true);
+  expect(footer.contains(offline)).toBe(false);
+  expect(parseFloat(list.style.minHeight)).toBeGreaterThanOrEqual(144);
+  expect(footer.contains(document.querySelector('[data-testid="booking-request-button"]'))).toBe(true);
+  expect(isDisabled(document.querySelector('[data-testid="booking-request-button"]')!.closest('[role="button"]') as HTMLElement)).toBe(true);
+}, 30_000);
+
+it.each([1, 1.3])('keeps the offline notice in the fixed footer with font scale %s', async (scale) => {
+  online.value = false;
+  await openSheet(scale, 320);
+  const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+  const offline = getByText(es.ride.request_offline);
+  expect(footer.contains(offline)).toBe(true);
+  expect(list.contains(offline)).toBe(false);
+}, 30_000);
+
+it('keeps the answer to a request beside the button at 200 percent, with the passive balance notice scrolled away', async () => {
+  await openSheet(2, 320);
+  await press(getButton('TriciCoin'));
+  await waitFor(() => getByText(es.ride.wallet_short_msg));
+  const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+  const notice = document.querySelector('[data-testid="booking-sheet-notice"]')!;
+  expect(list.contains(notice)).toBe(true);
+  expect(footer.textContent).not.toContain(es.ride.wallet_short_msg);
+  list.scrollTop = 300;
+
+  await press(await waitFor(() => getButton(/^Solicitar viaje /)));
+  await waitFor(() => expect(useRideStore.getState().error).toBe(es.ride.wallet_short_msg));
+  expect(footer.textContent).toContain(es.ride.wallet_short_msg);
+  expect(footer.contains(document.querySelector('[data-testid="booking-request-button"]'))).toBe(true);
+  expect(list.contains(notice)).toBe(true);
+  expect(list.scrollTop).toBe(300);
+}, 30_000);
+
+// With large text every notice goes in the list, so the sheet took any booking for a short one:
+// VoiceOver said there was not enough balance with cash chosen, and stayed quiet when it was true.
+describe('VoiceOver at 200 percent: a short balance is said when it is true', () => {
+  const real = Platform.OS;
+  const said = () => vi.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mock.calls.filter(([words]) => words === es.ride.wallet_short_msg);
+  const list = () => document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const notice = () => document.querySelector('[data-testid="booking-sheet-notice"]');
+  beforeEach(() => {
+    vi.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mockClear();
+    (Platform as { OS: string }).OS = 'ios';
+  });
+  afterEach(() => { (Platform as { OS: string }).OS = real; });
+
+  it('says nothing with cash', async () => {
+    await openSheet(2, 320);
+    expect(useRideStore.getState().draft.paymentMethod).toBe('cash');
+    expect(notice()).toBeNull();
+    expect(said()).toHaveLength(0);
+  }, 30_000);
+
+  it('says nothing with a balance that covers the ride', async () => {
+    balance = 5000;
+    await openSheet(2, 320);
+    list().scrollTop = 300;
+    await press(getButton('TriciCoin'));
+    await waitFor(() => getButton(/^Solicitar viaje .*TriciCoin/));
+    expect(notice()).toBeNull();
+    expect(said()).toHaveLength(0);
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
+  it('says a real one once and brings it into view, and again only if it comes back', async () => {
+    await openSheet(2, 320);
+    list().scrollTop = 300;
+    await press(getButton('TriciCoin'));
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(said()).toHaveLength(1);
+    expect(list().scrollTop).toBe(0);
+    list().scrollTop = 300;
+    await act(async () => { useRideStore.setState({ promoCode: 'A1' }); });
+    expect(said()).toHaveLength(1);
+    expect(list().scrollTop).toBe(300);
+
+    await press(getButton(es.ride.wallet_short_pay_cash));
+    await waitFor(() => expect(notice()).toBeNull());
+    expect(said()).toHaveLength(1);
+    await press(getButton('TriciCoin'));
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(said()).toHaveLength(2);
+  }, 30_000);
+});
 
 /** The row of a vehicle, and the part of it that holds the name. */
 function rowOf(vehicle: string) {

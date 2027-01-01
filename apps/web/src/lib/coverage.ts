@@ -15,6 +15,8 @@ export interface ProvinceFaq {
 }
 
 export interface ProvinceContent {
+  /** When present, lead with these local questions before the general fare schedule. */
+  guide?: { title: string; heading: string };
   /** <meta name="description"> — 120-160 chars, includes the province name. */
   metaDescription: string;
   /** The one paragraph under the H1, distinct across the 43 transport pages (TG-129). */

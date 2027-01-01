@@ -159,8 +159,8 @@ export function DriverPaymentLine({
   const a11y = [...said.map((f) => `${labels[f]}: ${spoken(f)}`), ...noteLines.map((l) => l.replace(/\.$/, ''))].join('. ');
 
   const cell = (figure: Figure) => (
-    // Pinned, each figure takes the width it needs: at 320 dp three equal thirds cut the names in two.
-    <View key={figure} style={pinned ? { flexShrink: 1 } : { flex: 1, minWidth: fontScale > 1 ? FIGURE_MIN_W * Math.min(fontScale, 2) : 0 }} testID={`driver-payment-${figure}`}>
+    // A pinned figure keeps room for a whole word too; another cell can take the next row.
+    <View key={figure} style={pinned ? { flexShrink: 0, minWidth: FIGURE_MIN_W * Math.min(fontScale, 2) } : { flex: 1, minWidth: fontScale > 1 ? FIGURE_MIN_W * Math.min(fontScale, 2) : 0 }} testID={`driver-payment-${figure}`}>
       <Text variant="caption" style={{ color: colors.label }}>
         {labels[figure]}
       </Text>
@@ -200,7 +200,7 @@ export function DriverPaymentLine({
           </View>
         )}
         {!(part === 'pinned-min' && leadFigure) && (
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', columnGap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 8, rowGap: 8 }}>
             {rest.map(cell)}
           </View>
         )}

@@ -345,26 +345,29 @@ async function fetchZoneFareMinimums(
 // ─── In-flight request dedupe (coalesces concurrent calls) ───
 // Used to prevent the 4-service-type fare estimate burst from firing
 // the same heavy request (Mapbox route, surge RPC, exchange rate)
-// four times in parallel. TTL short enough that stale data is never
-// an issue for fare previews.
+// four times in parallel.
 const _dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
 const DEDUPE_TTL_MS = 20_000;
 
+function isFreshQuoteRead(now: number, at: number): boolean {
+  const age = now - at;
+  // A device clock correction can put a previous read in the future.
+  return Number.isFinite(age) && age >= 0 && age < DEDUPE_TTL_MS;
+}
+
 function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  const now = Date.now();
   const existing = _dedupeCache.get(key);
-  if (existing && Date.now() - existing.at < DEDUPE_TTL_MS) {
+  if (existing && isFreshQuoteRead(now, existing.at)) {
     return existing.promise as Promise<T>;
   }
-  const promise = fetcher().finally(() => {
-    // Keep resolved value for TTL so repeat callers within the window
-    // still get it; only expire via the at-check above.
-  });
-  _dedupeCache.set(key, { at: Date.now(), promise });
+  // Share the same promise while pending and after it resolves.
+  const promise = fetcher();
+  _dedupeCache.set(key, { at: now, promise });
   // Garbage-collect expired entries opportunistically.
   if (_dedupeCache.size > 50) {
-    const now = Date.now();
     for (const [k, v] of _dedupeCache) {
-      if (now - v.at > DEDUPE_TTL_MS) _dedupeCache.delete(k);
+      if (!isFreshQuoteRead(now, v.at)) _dedupeCache.delete(k);
     }
   }
   return promise;

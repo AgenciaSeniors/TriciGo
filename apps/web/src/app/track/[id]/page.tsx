@@ -1496,7 +1496,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           failure={addStopFailure}
           onRetry={() => { void handleSelectStop(pendingStop, pendingStop.id); }}
           onConfirm={() => { void confirmAddStop(); }}
-          onClose={() => setPendingStop(null)}
+          onClose={() => { dropStopQuote(); setPendingStop(null); }}
         />
       )}
 
