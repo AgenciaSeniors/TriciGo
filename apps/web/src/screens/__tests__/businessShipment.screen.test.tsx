@@ -13,6 +13,7 @@ import {
 } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { businessDeliveryService } from '@tricigo/api';
 import { clearPoiCaches, formatTRC } from '@tricigo/utils';
 
 const navigation = vi.hoisted(() => ({ router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() } }));
@@ -59,6 +60,8 @@ let fare: number;
 let quotes: number;
 let funds: boolean;
 let booked: Map<string, Ride>;
+/** The keys the server will not take any more. */
+let closed: Set<string>;
 /** What happens to a booking: the server does its part and the answer is lost, or it says no. */
 let booking: 'ok' | 'lost' | 'never arrives' | { details: string; hint?: string };
 let quoteRefusal: { status: number; error: string } | null;
@@ -85,6 +88,7 @@ beforeEach(async () => {
   quotes = 0;
   funds = true;
   booked = new Map();
+  closed = new Set();
   booking = 'ok';
   quoteRefusal = null;
   held = null;
@@ -113,10 +117,17 @@ beforeEach(async () => {
     if (quoteRefusal) return json({ error: quoteRefusal.error, message: 'Frase del servidor.' }, { status: quoteRefusal.status });
     return json({ quote_id: id, fare_cup: fare, surge_multiplier: 1, distance_m: 6_400, duration_s: 700, expires_at: '2020-01-01T00:00:00Z', enough_funds: funds });
   });
+  backend.onPath('/rest/v1/rpc/close_business_request', (req) => {
+    const key = (req.body as { p_request_key: string }).p_request_key;
+    const ride = booked.get(key);
+    if (!ride) closed.add(key);
+    return json({ ride_id: ride?.id ?? null, status: ride?.status ?? null });
+  });
   backend.onPath('/rest/v1/rpc/book_business_delivery', (req) => {
     const body = req.body as Record<string, string>;
     const known = booked.get(body.p_request_key!);
     if (!known) {
+      if (closed.has(body.p_request_key!)) return json({ code: 'P0001', message: 'Frase del servidor.', details: 'business_request_closed', hint: null }, { status: 400 });
       if (booking === 'never arrives') throw new TypeError('Failed to fetch');
       if (typeof booking === 'object') return json({ code: 'P0001', message: 'Frase del servidor.', details: booking.details, hint: booking.hint ?? null }, { status: 400 });
     }
@@ -475,6 +486,78 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     const [first, second] = bookings();
     expect(second!.p_request_key).not.toBe(first!.p_request_key);
     expect(second!.p_quote_id).toBe('quote-2');
+  });
+
+  const withoutAnswer = async (how: 'lost' | 'never arrives') => {
+    booking = how;
+    await open();
+    await toPrice();
+    await priced();
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+  };
+  const closings = () => sent('/rest/v1/rpc/close_business_request');
+
+  it('leaving finds the one that ended while it looked: no list of shipments has it', async () => {
+    await withoutAnswer('lost');
+    rides[0]!.status = 'completed';
+    // In progress when the ones that ended are read, and over when the ones in progress are.
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, query(req).get('id') ? rides : []));
+    await press(getButton(t('leave')));
+    await waitFor(() => expect(screenText()).toContain(t('delivered')), 8_000);
+    expect(booked.size).toBe(1);
+    expect(queryAllButtons(t('confirm', { price: formatTRC(fare) }))).toEqual([]);
+  });
+
+  it('once it was left, the request that arrives late books nothing', async () => {
+    await withoutAnswer('never arrives');
+    await press(getButton(t('leave')));
+    await priced();
+    booking = 'ok';
+    await expect(businessDeliveryService.book(bookings()[0]!.p_request_key as string, 'quote-1', { pickupId: pickups[0]!.id } as never)).rejects.toMatchObject({ code: 'BUSINESS_REQUEST_CLOSED' });
+    expect(booked.size).toBe(0);
+    await press(confirmButton());
+    await inProgress();
+    expect(booked.size).toBe(1);
+  });
+
+  it('without an answer of the server it is not left: the same key and the same data go again', async () => {
+    await withoutAnswer('never arrives');
+    backend.onPath('/rest/v1/rpc/close_business_request', () => { throw new TypeError('Failed to fetch'); });
+    await press(getButton(t('leave')));
+    await waitFor(() => expect(screenText()).toContain(t('error.network')), 8_000);
+    expect(screenText()).toContain(t('unanswered'));
+    expect(JSON.stringify(sessionStorage)).toContain(ROSA.name);
+    booking = 'ok';
+    await press(getButton(t('check')));
+    await inProgress();
+    const [first, second] = bookings();
+    expect(second).toEqual(first);
+  });
+
+  it('a second try that is refused closes the first one before there can be another', async () => {
+    await withoutAnswer('never arrives');
+    booking = { details: 'business_insufficient_funds' };
+    await press(getButton(t('check')));
+    await waitFor(() => expect(screenText()).toContain(t('error.funds')), 8_000);
+    expect(closings()).toEqual([{ p_account_id: AZUL.id, p_request_key: bookings()[0]!.p_request_key }]);
+  });
+
+  it('a second try that is refused, and cannot be closed, still waits for an answer', async () => {
+    await withoutAnswer('never arrives');
+    booking = { details: 'business_insufficient_funds' };
+    backend.onPath('/rest/v1/rpc/close_business_request', () => { throw new TypeError('Failed to fetch'); });
+    await press(getButton(t('check')));
+    await waitFor(() => expect(screenText()).toContain(t('error.network')), 8_000);
+    expect(screenText()).toContain(t('unanswered'));
+  });
+
+  it('a second try that is refused shows the one that was booked', async () => {
+    await withoutAnswer('lost');
+    backend.onPath('/rest/v1/rpc/book_business_delivery', () => json({ code: 'P0001', message: 'x', details: 'business_request_changed', hint: null }, { status: 400 }));
+    await press(getButton(t('check')));
+    await inProgress();
+    expect(booked.size).toBe(1);
   });
 
   it('stays on the page for somebody who left the business meanwhile', async () => {
