@@ -7,12 +7,13 @@ import { brokenWords, coveredText, cutText, it, type OpenOptions } from './panel
 const sizes = (page: Page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-size]')]
   .map((title) => [(title as HTMLElement).dataset.size!, Number.parseFloat(getComputedStyle(title).fontSize)])));
 
-describe.concurrent('the titles', () => {
+describe.concurrent('the titles and the small text', () => {
   it.for([320, 360, 1366])('at $0 px and the normal text size, they measure what they measured in pixels', async (width, { open }) => {
     const wide = width >= 768;
     expect(await sizes(await open({ show: 'titles', width }))).toEqual({
       eyebrow: 10, 'title-sm': 14, title: 15, 'title-md': 17, 'title-lg': 18, '2xl': 24, '3xl': 30,
       page: wide ? 30 : 26, hero: wide ? 36 : 28,
+      9: 9, 9.5: 9.5, 10: 10, 10.5: 10.5, 11: 11, 11.5: 11.5, 12: 12, 12.5: 12.5, 13: 13, 13.5: 13.5, 14: 14, 15: 15,
     });
   });
 
@@ -46,20 +47,22 @@ describe.concurrent('the titles', () => {
   it('the clock stays next to the greeting while it fits, and goes below when it does not', async ({ open }) => {
     // The two greetings of the fixture: «Maria» and one whole word wider than the card at 200 %.
     const places = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.admin-aurora')].map((card) => {
-      const [name, clock] = [card.querySelector('h1')!, card.querySelector('[data-tabular]')!].map((el) => el.getBoundingClientRect());
-      return clock!.top > name!.bottom ? 'below' : 'next to it';
+      const [greeting, clock] = [...card.querySelector('h1')!.parentElement!.parentElement!.children].map((el) => el.getBoundingClientRect());
+      return clock!.top >= greeting!.bottom ? 'below' : 'next to it';
     }));
     expect(await places(await open({ show: 'titles', width: 1366 }))).toEqual(['next to it', 'next to it']);
-    expect(await places(await open({ show: 'titles', width: 768, text: 2 }))).toEqual(['next to it', 'below']);
+    expect(await places(await open({ show: 'titles', width: 1366, text: 2 }))).toEqual(['next to it', 'below']);
+    // The words of the clock grow too: on a tablet it does not fit next to any name.
+    expect(await places(await open({ show: 'titles', width: 768, text: 2 }))).toEqual(['below', 'below']);
   });
 
   /** The page of Soporte at 200 % with one ticket open, and the title of the ticket. */
-  async function openTicket(open: (options: OpenOptions) => Promise<Page>, width: number, subject: string) {
+  async function openTicket(open: (options: OpenOptions) => Promise<Page>, width: number, subject: string, more: { description?: string; messages?: unknown[] } = {}) {
     const ticket = {
-      id: 't1', user_id: 'u1', subject, description: null, category: 'payment', status: 'open', priority: 'normal', ride_id: null,
+      id: 't1', user_id: 'u1', subject, description: more.description ?? null, category: 'payment', status: 'open', priority: 'normal', ride_id: null,
       created_at: '2026-12-23T12:00:00Z', updated_at: '2026-12-23T12:00:00Z', requester: { id: 'u1', full_name: 'Ana María Pérez', phone: null },
     };
-    const page = await open({ show: 'support', width, text: 2, answers: { support_tickets: [ticket] } });
+    const page = await open({ show: 'support', width, text: 2, answers: { support_tickets: [ticket], ticket_messages: more.messages ?? [] } });
     await page.getByRole('button', { name: subject }).click();
     const title = page.locator('main h2', { hasText: subject });
     await title.waitFor();
@@ -71,6 +74,21 @@ describe.concurrent('the titles', () => {
     expect((await brokenWords(page)).filter((word) => /María|Pérez|llegó|recibo/.test(word))).toEqual([]);
     const send = (await page.getByRole('button', { name: 'Enviar', exact: true }).boundingBox())!;
     expect(send.x + send.width).toBeLessThanOrEqual(360);
+  });
+
+  it('at 360 px a long ticket does not leave its card and the whole conversation is in sight', async ({ open }) => {
+    const { page } = await openTicket(open, 360, 'No me llegó el recibo', {
+      description: 'Pagué el viaje de ayer con TriciCoin y todavía no me llegó el recibo al correo. '.repeat(3),
+      messages: ['Hola, lo revisamos.', 'Gracias. Es el del viaje al aeropuerto.', 'Ya te lo enviamos de nuevo.'].map((message, i) => (
+        { id: `m${i}`, ticket_id: 't1', sender_id: 'u1', is_admin: i !== 1, message, created_at: '2026-12-23T12:00:00Z' })),
+    });
+    await page.getByText('Ya te lo enviamos de nuevo.').waitFor();
+    const cut = await page.locator('[data-testid="ticket-messages"]').evaluate((el) => {
+      const card = el.closest('.admin-card')!;
+      return { conversation: el.scrollHeight - el.clientHeight, card: card.scrollHeight - card.clientHeight };
+    });
+    expect(cut.conversation).toBeLessThanOrEqual(1);
+    expect(cut.card).toBeLessThanOrEqual(1);
   });
 
   it.for([360, 768, 1366])('the subject of a ticket is written by a person: a word without end stays in its box, at $0 px', async (width, { open }) => {

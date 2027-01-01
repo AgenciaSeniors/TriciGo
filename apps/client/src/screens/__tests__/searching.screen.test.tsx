@@ -21,9 +21,11 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
+import { Dimensions, Platform } from 'react-native';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
 import { startRideWatcher } from '@/hooks/rideWatcher';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getByText, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { noteServerDate, resetServerClock, serverNowMs } from '@tricigo/api/serverClock';
@@ -128,6 +130,80 @@ function scrollingAncestor(el: HTMLElement): HTMLElement | null {
 
 const HELP = '¿No aparece conductor? Pide ayuda';
 
+
+// Both HomeScreen render paths must show the server quote before a driver accepts it.
+describe.each(['android', 'web'] as const)('scheduled price in the %s search (TG-90)', (os) => {
+  const originalOS = Platform.OS;
+  const originalTheme = themeStore.getState().mode;
+  let sized: { mockRestore: () => void } | undefined;
+  beforeEach(() => {
+    (Platform as { OS: string }).OS = os;
+    // Expo web's search reads the selected ride, independently of a booking form.
+    useRideStore.setState({ guestRidesEnabled: true });
+  });
+  afterEach(() => {
+    (Platform as { OS: string }).OS = originalOS;
+    setThemeMode(originalTheme);
+    sized?.mockRestore(); // only this one: the cases below keep the mocks of the file
+    useRideStore.setState({ guestRidesEnabled: false, activeRide: null });
+  });
+
+  it.each([
+    [3400, 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.'],
+    // Support can lower it after a rise: its server-stamped free cancellation remains.
+    [1500, 'Puedes cancelar gratis hasta que empiece el viaje.'],
+  ] as const)('shows the updated payable fare %s and the right to cancel', async (fare, notice) => {
+    useRideStore.setState({ activeRide: { ...searchingRide(), is_scheduled: true,
+      scheduled_at: new Date(Date.now() + 20 * 60_000).toISOString(), scheduled_notified: true,
+      estimated_fare_cup: fare + 200, discount_amount_cup: 200,
+      scheduled_quoted_fare_cup: 2000, scheduled_repriced_fare_cup: 3400, scheduled_price_rose: true,
+    } as never });
+    await renderScreen(HomeScreen);
+    expect(screenText().match(/Precio actualizado:/g)).toHaveLength(1);
+    const message = getByText('Precio actualizado: ' + (fare === 3400 ? '3,400' : '1,500') + ' CUP (antes 2,000 CUP)');
+    expect(screenText()).toContain(notice);
+    expect(screenText().includes('El precio subió')).toBe(fare > 2000);
+    expect(scrollingAncestor(message)).not.toBeNull();
+    expect(scrollingAncestor(getButton(os === 'web' ? 'Cancelar búsqueda' : 'Cancelar viaje'))).toBeNull();
+  }, 30000);
+
+  it.each([true, false])('adds no notice without a reprice (scheduled: %s)', async (scheduled) => {
+    useRideStore.setState({ activeRide: { ...searchingRide(), is_scheduled: scheduled,
+      scheduled_at: scheduled ? new Date(Date.now() + 20 * 60_000).toISOString() : null,
+      scheduled_notified: scheduled, scheduled_quoted_fare_cup: scheduled ? 2000 : null,
+      scheduled_repriced_fare_cup: null, scheduled_price_rose: false,
+    } as never });
+    await renderScreen(HomeScreen);
+    expect(screenText()).not.toMatch(/Precio actualizado:|Precio estimado:|Puedes cancelar gratis hasta/);
+    expect(getButton(os === 'web' ? 'Cancelar búsqueda' : 'Cancelar viaje')).toBeTruthy();
+  }, 30000);
+
+  it.each(['light', 'dark'] as const)('keeps the quote scrollable and Cancel fixed at 320 with 200% text in %s', async (theme) => {
+    sized = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+    setThemeMode(theme);
+    useRideStore.setState({ activeRide: { ...searchingRide(), is_scheduled: true, scheduled_notified: true,
+      estimated_fare_cup: 3400, scheduled_quoted_fare_cup: 2000,
+      scheduled_repriced_fare_cup: 3400, scheduled_price_rose: true,
+    } as never });
+    const { container } = await renderScreen(HomeScreen);
+    container.style.width = '320px';
+    container.style.fontSize = '200%';
+    const quote = getByText('Precio actualizado: 3,400 CUP (antes 2,000 CUP)');
+    const freeCancel = getByText('El precio subió. Puedes cancelar gratis hasta que empiece el viaje.');
+    expect(quote.parentElement).toBe(freeCancel.parentElement);
+    expect(getComputedStyle(quote.parentElement!).width).toBe('100%');
+    for (const line of [quote, freeCancel]) {
+      const style = getComputedStyle(line);
+      expect(style.textOverflow).not.toBe('ellipsis');
+      expect(style.whiteSpace).not.toBe('nowrap');
+      expect(style.maxHeight).not.toMatch(/^\d/);
+    }
+    expect(scrollingAncestor(quote)).not.toBeNull();
+    expect(scrollingAncestor(getButton(os === 'web' ? 'Cancelar búsqueda' : 'Cancelar viaje'))).toBeNull();
+    // jsdom checks the wrapping/scroll contract. Android must still measure the real font at 200%.
+  }, 30000);
+});
+
 describe('the rider waits for a driver', () => {
   // TG-102: a driver who cancels sends the ride back to the search, split and all (00753). It said
   // TriciCoin here and CUP on the active ride a moment before.
@@ -145,7 +221,10 @@ describe('the rider waits for a driver', () => {
     await waitSeconds(4);
     const other = unit === 'CUP' ? 'TriciCoin' : 'CUP';
     for (const amount of ['4,268', '4,568', '5,100']) expect.soft(screenText()).toContain(`${amount} ${unit}`);
-    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
+    // How it is paid (TG-109): what leaves the balance is said in TriciCoin, also on a split ride.
+    const paymentLine = document.querySelector('[data-testid="ride-payment-line"]')?.textContent ?? '';
+    expect(paymentLine).toContain(pays.payment_method === 'cash' ? 'Pago en efectivo: ~4,268 CUP' : 'Pago con tu saldo: ~4,268 TriciCoin');
+    expect(screenText().replace(paymentLine, '')).not.toMatch(new RegExp(`\\d ${other}`));
   }, 30000);
 
   it('calls the cancel action Cancelar envío when searching for a delivery', async () => {

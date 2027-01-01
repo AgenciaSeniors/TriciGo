@@ -102,7 +102,8 @@ function styleColor(attr: ts.JsxAttribute): ts.Expression | undefined {
 function cardBox(attr: (name: string) => ts.JsxAttributeValue | undefined, has: (name: string) => boolean): Pick<Box, 'classes' | 'inline'> {
   const text = (name: string) => { const v = attr(name); return v && ts.isStringLiteral(v) ? v.text : undefined; };
   if (text('theme') === 'light') return { classes: [['bg-white']], inline: null };
-  const forced = parseColor(/elevated: \{ backgroundColor: '(#\w+)'/.exec(CARD)![1]!)!;
+  if (!CARD.includes('elevated: { backgroundColor: cubanDark.bg.elev1,')) throw new Error('Card is painted another way: read it again here');
+  const forced = parseColor(cubanDark.bg.elev1)!;
   if (text('theme') === 'dark' || has('forceDark')) return { classes: [[]], inline: { light: [forced], dark: [forced] } };
   const own = new RegExp(`^  ${text('variant') ?? 'elevated'}: '([^']+)'`, 'm').exec(CARD)![1]!;
   return { classes: [own.split(/\s+/)], inline: null };
@@ -193,6 +194,30 @@ const TEXT_COLORS = (() => {
 const texts = DIRS.flatMap((d) => files(join(ROOT, d))).flatMap(inksOf).filter((i) => !UNUSED.includes(i.file));
 const inks = texts.filter((i) => i.status && !i.fixed);
 
+/** Read the paint expression used by a screen, choosing only the state under test. */
+function sourcePaint(expression: string, conditions: Record<string, boolean> = {}): Rgba {
+  const source = ts.createSourceFile('paint.ts', `const paint = ${expression};`, ts.ScriptTarget.Latest, true);
+  const statement = source.statements[0] as ts.VariableStatement;
+  const read = (node: ts.Expression): Rgba => {
+    if (ts.isParenthesizedExpression(node)) return read(node.expression);
+    if (ts.isConditionalExpression(node)) {
+      const condition = node.condition.getText();
+      if (!(condition in conditions)) throw new Error(`Unknown paint condition: ${condition}`);
+      return read(conditions[condition] ? node.whenTrue : node.whenFalse);
+    }
+    if (ts.isStringLiteralLike(node)) return parseColor(node.text)!;
+    if (ts.isTemplateExpression(node) && node.templateSpans.length === 1) {
+      const span = node.templateSpans[0]!;
+      return parseColor(`${hex(read(span.expression))}${span.literal.text}`)!;
+    }
+    const path = node.getText().replace(/\[(\d+)\]/g, '.$1').split('.');
+    const value = path.reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], theme);
+    if (typeof value !== 'string') throw new Error(`Unknown paint: ${expression}`);
+    return parseColor(value)!;
+  };
+  return read(statement.declarationList.declarations[0]!.initializer!);
+}
+
 describe('status inks in className (TG-100)', () => {
   let nw: NativewindResolver;
   beforeAll(async () => {
@@ -219,6 +244,65 @@ describe('status inks in className (TG-100)', () => {
     return found;
   }
 
+  it.each(['light', 'dark'] as const)('all support-ticket states, including the fallback, read in %s', (scheme) => {
+    const source = readFileSync(join(ROOT, 'apps/driver/app/profile/help.tsx'), 'utf8');
+    const table = /const STATUS_COLORS[^=]*= \{([\s\S]*?)\n\};/.exec(source)![1]!;
+    const states = [...table.matchAll(/(\w+): \{ bg: ([^,]+), text: ([^,]+), key:/g)];
+    expect(states).toHaveLength(5);
+    expect(source).toContain('STATUS_COLORS[item.status] ?? STATUS_COLORS.open!');
+    for (const [, status, bg, ink] of states) {
+      const surface = over(sourcePaint(bg!), PAGE[scheme]);
+      expect(contrast(sourcePaint(ink!), surface), status).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(['light', 'dark'] as const)('both earnings trends and their arrows read on the pill in %s', (scheme) => {
+    const source = readFileSync(join(ROOT, 'apps/driver/app/(tabs)/earnings.tsx'), 'utf8');
+    const background = /backgroundColor: (trendPct >= 0[^,]+),/.exec(source)![1]!;
+    const paints = [...source.matchAll(/<Text style=\{\{ color: (trendPct >= 0[^,]+), fontSize: 12/g)];
+    expect(paints).toHaveLength(2);
+    for (const positive of [true, false]) {
+      const state = { 'trendPct >= 0': positive, isDark: scheme === 'dark' };
+      const surface = over(sourcePaint(background, state), parseColor((scheme === 'dark' ? cubanDark : cubanLight).bg.elev1)!);
+      for (const [, ink] of paints) expect(contrast(sourcePaint(ink!, state), surface)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(['light', 'dark'] as const)('own support messages read on orange, and their time on the page, in %s', (scheme) => {
+    const source = readFileSync(join(ROOT, 'apps/driver/app/profile/ticket-detail.tsx'), 'utf8');
+    const bubble = sourcePaint(/const bubbleBg = ([^;]+);/.exec(source)![1]!, { isOwn: true });
+    const body = sourcePaint(/const bodyColor = ([^;]+);/.exec(source)![1]!, { isOwn: true });
+    const label = sourcePaint(/className="font-semibold mb-0.5" style=\{\{ color: ([^}]+)\}\}/.exec(source)![1]!, { isOwn: true });
+    expect(contrast(body, bubble)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(label, bubble)).toBeGreaterThanOrEqual(4.5);
+    // The timestamp follows the closing bubble and keeps Text's theme-aware secondary ink.
+    expect(source).toMatch(/<\/View>\s*<Text variant="caption" color="secondary" className="mt-0.5 mx-1">/);
+    const timestamp = nw.resolve(TEXT_COLORS.secondary!, 'color', scheme)!.color;
+    const page = parseColor((scheme === 'dark' ? cubanDark : cubanLight).bg.paper)!;
+    expect(contrast(timestamp, page)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['light', 'dark'] as const)('selected cargo categories read on their fixed light card in %s', () => {
+    const source = readFileSync(join(ROOT, 'apps/driver/app/profile/cargo-settings.tsx'), 'utf8');
+    const ink = sourcePaint(/color: selected \? ([^:]+) : midnightEmber.screen.text.tertiary/.exec(source)![1]!);
+    const tint = sourcePaint(/backgroundColor: selected \? ([^:]+) : 'transparent'/.exec(source)![1]!);
+    expect(source).toContain('<Card theme="light" variant="filled"');
+    expect(contrast(ink, over(tint, parseColor('#FFFFFF')!))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['light', 'dark'] as const)('vehicle photo titles and statuses read on their fixed surface in %s', (scheme) => {
+    const labels = texts.filter((ink) => ink.file === 'apps/driver/src/components/vehicle/PhotoSlotRow.tsx');
+    expect(labels).toHaveLength(3);
+    for (const ink of labels) {
+      const surfaces = behind(ink.around, scheme)!;
+      expect(surfaces.map(hex)).toEqual(['#F1F5F9']);
+      const paints = ink.inline?.[scheme] ?? [nw.resolve([...TEXT_COLORS[ink.color]!, ...ink.classes], 'color', scheme)!.color];
+      for (const paint of paints) for (const surface of surfaces) {
+        expect(contrast(over(paint, surface), surface), `line ${ink.line}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it('finds them in the two apps and in the shared package', () => {
     for (const dir of ['apps/client/', 'apps/driver/', 'packages/ui/']) expect(inks.some((i) => i.file.startsWith(dir)), dir).toBe(true);
   });
@@ -237,7 +321,7 @@ describe('status inks in className (TG-100)', () => {
   it.each([
     ['packages/ui/src/FareBreakdownCard.tsx', ['#92400E', '#1E40AF'], ['#FFF7ED', '#EFF6FF']],
     ['apps/client/app/profile/saved-locations.tsx', ['#065F46'], ['#F0FDF4']],
-    ['apps/driver/src/components/OfflineBanner.tsx', ['#1A1A1A'], ['#CA8A04']],
+    // The driver's offline notice is navy with the theme's inks: driverOfflinePalette.screen.test.tsx measures it drawn.
   ])('the fixed inks of %s read on their box', (file, expected, boxes) => {
     const fixed = texts.filter((ink) => ink.file === file && ink.inline).flatMap((ink) =>
       behind(ink.around, 'dark')!.map((surface) => ({ surface, inks: ink.inline!.dark })));

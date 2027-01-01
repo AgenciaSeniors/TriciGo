@@ -125,6 +125,23 @@ describe('Expo Web home with two rides (TG-10)', () => {
     expect(screenText()).not.toContain(`4,568 ${unit === 'CUP' ? 'TriciCoin' : 'CUP'}`);
   });
 
+  // TG-109: the same amount as the payment on the phone, an estimate and with the discount taken off.
+  it.each([true, false])('the search says what the rider will pay, as an estimate (guest rides %s)', async (guestRidesEnabled) => {
+    const searching = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar', {
+      estimated_fare_cup: 4568, discount_amount_cup: 568,
+    });
+    if (guestRidesEnabled) {
+      useRideStore.setState({ activeRide: searching, flowStep: 'searching' });
+      await renderScreen(HomeScreen);
+    } else {
+      useRideStore.setState({ guestRidesEnabled: false });
+      backend.onPath('/rest/v1/rides', (req) => req.method === 'POST' ? json(searching, { status: 201 }) : restRowsResponse(req, []));
+      await press(await priceTheForm());
+    }
+    await waitFor(() => expect(screenText()).toContain('~4,000 CUP'));
+    expect(screenText()).not.toContain('4,568 CUP');
+  }, 30_000);
+
   it('recovers the driver and submits a rating after tipping and switching rides (review v9, B1)', async () => {
     const searching = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
     const done = ride('66666666-6666-4666-8666-666666666666', 'completed', 'Hotel Nacional', {

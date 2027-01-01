@@ -18,7 +18,7 @@ export function NativeGuestRideForm() {
     cargo: draft.serviceType === 'mensajeria' || draft.serviceType === 'triciclo_cargo',
     scheduled: !!draft.scheduledAt,
     shared: draft.serviceType === 'triciclo_basico' && draft.shareRide,
-    corporate: !!draft.corporateAccountId,
+    corporate: !!draft.corporateAccount,
     paymentMethod: draft.paymentMethod,
   });
   useEffect(() => { if (!required && !eligible && draft.guest) setGuest(null); }, [required, eligible, draft.guest, setGuest]);

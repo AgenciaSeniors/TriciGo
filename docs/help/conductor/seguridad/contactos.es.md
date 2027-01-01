@@ -24,7 +24,7 @@ Se intenta enviar un SMS a los contactos de emergencia y a quienes tengan **Auto
 
 ## Avisos de tus viajes
 
-Tus contactos no reciben avisos de los viajes que haces como conductor. **Auto-compartir viajes** se aplica cuando viajas como pasajero con esta cuenta: les llega el enlace de seguimiento y un aviso al terminar, por correo si lo indicaste o por SMS si lo dejaste vacío.
+Tus contactos no reciben avisos de los viajes que haces como conductor. **Auto-compartir viajes** se aplica cuando viajas como pasajero con esta cuenta. Les llega el enlace de seguimiento y un aviso al terminar, por correo si lo indicaste o por SMS si lo dejaste vacío.
 
 ## Cambiar o quitar un contacto
 

@@ -9,16 +9,20 @@
 
 import { resolve } from 'node:path';
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, pagesWithTheirOwnList, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RIDE_PANEL_END_MARGIN } from '@/lib/rideFlowLayout';
 import { tabBarHeight } from '@/lib/tabBar';
 import { RideCompleteView } from '@/components/RideCompleteView';
+
+installFakeLayout();
 
 const t = (key: string, options: Record<string, unknown> = {}) => tr(key, { ns: 'rider', ...options });
 
@@ -50,10 +54,12 @@ const RIDE = {
 const DRIVER = { driver_user_id: '66666666-6666-4666-8666-666666666666', driver_name: 'Ana Pérez', driver_rating: 4.9, driver_total_rides: 120, vehicle_type: 'moto', vehicle_plate: 'QA-0141' };
 
 const END = RIDE_PANEL_END_MARGIN + NAVIGATION_BAR;
+/** What Gboard may grow without telling, from numbers to letters. */
+const GROWS = 44;
 /** The keyboard starts 275 + 48 points up the screen, and the view ends on a bar of 60 + 48. */
-const END_WITH_KEYBOARD = 275 - 60 + RIDE_PANEL_END_MARGIN;
+const END_WITH_KEYBOARD = 275 - 60 + GROWS;
 /** With the keyboard open: what is left of the screen for the list, over the buttons. */
-const LIST = { listTop: 24, listHeight: 313 };
+const LIST = { listTop: 24, listHeight: 293 };
 /** What the list holds starts under its paddingTop. */
 const START = 32;
 /** Under the comment, or under the amount of a tip: its preview and "Dar propina". */
@@ -84,6 +90,54 @@ beforeEach(async () => {
 });
 afterEach(() => { keyboard.restore(); });
 
+it('reveals a split total with extra glyph clearance above Listo at 200 percent', async () => {
+  keyboard = fakeKeyboard();
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    const split = { ...RIDE, is_split: true, payment_method: 'tricicoin', estimated_fare_cup: 1300, final_fare_cup: 1300 };
+    useRideStore.getState().setActiveRide(split as never);
+    useRideStore.getState().setRideWithDriver({ ...split, ...DRIVER } as never);
+    await renderScreen(RideCompleteView);
+    const list = document.querySelector<HTMLElement>('[data-testid="ride-complete-scroll"]')!;
+    const fare = document.querySelector<HTMLElement>('[data-testid="ride-complete-fare"]')!;
+    const scrollTo = vi.fn();
+    (list as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    await act(async () => {
+      await layoutView(list, { y: 24, height: 300, width: 280 });
+      await layoutView(fare, { y: 350, height: 120, width: 280 });
+    });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 226, animated: false }));
+    expect(fare.textContent).toContain('1,300 CUP');
+    expect(32 + 350 + 120 - 226).toBeLessThanOrEqual(300 - 24);
+  } finally { dimensions.mockRestore(); }
+});
+
+it.each(['viewport-first', 'fare-first'])('shows the whole total above Listo with three-button navigation and large text (%s)', async (order) => {
+  keyboard = fakeKeyboard();
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await renderScreen(RideCompleteView);
+    const list = document.querySelector<HTMLElement>('[data-testid="ride-complete-scroll"]')!;
+    const fare = document.querySelector<HTMLElement>('[data-testid="ride-complete-fare"]')!;
+    const scrollTo = vi.fn();
+    (list as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    const viewport = () => layoutView(list, { y: 24, height: 300, width: 280 });
+    const total = () => layoutView(fare, { y: 350, height: 120, width: 280 });
+    const layouts = order === 'viewport-first' ? [viewport, total] : [total, viewport];
+    await act(async () => { await layouts[0]!(); });
+    expect(scrollTo).not.toHaveBeenCalled();
+    await act(async () => { await layouts[1]!(); });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 218, animated: false }));
+    // The total ends 16 points before the list ends, which is above the actions.
+    expect(32 + 350 + 120 - 218).toBe(284);
+    expect(fare.textContent).toBe('1,544 CUP');
+    expect(endOfTheView()).toBe(END);
+    expect(list.contains(getButton('Listo'))).toBe(false);
+    await act(async () => { await layoutView(fare, { y: 400, height: 120, width: 280 }); });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  } finally { dimensions.mockRestore(); }
+});
+
 it('it is the only page of the app that does this in a list of its own', () => {
   keyboard = fakeKeyboard();
   // Another one needs its own test, with its own list.
@@ -98,9 +152,6 @@ describe('Android', { timeout: 30_000 }, () => {
     expect(endOfTheView()).toBe(END);
     await keyboard.open(field);
     expect(endOfTheView()).toBe(END_WITH_KEYBOARD);
-    // The buttons end 24 points over it, as they do over the bar.
-    const bar = tabBarHeight(useRideStore.getState().flowStep, 'index', NAVIGATION_BAR);
-    expect(bar + endOfTheView()).toBe(KEYBOARD_HEIGHT + NAVIGATION_BAR + RIDE_PANEL_END_MARGIN);
     // The buttons are the last thing of the view, and not in the list, which gets no room of its own.
     const view = document.querySelector('[data-testid="ride-complete-content"]')!;
     expect(view.lastElementChild!.contains(getButton(t('ride.submit_review')))).toBe(true);
@@ -108,6 +159,17 @@ describe('Android', { timeout: 30_000 }, () => {
 
     await keyboard.close();
     expect(endOfTheView()).toBe(END);
+  });
+
+  it('"Omitir", the last one, stays whole when the keyboard grows without telling', async () => {
+    const field = await rate();
+    await keyboard.open(field);
+    const view = document.querySelector('[data-testid="ride-complete-content"]')!;
+    const buttons = Array.from(view.lastElementChild!.querySelectorAll('[role="button"]'));
+    expect(buttons.at(-1)).toBe(getButton(t('ride.skip_rating')));
+    // Android said 275. It covered 20 of its 44 points once Gboard was 319.
+    const bar = tabBarHeight(useRideStore.getState().flowStep, 'index', NAVIGATION_BAR);
+    expect(bar + endOfTheView()).toBeGreaterThanOrEqual(KEYBOARD_HEIGHT + GROWS + NAVIGATION_BAR);
   });
 
   it('and the comment shows whole in the shorter list', async () => {
@@ -145,6 +207,35 @@ describe('Android', { timeout: 30_000 }, () => {
     expect(endOfTheList).toBeGreaterThanOrEqual(START + 500 + 24 + 111);
     // The amount itself stays in view.
     expect(scrollTo.mock.calls[0]![0].y).toBeLessThanOrEqual(START + 500);
+  });
+
+  it('on a 640-point screen, with the stars chosen, "Dar propina" fits over the actions', async () => {
+    // A ride paid in TriciCoin offers a tip, and the stars add "Omitir" to the actions.
+    const byWallet = { ...RIDE, payment_method: 'tricicoin' };
+    useRideStore.getState().setActiveRide(byWallet as never);
+    useRideStore.getState().setRideWithDriver({ ...byWallet, ...DRIVER } as never);
+    await renderScreen(RideCompleteView);
+    await press(document.querySelector<HTMLElement>(`[role="radio"][aria-label="${t('ride.rate_stars_other', { count: 3 })}"]`)!);
+    await press(getButton(t('ride.tip_custom')));
+    const field = getField(t('ride.tip_custom_placeholder'));
+    await keyboard.open(field);
+
+    // jsdom has no layout: the actions are 12 points over a 56-point button, and "Omitir" adds a line
+    // of 44 when it goes under it instead of beside it.
+    const actions = document.querySelector<HTMLElement>('[data-testid="ride-complete-actions"]')!;
+    const skip = getButton(t('ride.skip_rating'));
+    expect(actions.contains(skip)).toBe(true);
+    const oneLine = actions.style.flexDirection === 'row';
+    const actionsHeight = 12 + 56 + (oneLine ? 0 : 44);
+    // Codex measured it: 32 of status bar, the tab bar, the end of the view and the actions.
+    const bar = tabBarHeight(useRideStore.getState().flowStep, 'index', NAVIGATION_BAR);
+    const list = 640 - 32 - bar - endOfTheView() - actionsHeight;
+    // The amount (24) and under it its preview and "Dar propina" (111): the test above.
+    expect(list).toBeGreaterThanOrEqual(24 + 111);
+
+    // Closed, the actions go back to one under the other.
+    await keyboard.close();
+    expect(actions.style.flexDirection).not.toBe('row');
   });
 
   it('the keyboard of a window over the summary moves nothing', async () => {

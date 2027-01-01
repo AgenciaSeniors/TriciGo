@@ -50,6 +50,7 @@ export const ROUTES = [
   '/login',
   '/mensajeria',
   '/moto',
+  '/negocios',
   '/notifications',
   '/privacy',
   '/profile',

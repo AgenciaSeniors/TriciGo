@@ -8,7 +8,7 @@ import { adminService, reviewService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { User, UserLevel, ReviewTagSummaryItem } from '@tricigo/types';
-import { getErrorMessage } from '@tricigo/utils';
+import { formatTRC, getErrorMessage } from '@tricigo/utils';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { personLabel } from '@/components/data/PersonCell';
 import { useOncePerWindow } from '@/hooks/useOncePerWindow';
@@ -29,6 +29,7 @@ import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { Ban, Trash2 } from 'lucide-react';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
+import { PageTitle } from '@/components/panel/PageTitle';
 
 /**
  * Stored as the cancellation reason when a block also cancels the rider's search. The rider can read
@@ -61,7 +62,7 @@ const roleBadgeClasses: Record<string, string> = {
 };
 
 function formatCurrency(amount: number): string {
-  return `${Math.round(amount).toLocaleString('es-CU')} TRC`;
+  return formatTRC(amount);
 }
 
 function AdminUserDetailPage() {
@@ -108,7 +109,7 @@ function AdminUserDetailPage() {
       const balance = formatCurrency(result.new_balance);
       showToast('success', result.repeated
         ? t('admin_ops.adjust_repeated', { balance })
-        : t('admin_ops.adjust_success', { balance, defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}' }));
+        : t('admin_ops.adjust_success', { balance, defaultValue: 'Saldo ajustado. Nuevo saldo: {{balance}}' }));
       setWalletModalOpen(false);
       // The new balance. Not waited for: the window can be opened again meanwhile.
       refreshDetail().catch((err) => showToast('error', getErrorMessage(err)));
@@ -251,9 +252,9 @@ function AdminUserDetailPage() {
     <div className="max-w-4xl">
       <AdminBreadcrumb items={[{ label: 'Usuarios', href: '/users' }, { label: personLabel(user.id, user) }]} />
 
-      <div className="flex items-center justify-between mb-8">
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">{personLabel(user.id, user)}</h1>
+          <PageTitle eyebrow={t('panel_texts.eyebrow_user')}>{personLabel(user.id, user)}</PageTitle>
           <DriverProfileLink userId={user.id} />
           <div className="flex items-center gap-2 mt-2">
             <span
@@ -285,7 +286,7 @@ function AdminUserDetailPage() {
               onClick={() => setWalletModalOpen(true)}
               className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors"
             >
-              {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
+              {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TriciCoin' })}
             </button>
           )}
           {/* Passengers and drivers; a team account needs a super admin (00673, as the server checks).
@@ -324,7 +325,7 @@ function AdminUserDetailPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {/* Personal Info */}
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+        <div className="admin-card p-6">
           <h2 className="text-lg font-bold mb-4">{t('users.personal_info')}</h2>
           <dl className="space-y-3">
             <div>
@@ -351,7 +352,7 @@ function AdminUserDetailPage() {
         </div>
 
         {/* Stats & Level */}
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+        <div className="admin-card p-6">
           <h2 className="text-lg font-bold mb-4">{t('users.stats_section')}</h2>
           <dl className="space-y-3">
             <div>
@@ -425,7 +426,7 @@ function AdminUserDetailPage() {
       </div>
 
       {/* Wallet */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
+      <div className="admin-card p-6 mb-8">
         <h2 className="text-lg font-bold mb-4">{t('users.wallet_section')}</h2>
         {wallet ? (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -454,7 +455,7 @@ function AdminUserDetailPage() {
         {user.role === 'driver' && driverWallet && (
           <div className="mt-4 pt-4 border-t border-line">
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted mb-2">
-              {t('users.work_wallet', { defaultValue: 'Saldo de trabajo (TC)' })}
+              {t('users.work_wallet', { defaultValue: 'Saldo de trabajo (TriciCoin)' })}
             </p>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               <div className="bg-surface-sunken rounded-lg p-4">
@@ -479,7 +480,7 @@ function AdminUserDetailPage() {
       </div>
 
       {/* Transfers */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+      <div className="admin-card p-6">
         <h2 className="text-lg font-bold mb-4">{t('users.transfers_section')}</h2>
         {transfers.length > 0 ? (
           <div className="overflow-x-auto">
@@ -530,7 +531,7 @@ function AdminUserDetailPage() {
 
       {/* Cancellation Penalties */}
       {penalties.length > 0 && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mt-8">
+        <div className="admin-card p-6 mt-8">
           <h2 className="text-lg font-bold mb-4">{t('users.penalties_section')}</h2>
           <div className="overflow-x-auto">
             <table className="w-full">

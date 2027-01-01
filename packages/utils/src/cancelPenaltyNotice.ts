@@ -26,11 +26,14 @@ export function cancelPenaltyNotice({
   reason,
   ratingImpact,
   previewLoading = false,
+  scheduledPriceRise = false,
 }: {
   reason: CancellationReasonCode | null;
   ratingImpact: CancellationRatingImpact | null | undefined;
   previewLoading?: boolean;
+  scheduledPriceRise?: boolean;
 }): CancelPenaltyNotice | null {
+  if (scheduledPriceRise) return 'none';
   if (isExemptCancellationReason(reason)) return 'none_safety';
   if (ratingImpact) return ratingImpact.rating_penalized ? 'penalized' : 'none';
   return previewLoading ? null : 'unknown';

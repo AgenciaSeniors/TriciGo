@@ -1,6 +1,4 @@
-// Coverage hub: lists the Cuban provinces and explains where the service runs (TG-124) and links to each local landing
-// page. Internal-linking hub for the /transporte/[provincia] pages; linked from
-// the footer and the home "Cobertura" section. Server-rendered + in the sitemap.
+// Server-rendered directory of Cuban provinces and published municipalities.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -11,6 +9,7 @@ import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
 import { getAllProvinces } from '@/lib/coverage';
+import { getCitiesForProvince } from '@/lib/cities';
 import { COVERAGE_ANCHOR, COVERAGE_LINE, CUBA_DIVISION } from '@/lib/coverageClaim';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
@@ -82,36 +81,38 @@ export default async function TransporteHubPage() {
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Elige tu provincia
       </h2>
-      <div
+      <ul
+        data-provinces
+        className="province-directory"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr))',
           gap: '0.75rem',
         }}
       >
-        {provinces.map((p) => (
-          <Link
-            key={p.value}
-            href={`/transporte/${p.slug}`}
-            style={{
-              display: 'block',
-              padding: '1rem 1.1rem',
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-light)',
-              borderRadius: '0.75rem',
-              textDecoration: 'none',
-              color: 'var(--text-primary)',
-              fontWeight: 600,
-              fontSize: '0.95rem',
-            }}
-          >
-            {p.name}
-            <span style={{ display: 'block', fontSize: '0.78rem', fontWeight: 400, color: 'var(--text-tertiary)', marginTop: '0.2rem' }}>
-              {p.municipios.length} {p.municipios.length === 1 ? 'municipio' : 'municipios'}
-            </span>
-          </Link>
-        ))}
-      </div>
+        {provinces.map((p) => {
+          const cities = getCitiesForProvince(p.value);
+          return (
+            <li key={p.value}>
+              <h3>
+                <Link href={`/transporte/${p.slug}`} prefetch={false}>{p.name}</Link>
+              </h3>
+              <span>{p.municipios.length} {p.municipios.length === 1 ? 'municipio' : 'municipios'}</span>
+              {cities.length > 0 && (
+                <ul className="link-list">
+                  {cities.map((city) => (
+                    <li key={city.citySlug}>
+                      <Link href={`/transporte/${p.slug}/${city.citySlug}`} prefetch={false}>
+                        {city.cityName === p.name ? `Municipio de ${city.cityName}` : city.cityName}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
 
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '2.75rem 0 0.75rem', color: 'var(--text-primary)' }}>
         Rutas populares

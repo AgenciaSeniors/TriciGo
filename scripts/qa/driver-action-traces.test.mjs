@@ -5,8 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('./driver-action-traces.mjs', import.meta.url));
 function run(command, rows, code = 0) {
+  return runInput(command, JSON.stringify(rows), code);
+}
+
+function runInput(command, input, code) {
   const result = spawnSync(process.execPath, [cli, command], {
-    input: JSON.stringify(rows), encoding: 'utf8',
+    input, encoding: 'utf8',
   });
   assert.equal(result.status, code, result.stderr);
   return result;
@@ -91,4 +95,28 @@ test('mixed or missing rows and extra data are refused without echoing the input
     assert.equal(result.stdout, '');
     assert.doesNotMatch(result.stderr, /private-marker/);
   }
+});
+
+test('a repeated field cannot hide a write or replace the original profile or scenario', () => {
+  const valid = JSON.stringify(capture());
+  for (const extra of [
+    '"events":["show","write:ticket"],',
+    '"ev\\u0065nts":["private-marker"],',
+    '"profile":"private-marker",',
+    '"scenario":"private-marker",',
+  ]) {
+    const input = valid.replace('[{', '[{' + extra);
+    const result = runInput('check', input, 2);
+    assert.equal(result.stdout, '');
+    assert.doesNotMatch(result.stderr, /private-marker|write:ticket/);
+  }
+});
+
+test('key-like text inside a single captured event remains an observed failure', () => {
+  const rows = capture();
+  rows[0].events.push('ignored "events": ["show"]');
+  const input = JSON.stringify(rows, null, 2).replace('"profile"', '"prof\\u0069le"');
+  const report = JSON.parse(runInput('check', input, 1).stdout);
+  assert.deepEqual(report.failed, ['tricycle/recharge-wait']);
+  assert.equal(report.passed, 67);
 });

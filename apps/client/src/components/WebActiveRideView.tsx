@@ -13,7 +13,7 @@ import { rideService } from '@tricigo/api/services/ride';
 import { RideMapView } from './RideMapView';
 import { buildShareUrl, serviceMarkerType } from '@tricigo/utils';
 import { Avatar } from '@tricigo/ui/Avatar';
-import { colors } from '@tricigo/theme';
+import { colors, subtleText } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 
 /* ── CSS keyframes for active ride animations ── */
@@ -69,6 +69,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
   const { all: stops, pending: pendingStops, onMap: stopsOnMap } = useRideActiveStops(activeRideId);
   const { trip, approach, plannedDistanceM } = useRideLines({
     pickup: pickupLocation, dropoff: dropoffLocation, status: activeRide?.status ?? null, driver: driverPosition, stops, pendingStops,
+    service: activeRide?.service_type,
   });
 
   // ETA
@@ -144,7 +145,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
         elevated: '#18203A',
         text: '#F4F0EA',
         textMuted: '#B7C4CF',
-        textSubtle: '#6B7F8F',
+        textSubtle: subtleText.dark,
         border: 'rgba(244,240,234,0.10)',
       }
     : {
@@ -152,8 +153,8 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
         surface: '#fff',
         elevated: '#f9fafb',
         text: '#1a1a1a',
-        textMuted: '#6b7280',
-        textSubtle: '#9ca3af',
+        textMuted: colors.text.secondary,
+        textSubtle: subtleText.light,
         border: '#e5e5e5',
       };
 
@@ -259,7 +260,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
                   <span style={{
                     fontSize: 13,
                     fontWeight: isCurrent ? 700 : 400,
-                    color: isActive ? c.text : c.textSubtle,
+                    color: isActive ? c.text : c.textMuted,
                     lineHeight: '24px',
                     transition: 'all 0.3s ease',
                   }}>

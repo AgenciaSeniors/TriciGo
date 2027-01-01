@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
-import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, stripAccents, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, proximityBucket, usablePosition, fuzzyMatch, stripAccents, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { isLargeText } from '@tricigo/ui/largeText';
 import { getSupabaseClient } from '@tricigo/api';
@@ -19,7 +19,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { ConnectionNotice } from './ConnectionNotice';
 import { PartnerPlacesCarousel } from './PartnerPlacesCarousel';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, darkColors, subtleText } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
@@ -28,6 +28,7 @@ import { SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { oneLineText } from '@tricigo/ui/oneLineText';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
+import { lastKnownFix, newFix } from '@/lib/latestPosition';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {
@@ -84,6 +85,39 @@ const CATEGORY_ICONS = {
   cafes: 'cafe-outline',
 } as const;
 
+const near25km = (a: GeoPoint, b: GeoPoint) => proximityBucket(haversineDistance(a, b)) === 0;
+
+// The seven-day cache is keyed by words alone, so its rows can be of another
+// city. They go through the same nearby band as web, without overwriting the
+// list for the next city. Rows asked for from around here (`askedFrom`) all
+// stay: the nearest hospital of a rural area can be farther than that band, and
+// the search with a connection lists it from this same point.
+function nearbySavedPlaces(rows: AddressSearchResult[], here: GeoPoint, askedFrom: GeoPoint | null): AddressSearchResult[] {
+  const sameArea = !!askedFrom && near25km(askedFrom, here);
+  return rows.flatMap((row) => {
+    const point = usablePosition(row.latitude, row.longitude);
+    if (!point || !(sameArea || near25km(here, point))) return [];
+    return [{ row, distance: haversineDistance(here, point) }];
+  }).sort((a, b) => a.distance - b.distance).map(({ row }) => row);
+}
+
+/** "hotel" and "hoteles": two category searches that ask for the same kind of place. */
+function sameCategory(a: string | undefined, b: string): boolean {
+  const before = categoryQueryCategories(a);
+  const now = categoryQueryCategories(b);
+  return !!before && !!now && before.size === now.size && [...now].every((c) => before.has(c));
+}
+
+/** A search nobody answered, and where the rows that stand in for its answer come from. */
+interface FailedSearch {
+  text: string;
+  /** Where the rows in the list were asked from. Null: all of Cuba, or an older version did not say. */
+  askedFrom: GeoPoint | null;
+  /** The rows still in memory when the list shows the ones on disk. */
+  kept: AddressSearchResult[];
+  keptFrom: GeoPoint | null;
+}
+
 interface AddressSearchInputProps {
   placeholder?: string;
   /** Rider's current position. Drives the proximity-aware "Lugares
@@ -104,7 +138,8 @@ interface AddressSearchInputProps {
   onSelect: (
     address: string,
     location: GeoPoint,
-    meta?: { confirmPin?: boolean; zoneLike?: boolean; notes?: string },
+    /** `fromGps`: "Usar mi ubicación". It is where the phone was, not a place the rider named (TG-355). */
+    meta?: { confirmPin?: boolean; zoneLike?: boolean; notes?: string; fromGps?: boolean },
   ) => void;
   /** User's saved locations from customer profile */
   savedLocations?: SavedLocation[];
@@ -185,13 +220,14 @@ function AddressSearchInputInner({
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<AddressSearchResult[]>([]);
+  const [receivedResults, setResults] = useState<AddressSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isExpanded, setIsExpanded] = useState(autoExpand);
   const [isLocating, setIsLocating] = useState(false);
   const [geocodeError, setGeocodeError] = useState<string | null>(null);
   /** The last search got no answer: `results` are the ones saved from an earlier one, or none (TG-408). */
-  const [searchFailed, setSearchFailed] = useState(false);
+  const [failedSearch, setFailedSearch] = useState<FailedSearch | null>(null);
+  const searchFailed = failedSearch !== null;
   /** `results` come from a search without an origin in Cuba (see visibleRowCap). */
   const [nationalResults, setNationalResults] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -246,9 +282,9 @@ function AddressSearchInputInner({
       try {
         const { status } = await Location.getForegroundPermissionsAsync();
         if (status !== 'granted' || cancelled) return;
-        let pos = await Location.getLastKnownPositionAsync();
+        let pos = await lastKnownFix();
         if (!pos) {
-          pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          pos = await newFix({ accuracy: Location.Accuracy.Balanced });
         }
         if (!pos || cancelled) return;
         const latitude = pos.coords.latitude;
@@ -286,7 +322,7 @@ function AddressSearchInputInner({
     if (text.trim().length < 1) {
       setResults([]);
       setIsSearching(false);
-      setSearchFailed(false);
+      setFailedSearch(null);
       // Empty/short input ends the typeahead session. Drop the token so
       // the next keystroke starts a fresh billable session.
       sessionTokenRef.current = null;
@@ -351,7 +387,7 @@ function AddressSearchInputInner({
             if (replaced()) return;
             if (crossStreets.length > 0) {
               setResults(crossStreets.map(cs => mkSuggestion(`${cubanParsed.main} e/ ${cs}`)));
-              setSearchFailed(false);
+              setFailedSearch(null);
               setIsSearching(false);
               return;
             }
@@ -362,7 +398,7 @@ function AddressSearchInputInner({
             const filtered = crossStreets.filter(cs => cs.toLowerCase() !== cubanParsed.cross1.toLowerCase());
             if (filtered.length > 0) {
               setResults(filtered.map(cs => mkSuggestion(`${cubanParsed.main} e/ ${cubanParsed.cross1} y ${cs}`)));
-              setSearchFailed(false);
+              setFailedSearch(null);
               setIsSearching(false);
               return;
             }
@@ -383,7 +419,7 @@ function AddressSearchInputInner({
               latitude: intersection.latitude,
               longitude: intersection.longitude,
             }]);
-            setSearchFailed(false);
+            setFailedSearch(null);
             setIsSearching(false);
             return;
           }
@@ -567,9 +603,9 @@ function AddressSearchInputInner({
         }
         setResults(finalResults);
         setNationalResults(national);
-        setSearchFailed(false);
+        setFailedSearch(null);
         // Cache successful results
-        setCachedResults(text, searchResults).catch(() => {});
+        setCachedResults(text, searchResults, userLocation).catch(() => {});
 
         // Background cross-street enrichment (only for generic streets, not POIs).
         // LABEL ONLY — the row keeps its own coordinates. enrichWithCrossStreets
@@ -627,13 +663,19 @@ function AddressSearchInputInner({
         if (replaced()) return;
         // Rows an older version cached for a category word were not chosen
         // by category (TG-105).
-        const cached = filterCategoryQueryResults((await getCachedResults(text).catch(() => null)) ?? [], text);
+        const saved = await getCachedResults(text).catch(() => null);
+        const cached = filterCategoryQueryResults(saved?.results ?? [], text);
         if (replaced()) return;
+        // Nothing saved for "hoteles", and the list still has what was saved
+        // for "hotel": those rows answer both, so they and the notice stay.
+        if (cached.length === 0 && kept.length === 0 && sameCategory(failedSearch?.text, text)) return;
         // An older version did not save who found a row. Until those expire (7 days) they count as
         // Google's, which must be named wherever a place of theirs is shown.
         setResults(cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept);
         setNationalResults(!searchOriginInCuba(userLocation));
-        setSearchFailed(true);
+        setFailedSearch(cached.length > 0
+          ? { text, askedFrom: saved?.origin ?? null, kept, keptFrom: userLocation }
+          : { text, askedFrom: userLocation, kept: [], keptFrom: null });
       } finally {
         // Only the search for the query still in the box may settle the UI.
         // A slower, older search finishing here used to clear the spinner
@@ -644,7 +686,7 @@ function AddressSearchInputInner({
         }
       }
     }, SEARCH_DEBOUNCE_MS);
-  }, [userLocation]);
+  }, [userLocation, failedSearch]);
 
   // A search that got no answer runs again when the connection comes back.
   const online = useOnlineStatus();
@@ -740,7 +782,7 @@ function AddressSearchInputInner({
     setQuery('');
     setResults([]);
     setIsSearching(false);
-    setSearchFailed(false);
+    setFailedSearch(null);
     setIsLocating(false);
   };
 
@@ -772,7 +814,7 @@ function AddressSearchInputInner({
         setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
+      const pos = await newFix({
         accuracy: Location.Accuracy.Balanced,
       });
       const address = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
@@ -790,6 +832,7 @@ function AddressSearchInputInner({
         address
           ?? (nearPreset ? `Cerca de ${nearPreset.label}` : `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`),
         gpsPoint,
+        { fromGps: true },
       );
     } catch {
       if (gen === selectGenRef.current) setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));
@@ -808,6 +851,23 @@ function AddressSearchInputInner({
   // ── Local filtering (instant results while API is loading) ──
   const queryLower = query.trim().toLowerCase();
   const hasActiveQuery = queryLower.length >= 2;
+  // GPS can replace a stored origin after the failed search settles. Recheck
+  // both sources at render time so the notice and the list agree without a retry.
+  // The words in the box count as much as the ones that failed: these rows stay
+  // in the list while the search for the new words is under way.
+  const results = useMemo(() => {
+    if (!failedSearch) return receivedResults;
+    const failedCategory = categoryQueryCategories(failedSearch.text) !== null;
+    if (!failedCategory && !categoryQueryCategories(query)) return receivedResults;
+    const received = filterCategoryQueryResults(receivedResults, query);
+    if (!userLocation) return received;
+    // A far place found by its name says nothing about what is near.
+    const origin = (point: GeoPoint | null) => (failedCategory ? point : null);
+    const nearby = nearbySavedPlaces(received, userLocation, origin(failedSearch.askedFrom));
+    return nearby.length
+      ? nearby
+      : nearbySavedPlaces(filterCategoryQueryResults(failedSearch.kept, query), userLocation, origin(failedSearch.keptFrom));
+  }, [failedSearch, query, receivedResults, userLocation]);
 
   const handleSelectPrediction = (pred: PredictedDestination) => {
     triggerSelection();
@@ -1135,7 +1195,9 @@ function AddressSearchInputInner({
           className={`flex-1 ${field.className} text-neutral-900 dark:text-neutral-100 ml-2 py-1`}
           style={field.style}
           placeholder={placeholder ?? t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
-          placeholderTextColor={isDark ? darkColors.text.tertiary : colors.neutral[400]}
+          // TG-100 B3: on the field's dark:bg-neutral-800 (#262626) darkColors.text.tertiary was 4.38:1;
+          // subtleText.dark is 5.25:1. Light stays #666666 on neutral-100 (5.0:1).
+          placeholderTextColor={isDark ? subtleText.dark : colors.text.tertiary}
           value={query}
           onChangeText={handleTextChange}
           onFocus={handleFocus}

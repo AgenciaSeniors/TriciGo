@@ -15,16 +15,16 @@ import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsB
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, fitsPassengers, noRoomReason, maxSharedOccupied, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, fitsPassengers, noRoomReason, maxSharedOccupied, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode, formatDistance } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, ShareRideTerms, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
+import { rideService, fetchCarRoute, routeForVehicle, routeOfQuote, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
 import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportivaStatus } from '../../hooks/useMotoDeportivaStatus';
 import { trackPromoApplied, trackRideRequested } from '../../lib/rideEvents';
-import { fetchRoute, reverseGeocode } from '../../services/geoService';
+import { reverseGeocode, type RouteResult } from '../../services/geoService';
 import { useAuth } from '../providers';
 import { AddressAutocomplete, type PickedAddressResult } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
@@ -32,7 +32,7 @@ import { HomeDashboard } from '@/components/HomeDashboard';
 import { FareLines } from '@/components/FareLines';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideField } from '@/components/ScheduleRideField';
-import { serverNowMs } from '@tricigo/api';
+import { serverNowMs, warmVehicleRoutes } from '@tricigo/api';
 import { scheduleFromField, scheduleProblem, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { walletCoversFare } from '@tricigo/utils';
 import { MapLoading } from '@/components/MapStatus';
@@ -103,6 +103,7 @@ function routeKey(pickup: LocationPreset | null, dropoff: LocationPreset | null,
 }
 
 export default function BookPage() {
+  useEffect(() => { warmVehicleRoutes(); }, []);
   const router = useRouter();
   const { t } = useTranslation('web');
   const { user, isLoading } = useAuth();
@@ -203,9 +204,27 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const [walletBalanceKnown, setWalletBalanceKnown] = useState(false);
   const [estimate, setEstimate] = useState<FareEstimate | null>(null);
   const [allEstimates, setAllEstimates] = useState<Record<string, FareEstimate | null>>({});
+  const [fareFailures, setFareFailures] = useState<{ route: string; generation: number; errors: Record<string, unknown> } | null>(null);
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
-  const selectedEstimate = serviceType === 'mensajeria'
+  const routeService = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
+  const [isRequesting, setIsRequesting] = useState(false);
+  const [isScheduled, setIsScheduled] = useState(false);
+  /* ─── Moto Deportiva (single-pilot exclusive service) ─── */
+  const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
+  // Why it cannot be requested now, or null. If it was chosen it stays chosen, says why and the request
+  // button is off; the page never picks Moto in its place (Eduardo, 25/12). The server rejects it for
+  // company-paid and scheduled rides too.
+  const motoLockedReason = !motoCard.requestable
+    ? (motoCard.reason === 'busy'
+      ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
+      : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' }))
+    : selectedCorporateId || isScheduled
+      ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
+      : null;
+  // Not while a request is on its way: the rider's own ride is what turns the pilot to busy.
+  const motoChosenLocked = serviceType === 'moto_deportiva' && motoLockedReason !== null && !isRequesting;
+  const selectedEstimate = motoChosenLocked ? null : serviceType === 'mensajeria'
     // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
     ? estimateForRideMode(allEstimates[deliveryVehicle], true) || null
     : allEstimates[serviceType] || null;
@@ -215,7 +234,6 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
 
   const [showOptions, setShowOptions] = useState(false);
   const [isEstimating, setIsEstimating] = useState(false);
-  const [isRequesting, setIsRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // TG-357: the route the pricing refused as longer than the longest ride, with the
   // refusal. It belongs to the route, not to `error`: changing the vehicle, a request
@@ -242,9 +260,9 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   // reset, a restored draft) ends the GPS fills still in flight.
   const locationGenRef = useRef(0);
   const { shownAddress, shownName } = useShownAddress();
-  const [routeCoords, setRouteCoords] = useState<[number, number][] | null>(null);
+  /** What the map asked for: the car's route and this vehicle's. The one of the price is the one shown (TG-89). */
+  const [askedRoute, setAskedRoute] = useState<{ own: RouteResult; car: RouteResult | null } | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
-  const [routeInfo, setRouteInfo] = useState<{ distance_m: number; duration_s: number } | null>(null);
 
   /* ─── Center pin state (for BookingMap) ─── */
   const [centerAddress, setCenterAddress] = useState<string | null>(null);
@@ -367,7 +385,6 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
     : undefined;
 
   /* ─── Schedule a future ride (parity con app móvil) ─── */
-  const [isScheduled, setIsScheduled] = useState(false);
   const [scheduleDate, setScheduleDate] = useState('');
   // The field is Cuba's clock, not the browser's (TG-90). The hour picks the price band.
   const scheduledIso = isScheduled ? scheduleFromField(scheduleDate)?.toISOString() : undefined;
@@ -630,24 +647,9 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   /* ─── Destination predictions (clustered from completed-ride history) ─── */
   const { predictions: destinationPredictions } = useDestinationPredictions(user.id);
 
-  /* ─── Moto Deportiva (single-pilot exclusive service) ─── */
-  const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   const onNotifyMotoDeportiva = async () => {
     try { await setMotoWaitlist(true); } catch { /* best effort */ }
   };
-  // The server rejects Moto Deportiva for company-paid and scheduled rides.
-  const motoModeBlocked = !!selectedCorporateId || isScheduled;
-  // Leave the selection when it stops being requestable.
-  useEffect(() => {
-    if (serviceType === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked)) setServiceType('moto_standard');
-  }, [serviceType, motoCard.requestable, motoModeBlocked]);
-  // Price it as soon as it becomes requestable while the trip is already set.
-  const prevMotoRequestableRef = useRef(motoCard.requestable);
-  useEffect(() => {
-    if (!prevMotoRequestableRef.current && motoCard.requestable && pickup && dropoff) void handleEstimateAll();
-    prevMotoRequestableRef.current = motoCard.requestable;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [motoCard.requestable]);
 
   /* ─── Auto-set pickup from user location (like Uber) ─── */
   const autoSetPickupRef = useRef(false);
@@ -753,30 +755,46 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   }
 
   /* ─── Route: through the stops, in order (F31) ─── */
+  const routeTripRef = useRef('');
+  /** The car's route of this trip: another vehicle starts from it instead of asking again. */
+  const carRouteRef = useRef<{ trip: string; route: Promise<RouteResult | null> } | null>(null);
   useEffect(() => {
-    setRouteCoords(null);
-    setRouteInfo(null);
+    // Another vehicle on the same trip (TG-89) keeps the line drawn until its own answers.
+    const trip = JSON.stringify([pickup, ...waypoints, dropoff].map((p) => p && [p.latitude, p.longitude]));
+    const sameTrip = trip === routeTripRef.current;
+    routeTripRef.current = trip;
+    if (!sameTrip) {
+      setAskedRoute(null);
+    }
     if (!pickup || !dropoff) {
       setRouteLoading(false);
       return;
     }
     // A newer pickup, destination or stop drops this answer.
     let current = true;
-    setRouteLoading(true);
+    if (!sameTrip) setRouteLoading(true);
     const points = [pickup, ...waypoints, dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-    (points.length > 2 ? fetchMultiStopRoute(points) : fetchRoute(points[0]!, points[1]!))
-      .then((result) => {
-        if (!current || !result) return;
-        setRouteCoords(result.coordinates);
-        // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
-        const shown = plausibleRoute(result, [pickup, ...waypoints, dropoff]);
-        setRouteInfo({ distance_m: shown.distance_m, duration_s: shown.duration_s });
+    const asked = carRouteRef.current?.trip === trip ? carRouteRef.current : { trip, route: fetchCarRoute(points).catch(() => null) };
+    carRouteRef.current = asked;
+    asked.route
+      .then(async (carRoute) => {
+        if (!carRoute && carRouteRef.current === asked) carRouteRef.current = null; // a failure is asked again
+        const own = current ? await routeForVehicle(carRoute, points, routeService) : null;
+        if (current && own) setAskedRoute({ own, car: carRoute });
       })
       .catch(() => { /* the map draws straight lines */ })
       .finally(() => { if (current) setRouteLoading(false); });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, routeService]);
+  const [routeCoords, routeInfo] = useMemo(() => {
+    if (!pickup || !dropoff) return [null, null];
+    const through = [pickup, ...waypoints, dropoff];
+    const route = routeOfQuote(selectedEstimate, through.map((p) => ({ lat: p.latitude, lng: p.longitude })), askedRoute?.own ?? null, askedRoute?.car ?? null);
+    // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
+    return route ? [route.coordinates, plausibleRoute(route, through)] : [null, null];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, selectedEstimate, askedRoute]);
 
   /* ─── Map handlers ─── */
   /**
@@ -1011,6 +1029,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
     if (!pickup || !dropoff || estimateLoading) return;
     setEstimateLoading(true);
     setAllEstimates({});
+    setFareFailures(null);
     // B09: prices for a route the rider has since changed are dropped.
     const route = routeKey(pickup, dropoff, waypoints);
     const gen = scheduleGenRef.current;
@@ -1036,9 +1055,11 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       );
 
       const estimates: Record<string, FareEstimate | null> = {};
+      const errors: Record<string, unknown> = {};
       serviceTypes.forEach((st, i) => {
         const r = results[i];
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
+        if (r.status === 'rejected') errors[st] = r.reason;
       });
       if (route !== routeKeyRef.current) return;
       // Another hour was chosen meanwhile: these are the prices of the old one, and
@@ -1050,6 +1071,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       const tooFar = results.find((r): r is PromiseRejectedResult => r.status === 'rejected' && isRideTooFarError(r.reason));
       setTooFarRoute(tooFar ? { route, err: tooFar.reason } : null);
       setAllEstimates(estimates);
+      setFareFailures({ route, generation: gen, errors });
       fareEstimatedAtRef.current = Date.now();
     } catch {
       // Silently fail — user can retry
@@ -1071,17 +1093,22 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
     setError(null);
   }
 
-  // The bicycle became available after the prices were read: read them again.
+  // The bicycle or the Moto Deportiva became available after the prices were asked for, also while they
+  // were on their way: nobody asked for its price, so they are read again once. One asked for and not
+  // given is in the list as null, and does not ask again by itself.
+  const priceNotAsked = Object.keys(allEstimates).length > 0
+    && ((bicycleAvailable && !('bicicleta_envio' in allEstimates)) || (motoCard.requestable && !('moto_deportiva' in allEstimates)));
   useEffect(() => {
-    if (bicycleAvailable && pickup && dropoff && !estimateLoading
-      && Object.keys(allEstimates).length > 0 && !('bicicleta_envio' in allEstimates)) {
-      void handleEstimateAll();
-    }
-  }, [bicycleAvailable, pickup, dropoff, estimateLoading, allEstimates, handleEstimateAll]);
+    if (priceNotAsked && pickup && dropoff && !estimateLoading) void handleEstimateAll();
+  }, [priceNotAsked, pickup, dropoff, estimateLoading, handleEstimateAll]);
 
   // The trip was priced and this vehicle has no price: offline, or an error of the server. Before, the
-  // card said "—" and the request button stayed off without a reason or a way to try again.
-  const faresFailed = !!pickup && !!dropoff && !estimateLoading && !selectedEstimate && Object.keys(allEstimates).length > 0;
+  // card said "—" and the request button stayed off without a reason or a way to try again. A Moto
+  // Deportiva that is busy has its price and says its own reason.
+  const faresFailed = !!pickup && !!dropoff && !estimateLoading && !selectedEstimate && !motoChosenLocked && !priceNotAsked && Object.keys(allEstimates).length > 0;
+  const selectedFareError = fareFailures?.route === routeKeyRef.current && fareFailures.generation === scheduleGenRef.current
+    ? fareFailures.errors[routeService] : null;
+  const stopPriceUnavailable = (selectedFareError as { code?: string } | null)?.code === 'STOPS_PRICE_UNAVAILABLE';
   useEffect(() => {
     if (!faresFailed) return;
     const retry = () => { void handleEstimateAll(); };
@@ -1633,7 +1660,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       {error && error !== tooFarText && <FormMessage tone="error">{error}</FormMessage>}
       {faresFailed && !tooFarText && (
         <div>
-          <FormMessage tone="error">{t('book.error_estimate')}</FormMessage>
+          <FormMessage tone="error">{stopPriceUnavailable ? t('common:errors.stops_price_unavailable') : t('book.error_estimate')}</FormMessage>
           <button type="button" className="book-secondary" style={{ marginTop: '0.5rem' }} onClick={() => { void handleEstimateAll(); }}>
             {t('common:retry', { defaultValue: 'Reintentar' })}
           </button>
@@ -1683,10 +1710,11 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const requestLabel = isRequesting ? t('book.requesting')
     : noRoom ? t('rider:ride.no_room_cta', { defaultValue: 'No caben todos' })
     : !selectedEstimate ? t('book.request_ride', { defaultValue: 'Solicitar viaje' })
-    : isScheduled ? t('common:schedule.request_service', { ...requestPrice, defaultValue: 'Programar {{service}} · {{price}}' })
+    : isScheduled ? t('common:schedule.request_service', { ...requestPrice, defaultValue: 'Programar {{service}} · aprox. {{price}}' })
     : t('rider:home.web_request_service', { ...requestPrice, defaultValue: 'Solicitar {{service}} · {{price}}' });
   const requestMissing = isRequesting || selectedEstimate ? null
     : !pickup || !dropoff ? t('book.see_estimate_hint')
+    : motoChosenLocked ? `${serviceLabel(serviceType)}: ${motoLockedReason}`
     : estimateLoading ? t('book.fares_loading')
     : null;
 
@@ -1941,7 +1969,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
               {t('book.choose_service', { defaultValue: 'Elige tu servicio' })}
             </span>
             <div className="book-services">
-              {SERVICE_TYPE_KEYS.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
+              {SERVICE_TYPE_KEYS.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible || serviceType === svc.slug).map((svc) => {
                 const isMensajeria = svc.slug === 'mensajeria';
                 const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                 const isSelected = serviceType === svc.slug;
@@ -1949,7 +1977,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                 const vt = serviceTypeToVehicleType(svc.slug) as VehicleType | null;
                 // Moto Deportiva has one rider: the nearest moto is someone else's.
                 const pickupEta = vt && svc.slug !== 'moto_deportiva' ? etaByType[vt] : null;
-                const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
+                const motoLocked = svc.slug === 'moto_deportiva' && motoLockedReason !== null;
 
                 return (
                   <div key={svc.slug} className="book-service" data-selected={isSelected || undefined}>
@@ -1968,11 +1996,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                         </div>
                         <div className="book-service-note">
                           {motoLocked
-                            ? motoModeBlocked && motoCard.requestable
-                              ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
-                              : motoCard.reason === 'busy'
-                              ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
-                              : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })
+                            ? motoLockedReason
                             : isMensajeria
                             ? t('rider:delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })
                             : serviceType !== 'mensajeria' && !fitsPassengers(svc.slug, passengerCount)
@@ -2004,6 +2028,16 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                         </div>
                       )}
                     </button>
+                    {isSelected && !motoLocked && pickup && dropoff && est?.vehicle_route && (
+                      <p data-testid="vehicle-route-note" style={{ width: '100%', margin: '0 1rem 0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        {est.vehicle_route.status === 'avoided'
+                          ? t('book.route_goes_around', {
+                            place: est.vehicle_route.place,
+                            distance: formatDistance(est.estimated_distance_m),
+                          })
+                          : t('book.route_may_be_longer', { place: est.vehicle_route.place })}
+                      </p>
+                    )}
                     {motoLocked && motoCard.waitlist !== 'none' && (
                       <button
                         type="button"
@@ -2213,8 +2247,12 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                 />
               </div>
 
-              {/* Corporate account selector */}
-              {corporateAccounts.length > 0 && (
+              </>
+              )}
+
+              {/* Corporate account selector. With a company chosen it stays without a price too: it is what
+                  leaves a Moto Deportiva without one, and the only way back to pay it yourself. */}
+              {corporateAccounts.length > 0 && ((selectedEstimate && fare) || selectedCorporateId) && (
                 <div role="group" aria-labelledby="book-company-label" id={selectedCorporateId ? PAYMENT_BLOCK_ID : undefined} tabIndex={-1} style={{ marginTop: '1rem' }}>
                   <span id="book-company-label" className="book-label">
                     {t('book.charge_to', { defaultValue: 'Cobrar a' })}
@@ -2264,6 +2302,8 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                 </div>
               )}
 
+              {selectedEstimate && fare && (
+              <>
               {/* Payment method — hidden when corporate selected */}
               {!selectedCorporateId && (
               <div role="group" aria-labelledby="book-payment-label" id={PAYMENT_BLOCK_ID} tabIndex={-1} style={{ marginTop: '1rem' }}>
@@ -2460,7 +2500,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
 
           {/* ═══ Schedule a future ride, only with scheduled_rides_enabled (TG-132) ═══ */}
           {scheduledRidesEnabled && (
-            <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} />
+            <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} estimate={selectedEstimate} formatPrice={(cup) => formatPrice(cup, cup)} />
           )}
 
           {showGuestRideForm ? (

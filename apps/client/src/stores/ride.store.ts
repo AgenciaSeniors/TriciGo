@@ -21,8 +21,9 @@ import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 import { mergeRideDetail, rideVehicleKey, withoutVehicle } from '@tricigo/api/rideDetail';
 import { logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { newerReading, type PositionReading } from '@/lib/positionReading';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
-import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
+import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip, type SplitsRead } from './rideSplits';
 
 export type RideFlowStep =
   | 'idle'
@@ -38,6 +39,8 @@ interface LocationDraft {
    *  edificio azul, tocar el timbre". Travels with the endpoint (a swap
    *  moves it with its address) and is cleared by a fresh selection. */
   notes?: string;
+  /** The booking in which the rider chose or confirmed this point. Travels with it when swapped. */
+  chosenFor?: number;
 }
 
 interface WaypointDraft {
@@ -77,6 +80,7 @@ const defaultDelivery: DeliveryDraft = {
 };
 
 interface RideRequestDraft {
+  bookingId: number;
   guest: GuestRideContact | null;
   pickup: LocationDraft | null;
   dropoff: LocationDraft | null;
@@ -89,10 +93,14 @@ interface RideRequestDraft {
   /** The rider picked `paymentMethod` for this trip, so the Settings default
    *  (which can load after the draft exists) must not replace it. */
   paymentMethodChosen: boolean;
+  /** What the rider pays with when the ride is theirs. The same as `paymentMethod` unless a company pays. */
+  ownPaymentMethod: PaymentMethod;
   scheduledAt: Date | null;
   delivery: DeliveryDraft;
   waypoints: WaypointDraft[];
-  corporateAccountId: string | null;
+  /** The company that pays this ride; null when the rider does. Its name stays with it, so whatever
+   *  happens to the list of companies the sheet can always say who pays (TG-486). */
+  corporateAccount: { id: string; name: string } | null;
   insuranceSelected: boolean;
   ridePreferences: RidePreferences;
   passengerCount: number;
@@ -101,7 +109,9 @@ interface RideRequestDraft {
   walletRatio: number;
 }
 
+let bookingSeq = 0;
 const defaultDraft: RideRequestDraft = {
+  bookingId: ++bookingSeq,
   guest: null,
   pickup: null,
   dropoff: null,
@@ -109,10 +119,11 @@ const defaultDraft: RideRequestDraft = {
   serviceTypeChosen: false,
   paymentMethod: 'cash',
   paymentMethodChosen: false,
+  ownPaymentMethod: 'cash',
   scheduledAt: null,
   delivery: { ...defaultDelivery },
   waypoints: [],
-  corporateAccountId: null,
+  corporateAccount: null,
   insuranceSelected: false,
   ridePreferences: {},
   passengerCount: 1,
@@ -129,7 +140,12 @@ function toDefaultPaymentMethod(method: string | null | undefined): PaymentMetho
 
 /** A fresh draft, paid the way the rider chose in Settings. */
 function freshDraft(defaultPaymentMethod: PaymentMethod): RideRequestDraft {
-  return { ...defaultDraft, paymentMethod: defaultPaymentMethod };
+  return { ...defaultDraft, bookingId: ++bookingSeq, paymentMethod: defaultPaymentMethod, ownPaymentMethod: defaultPaymentMethod };
+}
+
+/** The same draft, paid by the rider. */
+function paidByRider(draft: RideRequestDraft): RideRequestDraft {
+  return draft.corporateAccount ? { ...draft, corporateAccount: null, paymentMethod: draft.ownPaymentMethod } : draft;
 }
 
 /** The vehicle whose price the booking shows and charges: a delivery has its vehicle's. */
@@ -244,6 +260,8 @@ export interface PromoEntry {
   autoCheck: boolean;
   tapped: boolean;
   taps: number;
+  /** What it took off before the map covered the sheet, until it is answered about again. 0: nothing. */
+  beforeMap: number;
   checkFailed: boolean;
 }
 
@@ -257,7 +275,7 @@ export type FirstBookingProof = 'pending' | 'failed' | 'empty' | 'completed';
 let promoEntrySeq = 0;
 let motoReplacementSeq = 0;
 function newPromoEntry(origin: PromoOrigin | null): PromoEntry {
-  return { id: ++promoEntrySeq, origin, autoCheck: true, tapped: false, taps: 0, checkFailed: false };
+  return { id: ++promoEntrySeq, origin, autoCheck: true, tapped: false, taps: 0, beforeMap: 0, checkFailed: false };
 }
 
 /** A new code in the field: no answer about it, and no check of an earlier one counts for it. */
@@ -304,6 +322,24 @@ export function promoResultOf(
 }
 
 /**
+ * The code took something off before the map covered the booking sheet, which is built again when the map
+ * closes. Once there is a price it is checked again by itself, and no ride goes meanwhile (TG-355).
+ */
+export function promoToCheckAgain(
+  s: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult' | 'promoEntry' | 'signupPromoKnown' | 'homeHistory'>,
+): boolean {
+  return !s.draft.corporateAccount && s.promoEntry.beforeMap > 0 && s.promoEntry.autoCheck && !promoCodeHeld(s) && promoFareOf(s) > 0 && !promoResultOf(s);
+}
+
+/**
+ * No ride goes while a code is being checked, or is about to be: its discount could be lost. One a company
+ * pays carries no code, so it does not wait for that answer (TG-486).
+ */
+export function promoHoldsRequest(s: Parameters<typeof promoToCheckAgain>[0] & Pick<RideState, 'promoValidating'>): boolean {
+  return !s.draft.corporateAccount && (s.promoValidating || promoToCheckAgain(s));
+}
+
+/**
  * The code in the field could not be checked by itself and nothing answered about it since
  * (TG-467): the sheet says so next to the price, and a tap on "Aplicar" tries again.
  */
@@ -341,7 +377,7 @@ interface RideState {
   bookingStep: 'selecting' | null;
   motoReplacement: { id: number; guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
   /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
-  startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
+  startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints'], chosenPickup?: boolean) => void;
   finishMotoReplacement: () => void;
   setGuestContact: (guest: GuestRideContact | null) => void;
   replaceActiveRides: (rides: Record<string, Ride>) => void;
@@ -357,9 +393,14 @@ interface RideState {
   /** When each price of `allFareEstimates` was computed. */
   farePricedAt: Partial<Record<ServiceTypeSlug, number>>;
   error: string | null;
+  /** Stable classification, independent of the language used for the message. */
+  errorCode: string | null;
 
   // Pre-fetched pickup from GPS on app launch
   prefetchedPickup: LocationDraft | null;
+  /** TG-355: the newest position the app asked for. It never becomes the pickup: it only tells
+   *  whether the rider is still where the app wrote it (pickupNeedsConfirmation). */
+  latestPosition: PositionReading | null;
 
   /** `customer_profiles.default_payment_method`, the Settings choice. Every
    *  new draft starts with it. Account-level, so draft resets keep it. */
@@ -391,11 +432,18 @@ interface RideState {
    */
   signupPromoKnown: boolean;
 
+  /** TG-486: why the company asked to pay the ride of this fare did not. Only about that company. */
+  corporateRefusal: { accountId: string; code: string; fareCup: number } | null;
+  /** The companies the server said ask for their rides from their own page (corporate_pilot_only). */
+  corporatePilotIds: string[];
+
   // Multi-type fare estimates for comparison UI
   allFareEstimates: Partial<Record<ServiceTypeSlug, FareEstimate>> | null;
 
   // Fare splitting
   splits: RideSplit[];
+  /** The last read of `splits` that landed, or null when this list was not read. */
+  splitsRead: SplitsRead | null;
 
   // ── Interactive searching state ──
   searchingDrivers: SearchingDriverPresence[];
@@ -406,7 +454,13 @@ interface RideState {
   ratingReminderId: string | null;
 
   setFlowStep: (step: RideFlowStep) => void;
+  /** A pickup the rider chose. One the app writes from a GPS reading goes through setAutomaticPickup. */
   setPickup: (address: string, location: GeoPoint, notes?: string | null) => void;
+  setAutomaticPickup: (address: string, location: GeoPoint) => void;
+  spendBooking: (bookingId?: number) => number;
+  noteLatestPosition: (reading: PositionReading | null) => void;
+  /** Its age cannot be told any more (latestPosition.ts). */
+  forgetLatestPosition: () => void;
   setDropoff: (address: string, location: GeoPoint, notes?: string | null) => void;
   /** Edit ONLY the note of an endpoint. Keeps the fare estimate. */
   setPickupNotes: (notes: string | null) => void;
@@ -434,7 +488,7 @@ interface RideState {
   /** These vehicles have no price any more. */
   dropFares: (slugs: ServiceTypeSlug[]) => void;
   clearFares: () => void;
-  setError: (error: string | null) => void;
+  setError: (error: string | null, code?: string | null) => void;
   /** The rider typed in the field. The same text changes nothing. */
   setPromoCode: (code: string) => void;
   /** A code from a link, a promo card or the sign-up promotion: a new entry even with the same text. */
@@ -450,9 +504,12 @@ interface RideState {
   /** A check nobody tapped for got no answer: no discount, no more checks by itself, and the sheet says so (TG-467). */
   failPromoAutoCheck: (entryId: number) => void;
   /** A change of vehicle, payment or route: a discount goes (it was for another fare), a refusal stays. */
-  dropPromoDiscount: () => void;
+  /** `forGood`: a vehicle or payment change. What the code took off before the map does not come back by itself. */
+  dropPromoDiscount: (forGood?: boolean) => void;
   setHomeHistory: (userId: string | null, proof: FirstBookingProof) => void;
   setPromoResult: (result: PromoResult | null) => void;
+  /** The map closes over the booking sheet: see promoToCheckAgain. */
+  keepPromoOverMap: () => void;
   setPromoValidating: (validating: boolean) => void;
   /** `known`: the server said it. False for a read on its way or that failed. */
   setSignupPromo: (promo: SignupPromotion | null, known: boolean) => void;
@@ -462,7 +519,9 @@ interface RideState {
    * it without a tap, like the signup code.
    */
   carryPromoCode: (code: string) => void;
-  setCorporateAccount: (id: string | null) => void;
+  /** Who pays this ride: a company, or null for the rider. */
+  setCorporateAccount: (account: { id: string; name: string } | null) => void;
+  setCorporateRefusal: (refusal: RideState['corporateRefusal']) => void;
   setDeliveryField: (field: keyof DeliveryDraft, value: DeliveryDraft[keyof DeliveryDraft]) => void;
   addWaypoint: () => void;
   removeWaypoint: (index: number) => void;
@@ -474,7 +533,7 @@ interface RideState {
   setPrefetchedPickup: (pickup: LocationDraft | null) => void;
   swapPickupDropoff: () => void;
   setSplits: (splits: RideSplit[]) => void;
-  refreshSplits: (rideId: string, fetch: () => Promise<RideSplit[]>) => Promise<void>;
+  refreshSplits: (rideId: string, fetch: () => Promise<RideSplit[]>) => Promise<boolean>;
   addConfirmedTip: (rideId: string, amount: number) => void;
   addSplit: (split: RideSplit) => void;
   /** addSplit, only while `rideId` is still the active ride (an invite answer can land late). */
@@ -496,6 +555,15 @@ interface RideState {
 
 type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
   | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'promoEntry' | 'promoResult'>;
+
+function updateBooking(s: RideState, bookingId: number, change: (draft: RideRequestDraft) => RideRequestDraft): Partial<RideState> {
+  const update = (draft: RideRequestDraft) => draft.bookingId === bookingId ? change(draft) : draft;
+  const paused = s.motoReplacement?.pausedBooking;
+  return {
+    draft: update(s.draft),
+    ...(paused && { motoReplacement: { ...s.motoReplacement!, pausedBooking: { ...paused, draft: update(paused.draft) } } }),
+  };
+}
 
 /** The home's code goes out of a booking once the history shows a completed ride. */
 function withoutDisprovedHomeCode(
@@ -531,7 +599,7 @@ function withHomeHistory(s: RideState, userId: string | null, read: FirstBooking
 }
 
 export const useRideStore = create<RideState>((set, get) => {
-  const splitReader = createSplitReader(get, (splits) => set({ splits }));
+  const splitReader = createSplitReader(get, (splits, splitsRead) => set({ splits, splitsRead }));
   return {
   flowStep: 'idle',
   draft: { ...defaultDraft },
@@ -551,7 +619,9 @@ export const useRideStore = create<RideState>((set, get) => {
   pendingFares: [],
   farePricedAt: {},
   error: null,
+  errorCode: null,
   prefetchedPickup: null,
+  latestPosition: null,
   defaultPaymentMethod: 'cash',
   promoCode: '',
   promoResult: null,
@@ -561,9 +631,11 @@ export const useRideStore = create<RideState>((set, get) => {
   homeHistory: { userId: null, proof: 'pending' },
   signupPromo: null,
   signupPromoKnown: false,
+  corporateRefusal: null,
+  corporatePilotIds: [],
 
   allFareEstimates: null,
-  splits: [],
+  splits: [], splitsRead: null,
   searchingDrivers: [],
   acceptedDriverBroadcast: null,
   isAcceptAnimating: false,
@@ -579,8 +651,9 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setGuestContact: (guest) => set((s) => ({ draft: { ...s.draft, guest } })),
 
-  startMotoReplacement: (ride, stops = []) => {
+  startMotoReplacement: (ride, stops = [], chosenPickup = false) => {
     const s = get();
+    const draft = freshDraft(ride.payment_method);
     const guestRequired = ride.requester_rides_along === false;
     // A second fallback while this form is paused still owes the rider their original booking.
     const pausedBooking = s.motoReplacement ? s.motoReplacement.pausedBooking : s.bookingStep && {
@@ -600,10 +673,11 @@ export const useRideStore = create<RideState>((set, get) => {
       flowStep: 'selecting',
       bookingStep: s.guestRidesEnabled || s.trackingRideSlots ? 'selecting' : null,
       draft: {
-        ...freshDraft(ride.payment_method),
+        ...draft,
         ridePreferences: s.draft.ridePreferences,
         pickup: ride.pickup_location ? {
           address: ride.pickup_address ?? '', location: ride.pickup_location, notes: ride.pickup_notes ?? undefined,
+          ...(chosenPickup && { chosenFor: draft.bookingId }),
         } : null,
         dropoff: ride.dropoff_location ? {
           address: ride.dropoff_address ?? '', location: ride.dropoff_location, notes: ride.dropoff_notes ?? undefined,
@@ -617,6 +691,7 @@ export const useRideStore = create<RideState>((set, get) => {
       },
       ...NO_FARES,
       error: null,
+      errorCode: null,
       // The replacement is another booking: no answer asked for the paused one (or the replaced
       // ride) lands in it. Its field starts written, so the home does not fill it in.
       promoBooking: s.promoBooking + 1,
@@ -637,6 +712,7 @@ export const useRideStore = create<RideState>((set, get) => {
       promoBooking: s.promoBooking + 1,
       pendingFares: [],
       error: null,
+      errorCode: null,
     };
   }),
 
@@ -731,8 +807,21 @@ export const useRideStore = create<RideState>((set, get) => {
       }
       // Bug (verificado 2026-06-04, ride 6b61d130): a price from a previous
       // location was persisted by confirmRide. See withTrip.
-      return withTrip(s, { ...s.draft, pickup: { address, location, ...(notes ? { notes } : {}) } });
+      return withTrip(s, { ...s.draft, pickup: { address, location, chosenFor: s.draft.bookingId, ...(notes ? { notes } : {}) } });
     }),
+
+  setAutomaticPickup: (address, location) =>
+    set((s) => (s.activeRide ? s : withTrip(s, { ...s.draft, pickup: { address, location } }))),
+
+  spendBooking: (originalId = get().draft.bookingId) => {
+    const bookingId = ++bookingSeq;
+    set((s) => updateBooking(s, originalId, (draft) => ({ ...draft, bookingId })));
+    return bookingId;
+  },
+
+  noteLatestPosition: (reading) =>
+    set((s) => ({ latestPosition: newerReading(s.latestPosition, reading) })),
+  forgetLatestPosition: () => set({ latestPosition: null }),
 
   setDropoff: (address, location, notes) =>
     set((s) => {
@@ -746,7 +835,7 @@ export const useRideStore = create<RideState>((set, get) => {
       // Bug (verificado 2026-06-04): see setPickup. Root cause of
       // estimated_fare_cup (e.g. 2200, far destination) not matching
       // estimated_distance_m (near destination).
-      return withTrip(s, { ...s.draft, dropoff: { address, location, ...(notes ? { notes } : {}) } });
+      return withTrip(s, { ...s.draft, dropoff: { address, location, chosenFor: s.draft.bookingId, ...(notes ? { notes } : {}) } });
     }),
 
   setPickupNotes: (notes) =>
@@ -792,21 +881,24 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => {
       if (s.draft.serviceTypeChosen || s.draft.serviceType === serviceType || s.activeRide) return s;
       // The error on screen was the previous vehicle's price failing; the new one has a price.
-      return { ...withVehicle(s, { ...s.draft, serviceType }), error: null };
+      return { ...withVehicle(s, { ...s.draft, serviceType }), error: null, errorCode: null };
     }),
 
+  // How the rider pays, so the ride is theirs: with the company still in the draft, createRide would
+  // charge it whatever the method says.
   setPaymentMethod: (paymentMethod) =>
-    set((s) => ({ draft: { ...s.draft, paymentMethod, paymentMethodChosen: true } })),
+    set((s) => ({ draft: { ...s.draft, corporateAccount: null, paymentMethod, ownPaymentMethod: paymentMethod, paymentMethodChosen: true } })),
 
   // QA R2-11: Settings saved the default and nothing read it back, so every
   // trip started in cash. A company-paid trip keeps 'corporate'.
   applyDefaultPaymentMethod: (method) =>
     set((s) => {
       const defaultPaymentMethod = toDefaultPaymentMethod(method);
-      const keepDraft = s.draft.paymentMethodChosen || !!s.draft.corporateAccountId;
-      return keepDraft
-        ? { defaultPaymentMethod }
-        : { defaultPaymentMethod, draft: { ...s.draft, paymentMethod: defaultPaymentMethod } };
+      if (s.draft.paymentMethodChosen) return { defaultPaymentMethod };
+      return { defaultPaymentMethod, draft: {
+        ...s.draft, ownPaymentMethod: defaultPaymentMethod,
+        ...(!s.draft.corporateAccount && { paymentMethod: defaultPaymentMethod }),
+      } };
     }),
 
   setScheduledAt: (scheduledAt) => set((s) => withTrip(s, { ...s.draft, scheduledAt })),
@@ -827,7 +919,7 @@ export const useRideStore = create<RideState>((set, get) => {
         selectedRideId: activeRide?.id ?? null,
         rideWithDriver: s.rideWithDriver?.id === activeRide?.id ? s.rideWithDriver : null,
         ...(s.activeRide?.id !== activeRide?.id && {
-          splits: [], searchingDrivers: [], acceptedDriverBroadcast: null, isAcceptAnimating: false,
+          splits: [], splitsRead: null, searchingDrivers: [], acceptedDriverBroadcast: null, isAcceptAnimating: false,
         }),
         activeRidesById: activeRide && activeRide.status !== 'completed'
           && activeRide.status !== 'canceled' && activeRide.status !== 'disputed'
@@ -980,7 +1072,9 @@ export const useRideStore = create<RideState>((set, get) => {
       set((s) => (s.bookingStep ? { flowStep: 'completed' } : {
         flowStep: 'completed',
         ...NO_FARES,
-        draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
+        draft: {
+          ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery },
+        },
       }));
       // F009: Persist ride ID so review screen survives app restart
       AsyncStorage.setItem('@tricigo/pending_review_ride_id', ride.id).catch(() => {});
@@ -996,10 +1090,11 @@ export const useRideStore = create<RideState>((set, get) => {
         ...writePromoField('', null),
         promoBooking: s.promoBooking + 1,
 
-        splits: [],
+        splits: [], splitsRead: null,
         activeRide: null,
         rideWithDriver: null,
         error: null,
+        errorCode: null,
       }));
     }
     return true;
@@ -1027,7 +1122,7 @@ export const useRideStore = create<RideState>((set, get) => {
       };
     }),
   clearFares: () => set(NO_FARES),
-  setError: (error) => set({ error }),
+  setError: (error, code) => set({ error, errorCode: error ? code ?? null : null }),
   // A result belongs to the code it was validated for: a different code clears
   // it, so a result (the signup code's auto-validated one included) never stays
   // on screen or rides with the booking under another code. The same code is a
@@ -1052,14 +1147,20 @@ export const useRideStore = create<RideState>((set, get) => {
   failPromoAutoCheck: (entryId) =>
     set((s) => (s.promoEntry.id === entryId
       ? { promoResult: null, promoEntry: { ...s.promoEntry, autoCheck: false, checkFailed: true } } : s)),
-  dropPromoDiscount: () =>
-    set((s) => (!s.promoResult || isLastingPromoRefusal(s.promoResult) ? s : { promoResult: null })),
+  dropPromoDiscount: (forGood = false) =>
+    set((s) => ({
+      ...(s.promoResult && !isLastingPromoRefusal(s.promoResult) && { promoResult: null }),
+      ...(forGood && s.promoEntry.beforeMap > 0 && { promoEntry: { ...s.promoEntry, beforeMap: 0 } }),
+    })),
   setHomeHistory: (userId, proof) => set((s) => withHomeHistory(s, userId, proof)),
   // An answer about the code in the field ends what a failed check said about it (TG-467).
   setPromoResult: (promoResult) =>
-    set((s) => (promoResult && s.promoEntry.checkFailed
-      ? { promoResult, promoEntry: { ...s.promoEntry, checkFailed: false } }
+    set((s) => (promoResult && (s.promoEntry.checkFailed || s.promoEntry.beforeMap)
+      ? { promoResult, promoEntry: { ...s.promoEntry, beforeMap: 0, checkFailed: false } }
       : { promoResult })),
+  keepPromoOverMap: () =>
+    set((s) => (s.promoResult?.valid && s.promoEntry.autoCheck
+      ? { promoEntry: { ...s.promoEntry, beforeMap: s.promoResult.discountAmount } } : s)),
   setPromoValidating: (promoValidating) => set({ promoValidating }),
   setSignupPromo: (signupPromo, signupPromoKnown) => set({ signupPromo, signupPromoKnown }),
   carryPromoCode: (code) =>
@@ -1067,21 +1168,31 @@ export const useRideStore = create<RideState>((set, get) => {
       const c = code.trim();
       return c ? writePromoField(c, 'carried') : {};
     }),
-  setCorporateAccount: (corporateAccountId) =>
+  setCorporateAccount: (account) =>
     set((s) => {
-      // Bug 23: Save previous payment method before switching to corporate so we can restore it on deselect
-      if (corporateAccountId) {
-        return {
-          _prevPaymentMethod: s.draft.paymentMethod !== 'corporate' ? s.draft.paymentMethod : (s as any)._prevPaymentMethod ?? s.defaultPaymentMethod,
-          draft: { ...s.draft, corporateAccountId, paymentMethod: 'corporate' as PaymentMethod },
-        };
-      }
-      // Deselecting: restore previous payment method instead of defaulting to cash
-      const restored: PaymentMethod = (s as any)._prevPaymentMethod ?? s.defaultPaymentMethod;
+      if (account?.id === s.draft.corporateAccount?.id) return s;
       return {
-        draft: { ...s.draft, corporateAccountId: null, paymentMethod: s.draft.paymentMethod === 'corporate' ? restored : s.draft.paymentMethod },
+        draft: account ? { ...s.draft, corporateAccount: account, paymentMethod: 'corporate' } : paidByRider(s.draft),
+        // What was said about the ride was about the other payer. A price that did not come has nothing to do with it.
+        corporateRefusal: null,
+        ...(s.fareEstimate && { error: null, errorCode: null }),
+        // A code is for the rides the rider pays. One already applied waits for them to pay this one,
+        // and is checked again then. Keep the home's origin so its rules still decide whether it goes.
+        promoResult: null,
+        ...(s.promoResult?.valid && { promoEntry: {
+          ...s.promoEntry,
+          origin: s.promoEntry.origin === 'home' ? 'home' as const : 'carried' as const,
+          autoCheck: true,
+        } }),
       };
     }),
+  setCorporateRefusal: (corporateRefusal) =>
+    set((s) => ({
+      corporateRefusal,
+      ...(corporateRefusal?.code === 'CORPORATE_PILOT_ONLY' && !s.corporatePilotIds.includes(corporateRefusal.accountId) && {
+        corporatePilotIds: [...s.corporatePilotIds, corporateRefusal.accountId],
+      }),
+    })),
   setDeliveryField: (field, value) =>
     set((s) => {
       const delivery = { ...s.draft.delivery, [field]: value };
@@ -1127,7 +1238,7 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setSplits: (splits) => {
     splitReader.invalidate();
-    set({ splits });
+    set({ splits, splitsRead: null });
   },
   refreshSplits: splitReader.read,
   addSplit: (split) => set((s) => ({ splits: upsertSplit(s.splits, split) })),
@@ -1158,9 +1269,10 @@ export const useRideStore = create<RideState>((set, get) => {
   // "volver a último viaje", deep link) so a previous mensajería order never
   // leaks into a passenger trip. Wiping `delivery` makes each new envío start
   // blank (product decision: limpiar datos del envío cada vez).
+  // Who pays is chosen on each trip too: a company never pays the next one without being asked (TG-486).
   resetServiceSelection: () =>
     set((s) => ({
-      draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
+      draft: { ...paidByRider(s.draft), serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
       ...NO_FARES,
     })),
 
@@ -1178,10 +1290,11 @@ export const useRideStore = create<RideState>((set, get) => {
       draft: { ...freshDraft(s.defaultPaymentMethod), ridePreferences: s.draft.ridePreferences },
       ...NO_FARES,
       error: null,
+      errorCode: null,
       ...writePromoField('', null),
       promoBooking: s.promoBooking + 1,
 
-      splits: [],
+      splits: [], splitsRead: null,
       prefetchedPickup: null,
     }));
   },
@@ -1211,14 +1324,17 @@ export const useRideStore = create<RideState>((set, get) => {
       rideWithDriver: null,
       isLoading: false,
       error: null,
+      errorCode: null,
       ...writePromoField('', null),
       promoBooking: s.promoBooking + 1,
       signupPromo: null,
       signupPromoKnown: false,
       homeHistory: { userId: null, proof: 'pending' },
+      corporateRefusal: null,
 
-      splits: [],
+      splits: [], splitsRead: null,
       prefetchedPickup: null,
+      latestPosition: null,
       searchingDrivers: [],
       acceptedDriverBroadcast: null,
       isAcceptAnimating: false,

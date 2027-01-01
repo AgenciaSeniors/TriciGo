@@ -2,7 +2,7 @@ import { act, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { fetchRoute } from '@tricigo/utils';
-import { flush, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { flush, getByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { IncomingRideCard } from '@/components/IncomingRideCard';
@@ -165,13 +165,14 @@ describe('the distance to pickup on the offer card', () => {
     expect(mockRoute).toHaveBeenCalledTimes(1);
   });
 
-  // TG-102: the card shows the fare the rider pays, after the discount. The platform pays a promo's
+  // TG-102: the card shows the fare the rider pays, after the discount: the cash to collect (TG-109). The platform pays a promo's
   // discount back to the driver when the trip ends (00481), so what they earn does not change.
   it('a promo lowers the fare on the card, not the earnings it reports', async () => {
     mockRoute.mockResolvedValueOnce(ROUTE);
     await renderScreen(IncomingRideCard, { ...props, ride: offer({ discount_amount_cup: 500, promo_code_id: 'a1000000-0000-0000-0000-000000000001' }) });
 
-    expect(document.querySelector('[aria-label^="Tarifa total: "]')?.getAttribute('aria-label')).toBe('Tarifa total: 2,000 CUP');
+    expect(document.querySelector('[data-testid="driver-payment-cash"]')?.textContent).toBe('Cobras en efectivo~2,000 CUP');
+    expect(document.querySelector('[data-testid="driver-payment-net"]')?.textContent).toBe('TE QUEDAN~2,125 CUP');
     expect(reportOfferShown).toHaveBeenCalledExactlyOnceWith(RIDE_ID, expect.objectContaining({ net_earnings: 2125 }));
   });
 
@@ -186,6 +187,18 @@ describe('the distance to pickup on the offer card', () => {
 
     expect(screenText()).toContain(pickupText(0.5));
     expect(mockRoute).toHaveBeenCalledExactlyOnceWith(DRIVER, PICKUP);
+  });
+
+  // At 360 dp the line broke inside a figure: «4.2» at the end of one line and «KM» on the next (emulator, 23/12/2026).
+  it('keeps every figure on the line of its unit', async () => {
+    mockRoute.mockResolvedValueOnce({ ...ROUTE, distance_m: 4200 });
+    await renderScreen(IncomingRideCard, {
+      ...props, riderRating: 4.8, ride: offer({ estimated_distance_m: 12_300, estimated_duration_s: 1500 }),
+    });
+    await flush();
+
+    const line = getByText(/AL RECOGER/).textContent!;
+    expect(line.match(/[\d.]+\s(KM|MIN)|★\s[\d.]+/g)).toEqual(['4.2\u00a0KM', '12.3\u00a0KM', '25\u00a0MIN', '★\u00a04.8']);
   });
 
   it('omits the pickup distance when the pickup location is missing', async () => {

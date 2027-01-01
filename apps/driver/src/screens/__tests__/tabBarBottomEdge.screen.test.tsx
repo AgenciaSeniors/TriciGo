@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
-import { contentEndPadding, screenSafeAreaPadding, scrollViewHolding } from '@tricigo/screen-test/layout';
+import { screenSafeAreaPadding, scrollViewHolding } from '@tricigo/screen-test/layout';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -28,29 +28,27 @@ beforeEach(() => {
 describe.each([34, 48])('driver tabs with bottom inset %i', { timeout: 30_000 }, (bottom) => {
   beforeEach(() => setSafeAreaInsets({ top: 59, bottom }));
 
-  it.each([null, 'accepted', 'in_progress', 'completed', 'canceled'] as const)('trips: %s protects the last of eight trips when the bar hides', async (status) => {
+  // These tabs keep their bar during a trip too (TG-90): it is the one over the home indicator, and a
+  // second gap under the list would leave a stripe above the bar.
+  it.each([null, 'accepted', 'in_progress', 'completed', 'canceled'] as const)('trips: %s leaves the bottom edge to its bar', async (status) => {
     useDriverRideStore.setState({ activeTrip: status ? { status } as never : null });
     await renderScreen(TripsScreen);
     await waitFor(() => getByText('Recogida 7'));
-    const scroll = scrollViewHolding('Recogida 7');
-    expect(document.querySelector('[data-testid="safe-area-view"]')!.contains(scroll)).toBe(true);
-    const expected = status === 'accepted' || status === 'in_progress' ? bottom : 0;
-    expect(screenSafeAreaPadding().bottom).toBe(expected);
-    expect(screenSafeAreaPadding().bottom + contentEndPadding(scroll)).toBeGreaterThanOrEqual(expected);
-    // Tabs stay mounted when a trip starts and ends.
-    await act(async () => useDriverRideStore.setState({ activeTrip: { status: 'in_progress' } as never }));
-    expect(screenSafeAreaPadding().bottom).toBe(bottom);
-    await act(async () => useDriverRideStore.setState({ activeTrip: null }));
+    expect(document.querySelector('[data-testid="safe-area-view"]')!.contains(scrollViewHolding('Recogida 7'))).toBe(true);
     expect(screenSafeAreaPadding().bottom).toBe(0);
+    // Tabs stay mounted when a trip starts and ends.
+    for (const activeTrip of [{ status: 'in_progress' }, null]) {
+      await act(async () => useDriverRideStore.setState({ activeTrip: activeTrip as never }));
+      expect(screenSafeAreaPadding().bottom).toBe(0);
+    }
   });
 
-  it.each([false, true])('profile (loading: %s) restores its bottom edge while the bar is hidden', async (isLoading) => {
+  it.each([false, true])('profile (loading: %s) leaves the bottom edge to its bar, trip or not', async (isLoading) => {
     useAuthStore.setState({ isLoading });
     await renderScreen(ProfileScreen);
-    expect(screenSafeAreaPadding().bottom).toBe(0);
-    await act(async () => useDriverRideStore.setState({ activeTrip: { status: 'in_progress' } as never }));
-    expect(screenSafeAreaPadding().bottom).toBe(bottom);
-    await act(async () => useDriverRideStore.setState({ activeTrip: null }));
-    expect(screenSafeAreaPadding().bottom).toBe(0);
+    for (const activeTrip of [null, { status: 'in_progress' }, null]) {
+      await act(async () => useDriverRideStore.setState({ activeTrip: activeTrip as never }));
+      expect(screenSafeAreaPadding().bottom).toBe(0);
+    }
   });
 });

@@ -77,6 +77,8 @@ export default defineConfig({
       // sync-weather (TG-168): the points of Havana and the multipliers; supabase-js replaced with
       // vi.mock, OpenWeather and wttr.in (fetch) stubbed, Deno stubbed.
       '../../supabase/functions/sync-weather/*.test.ts',
+      '../../supabase/functions/sync-weather-forecast/*.test.ts',
+      '../../supabase/functions/track-competitor-prices/*.test.ts',
       // send-sms (00676): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/send-sms/*.test.ts',
       // send-bulk-sms (TG-37): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
@@ -94,6 +96,8 @@ export default defineConfig({
       '../../supabase/functions/check-sms-balance/*.test.ts',
       // check-digits-balance (TG-37, 00730): supabase-js and fetch replaced, Deno stubbed.
       '../../supabase/functions/check-digits-balance/*.test.ts',
+      // process-digits-dlr (TG-152, 00869): supabase-js replaced, Deno stubbed.
+      '../../supabase/functions/process-digits-dlr/*.test.ts',
       // confirm-email handler (TG-47): token redemption and exact-email verification stamp.
       '../../supabase/functions/confirm-email/*.test.ts',
       // request-password-reset handler (TG-47): proven email recovery and audit records.
@@ -110,6 +114,9 @@ export default defineConfig({
       '../../supabase/functions/broadcast-emergency/*.test.ts',
       // generate-driver-contract handler (TG-47): ops authorization, idempotency and proven recipients.
       '../../supabase/functions/generate-driver-contract/*.test.ts',
+      // driver-assistant (TG-38, 00801): facts, answer check, engine and provider are plain TypeScript;
+      // the handler has supabase-js and the model's API (fetch) replaced, and Deno stubbed.
+      '../../supabase/functions/driver-assistant/*.test.ts',
     ],
   },
 });

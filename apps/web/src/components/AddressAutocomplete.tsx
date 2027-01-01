@@ -3,7 +3,7 @@
 import React, { Fragment, useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { SEARCH_CATEGORIES, categoryQueryCategories, filterCategoryQueryResults, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, isGenericStreetAddress, parseCubanAddress, parseCornerQuery, suggestCrossStreetsSupabase, searchResultEmoji, searchOriginInCuba, SEARCH_DEBOUNCE_MS, cleanPlaceName, completeAddress, isCoordinateText, isSameText, isSamePlace, ownName, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
-import type { StreetLine } from '@tricigo/utils';
+import type { SearchOutcome, StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { fromNominatim, fromSearchBox, mergeAddressResults, type AddressResult, type NominatimItem } from '@/lib/addressResults';
@@ -79,6 +79,8 @@ interface AddressAutocompleteProps {
   proximity?: { latitude: number; longitude: number };
   /** Label-only cross-street enrichment. Must NOT return coordinates: rows keep their own. */
   enrichAddress?: (lat: number, lng: number) => Promise<StreetLine | null>;
+  /** false: an address of somebody else. It is not kept among the recent ones of this browser, nor are they offered. */
+  recents?: boolean;
 }
 
 function getSavedIcon(loc: SavedLocationItem): string {
@@ -137,7 +139,7 @@ function formatSecondaryAddress(result: AddressResult): string {
   return full;
 }
 
-export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdit, onClear, mapboxToken, savedLocations, predictions, proximity, enrichAddress }: AddressAutocompleteProps) {
+export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdit, onClear, mapboxToken, savedLocations, predictions, proximity, enrichAddress, recents: keepsRecents = true }: AddressAutocompleteProps) {
   const { t } = useTranslation('web');
   // TG-105: stored places (recents, saved, suggestions) may carry text written
   // before addresses were cleaned. Shown cleaned, never a Plus code or a raw
@@ -164,6 +166,8 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   const [results, setResults] = useState<AddressResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const pendingCategory = useRef<{ id: number; reconnected: boolean } | null>(null);
+  const failedCategoryId = useRef<number | null>(null);
   const searchIdRef = useRef(0); // Race condition prevention
   // TG-126: the query whose search has settled; the empty message shows only for it.
   const [settledQuery, setSettledQuery] = useState<string | null>(null);
@@ -229,6 +233,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
 
   // Load recent addresses from localStorage on mount (with validation)
   useEffect(() => {
+    if (!keepsRecents) return;
     try {
       const stored = localStorage.getItem('tricigo_recent_addresses');
       if (stored) {
@@ -244,7 +249,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
         }
       }
     } catch { /* ignore */ }
-  }, []);
+  }, [keepsRecents]);
 
   // Update query when value prop changes. While the rider types, the parent
   // passes undefined (onEdit), so its rerenders never replace the text.
@@ -316,7 +321,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   // PR 4 of POI parity — Google Places (best Cuban coverage) → Mapbox
   // SearchBox fallback via the unified helper. We cache the merged
   // results so subsequent same-query renders skip both providers.
-  const fetchSearchBox = useCallback(async (q: string, signal?: AbortSignal, categorySearch = false): Promise<AddressResult[]> => {
+  const fetchSearchBox = useCallback(async (q: string, signal: AbortSignal, categorySearch: boolean, outcome: SearchOutcome): Promise<AddressResult[]> => {
     // TG-126: cached per origin, and never refilled after the cache was cleared.
     const origin = searchOriginInCuba(proximity ?? null);
     const key = `${origin ? `${origin.latitude},${origin.longitude}` : 'national'}|${q}`;
@@ -324,12 +329,14 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     if (cached) return cached;
     const generation = cacheGenRef.current;
     try {
-      const results = await searchAddressUnified(q, getSupabaseClient(), proximity ?? null, signal, 10, sessionTokenRef.current ?? undefined);
+      const results = await searchAddressUnified(q, getSupabaseClient(), proximity ?? null, signal, 10, sessionTokenRef.current ?? undefined, outcome);
       const items: AddressResult[] = results.map((r) => fromSearchBox(r));
-      if (generation === cacheGenRef.current && !signal?.aborted) mapboxCacheRef.current.set(key, items);
+      // A failed provider also returns []. Do not reuse it as an empty answer after reconnecting.
+      if (!outcome.failed && generation === cacheGenRef.current && !signal.aborted) mapboxCacheRef.current.set(key, items);
       return items;
     } catch (err: any) {
-      if (err?.name === 'AbortError' || categorySearch) return [];
+      if (err?.name === 'AbortError') return [];
+      if (categorySearch) { outcome.failed = true; return []; }
       // Hard fallback: if unified fails entirely, hit Mapbox SearchBox directly
       try {
         const fallback = await searchAddressSearchBox(q, proximity ?? null, signal, 10);
@@ -340,7 +347,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     }
   }, [proximity]);
 
-  const search = useCallback(async (q: string) => {
+  const search = useCallback(async (q: string, reconnect = false) => {
     if (q.length < 1) { setResults([]); setIsOpen(false); return; }
 
     const thisSearchId = ++searchIdRef.current; // Track this search
@@ -357,6 +364,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
 
     try {
       const categorySearch = categoryQueryCategories(originalQuery) !== null;
+      // Only an initial lookup can queue an early online event. A retry
+      // gets a new id and must settle before another event can retry it.
+      if (categorySearch && !reconnect) pendingCategory.current = { id: thisSearchId, reconnected: false };
       const cubanParsed = categorySearch ? null : parseCubanAddress(q);
 
       // ─── PATH 1: PARTIAL CUBAN (user typing "Lindero e/ Clavel y ") ───
@@ -415,9 +425,11 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       // TG-126 (F29): a "23 y 12" / "23 esq. 12" query also asks for its corner,
       // alongside the other sources. A miss leaves the normal list intact.
       const corner = !categorySearch && !cubanParsed ? parseCornerQuery(q) : null;
+      const places: SearchOutcome = {};
+      const pois: SearchOutcome = {};
       const [searchBoxSettled, poisSettled, streetsSettled, nominatimSettled, cornerSettled] = await Promise.allSettled([
-        fetchSearchBox(q, controller.signal, categorySearch),
-        searchPoisSupabase(q, proximity ?? null, 10, controller.signal).then((items) => items.map((r) => fromSearchBox(r, 'supabase'))),
+        fetchSearchBox(q, controller.signal, categorySearch, places),
+        searchPoisSupabase(q, proximity ?? null, 10, controller.signal, pois).then((items) => items.map((r) => fromSearchBox(r, 'supabase'))),
         searchStreetsSupabase(q, proximity ?? null, 8, undefined, controller.signal).then((items) =>
           items.map((r) => ({ ...fromSearchBox(r, 'supabase'), place_name: r.place_name || r.address }))),
         searchNominatimEnhanced(q, controller.signal),
@@ -442,9 +454,13 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
         corner: cornerSettled.status === 'fulfilled' ? cornerSettled.value : null,
         categorySearch,
       });
+      if (categorySearch && initial.length === 0 && (places.failed || pois.failed)) {
+        failedCategoryId.current = thisSearchId;
+      }
       setResults(initial);
       setResultsKey(thisKey);
-      setIsOpen(true);
+      // Category edits already opened the box. Respect a later dismissal.
+      if (!categorySearch) setIsOpen(true);
       setActiveIndex(-1);
 
       // BACKGROUND: Enrich top 3 results with cross-streets
@@ -500,6 +516,34 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   const searchRef = useRef(search);
   searchRef.current = search;
 
+  // Only the open, failed category is eligible. Starting any other search,
+  // editing, changing origin, clearing or picking a row advances the id.
+  useEffect(() => {
+    if (!isOpen) {
+      // Closing drops an event already queued. The lookup itself goes on: if the
+      // rider comes back to the field, an event from then on counts again.
+      if (pendingCategory.current) pendingCategory.current.reconnected = false;
+      return;
+    }
+    const recover = () => {
+      const id = searchIdRef.current;
+      if (committedRef.current) return;
+      if (failedCategoryId.current === id) {
+        void searchRef.current(queryRef.current, true);
+      } else if (pendingCategory.current?.id === id) {
+        pendingCategory.current.reconnected = true;
+      }
+    };
+    // The connection can recover while the last source is still timing out.
+    // Use the settled query even when React batches both loading updates.
+    if (settledQuery !== null && pendingCategory.current?.id === searchIdRef.current) {
+      if (pendingCategory.current.reconnected && failedCategoryId.current === searchIdRef.current) recover();
+      pendingCategory.current = null;
+    }
+    window.addEventListener('online', recover);
+    return () => window.removeEventListener('online', recover);
+  }, [isOpen, settledQuery]);
+
   function changeQuery(val: string) {
     ++searchIdRef.current;
     // The text is no longer the pick (review round 1, B09).
@@ -523,6 +567,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       sessionTokenRef.current = null;
       return;
     }
+    if (categoryQueryCategories(val) !== null) setIsOpen(true);
     // Lazy-init the session token on the first non-empty keystroke.
     if (sessionTokenRef.current === null) {
       sessionTokenRef.current = newSessionToken();
@@ -531,6 +576,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   }
 
   function saveToRecent(result: AddressResult) {
+    if (!keepsRecents) return;
     try {
       const stored = localStorage.getItem('tricigo_recent_addresses');
       const parsed: unknown = stored ? JSON.parse(stored) : [];
@@ -743,6 +789,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
             if (query.length === 0) {
               setIsOpen(true);
             } else if (results.length > 0 || (settledQuery === currentKey && !loading)) {
+              setIsOpen(true);
+            } else if (!committedRef.current && categoryQueryCategories(query) !== null) {
+              // Its search is waiting or under way, and a category answer does not
+              // open the list by itself: whoever comes back to the field wants it.
               setIsOpen(true);
             }
           }}

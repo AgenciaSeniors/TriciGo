@@ -5,9 +5,26 @@ import { createRoot } from 'react-dom/client';
 import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
 import { AdminShell } from '@/components/layout/AdminShell';
+import AnnouncementsPage from '@/app/announcements/page';
+import AssistantPage from '@/app/assistant/page';
+import BlogPage from '@/app/blog/page';
+import ContentPage from '@/app/content/page';
+import DriverFaqsPage from '@/app/content/driver-faqs/page';
+import DriverCancellationsPage from '@/app/driver-cancellations/page';
+import FunnelPage from '@/app/funnel/page';
+import LaunchPulsePage from '@/app/launch-pulse/page';
+import MissedRidesPage from '@/app/missed-rides/page';
 import MotoDeportivaPage from '@/app/moto-deportiva/page';
+import PoisPage from '@/app/pois/page';
+import PromotionsPage from '@/app/promotions/page';
+import ReportsPage from '@/app/reports/page';
+import RidesPage from '@/app/rides/page';
 import SettingsPage from '@/app/settings/page';
 import SupportPage from '@/app/support/page';
+import VehicleReviewPage from '@/app/vehicle-review/page';
+import WalletPage from '@/app/wallet/page';
+import GiftsPage from '@/app/wallet/gifts/page';
+import ReceiptsPage from '@/app/wallet/receipts/page';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
@@ -24,6 +41,7 @@ import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { SendGiftModal } from '@/components/ui/SendGiftModal';
 import PartnerPhotoCropper from '@/components/PartnerPhotoCropper';
+import { PageTitle } from '@/components/panel/PageTitle';
 import { RecordPagination } from '@/components/panel/RecordRides';
 import ServiceTypesPage from '@/app/settings/service-types/page';
 import ZonesPage from '@/app/settings/zones/page';
@@ -55,6 +73,7 @@ const COLUMNS: DataColumn<Row>[] = [
 const TITLES = {
   page: 'text-page md:text-page-lg', hero: 'text-page-md md:text-page-xl', '3xl': 'text-3xl', '2xl': 'text-2xl',
   'title-lg': 'text-title-lg', 'title-md': 'text-title-md', title: 'text-title', 'title-sm': 'text-title-sm', eyebrow: 'text-eyebrow',
+  9: 'text-9', 9.5: 'text-9.5', 10: 'text-10', 10.5: 'text-10.5', 11: 'text-11', 11.5: 'text-11.5', 12: 'text-12', 12.5: 'text-12.5', 13: 'text-13', 13.5: 'text-13.5', 14: 'text-14', 15: 'text-15',
 };
 
 function Titles() {
@@ -82,6 +101,7 @@ function List({ state }: { state: string }) {
   return (
     <div className="flex flex-col gap-5">
       <AdminBreadcrumb items={[{ label: 'Conductores', href: '/drivers' }, { label: LONG_NAME }]} />
+      <PageTitle eyebrow="Gente · cuenta">{LONG_NAME}</PageTitle>
       <div className={KPI_GRID}>
         <KpiCard label="Viajes completados" value="2,501,934" unit="CUP" icon={Car} delta={12.5} hint="frente a los últimos 7 días" />
         <KpiCard label="Choferes aprobados" value="No disponible" tone="success" icon={Users} delta={-10} deltaUnit="points" />
@@ -204,6 +224,10 @@ function History() {
 const PAGES: Record<string, ComponentType> = {
   'live-map': LiveMapPage,
   windows: Windows, crop: Crop, history: History, 'service-types': ServiceTypesPage, zones: ZonesPage,
+  cancellations: DriverCancellationsPage, funnel: FunnelPage, pulse: LaunchPulsePage, missed: MissedRidesPage, rides: RidesPage,
+  wallet: WalletPage, gifts: GiftsPage, receipts: ReceiptsPage,
+  blog: BlogPage, announcements: AnnouncementsPage, promotions: PromotionsPage, content: ContentPage, assistant: AssistantPage, faqs: DriverFaqsPage,
+  vehicles: VehicleReviewPage, reports: ReportsPage, pois: PoisPage,
 };
 const show = new URLSearchParams(window.location.search).get('show') ?? 'list';
 const Page = PAGES[show];

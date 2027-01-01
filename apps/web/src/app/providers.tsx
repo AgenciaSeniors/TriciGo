@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { initWebI18n } from '@tricigo/i18n/web';
 import { getSupabaseClient, authService } from '@tricigo/api';
 import type { User } from '@supabase/supabase-js';
+import { keptRequest } from '@/components/company/shipmentRequest';
 import { pendingProfileStep, rememberReturnTo } from '@/lib/loginReturn';
 import { restoreSavedWebLanguage } from '@/lib/webLanguage';
 
@@ -55,6 +56,8 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     // Listen for auth changes (login, logout, token refresh)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, session) => {
+        // What another account left without an answer in this tab is not for this one (TG-446).
+        if (session) keptRequest(session.user.id);
         setUser(session?.user ?? null);
         setIsLoading(false);
       },
@@ -82,7 +85,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
 // App routes that require a complete profile (full_name + phone). Marketing,
 // legal, auth and onboarding routes are intentionally NOT here so the guard
 // can never trap a user or loop. When adding a new protected route, add it here.
-const APP_ROUTES = ['/book', '/track', '/wallet', '/profile', '/chat', '/rides', '/notifications', '/gift'];
+const APP_ROUTES = ['/book', '/track', '/wallet', '/profile', '/chat', '/rides', '/notifications', '/gift', '/negocios'];
 
 /**
  * Session guard — parity con el guard de apps/client/app/_layout.tsx. If an

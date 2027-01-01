@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Gift, Plus } from 'lucide-react';
 import { adminService } from '@tricigo/api';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { TRICICOIN_NAME, formatTRC, formatTriciCoinNumber, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { WalletTransfer } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
@@ -169,7 +169,7 @@ export default function GiftsPage() {
                 {g.from_user?.full_name?.trim() || `${g.from_user_id.substring(0, 8)}…`}
               </Link>
               {g.from_user?.phone && (
-                <span className="font-mono text-[11px] text-ink-muted">{g.from_user.phone}</span>
+                <span className="font-mono text-11 text-ink-muted">{g.from_user.phone}</span>
               )}
             </div>
           ) : (
@@ -191,7 +191,7 @@ export default function GiftsPage() {
               {g.to_user?.full_name?.trim() || `${g.to_user_id.substring(0, 8)}…`}
             </Link>
             {g.to_user?.phone && (
-              <span className="font-mono text-[11px] text-ink-muted">{g.to_user.phone}</span>
+              <span className="font-mono text-11 text-ink-muted">{g.to_user.phone}</span>
             )}
           </div>
         ),
@@ -200,7 +200,7 @@ export default function GiftsPage() {
       {
         id: 'amount',
         header: t('gifts.col_amount', { defaultValue: 'Monto' }),
-        cell: (g) => <span className="font-medium text-ink">{formatCUP(g.amount)}</span>,
+        cell: (g) => <span className="whitespace-nowrap font-medium text-ink">{formatTRC(g.amount)}</span>,
         align: 'right',
         mono: true,
         width: '140px',
@@ -218,7 +218,7 @@ export default function GiftsPage() {
         header: t('gifts.col_status', { defaultValue: 'Estado' }),
         cell: (g) =>
           g.reversed_at ? (
-            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-500/10 dark:text-red-400">
+            <span className="rounded-full bg-red-50 px-2 py-0.5 text-11 font-medium text-red-700 dark:bg-red-500/10 dark:text-red-400">
               {t('gifts.status_reversed', { defaultValue: 'Revertido' })}
             </span>
           ) : (
@@ -240,22 +240,22 @@ export default function GiftsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-full flex-[1_1_10rem]">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('gifts.page_eyebrow', { defaultValue: 'Billeteras · regalos' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('gifts.title', { defaultValue: 'Regalos' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('gifts.page_description', { defaultValue: 'Transferencias de saldo entre usuarios (closed-loop). Puedes enviar un regalo manual o revertir uno fraudulento.' })}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setSendOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-500 px-3.5 py-2 text-[13px] font-medium text-black hover:bg-primary-400"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-500 px-3.5 py-2 text-13 font-medium text-black hover:bg-primary-400"
         >
           <Plus className="h-4 w-4" />
           {t('gifts.send_button', { defaultValue: 'Enviar regalo' })}
@@ -272,8 +272,8 @@ export default function GiftsPage() {
         />
         <KpiCard
           label={t('gifts.kpi_volume', { defaultValue: 'Volumen activo' })}
-          value={stats ? formatCUP(stats.volume_cup).replace('CUP', '').trim() : unavailable}
-          unit={stats ? 'CUP' : undefined}
+          value={stats ? formatTriciCoinNumber(stats.volume_cup) : unavailable}
+          hint={stats ? TRICICOIN_NAME : undefined}
           tone="primary"
         />
         <KpiCard label={t('gifts.kpi_7d', { defaultValue: 'Últimos 7 días' })} value={stats ? String(stats.gifts_7d) : unavailable} />

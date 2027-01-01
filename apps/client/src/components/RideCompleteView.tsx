@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Pressable, Share, Animated, ScrollView, type GestureResponderEvent } from 'react-native';
+import { View, Pressable, Share, Animated, ScrollView, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
@@ -11,9 +11,9 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
-import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
+import { TALLER_KEYBOARD, useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, isCompanyChargeUnknown, sayFigure, confirmedFigure, estimatedFigure, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -38,10 +38,12 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { FareLines } from '@/components/FareLines';
 import { Motion, PopIn, useMotionLevel } from '@tricigo/ui/motion';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
 import { tipKeeper } from '@/lib/tipKeeper';
-import { RIDE_PANEL_END_MARGIN, rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 import { tabBarHeight } from '@/lib/tabBar';
 import type { RideSplit } from '@tricigo/types';
 
@@ -109,6 +111,7 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 const UNDER_THE_TIP = 124;
 
 export function RideCompleteView() {
+  const { fontScale } = useWindowDimensions();
   const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const insets = useSafeAreaInsets();
@@ -121,7 +124,6 @@ export function RideCompleteView() {
   const splits = useRideStore((s) => s.splits);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const refreshSplits = useRideStore((s) => s.refreshSplits);
   const addConfirmedTip = useRideStore((s) => s.addConfirmedTip);
   const resetAll = () => {
     const state = useRideStore.getState();
@@ -162,10 +164,11 @@ export function RideCompleteView() {
   // TG-479: on Android "Enviar calificación" stayed under the keyboard. The buttons are not in the
   // list, so the whole view ends over it: the list gets shorter and they stay right under it. The
   // view ends on the tab bar, which the keyboard covers too, and Android leaves the navigation bar out.
+  // The keyboard may grow without telling: that much stays free, or it covers part of "Omitir".
   const keyboard = useAndroidKeyboardInset(listContentRef);
   const covered = keyboard + insets.bottom - tabBarHeight('completed', 'index', insets.bottom);
   const endPadding = rideFlowContentEndPadding(insets.bottom);
-  const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + RIDE_PANEL_END_MARGIN) : endPadding;
+  const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + TALLER_KEYBOARD) : endPadding;
   const revealField = useAndroidFieldReveal(listRef, listContentRef, keyboard > 0 ? 0 : null, UNDER_THE_TIP);
   const [tipSent, setTipSent] = useState(false);
   const [sendingTip, setSendingTip] = useState(false);
@@ -240,7 +243,9 @@ export function RideCompleteView() {
 
   // Subscribe to real-time split updates (payment confirmations post-ride)
   const splitChannelRef = useRef<any>(null);
-  const [settledRideId, setSettledRideId] = useState<string | null>(null);
+  // The summary waits for a read of this ride; a failed read retries on its own, and a
+  // realtime change reads again at once (TG-111 R1). Shared with the active ride (TG-109).
+  const { splitsRead, readAgainIfFailed } = useRideSplitsRead(activeRide);
   useEffect(() => {
     // Clean up previous subscription
     if (splitChannelRef.current) {
@@ -250,29 +255,6 @@ export function RideCompleteView() {
     }
 
     if (!activeRide?.id || !activeRide.is_split) return;
-
-    // Fetch current splits state. The summary waits for a read of this ride; a failed
-    // read retries on its own, and a realtime change reads again at once (TG-111 R1).
-    const rideId = activeRide.id;
-    let canceled = false;
-    let failures = 0;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const readSplits = () => {
-      clearTimeout(retry);
-      retry = undefined;
-      refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
-        .then(() => {
-          failures = 0;
-          if (!canceled) setSettledRideId(rideId);
-        })
-        .catch(() => {
-          if (canceled) return;
-          failures += 1;
-          retry = setTimeout(readSplits, Math.min(30_000, 2_000 * 2 ** (failures - 1)));
-        });
-    };
-    readSplits();
-    const readAgainIfFailed = () => { if (retry) readSplits(); };
 
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
@@ -284,15 +266,13 @@ export function RideCompleteView() {
     );
 
     return () => {
-      canceled = true;
-      clearTimeout(retry);
       if (splitChannelRef.current) {
         const supabase = getSupabaseClient();
         supabase.removeChannel(splitChannelRef.current);
         splitChannelRef.current = null;
       }
     };
-  }, [activeRide?.id, activeRide?.is_split, refreshSplits, addSplit, updateSplit]);
+  }, [activeRide?.id, activeRide?.is_split, addSplit, updateSplit, readAgainIfFailed]);
 
   // Never attach feedback the rider did not select. A change within the
   // same group keeps deliberate choices, switching groups or hiding clears them.
@@ -304,9 +284,26 @@ export function RideCompleteView() {
   // TG-330: the fixed skip button shrinks the list while the comment mounts.
   // Wait for both new layouts, in either order, and reveal the form only once.
   const scrollOffset = useRef(0);
+  const openingFare = useRef<{ viewport?: number; bottom?: number; shown?: boolean }>({});
   const starsTop = useRef<number | null>(null);
   const reveal = useRef<{ viewport?: number; bottom?: number } | null>(null);
-  useEffect(() => () => { reveal.current = null; }, [activeRide?.id]);
+  useEffect(() => () => { reveal.current = null; openingFare.current = {}; }, [activeRide?.id]);
+
+  // Large text can put the total below the first viewport, behind the fixed actions.
+  // Reveal it once, after both layouts, without moving a list the rider already touched.
+  function revealOpeningFare() {
+    const pending = openingFare.current;
+    if (fontScale <= 1.3 || pending.shown || !pending.viewport || !pending.bottom || keyboard > 0 || (selectedRating ?? 0) > 0) return;
+    pending.shown = true;
+    // Split fares have an extra caption and Android's enlarged glyphs need more
+    // clearance from the fixed actions than the regular single-line total.
+    const clearance = activeRide?.is_split ? 24 : 16;
+    const target = Math.max(0, LIST_TOP_PADDING + pending.bottom + clearance - pending.viewport);
+    if (target > scrollOffset.current) {
+      scrollOffset.current = target;
+      listRef.current?.scrollTo({ y: target, animated: false });
+    }
+  }
 
   function revealRating() {
     const pending = reveal.current;
@@ -425,14 +422,13 @@ export function RideCompleteView() {
   // TG-102 R1-02: the number is the CUP field (final_fare_trc holds USD cents on rides completed
   // before 00379: "475 TriciCoin" for 4,308), in the ride's unit (formatRideAmount).
   const fareCup = riderChargedTotal(activeRide);
-  const splitsRead = settledRideId === activeRide.id;
   const splitBreakdown = splitsRead ? settledSplitFare(activeRide, splits) : null;
-  // How the requester paid, for the line under the amount. A split with invitees shows it
-  // in its own card; one with no invitee left is the requester's alone (TG-111 B1).
-  const ownPayment = splitBreakdown ? null : requesterOwnPayment(activeRide, splitsRead ? splits : null);
-  const fareDisplay = activeRide.is_split
-    ? formatCUP(splitBreakdown?.requesterTrc ?? fareCup)
-    : formatRideAmount(activeRide, fareCup);
+  // TG-109: until the server writes final_fare_cup the figure is the estimate, and says so.
+  const shownCup = splitBreakdown?.requesterTrc ?? fareCup;
+  const fareDisplay = sayFigure(
+    activeRide.final_fare_cup == null ? estimatedFigure(shownCup) : confirmedFigure(shownCup),
+    (cup) => (splitBreakdown || activeRide.is_split ? formatCUP(cup) : formatRideAmount(activeRide, cup)),
+  )!;
   const splitsById = new Map(splits.map((s) => [s.id, s] as const));
   const showSplitCard = splitBreakdown != null;
   const hasDriver = !!activeRide.driver_id && !!rideWithDriver?.driver_user_id;
@@ -677,7 +673,11 @@ export function RideCompleteView() {
   // Skip rating — only once the rider chose stars. Before that "Listo" already leaves the
   // ride, and a second exit next to it read as just as important (TG-107). After it, skipping
   // would discard real feedback, so it asks first.
-  const skipAction = hasDriver && !reviewKept && !!selectedRating && !hasSubmitted ? (
+  const offersSkip = hasDriver && !reviewKept && !!selectedRating && !hasSubmitted;
+  // With the keyboard up on Android the list gets what the actions leave. "Omitir" goes beside the
+  // button, not under it: on a 640-point phone its 44 points were the ones "Dar propina" missed (TG-479).
+  const actionsInOneLine = keyboard > 0 && offersSkip;
+  const skipAction = offersSkip ? (
     <Pressable
       onPress={() => {
         Toast.show({
@@ -688,7 +688,7 @@ export function RideCompleteView() {
           onPress: () => { resetAll(); Toast.hide(); },
         });
       }}
-      style={{ minHeight: 44, justifyContent: 'center' }}
+      style={{ minHeight: 44, minWidth: 44, paddingHorizontal: actionsInOneLine ? 12 : 0, justifyContent: 'center' }}
       accessibilityRole="button"
       accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir' })}
     >
@@ -709,9 +709,11 @@ export function RideCompleteView() {
       contentContainerStyle={{ paddingTop: LIST_TOP_PADDING, paddingBottom: 16 }}
       onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
       scrollEventThrottle={16}
-      onScrollBeginDrag={() => { reveal.current = null; }}
-      onTouchStart={() => { reveal.current = null; }}
+      onScrollBeginDrag={() => { reveal.current = null; openingFare.current.shown = true; }}
+      onTouchStart={() => { reveal.current = null; openingFare.current.shown = true; }}
       onLayout={event => {
+        openingFare.current.viewport = event.nativeEvent.layout.height;
+        revealOpeningFare();
         if (!reveal.current) return;
         reveal.current.viewport = event.nativeEvent.layout.height;
         revealRating();
@@ -761,7 +763,16 @@ export function RideCompleteView() {
       )}
 
       {/* Fare */}
-      {activeRide.is_split && (
+      <View
+        testID="ride-complete-fare"
+        style={{ alignItems: 'center' }}
+        onLayout={event => {
+          openingFare.current.bottom = event.nativeEvent.layout.y + event.nativeEvent.layout.height;
+          revealOpeningFare();
+        }}
+      >
+      {/* A company's shipment too: this is its price, not what the company was charged (TG-109). */}
+      {(splitBreakdown || activeRide.is_split || isCompanyChargeUnknown(activeRide)) && (
         <Text variant="caption" color="secondary">
           {splitBreakdown ? t('ride.split_your_share') : t('ride.split_ride_total')}
         </Text>
@@ -774,6 +785,7 @@ export function RideCompleteView() {
           {t('ride.split_ride_total')} {formatCUP(fareCup)}
         </Text>
       )}
+      </View>
       {activeRide.actual_distance_m != null && (() => {
         // BUG-291: defensive display clamp. The legacy
         // calculate_ride_distance RPC could produce 1000s of km
@@ -802,18 +814,9 @@ export function RideCompleteView() {
           </View>
         );
       })()}
-      {ownPayment && <Text variant="caption" color="secondary" className="mb-2">
-        {activeRide.payment_method === 'cash'
-          ? t('ride.paid_cash', { defaultValue: 'Pagado en efectivo' })
-          : activeRide.payment_method === 'corporate'
-            ? t('payment.paid_corporate', { defaultValue: 'Cobrado a cuenta corporativa' })
-            : activeRide.payment_method === 'mixed'
-              ? t('ride.paid_mixed', {
-                  wallet: formatCUP(ownPayment.walletCup),
-                  cash: formatCUP(ownPayment.cashCup),
-                })
-              : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
-      </Text>}
+      {/* TG-109: how the requester paid: what the server recorded, not that the cash changed hands. On a
+          split ride it is their own part, like on the web; the card below says each person's. */}
+      <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />
       {/* TG-36: what the price is made of and why, the same lines as the detail and the receipts. */}
       <View className="w-full mb-4">
         <FareLines fare={rideFareBreakdown(activeRide, fareRecord)} tricicoin={rideAmountsInTriciCoin(activeRide)} />
@@ -1076,7 +1079,7 @@ export function RideCompleteView() {
                         </Text>
                         <Text
                           variant="caption"
-                          className={isSel ? 'text-white/90' : 'text-neutral-500 dark:text-neutral-400'}
+                          className={isSel ? 'text-white/90' : 'text-neutral-600 dark:text-neutral-400'}
                           style={{ fontVariant: ['tabular-nums'] }}
                         >
                           {formatRideAmount(activeRide, amount)}
@@ -1242,8 +1245,12 @@ export function RideCompleteView() {
       ) : null}
     </View>
     </ScrollView>
-    <View style={{ paddingTop: 12 }} testID="ride-complete-actions">
-      {primaryAction}
+    <View
+      style={actionsInOneLine ? { paddingTop: 12, flexDirection: 'row', alignItems: 'center', gap: 8 } : { paddingTop: 12 }}
+      testID="ride-complete-actions"
+    >
+      {/* Always in a View: the button is not remounted when the keyboard opens. */}
+      <View style={actionsInOneLine ? { flex: 1 } : undefined}>{primaryAction}</View>
       {skipAction}
     </View>
     </View>

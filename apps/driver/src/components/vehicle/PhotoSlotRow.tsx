@@ -3,7 +3,7 @@ import { View, Pressable, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import type { PhotoSlot } from './usePhotoSlots';
 
 /** One photo of a vehicle form: its thumbnail, its label and where it stands. */
@@ -65,10 +65,10 @@ export function PhotoSlotRow({
         </View>
       )}
       <View className="flex-1">
-        <Text variant="body" color="primary">{label}</Text>
-        <Text variant="caption" color="primary" className="opacity-50">{status}</Text>
+        <Text variant="body" style={{ color: midnightEmber.screen.text.primary }}>{label}</Text>
+        <Text variant="caption" style={{ color: midnightEmber.screen.text.secondary }}>{status}</Text>
         {slot.error ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }}>{slot.error}</Text>
+          <Text variant="caption" style={{ color: colors.error.dark }}>{slot.error}</Text>
         ) : null}
       </View>
       <Ionicons name={indicator} size={24} color={color} />

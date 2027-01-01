@@ -176,10 +176,11 @@ if [ "$MIG" != "none" ]; then
     ok "G3 the asserts catch a function opened to anon"; else ko "G3 asserts (privileges)" "$r"; fi
 
   echo "== CRLF copy on a fresh database =="
-  CRLF="$(mktemp)"; "$PY" -c "import sys; d=open(sys.argv[1],'rb').read().replace(b'\r\n',b'\n'); open(sys.argv[2],'wb').write(d.replace(b'\n',b'\r\n'))" "$MIG" "$CRLF"
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF"' EXIT; "$PY" -c "import sys; d=open(sys.argv[1],'rb').read().replace(b'\r\n',b'\n'); open(sys.argv[2],'wb').write(d.replace(b'\n',b'\r\n'))" "$MIG" "$CRLF"
   build "${DB}_crlf"
   PC="$BIN/psql $CONN -d ${DB}_crlf -qAt -v ON_ERROR_STOP=1"
-  if $PC -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
+  rc=0; $PC -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1 || rc=$?; check_rc "$rc" "the CRLF copy"
+  if [ "$rc" -eq 0 ]; then
     r=$($PC -c "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
           AND proname IN ('_campaign_segment_user_ids', 'campaign_recipient_ids', 'admin_segment_counts', 'admin_segment_users')" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
     e=$($P -c "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace

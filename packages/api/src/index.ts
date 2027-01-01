@@ -13,6 +13,7 @@ export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
 export { walletService } from './services/wallet.service';
 export { rideService } from './services/ride.service';
+export { fetchCarRoute, fetchVehicleRoute, routeOfQuote, routeForVehicle, fetchVehicleNavigationRoute, isVehicleRoutesOn, warmVehicleRoutes, resetVehicleRoutes, VEHICLE_ROUTES_FLAG } from './vehicleRoutes';
 export type { SignupPromotion, RiderArrivalResponse } from './services/ride.service';
 export { driverService, ACCEPT_PREFLIGHT_TIMEOUT_MS } from './services/driver.service';
 export type { CurrentVehicleChange, VehicleRemoval, DestinationArrivalEligibility, ArrivalGateFields } from './services/driver.service';
@@ -128,7 +129,7 @@ export {
   onQueuedWorkSent,
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
-export { registerAllOfflineMutations, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
+export { registerAllOfflineMutations, sendCardTicketOrQueue, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';
@@ -209,8 +210,13 @@ export {
   type CorporatePreferredPayment,
   type CorporateRequestReceipt,
 } from './services/corporate.service';
-export { businessService, type BusinessInvitation, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
-export { businessDeliveryService, type BookedDelivery, type BusinessParcel, type BusinessQuote } from './services/business-delivery.service';
+export { businessService, type BusinessInvitation, type BusinessPerson, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
+export {
+  businessDeliveryService, type BookedDelivery, type BusinessLinkAction, type BusinessLinkAnswer, type BusinessParcel, type BusinessQuote,
+  type BusinessShipment, type BusinessShipmentCursor, type BusinessShipmentDetail, type BusinessShipmentFilters, type BusinessShipmentState,
+  type SettledRequest,
+} from './services/business-delivery.service';
+export { businessParcelService, type AuthorizedReturn, type BusinessPending, type OpenParcel, type ParcelReturn, type ParcelStateRow, type ReturnQuote, type ShopParcel, type ShopParcelState } from './services/business-parcel.service';
 export {
   corporateRequestKeys,
   corporateRequestKeyName,
@@ -250,6 +256,9 @@ export type {
   DriverStatusResult,
 } from './services/onboarding.service';
 export { caseOpsService, CASES_UNAVAILABLE } from './services/case-ops.service';
+export { assistantService, ASSISTANT_UNAVAILABLE } from './services/assistant.service';
+export type { ReviewRequestRefusal } from './services/assistant.service';
+export { supportFaqService, SUPPORT_FAQS_UNAVAILABLE } from './services/support-faq.service';
 export type { DisputeEscalation, IncidentDecision, RefundResolution, NoRefundResolution } from './services/case-ops.service';
 export { missedRideService, MISSED_RIDES_UNAVAILABLE } from './services/missed-ride.service';
 export { driverCancellationService, DRIVER_CANCELLATIONS_UNAVAILABLE } from './services/driver-cancellation.service';

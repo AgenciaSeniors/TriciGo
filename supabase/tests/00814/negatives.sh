@@ -41,10 +41,15 @@ refuses 'N11 the UPDATE policy is not for the clients' 'ALTER POLICY r_update ON
 # A CRLF copy (pasted from Windows into the SQL Editor), over a guard saved with CRLF too, applies
 # twice and leaves the same bodies.
 neg -c "$(edit 'chr(10)' 'chr(13) || chr(10)')" >/dev/null || { echo "could not save the guard with CRLF"; exit 2; }
-[ "$(neg -c "$BODIES")" != "$before" ] || { echo "the guard was not saved with CRLF"; exit 2; }
+now=$(neg -c "$BODIES") || { echo "could not read the guard"; exit 2; }
+[ "$now" != "$before" ] || { echo "the guard was not saved with CRLF"; exit 2; }
 sed 's/$/\r/' "$MIG" > "$OUT/crlf.sql"
+# psql exits 3 when the copy raised an error; any other failure is of the connection or of the machine.
 for pass in 1 2; do
-  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$OUT/crlf.sql" >/dev/null 2>"$OUT/err" || ko "N12 a CRLF copy applies (pass $pass)" "$(cat "$OUT/err")"
+  rc=0; neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$OUT/crlf.sql" >/dev/null 2>"$OUT/err" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { cat "$OUT/err" >&2; echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || ko "N12 a CRLF copy applies (pass $pass)" "$(cat "$OUT/err")"
 done
-[ "$(neg -c "$BODIES")" = "$want" ] || ko 'N13 a CRLF copy leaves the same bodies'
+now=$(neg -c "$BODIES") || { echo "could not read what the CRLF copy left"; exit 2; }
+[ "$now" = "$want" ] || ko 'N13 a CRLF copy leaves the same bodies'
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1

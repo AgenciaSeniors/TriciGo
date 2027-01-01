@@ -12,6 +12,15 @@ CI (`.github/workflows/migration-rehearsal.yml`) runs it on Postgres 17 + PostGI
   copy of the template runs `tests.sql` only through `run_tests`, also in a second pass such as a
   CRLF copy. An error the server raises inside a statement (a statement timeout, out of memory)
   still makes psql exit 3, so it still prints that `FAIL` line.
+  A CRLF copy of the migration goes to a temporary file, never into this folder, and is removed on
+  every way out:
+  `tmp="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$tmp"' EXIT`,
+  before the copy is written (the same with `mktemp -d` and `rm -rf`), and never a later
+  `trap ... EXIT` without it (bash keeps one, the last). Every `exit 2` between the copy and an `rm`
+  at the end would leave it. Applying the copy keeps psql's exit code, as `run_tests` does: 3 is a
+  `FAIL`, any other failure is exit 2. So does reading what the copy left and writing down a failure:
+  a lost read is never "nothing found". The rule is of the rehearsals from 00698 on; the older ones
+  were written before it.
   Older runners (their own `val`/`ok`/`ko` helpers) also preserve psql's exit status:
   a failed scaffold, exit 2 (no connection or a lost connection), or exit 126 or higher
   (the client could not execute or was killed) stops the rehearsal with exit 2 and a diagnostic
@@ -39,7 +48,16 @@ What else CI runs:
 - a migration the PR **changes** (allowed by the PR gate with a `Migration edit:` line) and a
   rehearsal folder it touches for an older migration: GREEN only;
 - a **pure rename** (same content, the renumbering of a collision): nothing;
-- every PR: the template itself, RED and GREEN, as a control of the server and the client.
+- every PR: the template itself, RED and GREEN, as a control of the server and the client;
+- every PR: the template and every runner that defines `run_tests`, with a substitute `psql`
+  (`scripts/ci/rehearse-changed-migrations.test.mjs`, no server needed): psql failing to run
+  `tests.sql` (1, 2, 137) is exit 2 with no `FAIL` line, an error raised by `tests.sql` (3) is a
+  `FAIL`. Every script from 00698 on that writes a CRLF copy, by any name and in any file of its
+  folder, must check `mktemp` and set the trap above. The trap has to be in that script,
+  or in one it loads or that loads it. They also run with no place for a temporary file, and with
+  the connection lost just before, at and after the call that gets the copy, for good or for that
+  call only: exit 2, no `FAIL` nor `PASS` line of its own, and nothing left behind. 00814, 00834,
+  00844, 00851, 00852 and 00855 do not: they need the answers of a real server to get to their copy.
 
 A file under `supabase/migrations/` whose name is not `<number>_<name>.sql` fails the check: no
 other check would see it.

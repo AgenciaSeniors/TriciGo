@@ -98,12 +98,13 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     ],
   },
   las_tunas: {
-    metaDescription: "Pide transporte en Las Tunas con TriciGo: triciclo, moto, auto o mensajería en la ciudad, Puerto Padre o Amancio. Precio claro antes de confirmar y seguimiento en vivo.",
-    intro: "En la provincia de Las Tunas, Puerto Padre y Manatí, sobre la costa norte, quedan lejos de Amancio, Jobabo y Colombia, los pueblos de los antiguos centrales azucareros del sur.",
+    guide: { title: "Transporte entre municipios de la provincia de Las Tunas", heading: "De Puerto Padre, Amancio o Jobabo a la cabecera" },
+    metaDescription: "Guía para viajar entre municipios de Las Tunas. Distingue la ciudad de la provincia y comprueba el recorrido desde Puerto Padre, Amancio o Jobabo.",
+    intro: "Puerto Padre queda al norte de la provincia de Las Tunas y Amancio y Jobabo, al sur. Para viajar desde cualquiera de estos municipios hasta la cabecera, marca la dirección de llegada en la ciudad de Las Tunas. Así podrás distinguir el recorrido completo de un viaje dentro de la ciudad.",
     faqs: [
-      { q: "¿Cómo pido un triciclo o una moto en la ciudad de Las Tunas?", a: "Abre la app de TriciGo, fija tu punto de recogida y tu destino dentro de la provincia (por ejemplo, en el centro de la ciudad de Las Tunas o hacia Puerto Padre), elige triciclo o moto y confirma. Verás el precio estimado en CUP antes de aceptar y, una vez asignado un conductor verificado, podrás seguir su llegada en tiempo real. En Las Tunas el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible." },
-      { q: "¿Sirve TriciGo para ir de Amancio o Jobabo hasta la ciudad de Las Tunas?", a: "Para distancias entre municipios del sur, como Amancio, Colombia o Jobabo, y la cabecera provincial, el auto es la opción más cómoda, ya que cubre kilómetros que el triciclo no alcanza. Como en Las Tunas el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes." },
-      { q: "¿En qué municipios de Las Tunas está disponible TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En la ciudad de Las Tunas, Puerto Padre y Manatí en la costa norte, y Jesús Menéndez, Majibacoa, Jobabo, Colombia y Amancio el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
+      { q: "¿Qué marco si salgo de Puerto Padre hacia Las Tunas?", a: "Pon como origen la dirección en Puerto Padre donde vas a esperar. En el destino, busca el reparto o la calle de la ciudad de Las Tunas. Antes de continuar, comprueba que el recorrido salga de un municipio y termine en el otro." },
+      { q: "¿Hay salidas fijas desde Amancio o Jobabo?", a: "TriciGo funciona bajo demanda. No hay un horario de salidas que puedas tomar como referencia. La disponibilidad depende de que haya conductores cerca de tu punto de partida en Amancio o Jobabo. Que aparezca un vehículo en la cabecera no garantiza que pueda recogerte en otro municipio." },
+      { q: "¿El precio mínimo sirve para calcular un viaje entre municipios?", a: "El mínimo de cada vehículo es un punto de partida. Para comparar opciones, revisa el estimado en CUP del recorrido completo. Influyen la hora, la distancia y la duración del trayecto. Si hay un cargo por espera, se suma al total." },
     ],
   },
   holguin: {
@@ -143,12 +144,13 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     ],
   },
   isla_de_la_juventud: {
-    metaDescription: "Pide triciclo, moto, auto o mensajería en Isla de la Juventud con TriciGo. Transporte bajo demanda en Nueva Gerona y Santa Fe, precio claro en CUP o TriciCoin.",
-    intro: "Isla de la Juventud es el municipio especial al sur de la isla principal de Cuba, con Nueva Gerona a orillas del río Las Casas.",
+    guide: { title: "Transporte en Isla de la Juventud de Nueva Gerona a Santa Fe", heading: "Zonas de la Isla y viajes de regreso" },
+    metaDescription: "Cómo marcar la recogida en Nueva Gerona, indicar el destino en Santa Fe y comprobar si hay conductores cerca para el regreso en Isla de la Juventud.",
+    intro: "En Isla de la Juventud, Nueva Gerona es la cabecera del municipio especial. Para ir de Nueva Gerona a Santa Fe, conviene precisar dos puntos distintos en el mapa y pensar también en la vuelta.",
     faqs: [
-      { q: "¿Cómo pido un triciclo en Nueva Gerona o el resto de la Isla?", a: "Abre la app de TriciGo, escribe tu punto de recogida y tu destino dentro del municipio especial, elige triciclo y verás el precio estimado en CUP antes de confirmar. Al aceptar, te asignamos un conductor verificado y puedes seguir el viaje en tiempo real. En la Isla TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿En qué zonas de Isla de la Juventud está TriciGo?", a: "Isla de la Juventud es un municipio especial único, sin subdivisiones: Nueva Gerona es la cabecera y existen núcleos como Santa Fe, La Fe y La Demajagua. TriciGo funciona sobre todo en La Habana; en la Isla el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu barrio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en la Isla?", a: "Para ir, por ejemplo, de Nueva Gerona a Santa Fe, marca el recorrido y elige el vehículo. Verás el estimado en CUP para esa hora antes de confirmar. Puede sumarse un cargo por espera. Puedes pagar en efectivo o con TriciCoin. En la Isla el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible." },
+      { q: "¿Cómo indico dónde estoy en Nueva Gerona?", a: "Si estás cerca del río Las Casas, usa como referencia el cruce de dos calles o la entrada del lugar donde esperas. Comprueba que el punto de recogida quede del mismo lado del río que tú." },
+      { q: "¿Qué destino marco si voy a Santa Fe?", a: "Busca Santa Fe dentro de la Isla y acerca el mapa hasta distinguir la calle o el acceso al que vas. Si te dieron una dirección sin número, confirma con quien te espera cuál es la esquina más cercana." },
+      { q: "¿El viaje de ida incluye el regreso a Nueva Gerona?", a: "El estimado corresponde al trayecto que marcaste. Para volver, cambia el origen a tu punto de salida en Santa Fe y el destino a Nueva Gerona. La disponibilidad del regreso depende de que haya conductores cerca de Santa Fe en ese momento." },
     ],
   },
 };

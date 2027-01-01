@@ -135,6 +135,18 @@ describe('who may ask for shipments', () => {
     await expect(businessService.getBookers('a-1')).rejects.toMatchObject({ code: '57014' });
   });
 
+  it('everybody of it, who left too, and who can be named to follow a shipment', async () => {
+    const row = (user_id: string, full_name: string, role: string, is_active = true) => ({ id: `e-${user_id}`, user_id, full_name, phone: null, role, is_active, created_at: '2026-12-01T00:00:00Z' });
+    answerOf = (url) => (url.pathname.includes('get_corporate_employees')
+      ? [row('u-2', 'Rigo', 'employee'), row('u-3', 'Sara', 'employee'), row('u-4', 'Tomás', 'admin', false), row('u-1', 'Ana', 'admin'), row('00000000-0000-0000-0000-000000000099', '', 'admin')]
+      // The permission of who left stays on.
+      : [{ user_id: 'u-2' }, { user_id: 'u-4' }]);
+    await expect(businessService.getPeople('a-1')).resolves.toEqual([
+      { id: 'u-1', name: 'Ana', works: true, canFollow: true }, { id: 'u-2', name: 'Rigo', works: true, canFollow: true },
+      { id: 'u-3', name: 'Sara', works: true, canFollow: false }, { id: 'u-4', name: 'Tomás', works: false, canFollow: false },
+    ]);
+  });
+
   it('is saved only when the server says the same', async () => {
     answer.body = [{ can_book: true }];
     await expect(businessService.setCanBook('a-1', 'u-1', true)).resolves.toBeUndefined();

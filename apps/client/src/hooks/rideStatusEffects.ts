@@ -10,11 +10,12 @@ import i18next from 'i18next';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
 import { rideService, serverNowMs } from '@tricigo/api';
-import { formatRideAmount, playSound, rideAmountsInTriciCoin, trackEvent, triggerHaptic } from '@tricigo/utils';
+import { formatRideAmount, isCompanyChargeUnknown, playSound, rideAmountsInTriciCoin, trackEvent, triggerHaptic } from '@tricigo/utils';
 import { invalidatePredictionCache } from '@/services/predictionCache';
 import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
+import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import type { Ride } from '@tricigo/types';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 
@@ -196,7 +197,8 @@ export function fireRideStatusEffects(
 
     // Never final_fare_trc: rides completed before 00379 hold USD cents there (TG-102).
     const fare = ride.final_fare_cup;
-    if (fare && fare > 0) {
+    // TG-109: of a company's shipment only the price is known, not what the company was charged.
+    if (fare && fare > 0 && !isCompanyChargeUnknown(ride)) {
       Toast.show({
         type: 'success',
         text1: i18next.t('ride.payment_confirmed_title', { ns: 'rider' }),
@@ -234,9 +236,8 @@ export function fireRideStatusEffects(
     // TG-80: an old cancellation is no longer news; the watcher just clears the screen.
     if (!isFreshCancellation(ride)) return;
 
-    triggerHaptic('error');
-
     if (ride.cancellation_reason === 'searching_abandoned') {
+      triggerHaptic('error');
       // `cleanup_orphan_searching_rides` reaped the search server-side. This
       // used to clear the screen in complete silence, which is exactly what
       // made riders think the app had swallowed their trip — and then their
@@ -258,6 +259,15 @@ export function fireRideStatusEffects(
       notify(title, body);
       return;
     }
+
+    // The rider canceled: in another device, or here and the answer was lost (TG-507). It is their own
+    // news, with no alarm, and never the driver's doing.
+    if (ride.canceled_by && ride.canceled_by === ride.customer_id) {
+      Toast.show({ type: 'info', ...riderCancelNotice(ride) });
+      return;
+    }
+
+    triggerHaptic('error');
 
     let notice: { title: string; body: string };
     if (prevStatus === 'in_progress') {

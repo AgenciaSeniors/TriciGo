@@ -60,10 +60,12 @@ if [ "$MIG" != none ]; then
     elif ! grep -q "not the body this migration was written against" <<< "$out"; then record "N1 another live body stops it" "another error"; fi
   done
   fresh
-  crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  crlf="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
   # Its own assertions compare the md5 of every body.
-  apply "$crlf" >/dev/null || record "N2 a copy with CRLF applies" "it failed"
-  rm -f "$crlf"
+  rc=0; apply "$crlf" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || record "N2 a copy with CRLF applies" "it failed"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NDB\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".

@@ -4,6 +4,8 @@
 export type Row = Record<string, unknown>;
 export type Query = { table: string; op: string; values?: Row; filters: [string, unknown][]; columns?: string };
 export function fakeClient(state: {
+  /** A table whose reads answer an error, as when the database does not respond in time. */
+  unreadable?: string;
   tables: Record<string, Row[]>;
   queries: Query[];
   rpc: (name: string, args?: Row) => Promise<unknown>;
@@ -31,6 +33,9 @@ export function fakeClient(state: {
         if (query.op === 'update') hits.forEach(row => Object.assign(row, query.values));
         return hits.map(row => ({ ...row }));
       };
+      const one = async () => (query.op === 'select' && state.unreadable === table
+        ? { data: null, error: { message: 'canceling statement due to statement timeout' } }
+        : { data: run()[0] ?? null, error: null });
       const q = {
         select: (columns?: string) => { query.columns = columns; return q; },
         eq: (key: string, value: unknown) => { query.filters.push([key, value]); return q; },
@@ -38,8 +43,8 @@ export function fakeClient(state: {
         limit: () => q,
         insert: (values: Row) => { query.op = 'insert'; query.values = values; return q; },
         update: (values: Row) => { query.op = 'update'; query.values = values; return q; },
-        single: async () => ({ data: run()[0] ?? null, error: null }),
-        maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
+        single: one,
+        maybeSingle: one,
         then: (ok: (value: unknown) => unknown, fail: (error: unknown) => unknown) =>
           Promise.resolve({ data: run(), error: null }).then(ok, fail),
       };

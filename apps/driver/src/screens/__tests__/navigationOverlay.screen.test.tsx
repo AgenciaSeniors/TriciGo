@@ -15,6 +15,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { NavigationStep } from '@tricigo/utils';
+import type { VehicleRouteNotice } from '@tricigo/types';
 import { cubanDark } from '@tricigo/theme';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
@@ -53,7 +54,7 @@ const step = (over: Partial<NavigationStep>): NavigationStep => ({
 // over white and over black.
 const BASES: Rgba[] = [parseColor('#FFFFFF')!, parseColor('#000000')!];
 
-async function renderBanner(props: { isRerouting?: boolean } = {}) {
+async function renderBanner(props: { isRerouting?: boolean; vehicleRoute?: VehicleRouteNotice } = {}) {
   const { container } = await renderScreen(NavigationOverlay, {
     currentStep: step({}),
     nextStep: step({ name: 'Calle L', maneuver_modifier: 'left', distance_m: 120 }),
@@ -61,6 +62,7 @@ async function renderBanner(props: { isRerouting?: boolean } = {}) {
     progress: { distanceM: 4200, durationS: 900, source: 'route' },
     nextManeuverDistance_m: 350,
     leg: 'dropoff',
+    vehicleRoute: props.vehicleRoute,
     isRerouting: props.isRerouting ?? false,
     onStop: () => undefined,
     voiceEnabled: true,
@@ -123,6 +125,44 @@ describe('navigation banner text', () => {
   it('the next street is not cut short: it has a second line in the same row (TG-8)', async () => {
     await renderBanner();
     expect(getComputedStyle(getByText(/^Luego: /)).getPropertyValue('-webkit-line-clamp')).toBe('2');
+  });
+
+  // TG-89: what the driver has to know about the route, next to the maneuver.
+  it.each<[VehicleRouteNotice['status'], RegExp]>([
+    ['avoided', /^Ruta sin pasar por: Túnel de la bahía$/],
+    ['unavoidable', /^Túnel de la bahía: tu vehículo no puede pasar por ahí\. Toma otro camino\.$/],
+  ])('says it when the vehicle may not use a stretch (%s), at 4.5:1 or more', async (status, text) => {
+    const { nw } = await renderBanner({ vehicleRoute: { status, place: 'Túnel de la bahía' } });
+    const m = measure(getByText(text), nw);
+    expect(m.ratio, `${m.text} (${m.from}) on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('a stretch it could not leave out: the warning instead of the maneuvers, with what is left and the way out', async () => {
+    const vehicleRoute = { status: 'unavoidable', place: 'Túnel de la bahía' } as const;
+    const { nw } = await renderBanner({ vehicleRoute });
+    expect(measure(getByText(/no puede pasar por ahí/), nw).text).not.toBe(measure(getByText(/4\.2 km$/), nw).text);
+    expect(document.body.textContent).not.toMatch(/Gira|Luego|Calle|350 m/);
+    getByText(/^Salir$/);
+    await renderScreen(NavigationOverlay, {
+      currentStep: null, nextStep: null, progress: null, nextManeuverDistance_m: null, leg: 'dropoff', vehicleRoute, isRerouting: false, onStop: () => undefined,
+    });
+    getByText(/no puede pasar por ahí/);
+    getByText(/^Salir$/);
+  });
+
+  it('while the route of a new stop is on its way: says so once, with the way out and no maneuver', async () => {
+    await renderScreen(NavigationOverlay, {
+      currentStep: null, nextStep: null, progress: null, nextManeuverDistance_m: null, leg: 'dropoff', vehicleRoute: null, isRerouting: true, isStale: true, onStop: () => undefined,
+    });
+    expect(document.body.textContent!.match(/Recalculando/g)).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/Gira|Luego|Calle/);
+    getByText(/^Salir$/);
+  });
+
+  it('says nothing about it on any other route', async () => {
+    const { nw } = await renderBanner();
+    expect(nw).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/sin pasar por|no puede pasar/);
   });
 
   // The cause, so the fix is not undone: a color class on the banner's Text

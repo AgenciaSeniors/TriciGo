@@ -250,7 +250,17 @@ function LocationPuck({ topImage, bearingImage, shadowImage, visible = true }: P
   return null;
 }
 
-function MapView({ ref, styleURL, style, children, localizeLabels, onDidFinishLoadingStyle, onDidFinishLoadingMap, onCameraChanged }: Props & { ref?: Ref<unknown> }) {
+/** The logo and the "i" where the phone draws them: `bottom` and `left` in points, from the corner of the map. */
+function placeOrnaments(map: GlMap, { logoEnabled = true, attributionEnabled = true, logoPosition, attributionPosition }: Props) {
+  const box = map.getContainer();
+  for (const [selector, shown, at] of [['bottom-left', logoEnabled, logoPosition ?? { bottom: 8, left: 8 }], ['bottom-right', attributionEnabled, attributionPosition ?? { bottom: 8, left: 96 }]] as const) {
+    const corner = box.querySelector<HTMLElement>(`.mapboxgl-ctrl-${selector}`)!;
+    Object.assign(corner.style, { display: shown ? 'block' : 'none', left: `${at.left}px`, right: 'auto', bottom: `${at.bottom}px`, zIndex: 'auto' });
+    corner.querySelectorAll<HTMLElement>('.mapboxgl-ctrl').forEach((control) => { control.style.margin = '0'; });
+  }
+}
+
+function MapView({ ref, styleURL, style, children, localizeLabels, onDidFinishLoadingStyle, onDidFinishLoadingMap, onCameraChanged, ...ornaments }: Props & { ref?: Ref<unknown> }) {
   const box = useRef<HTMLDivElement | null>(null);
   const [engine, setEngine] = useState<Engine | null>(null);
   const callbacks = useRef<Props>({});
@@ -261,9 +271,10 @@ function MapView({ ref, styleURL, style, children, localizeLabels, onDidFinishLo
   }));
   useEffect(() => {
     const map = new mapboxgl.Map({
-      container: box.current!, style: styleURL, center: [-82.366, 23.136], zoom: 13, attributionControl: true, fadeDuration: 0,
+      container: box.current!, style: styleURL, center: [-82.366, 23.136], zoom: 13, attributionControl: false, fadeDuration: 0,
       language: localizeLabels?.locale, preserveDrawingBuffer: true, projection: 'mercator' as never,
     });
+    map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
     liveMaps.add(map);
     map.on('error', (e) => console.error('[mapbox]', e.error?.message ?? e));
     map.once('style.load', () => {
@@ -279,6 +290,7 @@ function MapView({ ref, styleURL, style, children, localizeLabels, onDidFinishLo
     // A new style is a new map: the sheet remounts for each theme.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styleURL]);
+  useEffect(() => { for (const map of liveMaps) if (map.getContainer() === box.current) placeOrnaments(map, ornaments); });
   return (
     <div style={{ position: 'relative', flex: 1, minHeight: 0, ...(Array.isArray(style) ? Object.assign({}, ...style) : style) }}>
       <div ref={box} style={{ position: 'absolute', inset: 0 }} />
