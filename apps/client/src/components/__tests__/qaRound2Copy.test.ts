@@ -75,10 +75,11 @@ describe('home screen copy (R2-12)', () => {
     expect(missing(usedKeys(idleView, 'rider'))).toEqual([]);
   });
 
-  it('counts active drivers in singular and plural', () => {
-    expect(tr('es', 'home.drivers_active_short', { count: 1 })).toBe('1 conductor activo');
-    expect(tr('es', 'home.drivers_active_short', { count: 4 })).toBe('4 conductores activos');
-    expect(tr('en', 'home.drivers_active_short', { count: 1 })).toBe('1 active driver');
+  // TG-33: the server answers a band (5, 10 or 25), never the exact number, so there is no singular.
+  it('says how many drivers are near as "or more"', () => {
+    expect(tr('es', 'home.drivers_active_short', { count: 5 })).toBe('5 o más conductores cerca');
+    expect(tr('en', 'home.drivers_active_short', { count: 10 })).toBe('10 or more drivers nearby');
+    expect(tr('pt', 'home.drivers_active_short', { count: 25 })).toBe('25 ou mais motoristas por perto');
   });
 
   it('reads the weather chip in the language of the app', () => {
