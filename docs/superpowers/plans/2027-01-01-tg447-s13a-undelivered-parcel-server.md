@@ -12,7 +12,7 @@ December. This is how 00873 keeps them.
 | One return | `business_returns_live_key` (one live row per shipment) |
 | The driver is paid once per leg | `corporate_ride_payment:<ride>` of 00849, one per ride |
 | 5,000 CUP, waits and returns together | `_business_pending()`, with the business's account locked |
-| Closed until all is paid | `business_order_blocks`, one row per business, written only by `_business_block()` |
+| Closed until all is paid | `business_order_blocks`, a mark on each debt, written only by `_business_block()` |
 | The trail does not grow for ever | `prune_business_parcel_events()`, every day |
 
 ## Why two steps for a return
@@ -32,11 +32,24 @@ A row somebody else holds is tried again for 15 minutes.
 
 ## Closed until all is paid
 
-The mark is of the business and not of a charge: a return that is only authorized and a lower limit also take it to the
-limit. `_business_block()` writes it with the available account locked: after what adds (a charge, an authorized return, a lower limit)
-and before what takes away (a payment, a higher limit, a return that is not made, and the corrections of 00875), because a wait
-fills the limit with the clock and nobody writes then. When the driver leaves the shop, `zz_rides_business_wait_over` writes what that wait had filled. It goes away when the charged debt is paid whole, or when nothing is owed
-nor committed. It has its own table because the row of the pilot is locked before the accounts, and a charge has them already.
+When the business is at the limit, `_business_block()` marks every debt it has in that moment. It is closed while one of them is
+unpaid, and the debts that come meanwhile are marked too, so a part or the oldest charge does not open it. It is called after
+what adds (a charge, an authorized return, a lower limit) and before what takes away (a payment, a higher limit, a return that is
+not made, and the corrections of 00875), because a wait fills the limit with the clock and nobody writes then. When the driver
+leaves the shop, `zz_rides_business_wait_over` calls it with the wait that stopped counting.
+
+The mark was of the business first, and somebody had to take it away in time: a shipment canceled while the business paid
+everything read the debt of before, and left a mark that nobody removed. On a debt there is nothing to take away. A mark that is
+written during the payment is on a debt that is paid, whoever commits first, and the next debt does not have it. That is also why
+writing one takes no lock and waits for nobody: a cancellation does not fail, nor take longer, because of it.
+
+Everything else that changes the sum has the available account locked, so those line up and only the driver who leaves the shop
+can cross one of them. Each one sees that wait as running while the cancellation is not committed, and the cancellation sees the
+debts of before. With a part of the debt, a return that is not made or a higher limit, both mark, and it stays closed. With a charge or
+a lower limit, the one that adds marks with the wait still counted. Out of the pilot nobody leaves with a debt, so no mark counts.
+
+With nothing owed there is no mark, so only what is committed at that moment can keep it closed, by reaching the limit itself.
+If that wait is canceled, that return is not made or a super admin raises the limit, it opens: there is nothing it could pay.
 
 ## How long the trail is kept
 
@@ -60,9 +73,11 @@ shipments a day at most, each one whole.
 | Price, balance and limit are read again when it is authorized | R17, R18, L2, the races of two shops and of the limit |
 | At the limit nobody books | L10, L11, W4, W5 |
 | A top-up, a part, the oldest charge or a higher limit does not open it | L12 to L14, L16, L21, L22, L28, L29, P11 |
-| Whatever took it there: a charge, a return, a lower limit, a wait | L30, L31, L22, W17, W20, W21, the races of the lower limit and of the cancellation |
+| Whatever took it there: a charge, a return, a lower limit, a wait | L30, L31, L22, W17, W20, W21, L36, the races of the lower limit and of the cancellation |
 | The whole charged debt opens it, unless a return fills the limit alone | L15, L23, L24, L34, W18 |
-| A return that is not made opens it if nothing is owed | L25, L26, W19 |
+| A debt that comes while it is closed has to be paid too | L37 |
+| With nothing owed, only what is committed now closes it | L25 to L27, W19, W24 |
+| A payment and a shipment canceled at the same time: all paid is open and a part is closed, in the two orders, also for the next debt | the four races of `meanwhile` and `late_cancel` |
 | A parcel on board still comes back | L35 |
 | Nothing charges the debt by itself | L33 |
 | The trail is kept a year from the end, and whole | K1, K2, K4, K7 |
@@ -76,8 +91,8 @@ in dispute W14 and W15, canceled W16.
 
 ## Checks
 
-`supabase/tests/00873/run.sh`: 173 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 17 races with real
-sessions; 36 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
+`supabase/tests/00873/run.sh`: 176 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 21 races with real
+sessions; 37 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
 service with the parameters the migration declares.
 
 Before applying: rehearse it in production in a block that is undone, with the QA accounts. The scaffold has a stand-in of

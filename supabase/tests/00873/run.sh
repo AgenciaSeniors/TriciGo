@@ -25,13 +25,14 @@ broken "the half hour of the shop"            "R23" "s/^                  WHEN v
 broken "the price on the screen"              "R17" 's/^  IF v_terms.fare_cup IS DISTINCT FROM p_expected_fare_cup THEN/  IF false THEN/'
 broken "the limit of a return"                "L2"  's/^  ELSIF v_terms.missing_cup > 0 THEN/  ELSIF false THEN/'
 broken "what other returns will owe"          "L19" "s/^       \+ \(SELECT COALESCE\(sum\(t.fare_cup - t.covered_cup\), 0\)/       + (SELECT COALESCE(sum(0), 0)/"
-broken "what was reached and is not paid"     "L21" 's/^    OR \(owed_cup \+ committed_cup > 0 AND EXISTS .*$/    ;/'
+broken "what was reached and is not paid"     "L21" 's/^    OR EXISTS \(SELECT 1 FROM public.business_extras x JOIN public.business_order_blocks k .*$/    ;/'
 broken "what a charge reached"                "L30" 's/^  PERFORM public._business_block\(NEW.corporate_account_id\);.*$//'
 broken "what a return reached"                "L31" 's/^  PERFORM public._business_block\(v_account\);$//'
 broken "what a wait reached, before a payment" "L28" 's/^    PERFORM public._business_block\(p_account_id\);  -- what it reached, before.*$//'
 broken "what a wait reached, before a new limit" "L29" 's/^    PERFORM public._business_block\(p_account_id\);  -- what it reached with.*$//'
-broken "the whole debt opens it"              "L23" 's/^    PERFORM public._business_block\(p_account_id, true\);$//'
-broken "a return that was not made"           "L25" 's/^  PERFORM public._business_block\(v_return.corporate_account_id\);  -- with no debt.*$//'
+broken "the whole debt opens it"              "L23" 's/^(    OR EXISTS \(SELECT 1 FROM public.business_extras x JOIN .*) AND x.paid_cup < x.amount_cup\);$/\1);/'
+broken "what a wait reached, before a return is not made" "L36" 's/^  PERFORM public._business_block\(v_return.corporate_account_id\);  -- what it reached.*$//'
+broken "the debts that came after the first one" "L37" 's/WHERE \(d.blocked OR d.owed_cup/WHERE (d.owed_cup/'
 broken "a charge that counts once"            "L32" 's/^             AND NOT EXISTS \(SELECT 1 FROM public.business_extras x WHERE x.ride_id = h.ride_id\)\)$/             )/'
 broken "the year of the trail"                "K2"  "s/now\(\) - interval '365 days'/now() - interval '1 day'/"
 broken "a parcel that has not ended"          "K16" "s/^      WHERE p.state IN \('delivered', 'returned', 'in_custody'\) AND /      WHERE /"
@@ -41,8 +42,8 @@ broken "a charge that was not made"           "K14" "s/^              OR EXISTS 
 broken "a return that is not paid"            "K6"  "s/^              OR EXISTS \(SELECT 1 FROM public.business_extras x WHERE x.ride_id = leg.id .*$//"
 broken "a wait that runs"                     "W3"  "s/CASE WHEN r.status = 'arrived_at_pickup' THEN COALESCE\(r.pickup_at, now\(\)\) ELSE r.pickup_at END/r.pickup_at/"
 broken "the hour the wait starts"             "W22" 's/public._ride_wait_starts_at\(r\)/r.driver_arrived_at/'
-broken "a wait that ends with nothing to charge" "W17" 's/d.owed_cup \+ d.committed_cup \+ w.charge >= d.limit_cup/false/'
-broken "what a wait filled, at the pickup"    "W21" 's/^      PERFORM public._business_block\(NEW.corporate_account_id\);$//'
+broken "a wait that ends with nothing to charge" "W17" 's/d.committed_cup \+ p_gone >= d.limit_cup/d.committed_cup >= d.limit_cup/'
+broken "what a wait filled, at the pickup"    "W21" 's/^  IF public._business_ride\(NEW.id\) THEN$/  IF public._business_ride(NEW.id) AND NEW.status = '"'canceled'"' THEN/'
 broken "the vehicle that has the parcel"      "R5"  's/^  UPDATE public.rides SET vehicle_id = v_ride.vehicle_id WHERE id = v_new.*$//'
 broken "the commission of the pilot"          "R6"  's/commission_amount = round\(v_return.fare_cup \* c_commission\)::integer/commission_amount = commission_amount/'
 broken "the link of the recipient"            "R12" 's/^  PERFORM public._business_link_revoke\(v_ride.id\);$//'
