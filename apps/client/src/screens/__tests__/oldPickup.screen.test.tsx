@@ -124,6 +124,10 @@ beforeEach(async () => {
       id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 1250, max_passengers: 4,
     }] : []);
   });
+  // The Moto Deportiva has no price without its band (00856).
+  backend.onPath('/rest/v1/pricing_rules', (req) => (req.path.includes('moto_deportiva')
+    ? json([{ id: 'band', base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 1250 }])
+    : emptyRestResponse(req)));
   backend.onPath('/rest/v1/rides', (req) => {
     if (req.method !== 'POST') return emptyRestResponse(req);
     return json({ ...(req.body as object), id: RIDE_ID, created_at: new Date().toISOString() }, { status: 201 });

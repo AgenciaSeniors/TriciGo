@@ -388,6 +388,14 @@
   font-weight: 700;
   color: var(--text-primary);
 }
+.track-driver-sport {
+  /* 00856: a sport moto took this regular moto ride. */
+  margin-top: 4px;
+  font-size: var(--text-sm, 0.8125rem);
+  font-weight: 600;
+  color: var(--primary-text);
+}
+
 .track-driver-meta {
   display: flex;
   flex-wrap: wrap;
