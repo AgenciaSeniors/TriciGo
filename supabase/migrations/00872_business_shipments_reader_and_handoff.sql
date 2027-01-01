@@ -50,8 +50,9 @@
 SET lock_timeout = '500ms';
 
 -- 1. Who is who. --------------------------------------------------------------------------
-ALTER TABLE public.business_quotes ADD COLUMN IF NOT EXISTS followed_by uuid REFERENCES public.users(id);
-COMMENT ON COLUMN public.business_quotes.followed_by IS
+-- On the hold and not on the quote: every shipment has one, and the return of a parcel (00873) has no quote.
+ALTER TABLE public.business_holds ADD COLUMN IF NOT EXISTS followed_by uuid REFERENCES public.users(id);
+COMMENT ON COLUMN public.business_holds.followed_by IS
   '00872: who an admin named to follow the shipment after the person who asked for it left. Written only by hand_over_business_shipment(); _ride_contact() says whether it still counts.';
 -- The history of a business, newest first.
 CREATE INDEX IF NOT EXISTS business_holds_history_idx ON public.business_holds (corporate_account_id, opened_at DESC, ride_id DESC);
@@ -84,12 +85,11 @@ AS $function$
     FROM public.business_holds h
     JOIN public.corporate_accounts ca ON ca.id = h.corporate_account_id
     JOIN public.corporate_employees e ON e.corporate_account_id = h.corporate_account_id
-    LEFT JOIN public.business_quotes q ON q.ride_id = h.ride_id
     CROSS JOIN LATERAL (SELECT public._business_staff(h.corporate_account_id, e.user_id) AS works_as) s
     WHERE h.ride_id = p_ride_id
       AND (s.works_as = 'admin' OR (s.works_as IS NOT NULL AND e.user_id = p_customer_id)
-           OR (s.works_as = 'booker' AND e.user_id = q.followed_by))
-    ORDER BY e.user_id IS NOT DISTINCT FROM p_customer_id DESC, e.user_id IS NOT DISTINCT FROM q.followed_by DESC,
+           OR (s.works_as = 'booker' AND e.user_id = h.followed_by))
+    ORDER BY e.user_id IS NOT DISTINCT FROM p_customer_id DESC, e.user_id IS NOT DISTINCT FROM h.followed_by DESC,
              e.user_id = ca.created_by DESC, e.user_id
     LIMIT 1) END;
 $function$;
@@ -376,7 +376,7 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Esa persona no tiene permiso para los envíos de este negocio.', DETAIL = 'business_booking_not_allowed';
   END IF;
-  UPDATE public.business_quotes q SET followed_by = p_user_id WHERE q.ride_id = p_ride_id;
+  UPDATE public.business_holds h SET followed_by = p_user_id WHERE h.ride_id = p_ride_id;
   PERFORM public.log_rpc_attempt('hand_over_business_shipment', auth.uid(), p_ride_id, 'success', jsonb_build_object('followed_by', p_user_id));
   RETURN jsonb_build_object('followed_by', public._ride_contact(p_ride_id, v_ride.customer_id));
 END;

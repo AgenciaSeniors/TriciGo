@@ -184,6 +184,8 @@ BEGIN
   PERFORM rehearsal.t('H5 not when it ended', NULL, NULL, taken || left_ || picked || ended || 'AS ' || ana || s || app || format(hand, gil), 'P0001:business_shipment_closed');
   PERFORM rehearsal.t('H6 if that person loses the permission, it goes back to an admin', NULL, NULL, taken || left_ || 'AS ' || ana || s || format(hand, gil) || s || 'AS ' || s || format('UPDATE public.corporate_employees SET can_book = false WHERE user_id = %L RETURNING 1', gil) || s || who, '1');
   PERFORM rehearsal.t('H7 and if who asked comes back, to them', NULL, NULL, taken || left_ || 'AS ' || ana || s || format(hand, gil) || s || 'AS ' || s || format('UPDATE public.corporate_employees SET is_active = true WHERE user_id = %L RETURNING 1', cora) || s || who, '3');
+  PERFORM rehearsal.t('H8 one without a quote, as the return of a parcel, is read and handed over too', NULL, NULL, taken || left_ || 'DELETE FROM public.business_quotes WHERE ride_id IS NOT NULL RETURNING 1' || s || 'AS ' || ana || s || app || format(hand, gil) || s ||
+    'AS ' || gil || s || format('SELECT (public.get_business_shipment(%s) ->> ''followed_by_name'') || ''/'' || (SELECT count(*) FROM public.get_business_shipments(%L))', ride, a), 'Gil/1');
 
   -- ── The link of the recipient ──
   PERFORM rehearsal.t('L1 who asked revokes it, and it opens nothing', NULL, NULL, taken || 'SELECT set_config(''rehearsal.a'', share_token, true) FROM public.rides' || s || 'AS ' || cora || s || app || link || '''revoke'')' || s ||
