@@ -12,7 +12,8 @@ December. This is how 00873 keeps them.
 | One return | `business_returns_live_key` (one live row per shipment) |
 | The driver is paid once per leg | `corporate_ride_payment:<ride>` of 00849, one per ride |
 | 5,000 CUP, waits and returns together | `_business_pending()`, with the business's account locked |
-| Closed until all is paid | `business_extras.blocks_orders`, paid last |
+| Closed until all is paid | `business_order_blocks`, one row per business, written only by `_business_block()` |
+| The trail does not grow for ever | `prune_business_parcel_events()`, every day |
 
 ## Why two steps for a return
 
@@ -29,10 +30,27 @@ A row somebody else holds is tried again for 15 minutes.
 - **Somebody of the team with their own company.** `_parcel_staff_ride` refuses a shipment of a business they belong to.
 - **Asking many times for credit.** What is authorized counts before it is charged, and two shops line up at the account.
 
+## Closed until all is paid
+
+The mark is of the business and not of a charge: a return that is only authorized and a lower limit also take it to the
+limit. `_business_block()` writes it with the available account locked: after what adds (a charge, an authorized return, a lower limit)
+and before what takes away (a payment, a higher limit, a return that is not made, and the corrections of 00875), because a wait
+fills the limit with the clock and nobody writes then. It goes away when the charged debt is paid whole, or when nothing is owed
+nor committed. It has its own table because the row of the pilot is locked before the accounts, and a charge has them already.
+
+## How long the trail is kept
+
+A year after the parcel ended, counted from `state_since`. Nothing of the product reads `business_parcel_events` afterwards: the
+number of calls the shop sees is in `business_parcels`. It is there for a person who checks a complaint. `ride_disputes` and
+the claims of 00875 have no deadline in the code, so a year is long on purpose: the trail is a few rows for each parcel that had
+a problem, not for each shipment. Kept longer, on either leg: a dispute that is open, or money that is not paid. What is never
+deleted answers the questions about money: `business_parcels`, `business_returns`, `admin_actions` and the ledger. A thousand
+shipments a day at most, each one whole.
+
 ## Checks
 
-`supabase/tests/00873/run.sh`: 118 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 14 races with real
-sessions; 20 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
+`supabase/tests/00873/run.sh`: 139 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 16 races with real
+sessions; 30 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
 service with the parameters the migration declares.
 
 Before applying: rehearse it in production in a block that is undone, with the QA accounts. The scaffold has a stand-in of
