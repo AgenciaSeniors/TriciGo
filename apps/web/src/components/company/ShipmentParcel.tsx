@@ -85,16 +85,20 @@ export function ShipmentParcel({ parcel, manages, reload, onOpen }: {
           {parcel.reason === 'nobody_there' && <p className={styles.text}>{t('business_parcel.calls', { calls: parcel.failed_contacts })}</p>}
           {parcel.note && <p className={styles.text} style={{ whiteSpace: 'pre-line' }}>{t('business_parcel.note', { note: parcel.note })}</p>}
           {back?.status === 'failed' && undecided && <FormMessage tone="error">{t('business_parcel.return_failed')}</FormMessage>}
-          {(coming || state === 'returned') && back && (
+          {state === 'return_authorized' && back?.code && (
+            <>
+              <dl className={styles.route}><div><dt>{t('business_parcel.code')}</dt><dd className={styles.textStrong}>{back.code}</dd></div></dl>
+              <p className={styles.text}>{t('business_parcel.code_text')}</p>
+            </>
+          )}
+          {(coming || state === 'returned') && back && back.fare_cup !== null && (
             <dl className={styles.route}>
-              {state === 'return_authorized' && back.code && <div><dt>{t('business_parcel.code')}</dt><dd>{back.code}</dd></div>}
-              {back.fare_cup !== null && <div><dt>{t('business_parcel.price')}</dt><dd>{formatTRC(back.fare_cup)}</dd></div>}
-              {back.fare_cup !== null && back.covered_cup !== null && back.fare_cup > back.covered_cup && (
+              <div><dt>{t('business_parcel.price')}</dt><dd>{formatTRC(back.fare_cup)}</dd></div>
+              {back.covered_cup !== null && back.fare_cup > back.covered_cup && (
                 <div><dt>{t('business_parcel.owed')}</dt><dd>{formatTRC(back.fare_cup - back.covered_cup)}</dd></div>
               )}
             </dl>
           )}
-          {state === 'return_authorized' && back?.code && <p className={styles.text}>{t('business_parcel.code_text')}</p>}
           {back?.ride_id && <Button wide onClick={() => onOpen(back.ride_id!)}>{t('business_parcel.see_return')}</Button>}
           {parcel.outbound_ride_id && <Button wide onClick={() => onOpen(parcel.outbound_ride_id!)}>{t('business_parcel.see_outbound')}</Button>}
           {state === 'in_custody' && <ButtonLink wide href="/support">{t('business_parcel.write_support')}</ButtonLink>}

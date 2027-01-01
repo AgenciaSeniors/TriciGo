@@ -2000,6 +2000,7 @@
     "ended_at": "Terminou (hora de Cuba)",
     "reason": "Motivo do cancelamento",
     "unknown": "Status desconhecido",
+    "details": "Detalhes",
     "one": "Envio {{reference}}",
     "one_failed": "Não foi possível carregar o envio",
     "back": "Voltar aos envios",

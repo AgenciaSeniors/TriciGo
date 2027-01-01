@@ -206,6 +206,23 @@ export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, on
     [t('business_shipments.reason'), shipment.state === 'canceled' && cancellationReasonText(shipment.cancellation_reason, t)],
   ];
 
+  // There is half an hour to decide: it goes before the details, and the title stays where it was.
+  const news = hasNews(parcel.data) ? parcel.data : null;
+  const details = (
+    <>
+      <dl className={styles.route}>
+        {rows.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd style={{ whiteSpace: 'pre-line' }}>{value}</dd></div>)}
+      </dl>
+      {shipment.pickup_photo_url && <ButtonLink wide newTab href={shipment.pickup_photo_url}>{t('business_shipments.pickup_photo')}</ButtonLink>}
+      {shipment.delivery_photo_url && <ButtonLink wide newTab href={shipment.delivery_photo_url}>{t('business_shipments.delivery_photo')}</ButtonLink>}
+      {active && driver?.phone && <ButtonLink wide href={`tel:${driver.phone}`}>{t('business_shipments.call_driver')}</ButtonLink>}
+      {/* The map and the chat are of who asked for it. */}
+      {active && shipment.requested_by === userId && <ButtonLink wide href={`/track/${rideId}`}>{t('business_shipment.follow')}</ButtonLink>}
+      {ended && !isReturn && repeat === 'yes' && <Button look="primary" wide onClick={() => onRepeat(shipment)}>{t('business_shipments.repeat')}</Button>}
+      {ended && !isReturn && repeat === 'later' && <p className={styles.text}>{t('business_shipments.repeat_later')}</p>}
+    </>
+  );
+
   return (
     <>
       {dialog}
@@ -220,21 +237,15 @@ export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, on
             {shipment.search_ends_at && <p className={styles.text}>{t('business_shipments.search_ends', { time: formatProfileDate(shipment.search_ends_at, i18n.language, { hour: 'numeric', minute: '2-digit' }) })}</p>}
             {read.stale && <FormMessage tone="error">{t('business_shipments.stale')}</FormMessage>}
             {told && <FormMessage tone={told.tone}>{told.text}</FormMessage>}
-            <dl className={styles.route}>
-              {rows.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd style={{ whiteSpace: 'pre-line' }}>{value}</dd></div>)}
-            </dl>
-            {shipment.pickup_photo_url && <ButtonLink wide newTab href={shipment.pickup_photo_url}>{t('business_shipments.pickup_photo')}</ButtonLink>}
-            {shipment.delivery_photo_url && <ButtonLink wide newTab href={shipment.delivery_photo_url}>{t('business_shipments.delivery_photo')}</ButtonLink>}
-            {active && driver?.phone && <ButtonLink wide href={`tel:${driver.phone}`}>{t('business_shipments.call_driver')}</ButtonLink>}
-            {/* The map and the chat are of who asked for it. */}
-            {active && shipment.requested_by === userId && <ButtonLink wide href={`/track/${rideId}`}>{t('business_shipment.follow')}</ButtonLink>}
-            {ended && !isReturn && repeat === 'yes' && <Button look="primary" wide onClick={() => onRepeat(shipment)}>{t('business_shipments.repeat')}</Button>}
-            {ended && !isReturn && repeat === 'later' && <p className={styles.text}>{t('business_shipments.repeat_later')}</p>}
+            {!news && details}
           </div>
         </Card>
       </div>
-      {hasNews(parcel.data) ? (
-        <ShipmentParcel parcel={parcel.data} manages={manages} reload={async () => { void reload(); return reloadParcel(); }} onOpen={onOpen} />
+      {news ? (
+        <>
+          <ShipmentParcel parcel={news} manages={manages} reload={async () => { void reload(); return reloadParcel(); }} onOpen={onOpen} />
+          <Group title={t('business_shipments.details')}><Card padded><div className={styles.fields}>{details}</div></Card></Group>
+        </>
       ) : parcel.failed && (
         <div className={styles.after}><WebErrorState compact title={t('business_parcel.failed')} onRetry={parcel.reload} retrying={parcel.busy} /></div>
       )}

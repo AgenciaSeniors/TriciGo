@@ -2000,6 +2000,7 @@
     "ended_at": "Ended (Cuba time)",
     "reason": "Reason for canceling",
     "unknown": "Unknown status",
+    "details": "Details",
     "one": "Delivery {{reference}}",
     "one_failed": "We could not load the delivery",
     "back": "Back to deliveries",
