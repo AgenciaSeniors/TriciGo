@@ -39,3 +39,27 @@ is "its time ends while the admin cancels: once" "$(cat "$TMP/two") $(now_) $(db
 again; taken; db -c "UPDATE public.corporate_employees SET is_active = false WHERE user_id = '$cora'" >/dev/null
 two "SELECT rehearsal.as_('$ana', 'SELECT public.hand_over_business_shipment((SELECT id FROM public.rides), ''$gil'')')" "$(cancel "$beto" arrived_at_pickup)"
 is "an admin hands it over while the other cancels: it ends canceled" "$(cat "$TMP/two") $(now_)" '{"status": "canceled", "changed": true} canceled released 100000/0'
+
+# Two searches are over, and canceling the first takes a second: what another session does to the second one meanwhile counts.
+second="(SELECT id FROM public.rides ORDER BY id DESC LIMIT 1)"
+both() { again
+  db -c "SELECT rehearsal.as_('$gil', rehearsal.book(3))" -c "UPDATE public.rides SET created_at = now() - interval '61 minutes'" \
+     -c "CREATE FUNCTION rehearsal.slow() RETURNS trigger LANGUAGE plpgsql AS \$\$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END \$\$" \
+     -c "DO \$\$ BEGIN EXECUTE format('CREATE TRIGGER a_slow BEFORE UPDATE OF status ON public.rides FOR EACH ROW WHEN (NEW.status = ''canceled'' AND NEW.id = %L) EXECUTE FUNCTION rehearsal.slow()', (SELECT id FROM public.rides ORDER BY id LIMIT 1)); END \$\$" >/dev/null
+  two "SELECT public.expire_business_searches()" "$1"
+  cat "$TMP/two"
+  echo "$(head -1 "$TMP/one") $(db -c "SELECT string_agg(concat_ws('/', r.status, h.status, CASE WHEN public._business_search_ends_at(r) > now() THEN 'new time' END), ' ' ORDER BY r.id) FROM public.rides r JOIN public.business_holds h ON h.ride_id = r.id")"; }
+restart="UPDATE public.rides SET status = 'accepted', accepted_at = now(), driver_id = 'f1000000-0000-4000-8000-000000000006' WHERE id = $second;
+         UPDATE public.rides SET status = 'searching', driver_id = NULL WHERE id = $second"
+is "a driver takes the second one and leaves it: its search goes on, with its new time" "$(both "$restart")" "1 canceled/released searching/active/new time"
+is "support starts to help with the second one: it goes on" \
+  "$(both "INSERT INTO public.ride_assist (ride_id, help_requested_at) SELECT $second, now()")" "1 canceled/released searching/active"
+is "the second one gets on a driver's screen: it goes on" \
+  "$(both "INSERT INTO public.ride_offers (ride_id, driver_profile_id, expires_at) SELECT $second, 'f1000000-0000-4000-8000-000000000006', now() + interval '1 minute'")" \
+  "1 canceled/released searching/active"
+# The same race without the second look: it has to cancel the search that started again, or the three above prove nothing.
+sed '/CONTINUE WHEN NOT public._business_search_is_over(v_ride);/d' "$MIG" > "$TMP/one-look.sql"
+cmp -s "$MIG" "$TMP/one-look.sql" && { echo "could not break the migration: the second look" >&2; exit 2; }
+real="$MIG"; MIG="$TMP/one-look.sql"
+is "without the second look the race is lost" "$(both "$restart")" "2 canceled/released canceled/released/new time"
+MIG="$real"

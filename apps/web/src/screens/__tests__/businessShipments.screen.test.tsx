@@ -294,6 +294,20 @@ describe('the list', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain('Cliente 1');
   });
 
+  it('taken out of the one they picked, the list is the one of the business they have left', async () => {
+    businesses = [AZUL, FLOR];
+    all = [shipment(1), shipment(2, { business_id: FLOR.id, recipient_name: 'Vecina de Flor' })];
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(queryAllButtons(t('list'))).toHaveLength(1), 8_000);
+    await press(getButton(t('list')));
+    await selectOption((getByText(one('business')) as HTMLLabelElement).control as HTMLSelectElement, AZUL.id);
+    await waitFor(() => expect(screenText()).toContain('Cliente 1'), 8_000);
+    businesses = [FLOR];
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain('Vecina de Flor'), 8_000);
+    expect(screenText()).not.toContain('Cliente 1');
+  });
+
   it('what was written for a new one is still there after a look at the list', async () => {
     await renderScreen(BusinessShipmentsPage);
     await waitFor(() => expect(screenText()).toContain(one('step_parcel')), 8_000);
