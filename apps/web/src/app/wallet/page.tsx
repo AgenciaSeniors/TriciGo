@@ -648,6 +648,8 @@ function WalletView({ userId }: { userId: string }) {
                 {QUICK_AMOUNTS_CUSTOMER.map((amt) => (
                   <button
                     key={amt}
+                    // Nothing changes while the payment opens: it opens with the amount that was sent.
+                    disabled={rechargeLoading}
                     onClick={() => { setRechargeAmount(String(amt)); setRechargeError(null); }}
                     className="btn-base"
                     style={{
@@ -655,7 +657,7 @@ function WalletView({ userId }: { userId: string }) {
                       fontSize: '0.8rem',
                       background: rechargeAmount === String(amt) ? 'var(--primary)' : 'var(--bg-hover)',
                       color: rechargeAmount === String(amt) ? 'var(--on-primary)' : 'var(--text-secondary)',
-                      cursor: 'pointer',
+                      cursor: rechargeLoading ? 'not-allowed' : 'pointer',
                       borderRadius: '2rem',
                       border: 'none',
                       fontFamily: 'inherit',
@@ -674,6 +676,7 @@ function WalletView({ userId }: { userId: string }) {
                   autoComplete="off"
                   placeholder={t('wallet.recharge_amount_placeholder', { defaultValue: 'Monto en USD' })}
                   aria-label={t('wallet.recharge_amount_aria', { defaultValue: 'Monto de recarga en USD' })}
+                  disabled={rechargeLoading}
                   value={rechargeAmount}
                   onChange={(e) => { setRechargeAmount(e.target.value); setRechargeError(null); }}
                   onBlur={() => { if (rechargeAmount.trim()) showAmountProblem(); }}

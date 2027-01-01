@@ -6,7 +6,7 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
-import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
@@ -301,6 +301,28 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
       expect(toasts()).toEqual([]);
     });
   });
+
+  // An iPhone in Spanish writes the decimals with a comma: it paid 20 and said the numbers of 20.
+  it.each(['20,50', '20.50'])('%s is 20.50 in the summary, in the fee and in the payment', async (typed) => {
+    owed = () => json(10100);
+    await open();
+    await typeInto(getField('Otro monto'), typed);
+    await waitFor(() => expect(footer()).toContain('Se descuentan 10,100 y te llegan 150 TriciCoin.'));
+    expect(screenText()).toContain('Pagas $21.11 USD (incluye $0.61 de comisión)');
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ amount_usd: 20.5, shortfall: { owed_cup: 10100, covers_cup: 10100, arrives_cup: 150 } });
+  });
+
+  it.each([['20.5.5', 'Monto inválido'], ['1,000', 'Monto inválido'], ['50abc', 'Monto inválido'], ['19', 'Mínimo $20 USD'], ['501', 'Máximo $500 USD']])(
+    '%s is not turned into another amount: it says «%s» and there is no payment', async (typed, why) => {
+      owed = () => json(3000);
+      await open();
+      await typeInto(getField('Otro monto'), typed);
+      await waitFor(() => expect(screenText()).toContain(why));
+      expect(screenText()).not.toMatch(/Pagas \$|te llegan/);
+      expect(isDisabled(getButton('Pagar con tarjeta'))).toBe(true);
+    });
 
   it('says nothing when nothing is owed', async () => {
     await open();

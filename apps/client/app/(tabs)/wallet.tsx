@@ -33,6 +33,7 @@ import {
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
   splitRechargeCup,
+  checkRechargeAmount,
   RECHARGE_LIMITS,
   translateNetopiaError,
   walletTxnIcon,
@@ -60,7 +61,7 @@ import { Platform, useColorScheme, Linking, AppState, Alert, Keyboard } from 're
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
-import { defaultRechargeAmountUsd, rechargeAmountIssue } from '@/lib/rechargeAmount';
+import { defaultRechargeAmountUsd } from '@/lib/rechargeAmount';
 import { movementTitle } from '@/lib/transactionTitle';
 import { RechargeShortfallNotice, RechargeShortfallSummary } from '@/components/RechargeShortfallNotice';
 import {
@@ -1216,8 +1217,9 @@ function NativeWalletScreen() {
   // Null while the amount or the exchange rate is not known: then nothing is said, and the server does not open the payment.
   // With nothing left to cover, only after the server said that less arrives than what the sheet had said.
   const rechargeRate = quotedRate ?? exchangeRate;
-  const rechargeUsd = parseFloat(rechargeAmount);
-  const shortfallSplit = (shortfall > 0 || shortfallAsked) && rechargeUsd > 0 && isUsableUsdCupRate(rechargeRate)
+  // One reading of what was typed for the button, the summary, the fee and the payment: "20,50" is 20.50.
+  const { amountUsd: rechargeUsd, problem: rechargeProblem } = checkRechargeAmount(rechargeAmount, RECHARGE_LIMITS.customer);
+  const shortfallSplit = (shortfall > 0 || shortfallAsked) && rechargeUsd !== null && isUsableUsdCupRate(rechargeRate)
     ? splitRechargeCup(Math.round(rechargeUsd * rechargeRate), shortfall) : null;
 
   // Post-2026-05-20 cutover: mobile recharge opens the web wallet,
@@ -1229,8 +1231,8 @@ function NativeWalletScreen() {
   // actual payment step.
   const submitRecharge = useCallback(async () => {
     if (!userId) return;
-    const usd = parseFloat(rechargeAmount);
-    if (!usd || isNaN(usd) || usd < MIN_RECHARGE_USD || usd > MAX_RECHARGE_USD) {
+    const usd = rechargeUsd;
+    if (usd === null) {
       Toast.show({
         type: 'error',
         text1: t('wallet.invalid_amount', { defaultValue: 'Monto inválido' }),
@@ -1421,7 +1423,7 @@ function NativeWalletScreen() {
         setIsProcessing(false);
       }
     }
-  }, [userId, rechargeAmount, cardCountryPayment, refusedCardCountry, shortfall, shortfallSplit?.covers, shortfallSplit?.arrives, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
+  }, [userId, rechargeUsd, cardCountryPayment, refusedCardCountry, shortfall, shortfallSplit?.covers, shortfallSplit?.arrives, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
   const debouncedSubmitRecharge = useDebouncePress(submitRecharge, undefined, userId);
 
   // "Este mes" (D43): every completed ride, cash included, with its value. It is not what the person
@@ -2036,11 +2038,7 @@ function NativeWalletScreen() {
               fullWidth
               onPress={debouncedSubmitRecharge}
               loading={rechargeSubmitting}
-              disabled={
-                isProcessing ||
-                !(parseFloat(rechargeAmount) > 0) ||
-                rechargeAmountIssue(parseFloat(rechargeAmount), MIN_RECHARGE_USD, MAX_RECHARGE_USD) !== null
-              }
+              disabled={isProcessing || rechargeUsd === null}
             />
           </View>
         )}
@@ -2111,12 +2109,24 @@ function NativeWalletScreen() {
             //   added on top. The card is charged $X + fee. The wallet
             //   is credited with X × FX (in CUP). One source of truth
             //   for the math: @tricigo/utils → computeRecharge*Usd.
-            const usdNum = parseFloat(rechargeAmount);
-            if (!Number.isFinite(usdNum) || usdNum <= 0) return null;
-            const fee = computeRechargeFeeUsd(usdNum);
-            const charge = computeRechargeChargeUsd(usdNum);
-            const cupCredited = isUsableUsdCupRate(rechargeRate) ? Math.round(usdNum * rechargeRate) : null;
-            const issue = rechargeAmountIssue(usdNum, MIN_RECHARGE_USD, MAX_RECHARGE_USD);
+            if (rechargeProblem === 'empty') return null;
+            // An amount that cannot be paid has no charge and brings nothing: only why.
+            if (rechargeUsd === null) {
+              return (
+                <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-lg p-3 mb-3">
+                  <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', fontWeight: '600' }}>
+                    {rechargeProblem === 'too_low'
+                      ? t('wallet.recharge_min_warning', { defaultValue: 'Mínimo ${{min}} USD por recarga.', min: MIN_RECHARGE_USD })
+                      : rechargeProblem === 'too_high'
+                        ? t('wallet.recharge_max_warning', { defaultValue: 'Máximo ${{max}} USD por recarga.', max: MAX_RECHARGE_USD })
+                        : t('wallet.invalid_amount', { defaultValue: 'Monto inválido' })}
+                  </Text>
+                </View>
+              );
+            }
+            const fee = computeRechargeFeeUsd(rechargeUsd);
+            const charge = computeRechargeChargeUsd(rechargeUsd);
+            const cupCredited = isUsableUsdCupRate(rechargeRate) ? Math.round(rechargeUsd * rechargeRate) : null;
             return (
               <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-lg p-3 mb-3">
                 <Text variant="bodySmall" className="font-semibold" style={{ color: colors.brand.orange }}>
@@ -2136,19 +2146,6 @@ function NativeWalletScreen() {
                 {cupCredited !== null && rateFromElToque && (
                   <Text variant="caption" color="secondary" style={{ marginTop: 2 }}>
                     {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
-                  </Text>
-                )}
-                {issue && (
-                  <Text variant="caption" style={{ marginTop: 6, color: isDark ? '#fbbf24' : '#b45309', fontWeight: '600' }}>
-                    {issue === 'below_min'
-                      ? t('wallet.recharge_min_warning', {
-                          defaultValue: 'Mínimo ${{min}} USD por recarga.',
-                          min: MIN_RECHARGE_USD,
-                        })
-                      : t('wallet.recharge_max_warning', {
-                          defaultValue: 'Máximo ${{max}} USD por recarga.',
-                          max: MAX_RECHARGE_USD,
-                        })}
                   </Text>
                 )}
               </View>

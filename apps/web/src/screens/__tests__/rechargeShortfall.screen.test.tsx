@@ -5,7 +5,7 @@
 // ============================================================
 import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 vi.mock('next/navigation', () => ({
@@ -181,6 +181,26 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
       expect(window.location.hash).toBe('');
       expect(screenText()).not.toMatch(/3,000|22,000|[Ss]e descuentan|Redirigiendo/);
     });
+  });
+
+  it('the amount and what it covers stay as they were sent while the payment opens', async () => {
+    owed = () => json(30000);
+    let answer!: (response: Response) => void;
+    backend.onFunction('create-netopia-payment-intent', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    await open();
+    await waitFor(() => expect(screenText()).toContain('Te llegan 0 TriciCoin.'));
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(isDisabled(getField('Monto de recarga en USD'))).toBe(true);
+    for (const quick of ['$20', '$100']) {
+      expect(isDisabled(getButton(quick))).toBe(true);
+      await act(async () => getButton(quick).click());
+    }
+    expect(screenText()).toContain('De esta recarga se descuentan 25,000 TriciCoin');
+    expect(screenText()).toContain('Te llegan 0 TriciCoin.');
+    await act(async () => answer(json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 })));
+    await waitFor(() => expect(isDisabled(getField('Monto de recarga en USD'))).toBe(false));
+    expect(payments()[0]!.body).toMatchObject({ amount_usd: 50, shortfall: { covers_cup: 25000, arrives_cup: 0 } });
   });
 
   it('says nothing when nothing is owed', async () => {

@@ -26,6 +26,7 @@ import {
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
   RECHARGE_LIMITS,
+  checkRechargeAmount,
   translateNetopiaError,
 } from '@tricigo/utils';
 import { useCardCountry } from '@tricigo/utils/cardCountry';
@@ -153,13 +154,11 @@ export default function RechargeScreen() {
   // `amountUsd: NaN` — which JSON.stringify serialises to `null`.
   //
   // Collapsing invalid input to 0 fixes all of it at once: the guards return,
-  // the button disables, and the fee breakdown hides. The client screen
-  // already did this via `parseFloat` + an explicit `isNaN` check
-  // (apps/client/app/(tabs)/wallet.tsx); the driver was the one that missed
-  // it. Kept on `Number` rather than `parseFloat` deliberately — it is the
-  // stricter of the two ("20abc" is NaN here, but 20 under parseFloat).
-  const parsedAmount = Number(amount);
-  const selectedAmount = Number.isFinite(parsedAmount) ? parsedAmount : 0;
+  // the button disables, and the fee breakdown hides. What counts as an amount is the
+  // same as in the rider app and the web: "20,50" is 20.50, and "20abc" is not one.
+  const typedAmount = checkRechargeAmount(amount, RECHARGE_LIMITS.customer);
+  const selectedAmount = typedAmount.problem === 'too_low' || typedAmount.problem === 'too_high'
+    ? Number(amount.replace(',', '.')) : typedAmount.amountUsd ?? 0;
 
   // TG-111: the CUP of TriciCoin each amount gives, with the rate and rounding
   // the server uses (src/lib/rechargeCredit.ts). An estimate: the server reads
