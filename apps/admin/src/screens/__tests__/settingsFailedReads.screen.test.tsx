@@ -125,6 +125,19 @@ const PAGES: Record<string, FailedRead> = {
 };
 
 describe('a /settings page whose read fails (TG-155)', () => {
+  it('/settings/platform-config exposes the scheduled price notice percentage as a number with help', async () => {
+    broken = false;
+    rows = [{ key: 'scheduled_reprice_notice_pct', value: 10 }];
+    serve('platform_config');
+    await open(PlatformConfigPage);
+    const label = at('platform_config.scheduled_reprice_notice_pct');
+    await waitFor(() => expect(screenText()).toContain(label));
+    expect(screenText()).toContain(at('platform_config.scheduled_reprice_notice_pct_help'));
+    const field = getField(label) as HTMLInputElement;
+    expect(field.type).toBe('number');
+    expect(field.value).toBe('10');
+  });
+
   it.each(Object.keys(PAGES))('/settings/%s says so, invents nothing, and «Reintentar» reads again', async (name) => {
     const page = PAGES[name]!;
     rows = page.rows;

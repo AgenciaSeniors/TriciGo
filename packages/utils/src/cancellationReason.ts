@@ -39,7 +39,9 @@ export type ServerCancellationReason =
   | 'company_no_longer_pays'
   /** 00872: a shipment of a business. Nobody took it in business_search_minutes, or the shop canceled it. */
   | 'business_search_expired'
-  | 'business_canceled';
+  | 'business_canceled'
+  /** 00868: a scheduled price rise grants cancellation without a rating event. */
+  | 'scheduled_price_rose';
 
 /** Codes an app sends to cancel_ride. */
 export type AppCancellationReason =
@@ -97,6 +99,7 @@ export const CANCELLATION_REASON_TEXT: Record<KnownCancellationReason, string> =
   company_no_longer_pays: 'La empresa dejó de pagar el viaje',
   business_search_expired: 'Ningún conductor tomó el envío a tiempo',
   business_canceled: 'El negocio canceló el envío',
+  scheduled_price_rose: 'Cancelado porque subió el precio del viaje programado',
   rider_canceled: 'Cancelado por el pasajero',
   moto_deportiva_fallback: 'Se cambió a Moto',
   delivery_details_failed: 'No se pudieron guardar los datos del envío',

@@ -2123,6 +2123,8 @@
     "missed_ride_auto_apology_enabled_help": "true/false: quando uma viagem é cancelada sem motorista depois de esperar o tempo abaixo, dá ao passageiro o cupom de desculpas (uma vez por telefone), escreve para ele pelo suporte e envia um push.",
     "missed_ride_auto_apology_since": "Desculpa automática desde",
     "missed_ride_auto_apology_since_help": "Data e hora (UTC) a partir das quais as desculpas automáticas são enviadas. Definida pela migração 00681; viagens anteriores não recebem nada.",
+    "scheduled_reprice_notice_pct": "Aviso de mudança de preço de uma viagem agendada (%)",
+    "scheduled_reprice_notice_pct_help": "Percentual mínimo de mudança do preço para avisar o passageiro, tanto para aumento quanto para redução (padrão 10). Se subir esse percentual ou mais, pode cancelar grátis até a viagem começar.",
     "scheduled_search_lead_min": "Procurar motorista antes de uma viagem agendada (minutos)",
     "scheduled_search_lead_min_help": "Minutos antes da hora em que uma viagem agendada começa a procurar motorista (padrão 20; 0, na hora da viagem; até 120). A espera que o passageiro paga conta a partir da hora combinada.",
     "scheduled_support_early_min": "Oferecer ou atribuir uma viagem agendada antes da busca (minutos)",

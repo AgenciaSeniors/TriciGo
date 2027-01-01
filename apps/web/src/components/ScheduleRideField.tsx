@@ -2,13 +2,17 @@
 
 import { useTranslation } from '@tricigo/i18n/web';
 import { serverNowMs } from '@tricigo/api';
-import {
+import { scheduledForecastMessage,
   defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT,
 } from '@tricigo/utils';
 import './booking-fields.css';
 import './part-card.css';
 
+import type { FareEstimate } from '@tricigo/types';
+
 interface Props {
+  estimate?: FareEstimate | null;
+  formatPrice?: (cup: number) => string;
   scheduled: boolean;
   /** A `datetime-local` value on Cuba's clock, whatever the browser's zone. */
   value: string;
@@ -16,8 +20,9 @@ interface Props {
 }
 
 /** "Programar viaje" on /book (TG-90): the day and the hour of the pickup, in Cuba's time. */
-export function ScheduleRideField({ scheduled, value, onChange }: Props) {
+export function ScheduleRideField({ scheduled, value, onChange, estimate, formatPrice }: Props) {
   const { t } = useTranslation('common');
+  const forecast = scheduledForecastMessage(estimate, formatPrice ?? String);
   const now = serverNowMs();
   const { min, max } = scheduleLimits(now);
   const problem = scheduled ? scheduleProblem(scheduleFromField(value), now) : null;
@@ -52,8 +57,9 @@ export function ScheduleRideField({ scheduled, value, onChange }: Props) {
           <p id="schedule-ride-notes" role={problem ? 'alert' : undefined} className={problem ? 'part-error' : 'schedule-note'}>
             {problem
               ? t(`schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] })
-              : t('schedule.price_note', { defaultValue: 'El precio es el de esa hora y no cambia.' })}
+              : t('schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia mucho.' })}
           </p>
+          {!problem && forecast && <p className="schedule-note">{t(forecast.key, { ...forecast })}</p>}
         </>
       )}
     </div>
