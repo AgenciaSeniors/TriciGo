@@ -63,6 +63,10 @@ beforeEach(async () => {
   window.history.replaceState(null, '', '/book');
   configs = async (req) => answerConfig(req);
   backend.onPath('/rest/v1/service_type_configs', (req) => configs(req));
+  // The Moto Deportiva has no price without its band (00856).
+  backend.onPath('/rest/v1/pricing_rules', (req) => (req.path.includes('moto_deportiva')
+    ? json([{ id: 'band', service_type: 'moto_deportiva', base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: MIN_FARE.moto_deportiva }])
+    : emptyRestResponse(req)));
   await backend.signIn(RIDER);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
   localStorage.setItem('tricigo_payment_method', 'cash');
@@ -155,14 +159,14 @@ describe('web /book: the Moto Deportiva comes back while the prices are on their
   }, 45000);
 
   it('a price that failed is not asked for over and over: it says so and waits for «Reintentar»', async () => {
-    // Its price is the one of a moto less the offset.
-    configs = async (req) => (req.path.includes('moto_standard') ? json({ code: 'XX000', message: 'boom' }, { status: 500 }) : answerConfig(req));
+    // It has its own price bands (00856): the price of a moto, which does arrive, is not its own.
+    configs = async (req) => (req.path.includes('moto_deportiva') ? json({ code: 'XX000', message: 'boom' }, { status: 500 }) : answerConfig(req));
     await renderScreen(BookPage);
     await waitFor(() => expect(card('Triciclo').textContent).toContain('1,250'), 15000);
     await press(card('Moto Deportiva'));
     await waitFor(() => expect(connection()).toBe(true));
-    const before = asked('moto_standard');
+    const before = asked('moto_deportiva');
     await act(async () => { await new Promise((r) => setTimeout(r, 1500)); });
-    expect(asked('moto_standard')).toBe(before);
+    expect(asked('moto_deportiva')).toBe(before);
   }, 45000);
 });
