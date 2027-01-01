@@ -68,6 +68,8 @@ interface Sentence extends Needs {
   /** The text it comes from, also when that one is not shown whole: the model can name it. */
   from?: string;
   facts?: string[];
+  /** It comes from a reading of this account, whether or not it names a fact. */
+  account?: true;
   /** "Si todavía no te aprobaron:", when what it says is only true then. */
   condition?: string;
 }
@@ -266,7 +268,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         data[name] = value as Record<string, unknown>;
         const frases = reading.says.filter((sentence) => approved || !needsApproval(sentence.text, locale)).map((sentence) => {
           const id = `C${++said}`;
-          offer({ id, ...sentence });
+          offer({ id, account: true, ...sentence });
           return `${id} ${sentence.text}`;
         });
         return JSON.stringify({ datos: reading.facts.map((fact) => ({ id: fact.id, dice: `${fact.label}: ${fact.value}` })), frases, notas: reading.notes });
@@ -349,7 +351,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const answers = danger || picked.some((sentence) => isSafety(sentence) || !(sentence.id in OPENINGS || NO_ANSWER.includes(sentence.id)));
     // Those two go first: a long answer is cut at the end, and they say why there is a button.
     const wanted = [...(elsewhere ? find(['solo_tu_cuenta', 'equipo']) : []),
-      ...picked.filter(({ facts, data }) => !elsewhere || (!facts?.length && !data))
+      ...picked.filter(({ account, data, unread }) => !elsewhere || !(account || data || unread))
         .flatMap((sentence) => (sentence.id !== 'otro_tema' || args.accion !== 'ticket' ? [sentence] : answers ? [] : find(FALLBACK)))];
     // What it named and is not a sentence: a reading that it needs, or an id that does not exist. While it can
     // be asked again, none of ours takes the place of what it wanted to say.
