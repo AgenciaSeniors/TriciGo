@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
-import { useGuestRidesEnabled, rideService, walletService, motoDeportivaService } from '@tricigo/api';
+import { AppError, useGuestRidesEnabled, rideService, walletService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
@@ -1214,7 +1214,12 @@ export function useRideActions() {
     }
   }, [setActiveRide, setFlowStep, setLoading, setError, setPromoResult, user?.id, clearFares, refreshEstimate]);
 
-  const cancelRideWithOutcome = useCallback(async (reason?: string, displayed?: RideCancelExpectation, displayedRideId?: string) => {
+  const cancelRideWithOutcome = useCallback(async (
+    reason?: string,
+    displayed?: RideCancelExpectation,
+    displayedRideId?: string,
+    confirmedImpact?: import('@tricigo/types').CancellationRatingImpact,
+  ) => {
     const state = useRideStore.getState();
     const { activeRide, bookingStep, promoCode: codeBefore, promoResult: resultBefore, promoEntry: entryBefore } = state;
     if (!activeRide || (displayedRideId && activeRide.id !== displayedRideId)) return 'failed';
@@ -1250,8 +1255,27 @@ export function useRideActions() {
     // outcome itself below. The watcher polls every 3s and would otherwise
     // race us to the news.
     muteCancelAnnouncementFor(15_000, dual ? activeRide.id : undefined);
+    // What the ride said when the answer did not arrive (TG-507).
+    const after: { ride: Awaited<ReturnType<typeof rideService.getRideById>>; lost: boolean; unknown: boolean } =
+      { ride: null, lost: false, unknown: false };
     try {
-      const result = await rideService.cancelRide(requestedRideId, user?.id, reason, expected);
+      const result = await (confirmedImpact
+        ? rideService.cancelRideWithImpact(requestedRideId, reason ?? 'other', expected, confirmedImpact)
+        : rideService.cancelRide(requestedRideId, user?.id, reason, expected)
+      ).catch(async (err: unknown) => {
+        if (!user?.id) throw err;
+        const { refused, ride: read } = await rideService.readAfterCancelError(requestedRideId, user.id, err);
+        after.ride = read;
+        after.unknown = !refused && !read;
+        // This rider canceled it, here or in another device: what it did to the rating was in the lost answer.
+        if (read?.status !== 'canceled' || read.canceled_by !== user.id) throw err;
+        after.lost = true;
+        return null;
+      });
+      if (result && 'changedImpact' in result) {
+        muteCancelAnnouncementFor(0, dual ? requestedRideId : undefined);
+        return result;
+      }
       const watcherKeptQuiet = takeMutedCancelAnnouncement(requestedRideId);
       const shownNow = useRideStore.getState().activeRide;
       const impact = result?.ratingImpact;
@@ -1259,7 +1283,7 @@ export function useRideActions() {
         trackEvent('ride_canceled', {
           ride_id: activeRide.id,
           reason,
-          rating_penalized: impact?.rating_penalized ?? false,
+          rating_penalized: after.lost ? null : impact?.rating_penalized ?? false,
           stars_after: impact?.stars_after ?? null,
         });
         // Cancelling no longer charges money — inform the rider about the
@@ -1307,6 +1331,7 @@ export function useRideActions() {
       announce();
       return 'canceled';
     } catch (err) {
+      if (confirmedImpact && useAuthStore.getState().user?.id !== user?.id) return 'failed';
       if (useRideStore.getState().activeRide?.id !== requestedRideId) return 'failed';
       if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
         muteCancelAnnouncementFor(0, dual ? requestedRideId : undefined);
@@ -1361,8 +1386,12 @@ export function useRideActions() {
         });
         return closedAs === 'canceled' ? 'canceled' : 'closed';
       } else {
-        setError(msg, isNetworkError(err) ? 'NETWORK' : null);
-        return 'failed';
+        // This cancel is over: the watcher may speak again. It reads who canceled the ride (canceled_by).
+        muteCancelAnnouncementFor(0, dual ? requestedRideId : undefined);
+        const fresh = after.ride;
+        if (fresh && !['canceled', 'completed', 'disputed'].includes(fresh.status)) useRideStore.getState().updateRideFromRealtime(fresh);
+        if (!confirmedImpact) setError(msg, isNetworkError(err) ? 'NETWORK' : null);
+        return after.unknown ? 'unknown' : 'failed';
       }
     } finally {
       // Also when the screen moved to another ride meanwhile: a lost answer must not lock its controls.
@@ -1370,8 +1399,10 @@ export function useRideActions() {
     }
   }, [user, setLoading, setError, resetAll]);
 
-  const cancelRide = useCallback(async (reason?: string, displayed?: RideCancelExpectation, displayedRideId?: string) =>
-    (await cancelRideWithOutcome(reason, displayed, displayedRideId)) !== 'failed', [cancelRideWithOutcome]);
+  const cancelRide = useCallback(async (reason?: string, displayed?: RideCancelExpectation, displayedRideId?: string) => {
+    const outcome = await cancelRideWithOutcome(reason, displayed, displayedRideId);
+    return outcome !== 'failed' && outcome !== 'unknown';
+  }, [cancelRideWithOutcome]);
 
   return { requestEstimate, refreshEstimate, confirmRide, cancelRide, cancelRideWithOutcome, validatePromo, validatingPromo };
 }

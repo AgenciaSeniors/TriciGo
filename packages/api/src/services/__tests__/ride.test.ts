@@ -92,7 +92,7 @@ import { rideService } from '../ride.service';
 import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError, isRideRefusedByCompany, isRideTooFarError, isServiceNotPricedError } from '../../errors';
+import { AppError, NetworkError, isRideRefusedByCompany, isRideTooFarError, isServiceNotPricedError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -4826,6 +4826,79 @@ describe('rideService.getScheduledRides (R9-04 and 00739: the server says whethe
   });
 });
 
+
+describe('TG-507 checked cancellation', () => {
+  const version = { status: 'accepted' as const, driver_id: 'driver-a', driver_redispatch_at: null };
+  const impact = { rating_penalized: false, is_grace: true, cancel_count_24h: 0,
+    rating_value: null, stars_before: 4.8, stars_after: 4.8 };
+  const submit = () => rideService.cancelRideWithImpact('ride-1', 'other', version, impact);
+  beforeEach(() => mockRpc.mockReset());
+
+  // A lost answer does not say whether the ride was canceled: the ride does, and nobody cancels twice to know.
+  it.each([
+    ['a refusal of ours', new AppError('closed', 'RIDE_ALREADY_CLOSED', 409), true],
+    ['a refusal of the database', { code: '42501', message: 'permission denied' }, true],
+    ['no answer', { code: '', message: 'TypeError: Network request failed' }, false],
+    ['no connection', new NetworkError(), false],
+    ['a connection lost halfway', { code: '08006', message: 'connection failure' }, false],
+    ['an answer that does not say', new Error('Incomplete cancellation outcome'), false],
+  ])('after %s, asks the ride only when it is not known', async (_name, err, refused) => {
+    const ride = { id: 'ride-1', status: 'canceled', canceled_by: 'user-1' };
+    const read = vi.spyOn(rideService, 'getRideById').mockResolvedValue(ride as never);
+    try {
+      await expect(rideService.readAfterCancelError('ride-1', 'user-1', err)).resolves.toEqual({ refused, ride: refused ? null : ride });
+      expect(read).toHaveBeenCalledTimes(refused ? 0 : 1);
+      read.mockRejectedValue(new Error('offline'));
+      await expect(rideService.readAfterCancelError('ride-1', 'user-1', err)).resolves.toEqual({ refused, ride: null });
+      expect(mockRpc).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('keeps the ride version and reports a new consequence without retrying', async () => {
+    const changedImpact = { ...impact, rating_penalized: true, is_grace: false, stars_after: 4.5 };
+    mockRpc.mockResolvedValueOnce({ data: { error: 'ride_cancel_impact_changed', ...changedImpact }, error: null });
+    await expect(submit()).resolves.toEqual({ changedImpact });
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('cancel_ride_with_impact', {
+      p_ride_id: 'ride-1', p_reason: 'other', p_expected_status: 'accepted',
+      p_expected_driver_id: 'driver-a', p_expected_driver_redispatch_at: null,
+      p_expected_penalized: false, p_expected_stars_before: 4.8, p_expected_stars_after: 4.8,
+    });
+  });
+
+  it.each(['PGRST202', '42883'])('without 00871 (%s) it cancels as before, once the impact was read again', async code => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code, message: 'could not find public.cancel_ride_with_impact' } })
+      .mockResolvedValueOnce({ data: impact, error: null })
+      .mockResolvedValueOnce({ data: { success: true, ...impact }, error: null });
+    await expect(submit()).resolves.toMatchObject({ ratingImpact: { rating_penalized: false } });
+    expect(mockRpc.mock.calls.map(([name]) => name))
+      .toEqual(['cancel_ride_with_impact', 'preview_cancellation_rating_impact', 'cancel_ride']);
+    expect(mockRpc.mock.calls[2]?.[1]).toMatchObject({ p_expected_status: 'accepted', p_expected_driver_id: 'driver-a' });
+  });
+
+  it('without 00871 it cancels nothing when the impact is another one, or cannot be read', async () => {
+    const missing = { data: null, error: { code: 'PGRST202', message: 'could not find public.cancel_ride_with_impact' } };
+    mockRpc.mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce({ data: { ...impact, rating_penalized: true, stars_after: 4.5 }, error: null });
+    await expect(submit()).resolves.toMatchObject({ changedImpact: { rating_penalized: true, stars_after: 4.5 } });
+    mockRpc.mockResolvedValueOnce(missing).mockResolvedValueOnce({ data: {}, error: null });
+    await expect(submit()).rejects.toMatchObject({ code: 'PGRST202' });
+    expect(mockRpc.mock.calls.some(([name]) => name === 'cancel_ride')).toBe(false);
+  });
+
+  it.each(['42501', 'timeout'])('never uses an unchecked fallback on %s', async code => {
+    const error = { code, message: 'could not find cancel_ride_with_impact p_expected_status' };
+    mockRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(submit()).rejects.toMatchObject({ code });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{}, { success: true }, { error: 'ride_cancel_impact_changed' }])('rejects incomplete data %j', async data => {
+    mockRpc.mockResolvedValueOnce({ data, error: null });
+    await expect(submit()).rejects.toThrow();
+  });
+});
 
 describe('TG-65 passenger cancellation version', () => {
   const expected = Object.freeze({ status: 'accepted' as const, driver_id: 'driver-a', driver_redispatch_at: null });

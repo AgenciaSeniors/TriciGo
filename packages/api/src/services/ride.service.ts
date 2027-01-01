@@ -2597,6 +2597,66 @@ export const rideService = {
   },
 
   /**
+   * Cancel only if the consequence is still the one the rider confirmed (TG-507). An unknown result
+   * must never trigger a second write. Only a server without 00871 proves that nothing ran: the
+   * consequence is read again there and, if it is the same, the ride is canceled as before 00871.
+   */
+  async cancelRideWithImpact(
+    rideId: string,
+    reason: string,
+    expected: RideCancelExpectation,
+    impact: CancellationRatingImpact,
+  ): Promise<CancelRideResult | { changedImpact: CancellationRatingImpact } | null> {
+    const { data, error } = await getSupabaseClient().rpc('cancel_ride_with_impact', {
+      p_ride_id: rideId,
+      p_reason: reason,
+      p_expected_status: expected.status,
+      p_expected_driver_id: expected.driver_id,
+      p_expected_driver_redispatch_at: expected.driver_redispatch_at,
+      p_expected_penalized: impact.rating_penalized,
+      p_expected_stars_before: impact.stars_before,
+      p_expected_stars_after: impact.stars_after,
+    });
+    if (error && ['PGRST202', '42883'].includes(error.code ?? '') && /cancel_ride_with_impact/.test(error.message ?? '')) {
+      const now = await this.previewCancellationImpact(rideId, reason, true);
+      if (!now) throw error;
+      const same = now.rating_penalized === impact.rating_penalized
+        && (!now.rating_penalized || (now.stars_before === impact.stars_before && now.stars_after === impact.stars_after));
+      if (!same) return { changedImpact: now };
+      return this.cancelRide(rideId, undefined, reason, expected);
+    }
+    if (error) throw error;
+    const changed = data?.error === 'ride_cancel_impact_changed';
+    if (data?.error && !changed) return parseCancelRideResult(data);
+    if ((!changed && data?.success !== true) || typeof data?.rating_penalized !== 'boolean'
+      || ![data.stars_before, data.stars_after].every(value => value === null || Number.isFinite(value))) {
+      throw new Error('Incomplete cancellation outcome');
+    }
+    if (changed) {
+      const { ratingImpact } = parseCancelRideResult({ ...data, error: undefined });
+      return { changedImpact: ratingImpact };
+    }
+    return parseCancelRideResult(data);
+  },
+
+  /**
+   * What the ride says after a cancellation that ended in an error (TG-507). A lost answer does not say
+   * whether the server canceled, and nobody cancels twice to find out. `refused` is the server's own no:
+   * nothing was canceled. Without it and without `ride`, nobody knows.
+   */
+  async readAfterCancelError(
+    rideId: string,
+    customerId: string,
+    err: unknown,
+  ): Promise<{ refused: boolean; ride: RideWithRedispatch | null }> {
+    const code = (err as { code?: unknown } | null)?.code;
+    // postgrest-js leaves the code empty when there was no answer; class 08 is a connection lost halfway.
+    const refused = !(err instanceof NetworkError) && typeof code === 'string' && code !== '' && !code.startsWith('08');
+    if (refused) return { refused, ride: null };
+    return { refused: false, ride: await this.getRideById(rideId, customerId).catch(() => null) };
+  },
+
+  /**
    * Cancel a ride booked for later from its detail, which says it is free (00739, TG-90). The server
    * does it only while nobody took the ride, under the ride's lock. Once a driver has it, canceling
    * can cost stars: it cancels nothing and this throws RIDE_CHANGED. Without the RPC (a server before
@@ -2741,6 +2801,7 @@ export const rideService = {
   async previewCancellationImpact(
     rideId: string,
     reason?: string,
+    requireVerdict = false,
   ): Promise<CancellationRatingImpact | null> {
     const grace: CancellationRatingImpact = {
       rating_penalized: false,
@@ -2767,12 +2828,13 @@ export const rideService = {
         const missingRpc =
           error.code === 'PGRST202' ||
           /could not find the function|not found in the schema cache/i.test(error.message ?? '');
-        return missingRpc ? grace : null;
+        return missingRpc && !requireVerdict ? grace : null;
       }
 
       const row = (Array.isArray(data) ? data[0] : data) as
         | (Partial<CancellationRatingImpact> & { error?: string })
         | null;
+      if (requireVerdict && typeof row?.rating_penalized !== 'boolean') return null;
       if (!row) return grace;
       if (row.error) return null;
       return {
