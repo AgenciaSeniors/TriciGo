@@ -35,7 +35,7 @@ SET lock_timeout = '500ms';
 
 DO $needs$
 BEGIN
-  IF to_regprocedure('public._business_access(uuid)') IS NULL OR to_regprocedure('public._business_pending(uuid)') IS NULL THEN
+  IF to_regprocedure('public._business_access(uuid)') IS NULL OR to_regprocedure('public._business_block(uuid,boolean)') IS NULL THEN
     RAISE EXCEPTION '00875: apply 00872 and 00873 first';
   END IF;
 END
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS public.business_claims (
   CHECK (closed_at IS NULL OR answer IS NOT NULL)
 );
 COMMENT ON TABLE public.business_claims IS
-  '00875: what a business claims about one of its shipments. The id is the one the screen made, so sending it twice is one claim. Written only by open_business_claim() and ops_answer_business_claim().';
+  '00875: what a business claims about one of its shipments. The id is the one the screen made, so sending it twice is one claim. Kept with the shipment, as its disputes: it is a case, one at a time, and not a trail of events. Written only by open_business_claim() and ops_answer_business_claim().';
 -- One at a time per shipment. A closed one leaves room for another.
 CREATE UNIQUE INDEX IF NOT EXISTS business_claims_live_key ON public.business_claims (ride_id) WHERE status IN ('open', 'reviewing');
 CREATE INDEX IF NOT EXISTS business_claims_account_idx ON public.business_claims (corporate_account_id, created_at DESC);
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS public.business_corrections (
   CHECK ((refunded_cup > 0) = (ledger_transaction_id IS NOT NULL))
 );
 COMMENT ON TABLE public.business_corrections IS
-  '00875: how much less a shipment cost a business, and why. corrects_transaction_id is the charge, which stays as it was. ledger_transaction_id is NULL when all of it was still unpaid. Written only by _business_correct().';
+  '00875: how much less a shipment cost a business, and why. corrects_transaction_id is the charge, which stays as it was. ledger_transaction_id is NULL when all of it was still unpaid. Kept as long as the ledger it explains. Written only by _business_correct().';
 CREATE INDEX IF NOT EXISTS business_corrections_ride_idx ON public.business_corrections (ride_id);
 
 ALTER TABLE public.business_claims ENABLE ROW LEVEL SECURITY;
@@ -172,7 +172,6 @@ DECLARE
   v_unpaid    integer;
   v_forgiven  integer;
   v_refunded  integer;
-  v_blocked   boolean;
   v_tx        uuid;
 BEGIN
   -- Only who corrects gets here with a session: the two doors check the role.
@@ -233,15 +232,10 @@ BEGIN
   v_refunded := p_amount_cup - v_forgiven;
 
   IF v_forgiven > 0 THEN
-    SELECT d.blocked INTO v_blocked FROM public._business_pending(v_hold.corporate_account_id) d;
+    -- Orders open when nothing is owed (TG-5, 15444): a part that is forgiven does not open them, and all of it does, as paying.
+    PERFORM public._business_block(v_hold.corporate_account_id);  -- what it reached, before this takes a part away
     UPDATE public.business_extras SET paid_cup = paid_cup + v_forgiven, forgiven_cup = forgiven_cup + v_forgiven WHERE ride_id = p_ride_id;
-    -- Orders open when nothing is owed (TG-5, 15444). Without the line that closed them, another one has to keep them closed.
-    IF v_blocked THEN
-      UPDATE public.business_extras x SET blocks_orders = true
-       WHERE x.corporate_account_id = v_hold.corporate_account_id AND x.paid_cup < x.amount_cup AND NOT x.blocks_orders
-         AND NOT EXISTS (SELECT 1 FROM public.business_extras y
-                          WHERE y.corporate_account_id = v_hold.corporate_account_id AND y.blocks_orders AND y.paid_cup < y.amount_cup);
-    END IF;
+    PERFORM public._business_block(v_hold.corporate_account_id, true);
   END IF;
 
   IF v_refunded > 0 THEN

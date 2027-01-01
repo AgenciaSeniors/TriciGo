@@ -191,7 +191,11 @@ Eduardo's answers of 28 December. They win over anything above that says otherwi
   the accounts locked, when it is authorized.
 - **At the limit no new shipment is booked** until the whole debt is paid with
   `pay_business_pending`. A top-up alone, a part of the debt or a higher limit does not
-  open it. Nothing charges this debt by itself, and it is apart from the recovery of a
+  open it. It does not matter what took the business there: a charge, a return that was
+  authorized and is not charged yet, or a lower limit. What is paid is what is charged
+  already: a return still on its way does not keep a business that owes nothing closed,
+  unless it fills the limit alone. If that return is not made and nothing is owed, it opens.
+  Nothing charges this debt by itself, and it is apart from the recovery of a
   recharge that was returned (TG-493).
 
 | For | Function |

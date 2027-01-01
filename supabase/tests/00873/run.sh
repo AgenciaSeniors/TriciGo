@@ -18,15 +18,25 @@ check; report "after 00868: " && echo "PASS over the cancel_ride 00868 leaves, a
 crlf
 . "$DIR/races.sh"
 broken "the five minutes"                     "D6"  "s/v_parcel.at_door_at > now\(\) - interval '5 minutes'/false/"
-broken "the two calls"                        "D7"  "s/e.event = 'failed_contact'\) < 2 THEN/e.event = 'failed_contact') < 1 THEN/"
+broken "the two calls"                        "D7"  "s/v_parcel.failed_contacts < 2 THEN/v_parcel.failed_contacts < 1 THEN/"
 broken "whose trail it is"                    "D5"  's/ AND le.driver_id = p_ride.driver_id$//'
 broken "the trigger that stops a cancellation" "B3" "s/^  IF public._business_ride\(OLD.id\) THEN/  IF false THEN/"
 broken "the half hour of the shop"            "R23" "s/^                  WHEN v_parcel.reported_at <= now\(\) - interval '30 minutes' THEN 'no_answer' END;/                  WHEN v_parcel.state <> 'waiting' OR v_parcel.reported_at <= now() - interval '30 minutes' THEN 'no_answer' END;/"
 broken "the price on the screen"              "R17" 's/^  IF v_terms.fare_cup IS DISTINCT FROM p_expected_fare_cup THEN/  IF false THEN/'
 broken "the limit of a return"                "L2"  's/^  ELSIF v_terms.missing_cup > 0 THEN/  ELSIF false THEN/'
-broken "what other returns will owe"          "L19" "s/^     \+ \(SELECT COALESCE\(sum\(t.fare_cup - t.covered_cup\), 0\)/     + (SELECT COALESCE(sum(0), 0)/"
-broken "the mark of the limit"                "L14" 's/^  NEW.blocks_orders := .*$/  NEW.blocks_orders := false;/'
-broken "the order of a payment"               "L16" 's/^                   ORDER BY x.blocks_orders, x.created_at, x.ride_id FOR UPDATE LOOP/                   ORDER BY x.created_at, x.ride_id FOR UPDATE LOOP/'
+broken "what other returns will owe"          "L19" "s/^       \+ \(SELECT COALESCE\(sum\(t.fare_cup - t.covered_cup\), 0\)/       + (SELECT COALESCE(sum(0), 0)/"
+broken "what was reached and is not paid"     "L21" 's/^    OR \(owed_cup \+ committed_cup > 0 AND EXISTS .*$/    ;/'
+broken "what a charge reached"                "L30" 's/^  PERFORM public._business_block\(NEW.corporate_account_id\);.*$//'
+broken "what a return reached"                "L31" 's/^  PERFORM public._business_block\(v_account\);$//'
+broken "what a wait reached, before a payment" "L28" 's/^    PERFORM public._business_block\(p_account_id\);  -- what it reached, before.*$//'
+broken "what a wait reached, before a new limit" "L29" 's/^    PERFORM public._business_block\(p_account_id\);  -- what it reached with.*$//'
+broken "the whole debt opens it"              "L23" 's/^    PERFORM public._business_block\(p_account_id, true\);$//'
+broken "a return that was not made"           "L25" 's/^  PERFORM public._business_block\(v_return.corporate_account_id\);  -- with no debt.*$//'
+broken "a charge that counts once"            "L32" 's/^             AND NOT EXISTS \(SELECT 1 FROM public.business_extras x WHERE x.ride_id = h.ride_id\)\)$/             )/'
+broken "the year of the trail"                "K2"  "s/now\(\) - interval '365 days'/now() - interval '1 day'/"
+broken "a parcel nobody decided about"        "K3"  "s/^      WHERE p.state IN \('delivered', 'returned', 'in_custody'\) AND /      WHERE /"
+broken "a dispute on the way back"            "K5"  "s/r.status = 'disputed' OR //"
+broken "a return that is not paid"            "K6"  "s/r.status = 'disputed' OR x.paid_cup < x.amount_cup\)/r.status = 'disputed')/"
 broken "the vehicle that has the parcel"      "R5"  's/^  UPDATE public.rides SET vehicle_id = v_ride.vehicle_id WHERE id = v_new.*$//'
 broken "the commission of the pilot"          "R6"  's/commission_amount = round\(v_return.fare_cup \* c_commission\)::integer/commission_amount = commission_amount/'
 broken "the link of the recipient"            "R12" 's/^  PERFORM public._business_link_revoke\(v_ride.id\);$//'

@@ -19,6 +19,10 @@ DECLARE
   disputed text := 'SELECT rehearsal.dispute(rehearsal.ride())' || s;
   charge text := 'SELECT concat_ws(''/'', q ->> ''charged_cup'', q ->> ''extra_cup'', q ->> ''extra_paid_cup'', q ->> ''extra_forgiven_cup'', q ->> ''extra_owed_cup'', q ->> ''cost_cup'', jsonb_array_length(q -> ''corrections''), COALESCE(q #>> ''{corrections,0,reason}'', ''-'')) FROM public.get_business_charge(rehearsal.ride()) q';
   claims text := format('SELECT jsonb_array_length(public.get_business_claims(%L))::text', a);
+  closed text := 'SELECT count(*)::text FROM public.business_order_blocks';
+  -- The second shipment is on its way and its driver waited the 20 minutes that are paid, at %s CUP each.
+  waits text := 'SELECT rehearsal.on_way(2)' || s || 'UPDATE public.service_type_configs SET per_wait_minute_rate_cup = %s RETURNING 1' || s ||
+    'UPDATE public.rides SET driver_arrived_at = pickup_at - interval ''30 minutes'' WHERE id = rehearsal.ride(2) RETURNING 1' || s;
   today text := 'SELECT public._team_digest_totals((now() AT TIME ZONE public.cuba_tz())::date) #>> ''{money,commission}''';
 BEGIN
   -- ── A correction ──
@@ -60,6 +64,8 @@ BEGIN
   PERFORM rehearsal.t('L2 paying the rest does', NULL, NULL, 'SELECT rehearsal.owes(4800)' || s || wait || e_ || 'SELECT rehearsal.fix(300, 1485)' || s || 'AS ' || ana || s || format(pay, 4800, 1) || 'SELECT rehearsal.book(2)', 'searching');
   PERFORM rehearsal.t('L3 and so does forgiving all of it', NULL, NULL, 'SELECT rehearsal.done(1, 5000)' || s || e_ || 'SELECT rehearsal.fix(5000, 6185)' || s || 'SELECT rehearsal.book(2)', 'searching');
   PERFORM rehearsal.t('L4 under the limit nothing is closed', NULL, NULL, 'SELECT rehearsal.owes(1000)' || s || wait || e_ || 'SELECT rehearsal.fix(300, 1485)' || s || 'SELECT rehearsal.book(2)', 'searching');
+  PERFORM rehearsal.t('L5 a wait filled the limit by itself: forgiving a part is remembered', NULL, NULL, wait || 'SELECT rehearsal.owes(2800)' || s || format(waits, 100) || e_ || 'SELECT rehearsal.fix(300, 1485)' || s || closed, '1');
+  PERFORM rehearsal.t('L6 all that is owed is forgiven: it opens, with a wait still to be charged', NULL, NULL, format(waits, 15) || 'SELECT rehearsal.done(1, 5000)' || s || closed || s || e_ || 'SELECT rehearsal.fix(5000, 6185)' || s || closed, '0');
 
   -- ── A dispute ──
   PERFORM rehearsal.t('D1 the refund goes to the business', NULL, NULL, done || disputed || e_ || 'SELECT rehearsal.refund(1000) || '' '' || rehearsal.money()', 'refunded 99815/9981.50/0 1007/100.70 -822');

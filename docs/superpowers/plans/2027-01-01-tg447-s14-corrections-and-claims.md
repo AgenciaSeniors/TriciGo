@@ -22,7 +22,7 @@ closed until all is paid, no automatic charge). This is how 00875 keeps them, on
 - **A correction and a dispute about the same shipment.** Both read what it costs with the ride locked: together they never
   pass it. Two people with the same screen: the second reads that the cost changed.
 - **The business pays a wait while it is being corrected.** Whoever gets the account first wins; what was paid goes back.
-- **Forgiving the line that closed the orders, to open them with a debt.** The mark goes to the lines that are left.
+- **Forgiving the line that closed the orders, to open them with a debt.** `_business_block()` (00873) remembers it, before and after the line is forgiven.
 
 ## Left out, because nobody has decided it
 

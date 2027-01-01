@@ -21,7 +21,9 @@ broken "the same call again"                   "C3"  's/^  IF v_done.request_key
 broken "whose business it is"                  "C18" 's/^  ELSIF public._business_own_ride\(v_ride\) THEN$/  ELSIF false THEN/'
 broken "the rate of today"                     "C19" 's/^    IF COALESCE\(public.get_fresh_exchange_rate\(\), 0\) <= 0 THEN$/    IF false THEN/'
 broken "the business that left"                "C21" 's/ AND b.enrolled FOR SHARE;$/ FOR SHARE;/'
-broken "the line that keeps the orders closed" "L1"  's/^    IF v_blocked THEN$/    IF false THEN/'
+broken "what it reached, before a part is forgiven" "L5" 's/^    PERFORM public._business_block\(v_hold.corporate_account_id\);.*$//'
+broken "all of it is forgiven"                 "L6"  's/^    PERFORM public._business_block\(v_hold.corporate_account_id, true\);$//'
+broken "forgiven is as paid"                   "L6"  's/^    PERFORM public._business_block\(v_hold.corporate_account_id, true\);$/    PERFORM public._business_block(v_hold.corporate_account_id);/'
 broken "the claims only of its shipments"      "K28" 's/^       AND public._business_access\(c.ride_id\) IS NOT NULL$//'
 broken "the claims about money"                "K26" "s/^       AND \(c.kind <> 'charge' OR .*$//"
 broken "the pickup"                            "K9"  's/^  ELSIF v_ride.pickup_at IS NULL THEN$/  ELSIF false THEN/'
