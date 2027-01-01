@@ -49,18 +49,33 @@ import { WEB_SHEET_HANDLE_H, tripSheetMapTopInset, tripSheetTopInset, tripSummar
 
 /** One line of the driver's money. A screen reader hears the words and the amount together. */
 function MoneyRow({ label, amount, said = amount, strong = false }: { label: string; amount: string; said?: string; strong?: boolean }) {
+  const { fontScale } = useWindowDimensions();
   const variant = strong ? 'body' : 'bodySmall';
   const fontWeight = strong ? '700' as const : undefined;
+  // With large text an amount goes whole to the next line: "2,600 CUP" broke in two.
+  const largeText = fontScale > 1.3;
   return (
     <View
       accessible
       accessibilityLabel={`${label}: ${said}`}
-      style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginBottom: 6 }}
+      style={{ flexDirection: 'row', justifyContent: 'space-between', columnGap: 12, marginBottom: 6, ...(largeText ? { flexWrap: 'wrap' } : null) }}
     >
-      <Text variant={variant} style={{ color: strong ? midnightEmber.map.text.primary : midnightEmber.map.text.secondary, fontWeight, flexShrink: 1 }}>
+      <Text
+        variant={variant}
+        style={{
+          color: strong ? midnightEmber.map.text.primary : midnightEmber.map.text.secondary, fontWeight, flexShrink: 1,
+          ...(largeText ? { flexGrow: 1, flexBasis: '45%', minWidth: 90 * Math.min(fontScale, 2) } : null),
+        }}
+      >
         {label}
       </Text>
-      <Text variant={variant} style={{ color: midnightEmber.map.text.primary, fontWeight, textAlign: 'right', flexShrink: 1 }}>
+      <Text
+        variant={variant}
+        style={{
+          color: midnightEmber.map.text.primary, fontWeight, textAlign: 'right', flexShrink: 1,
+          ...(largeText ? { flexShrink: 0, maxWidth: '100%', marginLeft: 'auto' } : null),
+        }}
+      >
         {amount}
       </Text>
     </View>
