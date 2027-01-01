@@ -10,7 +10,7 @@ import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
 import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
-import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone, formatPhoneForDisplay, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
+import { CORPORATE_RIDE_KINDS, RECHARGE_LIMITS, checkRechargeAmount, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone, formatPhoneForDisplay, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -403,8 +403,9 @@ export default function CorporateProfileScreen() {
 
   const handleRecharge = async (accountId: string) => {
     if (!userId) return;
-    const amountUsd = parseFloat(rechargeAmount.trim());
-    if (!Number.isFinite(amountUsd) || amountUsd < 100 || amountUsd > 10000) {
+    // "100,50" is 100.50, as on the web; "10,000" and "100abc" are refused, never turned into another amount.
+    const { amountUsd } = checkRechargeAmount(rechargeAmount, RECHARGE_LIMITS.corporate);
+    if (amountUsd === null) {
       Alert.alert(
         t('common:errors.generic_title', { defaultValue: 'Error' }),
         t('corporate.recharge_invalid_range', { defaultValue: 'Monto inválido (rango: $100–$10,000 USD)' }),

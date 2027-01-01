@@ -9,7 +9,7 @@
 // ============================================================
 import { act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ScrollViewProps } from 'react-native';
+import { Alert, type ScrollViewProps } from 'react-native';
 import { getButton, getByText, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
@@ -343,6 +343,26 @@ describe('the recharge of a company', { timeout: 30_000 }, () => {
     field('Cuba');
     await act(async () => fail());
     await waitFor(() => field('España'));
+  });
+
+  const amount = () => getField(tr('corporate.recharge_amount_usd', { ns: 'rider' }));
+
+  it.each([['100,50', 100.5], ['100.50', 100.5], ['10000', 10000]])('%s pays %s', async (typed, usd) => {
+    await open('+5350000001');
+    await waitFor(() => field('Cuba'));
+    await typeInto(amount(), typed);
+    await pay();
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ amount_usd: usd, corporate_account_id: COMPANY.id });
+  });
+
+  it.each(['100abc', '1e3', '10,000', '10000,99', '99'])('%s opens no payment, and says the range', async (typed) => {
+    await open('+5350000001');
+    await waitFor(() => field('Cuba'));
+    await typeInto(amount(), typed);
+    await pay();
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Error', expect.stringContaining('$100')));
+    expect(payments()).toHaveLength(0);
   });
 
   it('pays with the country the administrator chooses', async () => {
