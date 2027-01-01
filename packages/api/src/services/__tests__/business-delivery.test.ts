@@ -1,6 +1,6 @@
 // The price and the booking of a pilot business (TG-445): what goes to the server, and what an answer
 // that is lost, a refusal or a server without the functions becomes. The real supabase-js client over a
-// fake fetch that plays the server: it keeps one shipment per key, as 00848 does.
+// fake fetch that plays the server: it keeps one shipment per key, as 00848 does, and the keys that were closed (00872).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
@@ -17,6 +17,7 @@ const quoted = { quote_id: 'quote-1', fare_cup: 1185, surge_multiplier: 1, dista
 
 let asked: { path: string; body: Record<string, unknown> }[];
 let shipments: Map<unknown, string>;
+let closed: Set<unknown>;
 /** The server does its part and the answer does not arrive. */
 let loseAnswer: boolean;
 let refusal: { status: number; body: unknown } | null;
@@ -24,6 +25,7 @@ let refusal: { status: number; body: unknown } | null;
 beforeEach(() => {
   asked = [];
   shipments = new Map();
+  closed = new Set();
   loseAnswer = false;
   refusal = null;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -39,6 +41,13 @@ beforeEach(() => {
           if (loseAnswer) throw new TypeError('Network request failed');
           return json(quoted);
         }
+        if (path === '/rest/v1/rpc/settle_business_request') {
+          const ride = shipments.get(body.p_request_key);
+          if (!ride) closed.add(body.p_request_key);
+          if (loseAnswer) throw new TypeError('Network request failed');
+          return json(ride ? { result: 'booked', ride_id: ride, status: 'completed', fare_cup: 1185 } : { result: 'closed' });
+        }
+        if (closed.has(body.p_request_key)) return json(refused('business_request_closed').body, 400);
         const repeated = shipments.has(body.p_request_key);
         if (!repeated) shipments.set(body.p_request_key, `ride-${shipments.size + 1}`);
         if (loseAnswer) throw new TypeError('Network request failed');
@@ -110,5 +119,38 @@ describe('book', () => {
     refusal = answer;
     await expect(service.book(KEY, 'quote-1', parcel)).rejects.toMatchObject(want);
     expect(shipments.size).toBe(0);
+  });
+});
+
+describe('settleRequest', () => {
+  it('a shipment whose answer got lost is found by its key, also when it is over', async () => {
+    loseAnswer = true;
+    await expect(service.book(KEY, 'quote-1', parcel)).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    loseAnswer = false;
+    expect(await service.settleRequest('biz', KEY)).toEqual({ result: 'booked', ride_id: 'ride-1', status: 'completed', fare_cup: 1185 });
+    expect(asked.at(-1)).toEqual({ path: '/rest/v1/rpc/settle_business_request', body: { p_account_id: 'biz', p_request_key: KEY } });
+  });
+
+  it('without one the key is closed: a late copy is refused, and nothing was booked', async () => {
+    expect(await service.settleRequest('biz', KEY)).toEqual({ result: 'closed' });
+    await expect(service.book(KEY, 'quote-1', parcel)).rejects.toMatchObject({ code: 'BUSINESS_REQUEST_CLOSED', statusCode: 400 });
+    expect(shipments.size).toBe(0);
+  });
+
+  it('its own answer can get lost: it is still not known, and asked again it is', async () => {
+    loseAnswer = true;
+    await expect(service.settleRequest('biz', KEY)).rejects.toMatchObject({ code: 'NETWORK_ERROR', statusCode: 0 });
+    loseAnswer = false;
+    expect(await service.settleRequest('biz', KEY)).toEqual({ result: 'closed' });
+  });
+
+  it.each([
+    ['a server without it', { status: 404, body: { code: 'PGRST202', message: 'Could not find the function', details: null, hint: null } }, { code: 'BUSINESS_UNAVAILABLE' }],
+    ['a failure of ours', { status: 500, body: { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null } }, { code: 'BUSINESS_REQUEST_UNKNOWN', statusCode: 500 }],
+    ['an answer without a result', { status: 200, body: null }, { code: 'BUSINESS_REQUEST_UNKNOWN', statusCode: 500 }],
+    ['a shipment without its number', { status: 200, body: { result: 'booked' } }, { code: 'BUSINESS_REQUEST_UNKNOWN', statusCode: 500 }],
+  ])('%s is not "there is none"', async (_, answer, want) => {
+    refusal = answer;
+    await expect(service.settleRequest('biz', KEY)).rejects.toMatchObject(want);
   });
 });

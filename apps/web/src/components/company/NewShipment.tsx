@@ -5,7 +5,7 @@
 // (the page gives it a key), so nothing of the first stays and a late answer has nowhere to go.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { businessDeliveryService, businessService, rideService, type BusinessQuote, type MyBusiness } from '@tricigo/api';
+import { businessDeliveryService, businessService, type BusinessQuote, type MyBusiness } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { ServiceTypeSlug } from '@tricigo/types';
 import { formatTRC, newRequestId } from '@tricigo/utils';
@@ -27,9 +27,6 @@ import { forgetRequest, keepRequest, type ShipmentRequest } from './shipmentRequ
 
 const STEPS = ['parcel', 'destination', 'confirm'] as const;
 type Step = (typeof STEPS)[number];
-/** The clock of a computer in Cuba can be an hour ahead of the server's. */
-const CLOCK_MS = 65 * 60_000;
-
 /** A shipment that is asked for again: a draft, that nobody confirmed. */
 export interface ShipmentDraft { fields: ParcelFields; address: string; point: AddressPoint | null }
 
@@ -39,6 +36,7 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
   /** One that was confirmed in this tab and has no answer yet. */
   kept: ShipmentRequest | null;
   draft: ShipmentDraft | null;
+  /** Something of this shipment was written or chosen, in any of its steps. */
   onWritten: () => void;
   /** While a confirmation is on its way, or without an answer, the page stays with this business. */
   onHeld: (held: boolean) => void;
@@ -49,7 +47,7 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
   const { t } = useTranslation('web');
   const places = useRead(business.id, businessService.getPickups, { refresh: 'tab' });
   const [fields, setFields] = useState<ParcelFields>(kept?.form.fields ?? draft?.fields ?? emptyParcel);
-  const at = useAddressPoint(kept?.form.point ?? draft?.point ?? null, () => {});
+  const at = useAddressPoint(kept?.form.point ?? draft?.point ?? null, onWritten);
   /** The destination as it was accepted, with its street. */
   const [dropoff, setDropoff] = useState<AddressPoint | null>(kept?.form.point ?? null);
   const [service, setService] = useState<ServiceTypeSlug | null>(kept?.form.service ?? null);
@@ -89,6 +87,23 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
     setStep('parcel');
   }, [places.data, pickup, fields.pickupId, held]);
 
+  /**
+   * The end of a request without an answer: the shipment there is, or its key closed for good, so that one still on
+   * its way to the server is refused there. Without either of them it keeps its key and its data, and this throws.
+   */
+  const settle = async (request: ShipmentRequest): Promise<'booked' | 'closed'> => {
+    const settled = await businessDeliveryService.settleRequest(request.business.id, request.key);
+    forgetRequest(request.key);
+    if (settled.result === 'closed') {
+      // Back to the form with all of it, also in a page that was loaded again.
+      onWritten();
+      setUnanswered(null);
+      return 'closed';
+    }
+    onBooked(settled.ride_id);
+    return 'booked';
+  };
+
   /** The same key and the same data each time: the server gives back the shipment there is. */
   const send = (request: ShipmentRequest) => once(async () => {
     setSending(true);
@@ -104,9 +119,18 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
         setUnanswered(request);
         return;
       }
-      // Nothing was booked: the next confirmation is another request.
-      forgetRequest(request.key);
-      setUnanswered(null);
+      // Nothing was booked: the next confirmation is another request. Of one that was sent before, that one may still arrive.
+      if (unanswered) {
+        try {
+          if (await settle(request) === 'booked') return;
+        } catch (failed) {
+          console.error('Could not close the request:', failed);
+          setRefusal('business_shipment.error.network');
+          return;
+        }
+      } else {
+        forgetRequest(request.key);
+      }
       setRefusal(shipmentErrorKey(err));
       const code = codeOf(err);
       if (PRICE_IS_OVER.includes(code)) setRound((n) => n + 1);
@@ -132,24 +156,12 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
     });
   };
 
-  /**
-   * Goes back without asking for it, once it is known that there is none: in progress, or over already.
-   * An older one to the same address for the same price counts too: better to see it than to pay for two.
-   */
+  /** Goes back without asking for it. Only the server knows whether there is one, also one that ended meanwhile. */
   const leave = (request: ShipmentRequest) => once(async () => {
     setSending(true);
     setRefusal(null);
     try {
-      const [live, over] = await Promise.all([
-        rideService.getActiveRides(userId),
-        rideService.getRideHistoryFiltered({ userId, serviceType: 'mensajeria', dateFrom: new Date(request.askedAt - CLOCK_MS).toISOString(), requireList: true }),
-      ]);
-      const mine = live.find((ride) => ride.corporate_account_id === request.business.id)
-        ?? over.find((ride) => ride.corporate_account_id === request.business.id
-          && ride.estimated_fare_cup === request.fareCup && ride.dropoff_address === request.parcel.dropoffAddress.trim());
-      forgetRequest(request.key);
-      if (mine) onBooked(mine.id);
-      else setUnanswered(null);
+      await settle(request);
     } catch (err) {
       console.error('Could not look for the shipment:', err);
       setRefusal('business_shipment.error.network');
@@ -194,7 +206,7 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
       {step === 'parcel' || !pickup ? (
         <ShipmentForm places={places.data} fields={fields} onChange={(next) => { onWritten(); setRefusal(null); setFields(next); }} onContinue={() => go('destination')} />
       ) : step === 'destination' || !dropoff ? (
-        <ShipmentDestination pickup={pickup} before={draft} at={at} fields={fields} onChange={setFields} onBack={() => go('parcel')} onContinue={(point) => { setDropoff(point); go('confirm'); }} />
+        <ShipmentDestination pickup={pickup} before={draft} at={at} fields={fields} onChange={(next) => { onWritten(); setFields(next); }} onBack={() => go('parcel')} onContinue={(point) => { setDropoff(point); go('confirm'); }} />
       ) : (
         <ShipmentConfirm
           userId={userId}
@@ -203,7 +215,7 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
           dropoff={dropoff}
           fields={fields}
           service={service}
-          onService={(slug) => { setRefusal(null); setService(slug); }}
+          onService={(slug) => { onWritten(); setRefusal(null); setService(slug); }}
           round={round}
           sending={sending}
           refusal={refusal && t(refusal)}
