@@ -368,6 +368,7 @@ export default function EditVehicleScreen() {
                   label={photoLabel(photo)}
                   icon={photo.icon}
                   slot={photo}
+                  optional={!isPhotoRequired(photo)}
                   onPress={() => choosePhotoSource(index, photoLabel(photo))}
                 />
               ))}
