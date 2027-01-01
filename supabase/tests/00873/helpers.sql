@@ -60,9 +60,6 @@ CREATE FUNCTION rehearsal.to_matanzas(p_there numeric, p_here numeric) RETURNS t
   UPDATE public.rides SET dropoff_location = ST_SetSRID(ST_MakePoint(-81.58, 23.05), 4326) WHERE id = rehearsal.ride();
   UPDATE public.service_area_weather SET multiplier = p_there WHERE area = 'matanzas';
   INSERT INTO public.platform_config (key, value) VALUES ('weather_surge_multiplier', to_jsonb(p_here)); RETURN 'far'; END $$;
--- The scaffold's calculate_wait_charge() answers 0: from now on, the wait costs p_cup when the ride ends.
-CREATE FUNCTION rehearsal.wait_costs(p_cup integer) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
-  EXECUTE format('CREATE OR REPLACE FUNCTION public.calculate_wait_charge(p_ride_id uuid, OUT charge_cup integer, OUT minutes integer) LANGUAGE sql AS %L', format('SELECT %s, 20', p_cup)); RETURN 'costs'; END $$;
 CREATE FUNCTION rehearsal.run() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM rehearsal.act_as(''); RETURN public.run_business_parcels(); END $$;
 -- The driver hands it over, with the code, the photo and the function the app calls.
 CREATE FUNCTION rehearsal.deliver(p_ride uuid, n integer DEFAULT 1) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
