@@ -581,26 +581,6 @@ END;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.tg_rides_service_type_active()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-BEGIN
-  -- 00816: only the insert. A ride already requested goes on when its service is turned off.
-  IF EXISTS (SELECT 1 FROM public.service_type_configs s
-             WHERE s.slug = NEW.service_type AND NOT s.is_active) THEN
-    RAISE EXCEPTION USING
-      ERRCODE = 'P0001',
-      MESSAGE = 'Este servicio no está disponible en este momento. Elige otro.',
-      DETAIL  = 'service_type_inactive';
-  END IF;
-  RETURN NEW;
-END
-$function$
-;
-
 CREATE OR REPLACE FUNCTION public.tg_redispatch_searching_on_ride_freed()
  RETURNS trigger
  LANGUAGE plpgsql

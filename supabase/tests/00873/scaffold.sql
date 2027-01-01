@@ -46,7 +46,6 @@ CREATE TRIGGER rides_set_vehicle BEFORE INSERT ON public.rides FOR EACH ROW EXEC
 -- The first of production (00634): the migration checks that its own trigger comes after it.
 CREATE FUNCTION public.tg_rides_client_write_guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
 CREATE TRIGGER rides_client_write_guard BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_client_write_guard();
-CREATE TRIGGER trg_rides_service_type_active BEFORE INSERT ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_service_type_active();
 CREATE TRIGGER trg_rides_require_delivery_proof BEFORE UPDATE OF status ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_require_delivery_proof();
 CREATE TRIGGER trg_push_ride_status AFTER UPDATE OF status ON public.rides FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION public.notify_ride_status_change();
 CREATE CONSTRAINT TRIGGER trg_push_ride_completed AFTER UPDATE OF status ON public.rides DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
