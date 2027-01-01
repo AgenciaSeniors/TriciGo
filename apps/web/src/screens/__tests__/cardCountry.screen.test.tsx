@@ -320,6 +320,24 @@ describe('what the server answers of the country', () => {
     expect(card()).toMatchObject({ country: 'UY', changed: false });
   });
 
+  it('does not come back when the session says the first phone again after another one', async () => {
+    const { card, session } = await mount('+5350000001');
+    await act(async () => card().refused('UY'));
+    expect(card()).toMatchObject({ country: 'UY', changed: true });
+    await session('+34600000001');
+    expect(card()).toMatchObject({ country: 'ES', changed: false });
+    await session('+5350000001');
+    expect(card()).toMatchObject({ country: 'CU', payment: { billingCountryShown: 'CU' }, changed: false });
+  });
+
+  it('stays when the session could not be read for a moment', async () => {
+    const { card, session } = await mount('+5350000001');
+    await act(async () => card().refused('UY'));
+    await session(null);
+    await session('+5350000001');
+    expect(card()).toMatchObject({ country: 'UY', changed: true });
+  });
+
   it('is asked for when there is none', async () => {
     const { card } = await mount('+34600000001');
     await act(async () => card().refused(null));
@@ -361,6 +379,7 @@ describe('while a payment is being opened', () => {
       card: () => card,
       refused,
       session: (next: string) => act(async () => { now = next; changed(); }),
+      pay: () => act(async () => setPaying(true)),
       end: (also: () => void = () => {}) => act(async () => { also(); setPaying(false); }),
     };
   }
@@ -380,6 +399,17 @@ describe('while a payment is being opened', () => {
     expect(card()).toMatchObject({ country: code, payment: { billingCountryShown: code }, changed: true });
     await session('+12025550140');
     expect(card()).toMatchObject({ country: 'US', changed: false });
+  });
+
+  it('keeps what the server had answered, and lets it go at the end when the session said another phone meanwhile', async () => {
+    const { card, refused, pay, session, end } = await mount();
+    await end(() => refused('UY'));
+    await pay();
+    await session('+34600000001');
+    await session('+5350000001');
+    expect(card()).toMatchObject({ country: 'UY', payment: { billingCountryShown: 'UY' } });
+    await end();
+    expect(card()).toMatchObject({ country: 'CU', payment: { billingCountryShown: 'CU' }, changed: false });
   });
 });
 
