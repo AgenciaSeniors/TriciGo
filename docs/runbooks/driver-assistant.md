@@ -93,7 +93,11 @@ To ask them again (Eduardo approves the amount each time; the whole evaluation h
 5. **App.** It goes with 2.0.0.
 6. **Privacy.** Done on 2026-12-28: the paragraph of `docs/privacy/driver-assistant.md`, and Scaleway among the
    providers.
-7. **Evaluation.** Done once (above). A person still has to read the answers. Before choosing another
+7. **Evaluation. Pending for the version that is going to be turned on.** The one of 2026-12-28 (above) is of an
+   earlier version: since then the model also fills in `reporte`, which decides whether a report is offered, and
+   nobody has measured how well it does. The 90 questions, and the ones about reports, are asked again with the
+   real model, with an amount that Eduardo approves, and a person reads the answers. Both before `test`, not only
+   before `on`. The same after any change of `prompt.ts`, `engine.ts` or the model. Before choosing another
    model, read its licence: one that excludes users in Cuba is out.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.
    Then `on`. The app offers it when the function says that its key works, up to 10 minutes later: until
