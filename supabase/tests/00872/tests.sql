@@ -162,6 +162,8 @@ BEGIN
     format('SELECT concat_ws(''|'', x->>''requested_by_name'', x->>''requester_left'', x->>''followed_by_name'', x->>''can_cancel'', x->>''can_hand_over'') FROM public.get_business_shipment(%s) x', ride), 'Cora|true|Ana|true|true');
   PERFORM rehearsal.t('R12 after the end, neither the code nor the phone of the driver', NULL, NULL, taken || picked || ended || 'AS ' || cora || s || app ||
     format('SELECT concat_ws(''|'', x->>''state'', x->''driver''->>''name'', COALESCE(x->''driver''->>''phone'', ''-''), COALESCE(x->>''delivery_code'', ''-''), x->>''can_cancel'') FROM public.get_business_shipment(%s) x', ride), 'completed|Fede|-|-|false');
+  PERFORM rehearsal.t('R12b nor the code for a driver who works in the shop', NULL, NULL, taken || format('UPDATE public.corporate_employees SET is_active = true, role = ''admin'' WHERE user_id = %L RETURNING 1', fede) || s || 'AS ' || fede || s || app ||
+    format('SELECT concat_ws(''|'', x->>''state'', COALESCE(x->>''delivery_code'', ''-'')) FROM public.get_business_shipment(%s) x', ride), 'active|-');
   PERFORM rehearsal.t('R13 not for another employee', NULL, NULL, taken || 'AS ' || gil || s || app || one, lost);
   PERFORM rehearsal.t('R13b nor for who left', NULL, NULL, taken || left_ || 'AS ' || cora || s || app || one, lost);
   PERFORM rehearsal.t('R13c nor for the admin of another business', NULL, NULL, taken || 'AS ' || dani || s || app || one, lost);

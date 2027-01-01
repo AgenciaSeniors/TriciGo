@@ -330,8 +330,10 @@ BEGIN
                           'vehicle_make', v.make, 'vehicle_model', v.model, 'vehicle_color', v.color, 'vehicle_plate', v.plate_number)
                  FROM public.driver_profiles dp JOIN public.users u ON u.id = dp.user_id
                  LEFT JOIN public.vehicles v ON v.id = v_ride.vehicle_id WHERE dp.id = v_ride.driver_id),
-      -- The shop repeats the code to a recipient who did not get it. Never to the driver, and no longer after the end.
-      'delivery_code', CASE WHEN v_state = 'active' THEN d.delivery_otp END,
+      -- The shop repeats the code to a recipient who did not get it. Never to the driver, also if they work in the shop,
+      -- and no longer after the end.
+      'delivery_code', CASE WHEN v_state = 'active' AND NOT EXISTS (SELECT 1 FROM public.driver_profiles dp
+        WHERE dp.id = v_ride.driver_id AND dp.user_id = auth.uid()) THEN d.delivery_otp END,
       'pickup_photo_url', d.pickup_photo_url, 'delivery_photo_url', d.delivery_photo_url,
       'share_token', CASE WHEN v_ride.share_token_expires_at IS NULL OR v_ride.share_token_expires_at > now() THEN v_ride.share_token END,
       'can_cancel', public._business_can_cancel(v_ride),
