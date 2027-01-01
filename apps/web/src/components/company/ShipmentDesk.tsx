@@ -76,6 +76,15 @@ export function ShipmentDesk({ userId }: { userId: string }) {
     const first = desk.data.activeId || keptRequest(userId) || desk.data.businesses.some((one) => one.status === 'approved' && one.can_book) ? 'new' : 'list';
     setView((now) => now ?? first);
   }, [desk.data, userId]);
+  // The business they picked is not theirs any more: what was for it goes with it, and the page opens on what they have left.
+  // A request without an answer is still waiting for the one of that business, so it stays until there is one.
+  const pickedIsGone = !!desk.data && !!picked && !kept && !desk.data.businesses.some((one) => one.id === picked);
+  useEffect(() => {
+    if (!pickedIsGone) return;
+    written.current = false;
+    setDraft(null);
+    setPicked(null);
+  }, [pickedIsGone]);
   /** They are done with the one on the page. If there is another one on its way, the server says so. */
   const startOver = () => {
     setShown(null);

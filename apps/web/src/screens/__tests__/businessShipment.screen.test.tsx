@@ -328,6 +328,56 @@ describe('another business, another person', { timeout: 30_000 }, () => {
     expect(select('pickup_place').value).toBe('');
   });
 
+  const loses = async (...left: (typeof AZUL)[]) => {
+    businesses = left;
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await flush();
+  };
+
+  it('taken out of the one they picked, the page goes on with the one they have left, and starts empty', async () => {
+    businesses = [AZUL, FLOR];
+    await open(t('select_business'));
+    await selectOption(business(), AZUL.id);
+    await waitFor(() => expect(screenText()).toContain('Almacén'), 8_000);
+    await fillParcel();
+    await loses(FLOR);
+    await waitFor(() => expect(screenText()).toContain('Puesto de flores'), 8_000);
+    expect(screenText()).toContain(FLOR.name);
+    for (const text of [AZUL.name, 'Almacén']) expect(screenText()).not.toContain(text);
+    for (const key of ['recipient', 'mobile', 'description']) expect(field(key).value).toBe('');
+  });
+
+  it('with more than one left, it asks which', async () => {
+    const PAN = { ...FLOR, id: uuid(903), name: 'Panadería Norte' };
+    businesses = [AZUL, FLOR, PAN];
+    await open(t('select_business'));
+    await selectOption(business(), AZUL.id);
+    await waitFor(() => expect(screenText()).toContain('Almacén'), 8_000);
+    await loses(FLOR, PAN);
+    await waitFor(() => expect(screenText()).not.toContain('Almacén'), 8_000);
+    expect(business().value).toBe('');
+    expect([...business().options].map((option) => option.text)).toEqual([t('select_business'), FLOR.name, PAN.name]);
+  });
+
+  it('but what they asked for there and had no answer stays until it has one', async () => {
+    businesses = [AZUL, FLOR];
+    booking = 'never arrives';
+    await open(t('select_business'));
+    await selectOption(business(), AZUL.id);
+    await waitFor(() => expect(screenText()).toContain('Almacén'), 8_000);
+    await toPrice();
+    await priced();
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+    await loses(FLOR);
+    expect(screenText()).toContain(t('unanswered'));
+    expect(screenText()).toContain(AZUL.name);
+    await press(getButton(t('leave')));
+    await waitFor(() => expect(screenText()).toContain('Puesto de flores'), 8_000);
+    expect(screenText()).not.toContain(t('unanswered'));
+    for (const key of ['recipient', 'mobile', 'description']) expect(field(key).value).toBe('');
+  });
+
   it('the price of the first business that comes late is not the one of the second', async () => {
     businesses = [AZUL, FLOR];
     await open(t('select_business'));
