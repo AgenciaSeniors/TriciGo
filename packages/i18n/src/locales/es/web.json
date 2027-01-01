@@ -1942,6 +1942,8 @@
       "too_often": "Hiciste muchos intentos seguidos. Espera un momento y prueba otra vez.",
       "network": "Sin conexión. Revisa tu red e inténtalo de nuevo.",
       "personal_ride": "Tienes un viaje tuyo en curso. Cuando termine puedes pedir este envío.",
+      "city": "Todavía no hacemos envíos en esta ciudad.",
+      "later": "Ahora mismo no se pueden pedir envíos. Inténtalo más tarde.",
       "other_shipment": "Ya tienes un envío en curso. Cuando termine puedes pedir otro.",
       "generic": "No se pudo completar. Inténtalo de nuevo."
     }

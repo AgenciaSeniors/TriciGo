@@ -31,6 +31,7 @@ vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: t
 vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 
 import BusinessShipmentsPage from '@/app/negocios/page';
+import { I18nProvider } from '@/app/providers';
 import { finishStyle, onMap, resetMapbox } from './support/fakeMapbox';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -104,7 +105,7 @@ beforeEach(async () => {
     const id = query(req).get('id');
     return restRowsResponse(req, id
       ? rides.filter((ride) => `eq.${ride.id}` === id)
-      : rides.filter((ride) => `eq.${ride.customer_id}` === query(req).get('customer_id') && !['completed', 'canceled'].includes(ride.status)));
+      : rides.filter((ride) => `eq.${ride.customer_id}` === query(req).get('customer_id') && query(req).get('status')!.includes(ride.status)));
   });
   backend.onFunction('quote-business-delivery', async () => {
     const id = `quote-${++quotes}`;
@@ -212,8 +213,21 @@ describe('a shipment from the first field to the driver', { timeout: 30_000 }, (
     rides[0]!.status = 'completed';
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     await waitFor(() => expect(screenText()).toContain(t('delivered')), 8_000);
+    // Another look at the tab does not take it away before it was read.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await flush();
+    expect(screenText()).toContain(t('delivered'));
     await press(getButton(t('another')));
     await waitFor(() => expect(field('recipient').value).toBe(''), 8_000);
+  });
+
+  it.each([['canceled', 'canceled'], ['completed', 'delivered']])('one that was %s while the tab was hidden says so', async (status, textKey) => {
+    rides = [{ id: uuid(7_500), customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'searching', estimated_fare_cup: 900, final_fare_cup: null, pickup_address: 'Calle 1', dropoff_address: 'Calle 2', created_at: new Date().toISOString() }];
+    await open(tr('active_ride_banner.status_searching', { ns: 'web' }));
+    rides[0]!.status = status;
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain(t(textKey)), 8_000);
+    expect(screenText()).not.toContain(t('step_parcel'));
   });
 });
 
@@ -256,6 +270,26 @@ describe('what the form does not let through', { timeout: 30_000 }, () => {
     await continueTo('to_price');
     await priced();
     expect(asked()[0]).toMatchObject({ dropoff: { lat: 23.1302, lng: -82.3702 } });
+  });
+
+  it('going back while the street is looked for does not jump to the price', async () => {
+    let streetFound: (() => void) | undefined;
+    await open();
+    await fillParcel();
+    await continueTo('to_destination');
+    await press(getButton(tr('business_places.pick', { ns: 'web' })));
+    await finishStyle();
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', async () => {
+      await new Promise<void>((go) => { streetFound = go; });
+      return json([{ main_street: 'Reina', cross_streets: ['Águila', 'Ángeles'], municipality: 'Centro Habana' }]);
+    });
+    await onMap('click', { lngLat: { lat: 23.1302, lng: -82.3702 } });
+    await act(async () => { getButton(t('to_price')).click(); });
+    await act(async () => { getButton(t('back')).click(); });
+    await waitFor(() => expect(streetFound).toBeDefined(), 8_000);
+    await act(async () => { streetFound!(); await new Promise((go) => { setTimeout(go, 3_500); }); });
+    expect(screenText()).toContain(t('step_parcel'));
+    expect(asked()).toEqual([]);
   });
 
   it('goes back and forth without losing what was written', async () => {
@@ -343,6 +377,21 @@ describe('another business, another person', { timeout: 30_000 }, () => {
     expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name);
   });
 
+  it('another person who signs in on any other page erases it too', async () => {
+    booking = 'never arrives';
+    await open();
+    await toPrice();
+    await priced();
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+    await cleanupScreens();
+    await renderScreen(() => <I18nProvider><p>Otra página</p></I18nProvider>);
+    await flush();
+    expect(JSON.stringify(sessionStorage)).toContain(ROSA.name);
+    await act(async () => { await backend.signIn(LUIS); });
+    expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name);
+  });
+
   it('a place out of use leaves the form, and nobody puts another one in its name', async () => {
     await open();
     await toPrice();
@@ -415,6 +464,8 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     await priced();
     await press(confirmButton());
     await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+    // One that ended before, to another address, is not this one.
+    rides = [{ id: uuid(7_500), customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'completed', estimated_fare_cup: fare, final_fare_cup: null, pickup_address: 'Calle 1', dropoff_address: 'Calle 2', created_at: new Date().toISOString() }];
     await press(getButton(t('leave')));
     await priced();
     expect(screenText()).toContain(ROSA.name);
@@ -439,16 +490,19 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     expect(screenText()).toContain(t('unanswered'));
   });
 
-  it('leaving finds the one that was booked after all', async () => {
+  it.each(['searching', 'completed', 'canceled'])('leaving finds the one that was booked after all: %s', async (status) => {
     booking = 'lost';
     await open();
     await toPrice();
     await priced();
     await press(confirmButton());
     await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+    rides[0]!.status = status;
     await press(getButton(t('leave')));
-    await inProgress();
+    if (status === 'searching') await inProgress();
+    else await waitFor(() => expect(screenText()).toContain(t(status === 'completed' ? 'delivered' : 'canceled')), 8_000);
     expect(booked.size).toBe(1);
+    expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name);
   });
 });
 
@@ -505,6 +559,7 @@ describe('what the server refuses', { timeout: 30_000 }, () => {
     ['business_parcel_does_not_fit', undefined, 'error.does_not_fit'],
     ['corporate_over_ride_cap', undefined, 'error.ride_cap'],
     ['business_requester_busy', 'personal', 'error.personal_ride'],
+    ['fx_unavailable', undefined, 'error.later'],
     ['something_new', undefined, 'error.generic'],
   ])('%s %s', async (details, hint, textKey) => {
     booking = { details, hint };
@@ -534,6 +589,11 @@ describe('what the server refuses', { timeout: 30_000 }, () => {
     await toPrice();
     await waitFor(() => expect(screenText()).toContain(t('error.funds')), 8_000);
     expect(isDisabled(confirmButton())).toBe(true);
+    // Whoever manages it added some.
+    funds = true;
+    await press(getButton(t('ask_again')));
+    await priced();
+    expect(isDisabled(confirmButton())).toBe(false);
   });
 
   it('a price that could not be worked out can be asked again', async () => {

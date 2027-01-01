@@ -34,6 +34,8 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   /** The shipment on the page, and the last one this person is done with. */
   const [shown, setShown] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  /** The one found in progress: it stays on the page when it ends, so this person reads how. */
+  const [followed, setFollowed] = useState<string | null>(null);
 
   const { reload } = desk;
   const stale = useCallback(() => { void reload(); }, [reload]);
@@ -41,9 +43,10 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const hold = useCallback((now: boolean) => { setHeld(now); setKept((was) => (now ? was ?? keptRequest(userId) : null)); }, [userId]);
 
   const activeId = desk.data?.activeId ?? null;
-  const rideId = shown ?? (activeId === done ? null : activeId);
+  const rideId = shown ?? followed ?? (activeId === done ? null : activeId);
   // With one at a time, the shipment in progress is the one that had no answer.
   useEffect(() => {
+    setFollowed(rideId);
     const request = rideId && keptRequest(userId);
     if (!request) return;
     forgetRequest(request.key);
@@ -54,7 +57,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   if (!desk.data) return <WebSkeletonRows count={3} />;
 
   const { businesses } = desk.data;
-  if (rideId) return <ShipmentStatus key={rideId} rideId={rideId} justBooked={shown !== null} onAnother={() => { setDone(rideId); setShown(null); void reload(); }} />;
+  if (rideId) return <ShipmentStatus key={rideId} rideId={rideId} justBooked={shown !== null} onAnother={() => { setDone(rideId); setShown(null); setFollowed(null); void reload(); }} />;
 
   const open = businesses.filter((one) => one.status === 'approved' && one.can_book);
   const business = open.find((one) => one.id === (picked ?? (open.length === 1 ? open[0]!.id : null)))

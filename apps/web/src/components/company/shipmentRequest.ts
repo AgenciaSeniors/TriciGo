@@ -17,6 +17,8 @@ export interface ShipmentRequest {
   userId: string;
   business: { id: string; name: string };
   key: string;
+  /** When it was confirmed, by the clock of this computer. */
+  askedAt: number;
   quoteId: string;
   fareCup: number;
   parcel: BusinessParcel;
@@ -29,7 +31,7 @@ const KEPT = 'tricigo_business_request';
 function read(): ShipmentRequest | null {
   try {
     const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null') as ShipmentRequest | null;
-    return kept?.key && kept.quoteId && kept.parcel && kept.form?.fields && kept.form.point && kept.business?.id ? kept : null;
+    return kept?.key && kept.askedAt && kept.quoteId && kept.parcel && kept.form?.fields && kept.form.point && kept.business?.id ? kept : null;
   } catch {
     return null;
   }

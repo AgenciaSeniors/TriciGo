@@ -37,6 +37,9 @@ const TEXTS: Record<string, { textKey: string }> = {
   BUSINESS_NOT_IN_PILOT: { textKey: 'business_shipment.error.stopped' },
   CORPORATE_NOT_APPROVED: { textKey: 'business_shipment.error.stopped' },
   CORPORATE_SERVICE_TYPE_NOT_ALLOWED: { textKey: 'business_shipment.error.stopped' },
+  CITY_NOT_ACTIVE: { textKey: 'business_shipment.error.city' },
+  FX_UNAVAILABLE: { textKey: 'business_shipment.error.later' },
+  BUSINESS_UNAVAILABLE: { textKey: 'business_shipment.error.later' },
   RATE_LIMITED: { textKey: 'business_shipment.error.too_often' },
   NETWORK_ERROR: { textKey: 'business_shipment.error.network' },
 };

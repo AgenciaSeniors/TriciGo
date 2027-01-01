@@ -4,7 +4,7 @@
 // what the driver has to know there. The address belongs to a customer of the shop: this browser does not
 // keep it among its recent places, and nothing else of the parcel goes into the search.
 
-import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { BusinessPickup } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { searchOriginInCuba } from '@tricigo/utils';
@@ -28,6 +28,11 @@ export function ShipmentDestination({ pickup, at, fields, onChange, onBack, onCo
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   const near = useMemo(() => ({ latitude: pickup.lat, longitude: pickup.lng }), [pickup.lat, pickup.lng]);
 
   const wrongPoint = !at.point
@@ -49,6 +54,8 @@ export function ShipmentDestination({ pickup, at, fields, onChange, onBack, onCo
     going.current = true;
     setBusy(true);
     const point = await at.settle();
+    // They went back to the parcel meanwhile.
+    if (!here.current) return;
     going.current = false;
     setBusy(false);
     if (point) onContinue(point);

@@ -168,6 +168,7 @@ export function ShipmentConfirm({ userId, businessId, pickup, dropoff, fields, s
                 {' · '}
                 {t('business_shipment.price_left', { min: Math.ceil(leftMs(live.asked) / 60_000) })}
               </p>
+              {!live.quote.enough_funds && <div className={styles.after}><Button onClick={() => { void ask(); }}>{t('business_shipment.ask_again')}</Button></div>}
               {live.quote.surge_multiplier > 1 && <p className={styles.text}>{t('business_shipment.weather')}</p>}
             </>
           ) : (

@@ -27,6 +27,8 @@ import { forgetRequest, keepRequest, type ShipmentRequest } from './shipmentRequ
 
 const STEPS = ['parcel', 'destination', 'confirm'] as const;
 type Step = (typeof STEPS)[number];
+/** The clock of a computer in Cuba can be an hour ahead of the server's. */
+const CLOCK_MS = 65 * 60_000;
 
 export function NewShipment({ userId, business, kept, onHeld, onBooked, onStale }: {
   userId: string;
@@ -112,6 +114,7 @@ export function NewShipment({ userId, business, kept, onHeld, onBooked, onStale 
       userId,
       business: { id: business.id, name: business.name },
       key: newRequestId(),
+      askedAt: Date.now(),
       quoteId: quote.quote_id,
       fareCup: quote.fare_cup,
       parcel: bookedParcel(fields, dropoff),
@@ -119,12 +122,21 @@ export function NewShipment({ userId, business, kept, onHeld, onBooked, onStale 
     });
   };
 
-  /** Goes back without asking for it, once it is known that there is none in progress. */
+  /**
+   * Goes back without asking for it, once it is known that there is none: in progress, or over already.
+   * An older one to the same address for the same price counts too: better to see it than to pay for two.
+   */
   const leave = (request: ShipmentRequest) => once(async () => {
     setSending(true);
     setRefusal(null);
     try {
-      const mine = (await rideService.getActiveRides(userId)).find((ride) => ride.corporate_account_id === request.business.id);
+      const [live, over] = await Promise.all([
+        rideService.getActiveRides(userId),
+        rideService.getRideHistoryFiltered({ userId, serviceType: 'mensajeria', dateFrom: new Date(request.askedAt - CLOCK_MS).toISOString(), requireList: true }),
+      ]);
+      const mine = live.find((ride) => ride.corporate_account_id === request.business.id)
+        ?? over.find((ride) => ride.corporate_account_id === request.business.id
+          && ride.estimated_fare_cup === request.fareCup && ride.dropoff_address === request.parcel.dropoffAddress.trim());
       forgetRequest(request.key);
       if (mine) onBooked(mine.id);
       else setUnanswered(null);

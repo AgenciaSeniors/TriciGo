@@ -1942,6 +1942,8 @@
       "too_often": "Too many attempts in a row. Wait a moment and try again.",
       "network": "No connection. Check your network and try again.",
       "personal_ride": "You have a ride of your own in progress. You can request this delivery when it ends.",
+      "city": "We do not deliver in this city yet.",
+      "later": "Deliveries cannot be requested right now. Try again later.",
       "other_shipment": "You already have a delivery in progress. You can request another one when it ends.",
       "generic": "It could not be completed. Try again."
     }

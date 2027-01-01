@@ -1942,6 +1942,8 @@
       "too_often": "Muitas tentativas seguidas. Espere um momento e tente de novo.",
       "network": "Sem conexão. Verifique a sua rede e tente de novo.",
       "personal_ride": "Você tem uma viagem sua em andamento. Quando terminar, poderá pedir este envio.",
+      "city": "Ainda não fazemos envios nesta cidade.",
+      "later": "No momento não é possível pedir envios. Tente mais tarde.",
       "other_shipment": "Você já tem um envio em andamento. Quando terminar, poderá pedir outro.",
       "generic": "Não foi possível concluir. Tente de novo."
     }
