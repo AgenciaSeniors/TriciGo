@@ -46,7 +46,11 @@ mkdb() {
 # Prints "applied" or the first error line.
 apply() {
   local out
-  if out=$({ echo "SET SESSION AUTHORIZATION postgres;"; cat "$2"; } | psqlq -d "$1" -1 -f - 2>&1); then echo applied
+  local rc=0
+  out=$({ echo "SET SESSION AUTHORIZATION postgres;"; cat "$2"; } | psqlq -d "$1" -1 -f - 2>&1) || rc=$?
+  # Called inside $( ): the caller stops the script (|| exit 2). An error the server raised is 3.
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $2 (psql exited $rc)" >&2; exit 2; }
+  if [ "$rc" -eq 0 ]; then echo applied
   else echo "$out" | tr -d '\r' | grep -m1 -E 'ERROR|FATAL' || echo "failed: $out"; fi
 }
 SNAP="SELECT string_agg(p.oid::regprocedure::text || '=' || md5(p.prosrc), ';' ORDER BY p.oid::regprocedure::text)
@@ -63,7 +67,7 @@ before=$(db -c "$SNAP") || { echo "could not snapshot"; exit 2; }
 
 if [ "$MIG" != none ]; then
   for pass in 1 2; do
-    r=$(apply "$DB" "$MIG"); [ "$r" = applied ] || { echo "FAIL migration (pass $pass): $r"; exit 1; }
+    r=$(apply "$DB" "$MIG") || exit 2; [ "$r" = applied ] || { echo "FAIL migration (pass $pass): $r"; exit 1; }
   done
   after=$(db -c "$SNAP")
   [ "$before" = "$after" ] || fail "snapshot: 00732 changed a function it does not own"
@@ -99,37 +103,37 @@ if [ "$MIG" != none ]; then
   case "$log" in alert_failed:*lock*) ;; *) fail "lock: no alert_failed for the lock timeout ($log)";; esac
 
   # The same bodies from a copy saved with CRLF line ends, applied to a fresh database.
-  CR=$(mktemp); sed 's/$/\r/' "$MIG" > "$CR"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  COPIES=$(mktemp -d) || { echo "could not create a temporary folder" >&2; exit 2; }; trap 'rm -rf "$COPIES"' EXIT
+  CR="$COPIES/crlf.sql"; sed 's/$/\r/' "$MIG" > "$CR"
   mkdb rehearsal_00732_crlf
-  r=$(apply rehearsal_00732_crlf "$CR"); [ "$r" = applied ] || fail "crlf: $r"
-  a=$(db -c "$BODIES"); b=$(psqlq -d rehearsal_00732_crlf -c "$BODIES")
+  r=$(apply rehearsal_00732_crlf "$CR") || exit 2; [ "$r" = applied ] || fail "crlf: $r"
+  a=$(db -c "$BODIES") && b=$(psqlq -d rehearsal_00732_crlf -c "$BODIES") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
   [ "$a" = "$b" ] || fail "crlf: bodies differ ($b)"
   n=$(psqlq -d rehearsal_00732_crlf -c "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0
-                                         AND proname IN ('ops_reply_ticket', 'ops_update_ticket', '_support_ticket_push', '_support_ticket_staff_alert')")
+                                         AND proname IN ('ops_reply_ticket', 'ops_update_ticket', '_support_ticket_push', '_support_ticket_staff_alert')") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
   [ "$n" = 0 ] || fail "crlf: $n bodies keep carriage returns"
-  rm -f "$CR"
 
   # Negative proofs: each guard of the file stops the migration.
   N=rehearsal_00732_neg
   mkdb "$N"
   psqlq -d "$N" -c "SET ROLE postgres; CREATE OR REPLACE FUNCTION public.ops_update_ticket(p_ticket_id uuid, p_status text, p_expected_status text)
     RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS \$f\$ BEGIN RETURN NULL; END \$f\$;" >/dev/null
-  r=$(apply "$N" "$MIG"); case "$r" in *"ops_update_ticket"*"does not know"*) ;; *) fail "negative: unknown ops_update_ticket body not refused ($r)";; esac
+  r=$(apply "$N" "$MIG") || exit 2; case "$r" in *"ops_update_ticket"*"does not know"*) ;; *) fail "negative: unknown ops_update_ticket body not refused ($r)";; esac
 
   mkdb "$N"
   psqlq -d "$N" -c "SET ROLE postgres; CREATE OR REPLACE FUNCTION public.ops_reply_ticket(p_ticket_id uuid, p_message text)
     RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS \$f\$ BEGIN RETURN NULL; END \$f\$;" >/dev/null
-  r=$(apply "$N" "$MIG"); case "$r" in *"ops_reply_ticket"*"does not know"*) ;; *) fail "negative: unknown ops_reply_ticket body not refused ($r)";; esac
+  r=$(apply "$N" "$MIG") || exit 2; case "$r" in *"ops_reply_ticket"*"does not know"*) ;; *) fail "negative: unknown ops_reply_ticket body not refused ($r)";; esac
 
   mkdb "$N"
   psqlq -d "$N" -c "ALTER FUNCTION public._third_party_person_name(text) OWNER TO supabase_admin;
                     REVOKE ALL ON FUNCTION public._third_party_person_name(text) FROM PUBLIC, postgres;" >/dev/null
-  r=$(apply "$N" "$MIG"); case "$r" in *"cannot execute"*"_third_party_person_name"*) ;; *) fail "negative: an owner who cannot call a helper not refused ($r)";; esac
+  r=$(apply "$N" "$MIG") || exit 2; case "$r" in *"cannot execute"*"_third_party_person_name"*) ;; *) fail "negative: an owner who cannot call a helper not refused ($r)";; esac
 
   mkdb "$N"
-  ALT=$(mktemp); sed 's/Ticket nuevo · /Ticket nuevx · /' "$MIG" > "$ALT"
-  r=$(apply "$N" "$ALT"); case "$r" in *"unexpected bodies"*"_support_ticket_staff_alert"*) ;; *) fail "negative: an altered body not refused ($r)";; esac
-  rm -f "$ALT"
+  ALT="$COPIES/altered.sql"; sed 's/Ticket nuevo · /Ticket nuevx · /' "$MIG" > "$ALT"
+  r=$(apply "$N" "$ALT") || exit 2; case "$r" in *"unexpected bodies"*"_support_ticket_staff_alert"*) ;; *) fail "negative: an altered body not refused ($r)";; esac
   psqlq -d postgres -c "DROP DATABASE IF EXISTS rehearsal_00732_crlf WITH (FORCE)" -c "DROP DATABASE IF EXISTS $N WITH (FORCE)" >/dev/null 2>&1
 fi
 

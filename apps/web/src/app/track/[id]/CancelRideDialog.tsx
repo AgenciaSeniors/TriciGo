@@ -30,6 +30,7 @@ const sameRide = (a: RideCancelExpectation, b: RideCancelExpectation) =>
 
 interface Props {
   rideId: string;
+  scheduledPriceRise?: boolean;
   userId: string;
   /** The ride as it was when the question opened: what is canceled. */
   expected: RideCancelExpectation;
@@ -48,7 +49,7 @@ interface Props {
   onCanceled: () => void;
 }
 
-export function CancelRideDialog({ rideId, userId, expected, current, cancelable, guestRide = false, onVersionChanged, onReview, onClose, onCanceled }: Props) {
+export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected, current, cancelable, guestRide = false, onVersionChanged, onReview, onClose, onCanceled }: Props) {
   const { t } = useTranslation('rider');
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -92,7 +93,7 @@ export function CancelRideDialog({ rideId, userId, expected, current, cancelable
     if (movedOn) dialogRef.current?.focus();
   }, [movedOn]);
 
-  const notice = searching ? null : cancelPenaltyNotice({ reason, ratingImpact: impact, previewLoading });
+  const notice = searching ? null : cancelPenaltyNotice({ reason, ratingImpact: impact, previewLoading, scheduledPriceRise });
   // Nothing is sent before the rider could read what it does to her rating.
   const canConfirm = !busy && (searching || (reason !== null && notice !== null));
 

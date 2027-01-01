@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import {
@@ -29,6 +29,8 @@ interface FareLinesProps {
  * and the e-mail say the same `common:fare_detail`). It shows amounts and never works one out.
  */
 export function FareLines({ fare, tricicoin = false, always = false, discountFrom, checkingDiscount = false, waitTerms, scheduled = false }: FareLinesProps) {
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.3;
   const { t } = useTranslation('common');
   const unit = tricicoin ? TRICICOIN_NAME : undefined;
   // "(Cuba time)" only for someone whose clock shows another hour. A receipt travels, so it always says it.
@@ -62,10 +64,10 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
             testID={`fare-line-${line.key}`}
             accessible
             accessibilityLabel={`${label}: ${pending ? t('fare_detail.checking') : amount}`}
-            style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}
+            style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, ...(largeText ? { flexWrap: 'wrap' } : null) }}
           >
-            <Text variant="bodySmall" color="secondary" style={{ flex: 1 }}>{label}</Text>
-            <Text variant="bodySmall">{amount}</Text>
+            <Text variant="bodySmall" color="secondary" style={{ flex: 1, ...(largeText ? { minWidth: 100 * Math.min(fontScale, 2), flexBasis: '45%' } : null) }}>{label}</Text>
+            <Text variant="bodySmall" style={largeText ? { flexShrink: 0, maxWidth: '100%' } : undefined}>{amount}</Text>
           </View>
         );
       })}

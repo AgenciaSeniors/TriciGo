@@ -14,7 +14,8 @@ describe('the Romanian terms of the driver contract (TG-32)', () => {
     [3, 'any phone that gets texts, not only a Cuban one', 'un număr de telefon mobil pe care primești SMS-uri', /valid în Cuba/],
     [5, 'the price seen is the price paid', 'este cel pe care îl plătești', /tarif dinamic|convenit între pasager și șofer/],
     [5, 'the commission is paid by the driver', 'percepe șoferului un comision', /percepe un comision de serviciu/],
-    [11, 'cancelling is possible until the end and costs no money', 'nu te costă niciodată bani', /înainte ca șoferul să ajungă/],
+    [11, 'cancelling is possible until the ride ends', 'înainte ca aceasta să se încheie', /înainte ca aceasta să înceapă|înainte ca șoferul să ajungă/],
+    [11, 'cancelling costs no money', 'nu te costă niciodată bani', /înainte ca șoferul să ajungă/],
     [11, 'a driver who cancels with no reason stops getting offers', 'să nu mai primești oferte', /restricții temporare/],
   ])('section %i: %s', (section, _what, now, before) => {
     const text = TERMS_RO_BODY.split(/^(?=\d+\. \S)/m).find((part) => part.startsWith(`${section}. `)) ?? '';

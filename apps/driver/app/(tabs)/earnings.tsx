@@ -317,10 +317,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                     paddingVertical: 5,
                   }}
                 >
-                  <Text style={{ color: trendPct >= 0 ? '#16A34A' : '#DC2626', fontSize: 12, fontWeight: '700', marginRight: 4 }}>
+                  <Text style={{ color: trendPct >= 0 ? (isDark ? colors.success.light : colors.success.dark) : (isDark ? colors.error.onDark : colors.error.dark), fontSize: 12, fontWeight: '700', marginRight: 4 }}>
                     {trendPct >= 0 ? '↑' : '↓'}
                   </Text>
-                  <Text style={{ color: trendPct >= 0 ? '#16A34A' : '#DC2626', fontSize: 12, fontWeight: '700', ...TABULAR }}>
+                  <Text style={{ color: trendPct >= 0 ? (isDark ? colors.success.light : colors.success.dark) : (isDark ? colors.error.onDark : colors.error.dark), fontSize: 12, fontWeight: '700', ...TABULAR }}>
                     {Math.abs(trendPct)}% {t('earnings.vs_prev_period', { defaultValue: 'vs período anterior' })}
                   </Text>
                 </View>

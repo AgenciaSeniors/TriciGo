@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { act, useState } from 'react';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
@@ -10,7 +11,9 @@ let click: Click | undefined;
 
 // Only the web surface is simulated. Keep the component, its event listener
 // lifecycle and the reverse lookup real, with controlled HTTP responses.
+const moveCamera = vi.fn();
 class FakeMap {
+  flyTo = moveCamera;
   addControl() {}
   getCanvas() { return document.createElement('canvas'); }
   on(name: string, handler: Click) { if (name === 'click') click = handler; }
@@ -79,6 +82,23 @@ async function mountPicker() {
 }
 
 describe('Saved locations in the Expo web map', () => {
+  it('keeps the tapped point when the saved camera hint arrives during reverse lookup', async () => {
+    moveCamera.mockClear();
+    let resolve!: (value: string) => void;
+    const read = vi.spyOn(AsyncStorage, 'getItem').mockImplementationOnce(() => new Promise<string>((done) => { resolve = done; }));
+    try {
+      const { tap, selected } = await mountPicker();
+      const point = tap();
+      expect(read).toHaveBeenCalledWith('last_known_location');
+      await act(async () => { resolve(JSON.stringify({ latitude: 23.046, longitude: -81.578 })); });
+      expect(moveCamera).not.toHaveBeenCalled();
+      await point.reply('Central');
+      expect(selected.mock.calls).toEqual([[point.lat, point.lng, expect.stringContaining('Central')]]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('reports the address and coordinates of a single tap', async () => {
     const { tap, selected } = await mountPicker();
     const point = tap();

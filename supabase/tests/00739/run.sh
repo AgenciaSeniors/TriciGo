@@ -20,7 +20,7 @@ CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB=rehearsal_00739
 BASE="$DIR/../00683"
 M="$ROOT/supabase/migrations"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 OWNER=(-1 -c "SET SESSION AUTHORIZATION postgres" -c "SET search_path = ''")
@@ -54,6 +54,18 @@ run_tests() {
   return "$rc"
 }
 
+# psql exits 3 when a statement of the migration failed, which is a result. Any other failure is of the connection or of
+# the machine: exit 2, never a FAIL.
+applies() {
+  local rc=0
+  db "${OWNER[@]}" -f "$1" >/dev/null 2>"$TMP/err" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $(basename "$1") (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
+# Leaves the answer in REPLY: inside $( ) a lost connection could not stop the script.
+read_db() { REPLY=$(db -c "$1") || { echo "could not read the database" >&2; exit 2; }; REPLY=${REPLY//$'\r'/}; }
+setup() { db -c "$1" >/dev/null || { echo "could not set up a check" >&2; exit 2; }; }
+
 fresh
 db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
        GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
@@ -70,8 +82,8 @@ fails=${fails//$'\r'/}
 if [ "$MIG" != none ]; then
   # F4: a driver accepts while the rider confirms "it is free". The cancellation waits for the
   # acceptance, sees it and cancels nothing.
-  ride=$(db -c "SELECT rehearsal.ask(now() + interval '1 hour')" | tr -d '\r')
-  db -c "SELECT rehearsal.opened('$ride', interval '0', interval '10 minutes')" >/dev/null
+  read_db "SELECT rehearsal.ask(now() + interval '1 hour')"; ride=$REPLY
+  setup "SELECT rehearsal.opened('$ride', interval '0', interval '10 minutes')"
   db -c "BEGIN; UPDATE public.rides SET status = 'accepted', accepted_at = now() - interval '5 minutes', driver_id = 'd7390000-0000-4000-8000-000000000001' WHERE id = '$ride'; SELECT pg_sleep(3); COMMIT;" >/dev/null 2>"$TMP/accept" &
   accept=$!
   held=0
@@ -80,38 +92,46 @@ if [ "$MIG" != none ]; then
     [ "$held" = 1 ] && break
     sleep 0.1
   done
-  answer=$(db -c "SELECT rehearsal.cancel('$ride')" 2>&1 | tr -d '\r')
-  wait "$accept" || fails="$fails"$'\n'"F4 the acceptance failed: $(head -1 "$TMP/accept")"
-  after=$(db -c "SELECT status FROM public.rides WHERE id = '$ride'" | tr -d '\r')
+  rc=0; answer=$(db -c "SELECT rehearsal.cancel('$ride')" 2>&1) || rc=$?; answer=${answer//$'\r'/}
+  accepted=0; wait "$accept" || accepted=$?
+  for code in "$rc" "$accepted"; do
+    [ "$code" -eq 0 ] || [ "$code" -eq 3 ] || { echo "could not run F4 (psql exited $code)" >&2; exit 2; }
+  done
+  [ "$accepted" -eq 0 ] || fails="$fails"$'\n'"F4 the acceptance failed: $(head -1 "$TMP/accept")"
+  read_db "SELECT status FROM public.rides WHERE id = '$ride'"; after=$REPLY
   [ "$held" = 1 ] && [ "$answer" = '{"error": "ride_changed", "status": "accepted"}' ] && [ "$after" = accepted ] \
     || fails="$fails"$'\n'"F4 accepted meanwhile: held=$held answer=$answer ride=$after"
 
   # A copy with Windows line ends patches the same: its md5 checks hold.
   fresh
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP/crlf.sql"
-  db "${OWNER[@]}" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || fails="$fails"$'\n'"X1 a CRLF copy: $(grep -m1 ERROR "$TMP/err")"
+  applies "$TMP/crlf.sql" || fails="$fails"$'\n'"X1 a CRLF copy: $(grep -m1 ERROR "$TMP/err")"
   # A body nobody reviewed is not patched, and nothing else stays applied.
   fresh
-  db -c "CREATE OR REPLACE FUNCTION public.notify_ride_status_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN NEW; END'" >/dev/null
-  if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X2 an unknown body was accepted";
+  setup "CREATE OR REPLACE FUNCTION public.notify_ride_status_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN NEW; END'"
+  if applies "$MIG"; then fails="$fails"$'\n'"X2 an unknown body was accepted";
   elif ! grep -q "notify_ride_status_change() has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X2 $(grep -m1 ERROR "$TMP/err")"; fi
-  [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r')" = 6ac19b4d0e78d2d52ea6dce74d4665f9 ] \
+  read_db "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure"
+  [ "$REPLY" = 6ac19b4d0e78d2d52ea6dce74d4665f9 ] \
     || fails="$fails"$'\n'"X3 dispatch_ride changed although the migration aborted"
   # Without 00738 it stops too: the support page would keep another clock.
   fresh
-  db -c "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.admin_ride_assist_context(uuid)'::regprocedure), '-- 00738:', '-- before:'); END \$x\$" >/dev/null
-  if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X4 applied without 00738";
+  setup "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.admin_ride_assist_context(uuid)'::regprocedure), '-- 00738:', '-- before:'); END \$x\$"
+  if applies "$MIG"; then fails="$fails"$'\n'"X4 applied without 00738";
   elif ! grep -q "admin_ride_assist_context(uuid) has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X4 $(grep -m1 ERROR "$TMP/err")"; fi
   # X6: 00739 needs 00769 (applied in production on 2026-12-13). Without it, it stops with its own
   # sentence and leaves nothing applied (cross-review pr1434-tg90-v5, B1).
   fresh without-00769
-  if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X6 applied without 00769";
+  if applies "$MIG"; then fails="$fails"$'\n'"X6 applied without 00769";
   elif ! grep -q "rides.requester_rides_along is missing; apply 00769 first" "$TMP/err"; then fails="$fails"$'\n'"X6 $(grep -m1 ERROR "$TMP/err")"; fi
-  [ "$(db -c "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.rides'::regclass AND attname IN ('search_started_at', 'requester_rides_along') AND NOT attisdropped" | tr -d '\r')" = 0 ] \
+  read_db "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.rides'::regclass AND attname IN ('search_started_at', 'requester_rides_along') AND NOT attisdropped"
+  [ "$REPLY" = 0 ] \
     || fails="$fails"$'\n'"X6 a column stayed although the migration aborted"
-  [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r')" = 6ac19b4d0e78d2d52ea6dce74d4665f9 ] \
+  read_db "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure"
+  [ "$REPLY" = 6ac19b4d0e78d2d52ea6dce74d4665f9 ] \
     || fails="$fails"$'\n'"X6 dispatch_ride changed although the migration aborted"
-  [ "$(db -c "SELECT count(*) FROM pg_class WHERE relname IN ('scheduled_ride_notices', 'rides_one_active_per_customer_slot')" | tr -d '\r')" = 0 ] \
+  read_db "SELECT count(*) FROM pg_class WHERE relname IN ('scheduled_ride_notices', 'rides_one_active_per_customer_slot')"
+  [ "$REPLY" = 0 ] \
     || fails="$fails"$'\n'"X6 a table or index stayed although the migration aborted"
   # With 00781 (TG-4) in either order: supabase/tests/00739/composite.sh.
   "$DIR/composite.sh" > "$TMP/composite" 2>&1 || fails="$fails"$'\n'"X5 with 00781: $(grep -m3 -v '^$' "$TMP/composite" | tr '\n' ' ')"

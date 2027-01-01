@@ -49,6 +49,7 @@ export function WebFooter() {
           <div className="footer-section-title">{t('footer.quick_links')}</div>
           <div className="footer-links">
             {rechargeOn && page('/recargar', t('recharge.nav'))}
+            {page('/transporte', t('footer.coverage'))}
             {page('/conductores', t('footer.drivers', { defaultValue: 'Conductores' }))}
             {page('/blog', t('footer.blog'))}
             {page('/empresas', t('footer.empresas', { defaultValue: 'Empresas' }))}

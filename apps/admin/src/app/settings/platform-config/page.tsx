@@ -229,6 +229,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_alert_enabled: { type: 'select', helpKey: 'panel_texts.support_alert_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   missed_ride_auto_apology_enabled: { type: 'select', helpKey: 'platform_config.missed_ride_auto_apology_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   missed_ride_auto_apology_since: { type: 'text', helpKey: 'platform_config.missed_ride_auto_apology_since_help' },
+  scheduled_reprice_notice_pct: { type: 'number', helpKey: 'platform_config.scheduled_reprice_notice_pct_help' },
   scheduled_search_lead_min: { type: 'number', helpKey: 'platform_config.scheduled_search_lead_min_help' },
   scheduled_support_early_min: { type: 'number', helpKey: 'platform_config.scheduled_support_early_min_help' },
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },

@@ -154,7 +154,7 @@ checks $DB
 
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="
-  CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF"' EXIT; sed 's/$/\r/' "$MIG" > "$CRLF"
   fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
   r=$(apply_err ${DB}w "$CRLF") || exit 2
   if [ "$r" = applied ]; then ok "C0 a CRLF copy applies"; else ko "C0 a CRLF copy applies" "$r"; fi

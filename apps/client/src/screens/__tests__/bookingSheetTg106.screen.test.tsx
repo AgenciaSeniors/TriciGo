@@ -1489,7 +1489,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     await act(async () => { useRideStore.getState().setDropoff('Otro destino', { latitude: 23.1406, longitude: -82.421 }); });
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
     await press(await waitFor(() => document.querySelector('[role="switch"][aria-label="Programar viaje"]') as HTMLElement));
-    await waitFor(() => getButton('Programar Triciclo · 1,250 CUP'));
+    await waitFor(() => getButton('Programar Triciclo · aprox. 1,250 CUP'));
     await sleep(50);
     expect((await openPromoField()).value).toBe('');
     expect(checks()).toBe(1);
@@ -1520,7 +1520,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     try {
       MIN_FARE.triciclo_basico = 2000;
       await press(await waitFor(() => document.querySelector('[role="switch"][aria-label="Programar viaje"]') as HTMLElement));
-      const book = await waitFor(() => getButton('Programar Triciclo · 1,800 CUP'));
+      const book = await waitFor(() => getButton('Programar Triciclo · aprox. 1,800 CUP'));
       expect(requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_fare_amount: number }).p_fare_amount))
         .toEqual([1250, 2000]);
       getByText('Código HOLA20: −200 CUP');

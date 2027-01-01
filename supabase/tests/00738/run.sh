@@ -43,7 +43,8 @@ run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 # After GREEN, on fresh databases: N1 an unknown cleanup body stops the migration; N2 a CRLF copy
 # (pasted from Windows into the SQL Editor) leaves the same bodies.
 if [ "$MIG" != none ]; then
-  NEG="${DB}_neg"; TMP="$DIR/.crlf-copy.sql"
+  # Removed on every way out, also when the run is interrupted.
+  NEG="${DB}_neg"; TMP="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$TMP"' EXIT
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
   fresh() {
     "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
@@ -54,14 +55,17 @@ if [ "$MIG" != none ]; then
   fresh
   neg -c "SET SESSION AUTHORIZATION postgres" -c "CREATE OR REPLACE FUNCTION public.cleanup_orphan_searching_rides() RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS 'SELECT 0'" >/dev/null || { echo "could not change the body ($NEG)"; exit 2; }
   if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 an unknown body does not stop the migration', NULL)" >/dev/null
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 an unknown body does not stop the migration', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
   fresh
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
-  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy does not apply', NULL)" >/dev/null
+  rc=0; neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy does not apply', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   rm -f "$TMP"
-  if [ "$(neg -c "$BODIES")" != "$(db -c "$BODIES")" ]; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy leaves other bodies', NULL)" >/dev/null
+  got=$(neg -c "$BODIES") && want=$(db -c "$BODIES") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+  if [ "$got" != "$want" ]; then
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy leaves other bodies', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi

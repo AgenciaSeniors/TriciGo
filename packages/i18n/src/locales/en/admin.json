@@ -2136,6 +2136,8 @@
     "missed_ride_auto_apology_enabled_help": "true/false: when a ride is canceled with no driver after waiting the time below, gives the rider the apology coupon (once per phone), writes to them from support and sends a push.",
     "missed_ride_auto_apology_since": "Automatic apology since",
     "missed_ride_auto_apology_since_help": "Date and time (UTC) from which automatic apologies are sent. Set by migration 00681; earlier rides get nothing.",
+    "scheduled_reprice_notice_pct": "Scheduled ride price change notice (%)",
+    "scheduled_reprice_notice_pct_help": "Minimum price change percentage for notifying the rider, whether it rises or falls (default 10). A rise of at least that percentage allows free cancellation until the ride starts.",
     "scheduled_search_lead_min": "Search before a scheduled ride (minutes)",
     "scheduled_search_lead_min_help": "Minutes before its time when a scheduled ride starts looking for a driver (default 20; 0, at the ride's time; up to 120). The waiting the rider pays counts from the agreed time.",
     "scheduled_support_early_min": "Offer or assign a scheduled ride before its search (minutes)",

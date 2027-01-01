@@ -121,6 +121,62 @@ describe('rankSearchResults', () => {
   });
 });
 
+describe('nearby categories in Matanzas (TG-33)', () => {
+  const origin = { latitude: 23.045, longitude: -81.575 };
+  const hotel = (name: string, meters: number, source = 'supabase') => ({
+    place_name: name, source, tricigoCategory: 'hotel',
+    latitude: origin.latitude - meters / 111_200, longitude: origin.longitude,
+  });
+  const near = hotel('Las Flores', 600);
+  const far = hotel('Hotel Mirador', 9_000, 'google');
+
+  it('keeps the 600 m hotel above results 36 and 44 km away across proximity bands', () => {
+    const distant = [hotel('Hotel Mar', 36_000), hotel('Hotel Faro', 44_000)];
+    expect(rankSearchResults([...distant, near], 'hotel', origin)[0]).toBe(near);
+  });
+
+  it('prioritizes distance over the provider, a category prefix and history within the same band', () => {
+    const mid = hotel('Hotel del Parque', 3_000);
+    const rows = Object.freeze([far, mid, near]);
+    expect(rankSearchResults(rows, '  HoTeL  ', origin, [far])).toEqual([near, mid, far]);
+    expect(rows).toEqual([far, mid, near]);
+  });
+
+  it('keeps a nearby result visible after capping a plural category search', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => hotel('Hoteles ' + i, 3_000 + i * 500, 'google'));
+    const ranked = rankSearchResults([...rows, near], 'hoteles', origin);
+    expect(ranked.slice(0, searchResultCap('hoteles'))[0]).toBe(near);
+  });
+
+  it('includes both types of restaurant and orders them again from a different origin', () => {
+    const paladar = { ...near, tricigoCategory: 'paladar' };
+    const restaurant = { ...far, place_name: 'Restaurante Sol', tricigoCategory: 'restaurant' };
+    const rows = [restaurant, paladar];
+    expect(rankSearchResults(rows, 'restaurante', origin)[0]).toBe(paladar);
+    expect(rankSearchResults(rows, 'restaurante', restaurant)[0]).toBe(restaurant);
+  });
+
+  it('does not treat an invalid position as a venue at the origin', () => {
+    const bad = hotel('Hotel Central', NaN, 'google');
+    expect(rankSearchResults([bad, near], 'hotel', origin)).toEqual([near, bad]);
+  });
+
+  it('still uses names for a named query and for mixed or nationwide results', () => {
+    const rows = [near, far];
+    expect(rankSearchResults(rows, 'Hotel Mirador', origin)[0]).toBe(far);
+    expect(rankSearchResults(rows, 'hotel', null)[0]).toBe(far);
+    expect(rankSearchResults(rows, 'hotel', { latitude: 25.7, longitude: -80.2 })[0]).toBe(far);
+    expect(rankSearchResults([{ ...near, tricigoCategory: 'cafe' }, far], 'hotel', origin)[0]).toBe(far);
+    expect(rankSearchResults([], 'hotel', origin)).toEqual([]);
+  });
+
+  it('uses relevance for equal distances, then retains the original order on ties', () => {
+    const same = hotel('Las Flores', 600);
+    const prefix = hotel('Hotel Azul', 600, 'google');
+    expect(rankSearchResults([near, same, prefix], 'hotel', origin)).toEqual([prefix, near, same]);
+  });
+});
+
 describe('searchResultCap', () => {
   it('returns a wider cap for multi-word queries (more specific intent)', () => {
     expect(searchResultCap('hotel nacional habana')).toBe(8);
