@@ -517,7 +517,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   // editing, changing origin, clearing or picking a row advances the id.
   useEffect(() => {
     if (!isOpen) {
-      pendingCategory.current = null;
+      // Closing drops an event already queued. The lookup itself goes on: if the
+      // rider comes back to the field, an event from then on counts again.
+      if (pendingCategory.current) pendingCategory.current.reconnected = false;
       return;
     }
     const recover = () => {
@@ -783,6 +785,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
             if (query.length === 0) {
               setIsOpen(true);
             } else if (results.length > 0 || (settledQuery === currentKey && !loading)) {
+              setIsOpen(true);
+            } else if (!committedRef.current && categoryQueryCategories(query) !== null) {
+              // Its search is waiting or under way, and a category answer does not
+              // open the list by itself: whoever comes back to the field wants it.
               setIsOpen(true);
             }
           }}

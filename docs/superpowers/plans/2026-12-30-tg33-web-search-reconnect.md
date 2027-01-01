@@ -75,3 +75,12 @@ The browser must still fire an online event. Without that signal, editing
 the text can fetch again. These are DOM tests with synthetic locations and
 responses. Real connectivity, devices and the Matanzas catalog still need
 field checks.
+
+## Review finding · coming back to the field during the first lookup
+
+A category answer no longer opens the list by itself, so a rider who left
+the field and came back before the answer saw nothing. Focusing the field
+now opens the list while a category search for the current text is waiting
+or under way. A list closed by a rider who did not come back stays closed.
+Leaving still drops an online event already received, and an event that
+arrives after coming back counts again. Five cases cover it.

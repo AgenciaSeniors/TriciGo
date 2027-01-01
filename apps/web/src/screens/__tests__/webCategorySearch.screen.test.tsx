@@ -343,11 +343,68 @@ describe('TG-33 · reconnecting with a web category open', () => {
     };
   }
 
-  async function reconnectBeforeResponse() {
+  const tapOutside = () => act(async () => {
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    getField('Buscar').blur();
+  });
+  const comeBack = () => act(async () => { getField('Buscar').focus(); });
+
+  async function typeHotel() {
     backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
     const first = holdLookup();
     await renderScreen(AddressAutocomplete, { onSelect: vi.fn(), placeholder: 'Buscar', mapboxToken: '', proximity: matanzas });
+    await comeBack();
     await typeInto(getField('Buscar'), 'hotel');
+    return first;
+  }
+
+  it.each(['before the lookup starts', 'while the provider answers'])('lists the places for a rider who left the field and came back %s', async (moment) => {
+    const first = await typeHotel();
+    if (moment === 'while the provider answers') await first.started();
+    else expect(backend.calls('search-places-google')).toHaveLength(0);
+    await tapOutside();
+    await comeBack();
+    await first.started();
+    await first.finish();
+    await waitFor(() => getByText(hotel.place_name));
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+  });
+
+  it('keeps the list closed for a rider who left the field and did not come back', async () => {
+    const first = await typeHotel();
+    await first.started();
+    await tapOutside();
+    await first.finish();
+    expect(screenText()).not.toContain(hotel.place_name);
+    // The answer is there for whenever the rider returns.
+    await comeBack();
+    expect(screenText()).toContain(hotel.place_name);
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+  });
+
+  it('forgets an event from before leaving the field', async () => {
+    const first = await reconnectBeforeResponse();
+    await tapOutside();
+    await comeBack();
+    await first.finish(unavailable());
+    await waitFor(() => getByText('No se encontraron direcciones'));
+    expect(backend.calls('search-places-google')).toHaveLength(1);
+  });
+
+  it('counts an event from after coming back', async () => {
+    const first = await typeHotel();
+    await first.started();
+    await tapOutside();
+    await comeBack();
+    await reconnect();
+    backend.onFunction('search-places-google', recovered);
+    await first.finish(unavailable());
+    await waitFor(() => getByText(hotel.place_name), 2000);
+    expect(backend.calls('search-places-google')).toHaveLength(2);
+  });
+
+  async function reconnectBeforeResponse() {
+    const first = await typeHotel();
     await first.started();
     await reconnect();
     expect(backend.calls('search-places-google')).toHaveLength(1);
