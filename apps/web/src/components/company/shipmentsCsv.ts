@@ -1,5 +1,5 @@
 import type { BusinessShipment } from '@tricigo/api';
-import { cancellationReasonText, csvCell, utcIsoToHavanaLocal } from '@tricigo/utils';
+import { cancellationReasonText, csvCell, TRICICOIN_NAME, utcIsoToHavanaLocal } from '@tricigo/utils';
 import { SHIPMENT_STATES } from './shipmentStates';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -20,8 +20,8 @@ export function shipmentsCsv(rows: readonly BusinessShipment[], { t, language, c
   shownAddress: (address: string) => string;
 }): string {
   const table = [
-    [t('web:business_shipments.reference'), t('web:business_shipments.requested_at'), t('web:business_shipments.state'), t('web:business_shipments.requested_by'), t('web:business_shipments.followed_by'), t('web:business_shipments.branch'), t('web:business_shipments.destination'), t('web:business_shipments.recipient'), t('web:business_shipments.price'),
-      ...(charges ? [t('web:business_shipments.charged'), t('web:business_shipments.extra')] : []), t('web:business_shipments.ended_at'), t('web:business_shipments.reason')],
+    [t('web:business_shipments.reference'), t('web:business_shipments.requested_at'), t('web:business_shipments.state'), t('web:business_shipments.requested_by'), t('web:business_shipments.followed_by'), t('web:business_shipments.branch'), t('web:business_shipments.destination'), t('web:business_shipments.recipient'), `${t('web:business_shipments.price')} (${TRICICOIN_NAME})`,
+      ...(charges ? [`${t('web:business_shipments.charged')} (${TRICICOIN_NAME})`, `${t('web:business_shipments.extra')} (${TRICICOIN_NAME})`] : []), t('web:business_shipments.ended_at'), t('web:business_shipments.reason')],
     ...rows.map((row) => [
       shipmentReference(row.ride_id), cubanTime(row.requested_at), t(SHIPMENT_STATES[row.status]?.textKey ?? 'web:business_shipments.unknown'),
       row.requested_by_name, row.requester_left ? row.followed_by_name : '', row.pickup_name, shownAddress(row.dropoff_address ?? ''), row.recipient_name, row.fare_cup,

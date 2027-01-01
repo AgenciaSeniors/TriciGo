@@ -57,6 +57,8 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onRepeat
   const [written, setWritten] = useState(ALL);
   const inverted = !!written.from && !!written.to && written.from > written.to;
   const filtered = Object.values(written).some(Boolean);
+  /** They take a whole screen of a phone: the shipments come first. */
+  const [filtering, setFiltering] = useState(false);
 
   const people = useRead(manages ? business.id : null, businessService.getPeople);
   const places = useRead(business.id, businessService.getPickups);
@@ -146,7 +148,11 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onRepeat
 
   return (
     <>
-      <Group title={t('business_shipments.filters')} action={filtered && <Button small onClick={() => { wanted.current = PAGE; setWritten(ALL); }}>{t('business_shipments.clear')}</Button>}>
+      <div className={`${styles.buttons} ${styles.pageNotice}`}>
+        <Button small aria-expanded={filtering} aria-controls={`${id}-filters`} onClick={() => setFiltering(!filtering)}>{t('business_shipments.filters')}</Button>
+        {filtered && <Button small onClick={() => { wanted.current = PAGE; setWritten(ALL); }}>{t('business_shipments.clear')}</Button>}
+      </div>
+      <div id={`${id}-filters`} hidden={!filtering} className={styles.pageNotice}>
         <Card padded>
           <Fields>
             <FieldPair>
@@ -173,7 +179,7 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onRepeat
             </FieldPair>
           </Fields>
         </Card>
-      </Group>
+      </div>
       {!inverted && (
         <Group
           title={t('business_shipments.title')}

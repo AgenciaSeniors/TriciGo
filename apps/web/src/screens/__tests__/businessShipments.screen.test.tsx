@@ -151,6 +151,10 @@ async function openList() {
   await waitFor(() => expect(queryAllButtons(t('list'))).toHaveLength(1), 8_000);
   await press(getButton(t('list')));
   await waitFor(() => expect(screenText()).toMatch(new RegExp(`Cliente|${t('empty')}|${t('failed')}`)), 8_000);
+  // Closed, they leave the shipments at the top of a phone.
+  expect(getField(t('from')).closest('[hidden]')).not.toBeNull();
+  await press(getButton(t('filters')));
+  expect(getField(t('from')).closest('[hidden]')).toBeNull();
   await flush();
 }
 async function openOne(name: string) {
@@ -287,7 +291,7 @@ describe('the file', { timeout: 30_000 }, () => {
     expect(text.startsWith('\uFEFF')).toBe(true);
     const lines = text.slice(1).split('\r\n');
     expect(lines).toHaveLength(1 + 232 + 1);
-    expect(lines[0]).toBe(['reference', 'requested_at', 'state', 'requested_by', 'followed_by', 'branch', 'destination', 'recipient', 'price', 'charged', 'extra', 'ended_at', 'reason'].map((key) => t(key)).join(';'));
+    expect(lines[0]).toBe(['reference', 'requested_at', 'state', 'requested_by', 'followed_by', 'branch', 'destination', 'recipient', 'price', 'charged', 'extra', 'ended_at', 'reason'].map((key) => t(key) + (['price', 'charged', 'extra'].includes(key) ? ' (TriciCoin)' : '')).join(';'));
     expect(lines[1]).toBe('00000000;2026-12-30 10:00;Entregado;Ana Prueba;;Almacén;"Calle 23 #100, Vedado, La Habana";Cliente 0;1200;1350;150;2026-12-30 11:00;');
     // The night before, in Cuba.
     expect(lines[231]).toContain(';2026-12-28 22:30;');

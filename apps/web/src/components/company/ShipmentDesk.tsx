@@ -123,7 +123,7 @@ export function ShipmentDesk({ userId }: { userId: string }) {
           </Card>
         </div>
       ) : !(view === 'new' && rideId) && business && (
-        <p className={`${styles.textStrong} ${styles.pageNotice}`}>{business.name}</p>
+        <div className={styles.pageNotice}><p className={styles.textStrong}>{business.name}</p></div>
       )}
       {/* What was written, or is on its way, stays while they look through the others. */}
       <div hidden={view !== 'new'}>
