@@ -2046,10 +2046,12 @@ function NativeWalletScreen() {
                 {t('wallet.recharge_cuba_link')}
               </Text>
             </Pressable>
+          </View>
+          <View style={{ marginBottom: 16 }}>
             <InPersonRecharge
               message={t('wallet.recharge_in_person_message')}
-              textStyle={{ color: isDark ? '#fbbf24' : '#b45309', marginTop: 12 }}
-              linkStyle={{ color: isDark ? '#fbbf24' : '#b45309', fontWeight: '700', textDecorationLine: 'underline' }}
+              textStyle={{ color: tokens.ink.secondary }}
+              linkStyle={{ color: tokens.ink.primary, fontWeight: '700', textDecorationLine: 'underline' }}
             />
           </View>
           {/* Apple Guideline 3.1.1 defense: explicit disclaimer that wallet
