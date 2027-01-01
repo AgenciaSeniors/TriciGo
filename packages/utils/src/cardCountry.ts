@@ -104,7 +104,7 @@ export function useCardCountry(
   const [chosen, setChosen] = useState<{ accountId: string | null | undefined; code: string } | null>(null);
   const [latest, setLatest] = useState<{ accountId: string; phone: string | null } | null>(null);
   const newest = useRef(latest);
-  const [answered, setAnswered] = useState<{ accountId: string | null | undefined; phone: string | null; code: string | null } | null>(null);
+  const [answered, setAnswered] = useState<{ accountId: string | null | undefined; phone: string | null; code: string | null; over?: boolean } | null>(null);
   const lastRead = useRef(0);
   // The reads asked before the server answered.
   const readsBefore = useRef(0);
@@ -122,8 +122,13 @@ export function useCardCountry(
       if (turn !== lastRead.current) return;
       newest.current = { accountId, phone };
       setLatest(newest.current);
-      // What this one says is older than what the server answered: that stays until the session says another phone.
-      if (turn <= readsBefore.current) setAnswered((now) => (now && now.accountId === accountId ? { ...now, phone } : now));
+      setAnswered((now) => {
+        if (!now || now.accountId !== accountId) return now;
+        // What this one says is older than what the server answered: that stays until the session says another phone.
+        if (turn <= readsBefore.current) return { ...now, phone };
+        // And then it is over for good: with the first phone back, what the server said of it then is old.
+        return phone && phone !== now.phone ? { ...now, over: true } : now;
+      });
     };
     void read();
     const stop = onSessionChange(() => { void read(); });
@@ -136,6 +141,7 @@ export function useCardCountry(
   // The last one the screen had before paying.
   const [held, setHeld] = useState(latest);
   if (!paying && held !== latest) setHeld(latest);
+  if (!paying && answered?.over) setAnswered(null);
   const confirmed = paying ? held : latest;
   const phone = confirmed && confirmed.accountId === accountId ? confirmed.phone : null;
   const byHand = chosen && chosen.accountId === accountId ? chosen.code : null;
