@@ -11,8 +11,9 @@
 import type { Ride } from '@tricigo/types';
 import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 
 vi.mock('@/hooks/useDriverRide', () => ({ useDriverRideActions: () => ({ clearCompletedTrip: vi.fn() }) }));
@@ -84,4 +85,18 @@ describe('the trip summary opens with the money in view (TG-109)', () => {
       expect(opening).toBe(SHEET_HANDLE_H + bodyTop() + CARD.top + CARD.height + bottom);
     });
   });
+});
+
+// At 200 % "2,600 CUP" broke after the number: the name and the amount shrank together.
+it.each([[1, 'nowrap', '1'], [2, 'wrap', '0']])('with text at %s the amounts of the summary wrap as %s', async (fontScale, wrap, shrink) => {
+  vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale } as never);
+  await renderScreen(() => <TripCompleteView />);
+  const row = await waitFor(() => {
+    const found = queryAllByText(tr('trip.total_fare', { ns: 'driver' }))[0]?.parentElement;
+    expect(found).toBeTruthy();
+    return found!;
+  });
+  expect(row.lastElementChild!.textContent).toBe('2,600 CUP');
+  expect(getComputedStyle(row).flexWrap || 'nowrap').toBe(wrap);
+  expect(getComputedStyle(row.lastElementChild!).flexShrink).toBe(shrink);
 });

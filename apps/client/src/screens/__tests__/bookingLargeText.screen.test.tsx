@@ -135,8 +135,15 @@ it.each([1, 2])('the payment options keep TriciCoin whole with font scale %s', a
   const row = option.parentElement!;
   if (scale === 2) {
     expect(row.style.flexWrap).toBe('wrap');
-    expect(parseFloat(option.style.minWidth)).toBeGreaterThanOrEqual(168);
+    // The width they ask for is the basis itself. `flex: 1` (basis 0) with a minimum wraps the same here, but on the
+    // phone Yoga made each one twice as high as the row counted, and they covered the promo code and the fare.
+    for (const method of ['Efectivo', 'TriciCoin', 'Mixto']) {
+      const { flexGrow, flexShrink, flexBasis, maxWidth } = getComputedStyle(getButton(method));
+      expect(parseFloat(flexBasis), method).toBeGreaterThanOrEqual(168);
+      expect([flexGrow, flexShrink, maxWidth], method).toEqual(['1', '0', '100%']);
+    }
   } else {
+    expect(getComputedStyle(option).flexGrow).toBe('1');
     expect(option.style.minWidth).toBe('');
     expect(row.style.flexWrap).not.toBe('wrap');
   }
@@ -209,6 +216,19 @@ it('at 320 points and 200 percent text puts the request name above its price wit
 it('at 360 points with normal text the name and the price of the request stay in one line', async () => {
   await openSheet(1);
   expect(document.querySelector<HTMLElement>('[data-testid="booking-request-button"]')!.style.flexDirection).toBe('row');
+}, 30_000);
+
+// "1,989 CU": beside «Tarifa estimada», the price left the box at 320 points with text at 200 %.
+it('puts the price of the fare box below its name when both do not fit', async () => {
+  await openSheet(2, 320);
+  const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="fare-box-price"]')!);
+  const amounts = row.lastElementChild as HTMLElement;
+  expect(row.firstElementChild!.textContent).toBe(es.ride.estimated_fare);
+  expect(amounts.textContent).toMatch(/CUP$/);
+  expect(row.style.flexWrap).toBe('wrap');
+  // A crossed-out price and the one to pay can need a line each.
+  expect(amounts.style.flexWrap).toBe('wrap');
+  expect(amounts.style.maxWidth).toBe('100%');
 }, 30_000);
 
 it('scrolls the offline notice and promo code with the cards, keeping room for a whole card', async () => {

@@ -8,6 +8,7 @@
 // they add up; distance and time are shown without an amount.
 // ============================================================
 
+import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -331,6 +332,17 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
     expect(getComputedStyle(amount).flexShrink).toBe('0');
     expect(getComputedStyle(row.firstElementChild!).flexShrink).toBe('1');
     expect(getComputedStyle(row).flexWrap).toBe('wrap');
+  });
+
+  it.each(['total_fare', 'you_keep'])('with text twice as large, the amount of %s takes its own line, whole', async (key) => {
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 } as never);
+    backend.onPath(SUBSIDY_PATH, (req) => emptyRestResponse(req));
+    await openWith(PROMO_RIDE, PROMO_SNAPSHOT);
+    const row = queryAllByText(tr(`trip.${key}`, { ns: 'driver' })).map((el) => el.parentElement!).find((el) => /\d CUP$/.test(el.lastElementChild!.textContent!))!;
+    expect(getComputedStyle(row).flexWrap).toBe('wrap');
+    expect(getComputedStyle(row.firstElementChild!).flexGrow).toBe('1');
+    expect(getComputedStyle(row.lastElementChild!).flexShrink).toBe('0');
+    vi.mocked(Dimensions.get).mockRestore();
   });
 
   it('a promo whose subsidy was not paid adds nothing to what the driver keeps', async () => {

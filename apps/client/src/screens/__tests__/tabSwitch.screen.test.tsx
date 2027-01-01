@@ -9,6 +9,7 @@ import { act, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { i18n } from '@tricigo/i18n';
+import { useRideStore } from '@/stores/ride.store';
 import TabLayout from '../../../app/(tabs)/_layout';
 
 type Options = Record<string, unknown>;
@@ -55,5 +56,24 @@ describe('the name of the trips tab', () => {
     const { options } = tabs.screens.find((tab) => tab.name === 'rides')!;
     expect(options.tabBarLabel ?? options.title).toBe(name);
     expect(options.title).toBe(title);
+  });
+});
+
+// A ride can start while the rider is on another tab: the server opens the search of a ride booked for
+// later, and booking one leaves them on «Mis viajes»; a gift during a ride opens TriciCoin. Without the
+// bar there, an iPhone has no way back to the ride (TG-90, seen on the simulator).
+describe('the tab bar during a ride', () => {
+  afterEach(() => useRideStore.setState({ flowStep: 'idle' }));
+
+  const hasBar = (name: string) =>
+    (tabs.screenOptions!({ route: { name } }).tabBarStyle as { display?: string }).display !== 'none';
+
+  it.each(['searching', 'active'] as const)('%s: only the home tab hides it, and the others lead back to the ride', async (flowStep) => {
+    await renderScreen(TabLayout);
+    expect(tabs.screens.filter(({ name }) => !hasBar(name)), 'before the ride').toEqual([]);
+    await act(async () => useRideStore.setState({ flowStep }));
+    expect(tabs.screens.map(({ name }) => [name, hasBar(name)])).toEqual([
+      ['index', false], ['rides', true], ['wallet', true], ['profile', true],
+    ]);
   });
 });

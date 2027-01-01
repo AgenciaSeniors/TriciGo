@@ -20,15 +20,15 @@
 --      part of a return its balance did not cover. Both share one limit per company, 5,000 CUP, that only a super admin
 --      changes. A return that does not fit is not authorized. At the limit no new shipment is booked until the whole
 --      debt is paid with pay_business_pending(): a top-up, a part of it or a higher limit does not open it, and nothing
---      charges it by itself. business_order_blocks remembers it, whatever took the business there: a charge, a return
---      that was authorized or a lower limit. The wait for an absent recipient costs nothing.
+--      charges it by itself. business_order_blocks remembers it on each unpaid debt, whatever took the business there: a
+--      charge, a return that was authorized, a wait or a lower limit. The wait for an absent recipient costs nothing.
 --   5. After pickup nobody cancels: cancel_ride and admin_cancel_ride say so, and a trigger holds every other door.
 --   6. Nobody reads "delivered" about a parcel that was not: the push, the SMS, the receipt and the recipient's link.
 --
 --   7. The trail of a parcel is kept a year after it ended (prune-business-parcel-events).
 --
 --   Lock order: the ride, its row of business_parcels, its return, the business's row of the pilot, its accounts by
---   ascending id (00847), its extras and its block. What the business may still owe is read with its available account locked, so two
+--   ascending id (00847), its extras. What the business may still owe is read with its available account locked, so two
 --   shops of one company, a booking and a payment line up there. The job waits half a second at most, and never for an
 --   account.
 --
@@ -129,11 +129,13 @@ COMMENT ON TABLE public.business_pending_payments IS
   '00873: what a business paid of business_extras, and how much of each one. Written only by pay_business_pending().';
 
 CREATE TABLE IF NOT EXISTS public.business_order_blocks (
-  corporate_account_id uuid PRIMARY KEY REFERENCES public.corporate_accounts(id),
-  since                timestamptz NOT NULL DEFAULT now()
+  id      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ride_id uuid NOT NULL,
+  since   timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS business_order_blocks_ride_idx ON public.business_order_blocks (ride_id);
 COMMENT ON TABLE public.business_order_blocks IS
-  '00873: a business that reached its limit and has not paid its whole debt since: nobody books for it. Written only by _business_block(), with the available account of the business locked. Apart from business_pilot_accounts because that row is locked before the accounts.';
+  '00873: a debt (the ride_id of business_extras) that was unpaid when its business had reached the limit: nobody books for the business until it is paid. Written only by _business_block(), and nobody takes a row away: on a paid debt it says nothing. Not unique and without a foreign key, so that writing one never waits for a payment.';
 
 ALTER TABLE public.business_parcels ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.business_parcel_events ENABLE ROW LEVEL SECURITY;
@@ -172,7 +174,7 @@ ALTER TABLE public.business_holds
 
 -- owed: unpaid today. committed: what is not charged yet and its reserve does not cover: a return that was authorized, and the
 -- wait of a driver at the shop, also the one that is running, up to now. It starts where the charge starts it (00740), and
--- without an arrival, or on its way without a pickup, it is 0 as in the charge. blocked: nobody books, because both together are at the limit or were there and the debt is not paid.
+-- without an arrival, or on its way without a pickup, it is 0 as in the charge. blocked: nobody books, because both together are at the limit, or were there and a debt of then is not paid.
 CREATE OR REPLACE FUNCTION public._business_pending(
   p_account_id uuid, OUT owed_cup integer, OUT committed_cup integer, OUT limit_cup integer, OUT blocked boolean)
  LANGUAGE plpgsql
@@ -193,30 +195,27 @@ BEGIN
            WHERE t.corporate_account_id = p_account_id AND t.status = 'authorized') INTO committed_cup;
   limit_cup := COALESCE((SELECT b.pending_limit_cup FROM public.business_pilot_accounts b WHERE b.corporate_account_id = p_account_id), 0);
   blocked := owed_cup + committed_cup >= limit_cup
-    OR (owed_cup + committed_cup > 0 AND EXISTS (SELECT 1 FROM public.business_order_blocks k WHERE k.corporate_account_id = p_account_id));
+    OR EXISTS (SELECT 1 FROM public.business_extras x JOIN public.business_order_blocks k ON k.ride_id = x.ride_id WHERE x.corporate_account_id = p_account_id AND x.paid_cup < x.amount_cup);
 END;
 $function$;
 
--- Remembers that the business reached its limit, and forgets it when nothing is left to pay. Whoever changes what it owes, what
--- it will owe or its limit calls this with its available account locked: after something that adds, and before and after
--- something that takes away, because a wait fills the limit by itself. p_paid: the debt was just paid. Then what is only
--- committed does not keep it closed, unless it reaches the limit alone.
-CREATE OR REPLACE FUNCTION public._business_block(p_account_id uuid, p_paid boolean DEFAULT false)
+-- A business that is closed stays closed until it pays everything it owes: this marks each debt it has now. Whoever changes what it
+-- owes, what it will owe or its limit calls this after something that adds, and before something that takes away, because a
+-- wait fills the limit by itself. The mark is of the debt and not of the business, so a payment has nothing to take away, and a
+-- mark written while somebody pays is on a paid debt, whoever commits first. It waits for nobody. p_gone: what stopped counting
+-- in this same transaction.
+CREATE OR REPLACE FUNCTION public._business_block(p_account_id uuid, p_gone integer DEFAULT 0)
  RETURNS void
- LANGUAGE plpgsql
+ LANGUAGE sql
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-DECLARE
-  v_due record;
-BEGIN
-  SELECT d.owed_cup AS owed, d.owed_cup + d.committed_cup AS total, d.limit_cup AS most INTO v_due FROM public._business_pending(p_account_id) d;
-  IF v_due.total = 0 OR (p_paid AND v_due.owed = 0 AND v_due.total < v_due.most) THEN
-    DELETE FROM public.business_order_blocks k WHERE k.corporate_account_id = p_account_id;
-  ELSIF v_due.total >= v_due.most THEN
-    INSERT INTO public.business_order_blocks (corporate_account_id) VALUES (p_account_id) ON CONFLICT (corporate_account_id) DO NOTHING;
-  END IF;
-END;
+  INSERT INTO public.business_order_blocks (ride_id)
+  SELECT x.ride_id
+    FROM public._business_pending(p_account_id) d
+    JOIN public.business_extras x ON x.corporate_account_id = p_account_id AND x.paid_cup < x.amount_cup
+   WHERE (d.blocked OR d.owed_cup + d.committed_cup + p_gone >= d.limit_cup)
+     AND NOT EXISTS (SELECT 1 FROM public.business_order_blocks k WHERE k.ride_id = x.ride_id);
 $function$;
 
 CREATE OR REPLACE FUNCTION public.tg_business_extras_limit()
@@ -226,7 +225,7 @@ CREATE OR REPLACE FUNCTION public.tg_business_extras_limit()
  SET search_path TO ''
 AS $function$
 BEGIN
-  PERFORM public._business_block(NEW.corporate_account_id);  -- _business_settle() has the accounts locked
+  PERFORM public._business_block(NEW.corporate_account_id);
   RETURN NULL;
 END;
 $function$;
@@ -234,39 +233,18 @@ CREATE OR REPLACE TRIGGER business_extras_limit
   AFTER INSERT ON public.business_extras
   FOR EACH ROW EXECUTE FUNCTION public.tg_business_extras_limit();
 
--- The driver leaves the shop: with the parcel, or because somebody canceled or another driver has to come. What the wait had
--- filled is remembered either way, if the business owes something. Somebody may have the account: then it is remembered without
--- the lock, because a cancellation does not fail for it, and the worst is a row that a payment made meanwhile did not see.
--- zz_: after the reserve went back (00847), and with its rule, only the first lock of a transaction waits.
+-- The driver leaves the shop: with the parcel, and the wait still counts, or because somebody canceled or another driver has to
+-- come, and it does not. What it had filled is remembered either way. zz_: after the reserve went back (00847).
 CREATE OR REPLACE FUNCTION public.tg_rides_business_wait_over()
  RETURNS trigger
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
- SET lock_timeout TO '500ms'
 AS $function$
-DECLARE
-  v_wallet uuid;
 BEGIN
   IF public._business_ride(NEW.id) THEN
-    BEGIN
-      v_wallet := public._business_wallet(NEW.corporate_account_id, 'corporate_cash');
-      IF current_setting('app.business_hold_tried', true) = '1' THEN
-        PERFORM 1 FROM public.wallet_accounts w WHERE w.id = v_wallet FOR UPDATE NOWAIT;
-      ELSE
-        PERFORM 1 FROM public.wallet_accounts w WHERE w.id = v_wallet FOR UPDATE;
-      END IF;
-      PERFORM public._business_block(NEW.corporate_account_id);
-    EXCEPTION WHEN lock_not_available THEN
-      PERFORM set_config('app.business_hold_tried', '1', true);
-    END;
-    IF NEW.status NOT IN ('in_progress', 'arrived_at_destination', 'completed', 'disputed') THEN
-      INSERT INTO public.business_order_blocks (corporate_account_id)
-      SELECT NEW.corporate_account_id
-        FROM public._business_pending(NEW.corporate_account_id) d, public._wait_charge_for(OLD.service_type, public._ride_wait_starts_at(OLD), now()) w
-       WHERE d.owed_cup + d.committed_cup > 0 AND d.owed_cup + d.committed_cup + w.charge >= d.limit_cup
-      ON CONFLICT (corporate_account_id) DO NOTHING;
-    END IF;
+    PERFORM public._business_block(NEW.corporate_account_id, CASE WHEN NEW.status IN ('in_progress', 'arrived_at_destination', 'completed', 'disputed') THEN 0
+      ELSE (SELECT w.charge FROM public._wait_charge_for(OLD.service_type, public._ride_wait_starts_at(OLD), now()) w) END);
   END IF;
   RETURN NULL;
 EXCEPTION WHEN OTHERS THEN
@@ -929,13 +907,12 @@ BEGIN
   v_available := public._business_wallet(v_return.corporate_account_id, 'corporate_cash');
   v_reserved  := public._business_wallet(v_return.corporate_account_id, 'business_hold');
   PERFORM 1 FROM public.wallet_accounts w WHERE w.id IN (v_available, v_reserved) ORDER BY w.id FOR UPDATE NOWAIT;
-  PERFORM public._business_block(v_return.corporate_account_id);
+  PERFORM public._business_block(v_return.corporate_account_id);  -- what it reached, before this stops counting
   IF v_return.covered_cup > 0 THEN
     PERFORM public._business_hold_move('transfer_in', 'business_hold_release', v_return.ride_id, 'Devolución de una reserva',
       v_available, v_reserved, -v_return.covered_cup, v_return.anchor_usd_cents, v_return.unbacked_cup);
   END IF;
   UPDATE public.business_returns SET status = 'failed', failure = left(p_why, 500), closed_at = now() WHERE id = p_return_id;
-  PERFORM public._business_block(v_return.corporate_account_id);  -- with no debt, there is nothing it has to pay to open it
   UPDATE public.business_parcels SET state = 'support', state_since = now() WHERE ride_id = v_return.ride_id AND state IN ('waiting', 'support', 'held');
   INSERT INTO public.business_parcel_events (ride_id, event, data)
   VALUES (v_return.ride_id, 'return_failed', jsonb_build_object('return_id', p_return_id, 'error', left(p_why, 500)));
@@ -1287,7 +1264,6 @@ BEGIN
       v_lines := v_lines || jsonb_build_object('ride_id', v_line.ride_id, 'cup', v_take);
       v_left := v_left - v_take;
     END LOOP;
-    PERFORM public._business_block(p_account_id, true);
 
     -- No author (00847): a person can read the ledger rows they made, and this is the money of the business.
     INSERT INTO public.ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by)
@@ -1491,7 +1467,7 @@ $patch$;
 
 -- Who may call what. ----------------------------------------------------------------------
 REVOKE ALL ON FUNCTION
-  public._business_pending(uuid), public._business_block(uuid, boolean), public.prune_business_parcel_events(integer), public.tg_business_extras_limit(), public._business_parcel_news(uuid),
+  public._business_pending(uuid), public._business_block(uuid, integer), public.prune_business_parcel_events(integer), public.tg_business_extras_limit(), public._business_parcel_news(uuid),
   public._business_parcel_tell_shop(public.rides, text, text), public._business_parcel_tell_team(uuid, text),
   public._driver_parcel(uuid), public._driver_parcel_ride(uuid), public._business_parcel_open(public.rides),
   public._parcel_refuse_changed(), public._driver_parcel_near(public.rides, double precision, double precision),
@@ -1500,7 +1476,7 @@ REVOKE ALL ON FUNCTION
   public.tg_rides_business_parcel_end(), public.tg_rides_business_wait_over()
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION
-  public._business_pending(uuid), public._business_block(uuid, boolean), public.prune_business_parcel_events(integer), public.tg_business_extras_limit(), public._business_parcel_news(uuid),
+  public._business_pending(uuid), public._business_block(uuid, integer), public.prune_business_parcel_events(integer), public.tg_business_extras_limit(), public._business_parcel_news(uuid),
   public._business_parcel_tell_shop(public.rides, text, text), public._business_parcel_tell_team(uuid, text),
   public._driver_parcel(uuid), public._driver_parcel_ride(uuid), public._business_parcel_open(public.rides),
   public._parcel_refuse_changed(), public._driver_parcel_near(public.rides, double precision, double precision),

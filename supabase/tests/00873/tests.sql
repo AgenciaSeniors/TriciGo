@@ -185,7 +185,7 @@ BEGIN
   PERFORM rehearsal.t('L24 the whole debt opens what a lower limit closed', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || hugo || s || format(limit_, 3000) || s || 'AS ' || ana || s || format(pay, 3000, 1) || s || 'SELECT rehearsal.book()', 'searching');
   PERFORM rehearsal.t('L25 the return that closed it is not made, and nothing is owed: it opens, and a small debt later does not close it', NULL, NULL, nobody || 'SELECT rehearsal.has(0)' || s || 'AS ' || hugo || s || format(limit_, 1185) || s || 'AS ' || ana || s || yes || s || failed || 'SELECT rehearsal.owes(100)' || s || full_ || second, 'searching');
   PERFORM rehearsal.t('L26 and with a debt it stays closed', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || failed || full_ || second, 'P0001:business_pending_limit');
-  PERFORM rehearsal.t('L27 a return alone reached it: a higher limit does not open it', NULL, NULL, nobody || 'SELECT rehearsal.has(0)' || s || 'AS ' || hugo || s || format(limit_, 1185) || s || 'AS ' || ana || s || yes || s || 'AS ' || hugo || s || format(limit_, 9000) || s || full_ || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L27 a return alone reached it, and nothing is owed: a higher limit opens it', NULL, NULL, nobody || 'SELECT rehearsal.has(0)' || s || 'AS ' || hugo || s || format(limit_, 1185) || s || 'AS ' || ana || s || yes || s || 'AS ' || hugo || s || format(limit_, 9000) || s || full_ || second, 'searching');
   PERFORM rehearsal.t('L28 a wait filled it by itself: a payment of 1 does not open it', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || waited || 'AS ' || ana || s || format(pay, 1, 1) || s || second, 'P0001:business_pending_limit');
   PERFORM rehearsal.t('L29 nor a higher limit', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || waited || 'AS ' || hugo || s || format(limit_, 9000) || s || second, 'P0001:business_pending_limit');
   PERFORM rehearsal.t('L30 a charge that reaches it is remembered then', NULL, NULL, 'SELECT rehearsal.owes(5000)' || s || closed, '1');
@@ -196,6 +196,10 @@ BEGIN
   PERFORM rehearsal.t('L34 the charged debt is paid, and a return fills the limit alone: closed', NULL, NULL, nobody || 'SELECT rehearsal.owes(515)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || 'AS ' || hugo || s || format(limit_, 1185) || s ||
     full_ || 'AS ' || ana || s || format(pay, 515, 1) || s || second, 'P0001:business_pending_limit');
   PERFORM rehearsal.t('L35 closed for new shipments, and a parcel on board still comes back', NULL, NULL, nobody || 'SELECT rehearsal.owes(5000)' || s || 'AS ' || hugo || s || format(limit_, 9000) || s || 'AS ' || ana || s || yes, 'authorized');
+
+  PERFORM rehearsal.t('L36 a wait filled it after the yes to a return that is not made: closed while there is a debt', NULL, NULL, nobody || 'SELECT rehearsal.at_shop(2, 1)' || s || 'SELECT rehearsal.owes(2000)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s ||
+    'SELECT rehearsal.ride_is(''driver_arrived_at = now() - interval ''''30 minutes'''''', 2)' || s || failed || sure, '2000/2000/true');
+  PERFORM rehearsal.t('L37 a debt that comes while it is closed has to be paid too', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || gone || 'SELECT rehearsal.owes(500, 2)' || s || 'AS ' || ana || s || format(pay, 3000, 1) || s || sure, '500/0/true');
 
   -- ── What counts before it is charged, state by state ──
   PERFORM rehearsal.t('W1 nobody took it yet', NULL, NULL, 'SELECT rehearsal.book()' || s || sure, '0/0/false');
@@ -223,6 +227,7 @@ BEGIN
     'UPDATE public.rides SET status = ''in_progress'', pickup_at = now() WHERE id = rehearsal.ride() RETURNING 1' || s || closed, '1');
   PERFORM rehearsal.t('W22 a wait starts at the agreed hour', NULL, NULL, shop || 'SELECT rehearsal.ride_is(''is_scheduled = true, scheduled_at = now() - interval ''''10 minutes'''''')' || s || sure, '0/500/false');
   PERFORM rehearsal.t('W23 a driver waits at another shop: there is no room for a return', NULL, NULL, nobody || 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.at_shop(2)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes, 'P0001:return_over_limit');
+  PERFORM rehearsal.t('W24 two waits filled it with nothing owed, and one is canceled: there is nothing to pay, and it opens', NULL, NULL, shop || 'SELECT rehearsal.at_shop(2)' || s || 'AS ' || hugo || s || format(limit_, 4000) || s || 'AS ' || s || gone || sure, '0/2000/false');
 
   -- ── Paying ──
   PERFORM rehearsal.t('P1 what the business reads', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.owes(2000, 2)' || s || 'AS ' || ana || s || pending, '5000/0/5000/true/2');

@@ -67,6 +67,7 @@ import {
 } from '@/lib/walletHistory';
 import { creditColor, ROW_AMOUNT, ROW_BODY, ROW_WHOLE_LINE, rowWords } from '@/lib/walletRow';
 import { OpenedGift, useOpenedGift } from '@/components/OpenedGift';
+import { InPersonRecharge } from '@/components/InPersonRecharge';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -2045,6 +2046,13 @@ function NativeWalletScreen() {
                 {t('wallet.recharge_cuba_link')}
               </Text>
             </Pressable>
+          </View>
+          <View style={{ marginBottom: 16 }}>
+            <InPersonRecharge
+              message={t('wallet.recharge_in_person_message')}
+              textStyle={{ color: tokens.ink.secondary }}
+              linkStyle={{ color: tokens.ink.primary, fontWeight: '700', textDecorationLine: 'underline' }}
+            />
           </View>
           {/* Apple Guideline 3.1.1 defense: explicit disclaimer that wallet
               credit redeems only for physical transportation services. This

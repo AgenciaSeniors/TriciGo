@@ -2215,7 +2215,10 @@
     "netopia_live_signature_help": "Identificador del punto de venta real, del panel de NETOPIA. Con un valor equivocado no se puede cobrar.",
     "empty": "No hay ajustes para mostrar.",
     "weather_manual_surge_multiplier": "Recargo de la lluvia a mano",
-    "weather_manual_surge_multiplier_help": "Multiplicador que aplica el botón «Está lloviendo» de Clima y lluvia mientras está prendido. Por defecto 1.7. Entre 1 y 3."
+    "weather_manual_surge_multiplier_help": "Multiplicador que aplica el botón «Está lloviendo» de Clima y lluvia mientras está prendido. Por defecto 1.7. Entre 1 y 3.",
+    "area_driver_bands": "Tramos de conductores cerca",
+    "area_driver_bands_invalid": "Escribe una lista de enteros de al menos 5, separados por comas.",
+    "area_driver_bands_help": "Mínimos que muestra el inicio del pasajero según la zona de recogida. Lista de enteros de al menos 5, por ejemplo 5, 10, 25. Nunca se muestra el número exacto."
   },
   "exchange_rate": {
     "title": "Tasa de cambio",
@@ -4421,11 +4424,12 @@
     "cta_url_invalid": "La app no puede abrir este destino. Elige otro o «Sin botón»."
   },
   "weather": {
+    "pick_area": "Zona para consultar el clima y declarar lluvia",
     "enable_title": "Activar el recargo por mal tiempo",
     "disable_title": "Desactivar el recargo por mal tiempo",
-    "enable_confirm": "Los viajes nuevos de todo el país van a costar más cuando haya mal tiempo. El recargo empieza con el próximo chequeo del clima, en 15 minutos como máximo.",
+    "enable_confirm": "Los viajes nuevos aplican el recargo del clima de su zona de recogida. Fuera de las zonas de servicio no se cobra recargo por lluvia.",
     "disable_confirm": "Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio.",
-    "subtitle": "El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es lo único que sube la tarifa. Se mira el tiempo en cinco puntos de La Habana cada 15 minutos y el recargo se aplica en todo el país. Si llueve y no se prendió solo, préndelo aquí abajo.",
+    "subtitle": "El mal tiempo sube la tarifa según la zona de recogida. Revisa La Habana y Matanzas, o declara lluvia en la zona que elijas.",
     "tuning_note": "El recargo de la lluvia a mano, el umbral de frío extremo y su recargo se ajustan en Configuración de plataforma. Los recargos automáticos son fijos: llovizna ×1.3, lluvia ×1.7, lluvia fuerte ×2, tormenta ×2.2.",
     "manual_title": "Lluvia a mano",
     "manual_status": "Lluvia declarada a mano hasta las {{time}}",
@@ -4436,7 +4440,7 @@
     "manual_turn_off": "Apagar",
     "manual_on_title": "Declarar lluvia",
     "manual_off_title": "Apagar la lluvia a mano",
-    "manual_on_confirm": "Los viajes nuevos de todo el país cuestan ×{{mult}} hasta las {{time}}, y después se apaga solo. Si el clima ya marca un recargo más alto, queda el más alto. Los viajes ya pedidos conservan su precio.",
+    "manual_on_confirm": "Los viajes nuevos con recogida en {{area}} cuestan al menos ×{{mult}} hasta las {{time}}, y después se apaga solo. Si el clima ya marca un recargo más alto, queda el más alto. Los viajes ya pedidos conservan su precio.",
     "manual_off_confirm": "Los viajes nuevos vuelven al recargo que marque el clima. Los viajes ya pedidos conservan su precio."
   },
   "pois": {
