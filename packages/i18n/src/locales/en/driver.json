@@ -961,6 +961,7 @@
   },
 
   "chat": {
+    "error_title": "Couldn't load messages",
     "not_sent": "This may not have been sent: “{{message}}”",
     "not_sent_count_one": "{{count}} message may not have been sent",
     "not_sent_count_many": "{{count}} messages may not have been sent",

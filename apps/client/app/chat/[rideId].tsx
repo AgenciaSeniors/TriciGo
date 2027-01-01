@@ -46,8 +46,6 @@ export default function ChatScreen() {
   // Realtime presence: does the driver have THIS chat open right now?
   const driverInChat = useChatStore((s) => s.remotePresent);
   const [text, setText] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
@@ -66,19 +64,8 @@ export default function ChatScreen() {
   const rideStatus = useRideChatStatus(rideId, storeStatus);
   const chatOpen = rideStatus == null || isRideChatOpen(rideStatus);
 
-  useChatInit(rideId!);
+  const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
-
-  // Track loading state — messages arrive via store
-  useEffect(() => {
-    const timer = setTimeout(() => setLoading(false), 1500);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Clear loading once messages arrive
-  useEffect(() => {
-    if (messages.length > 0) setLoading(false);
-  }, [messages]);
 
   // Opening the chat IS reading it: stamp read_at server-side (00516). That
   // both clears this rider's unread badge and turns the driver's bubbles
@@ -331,20 +318,15 @@ export default function ChatScreen() {
              screen, and a message sent offline says that it waits (TG-471). */}
 
         {/* Messages */}
-        {loading ? (
-          <View className="flex-1 items-center justify-center">
+        {messages.length === 0 && history.state === 'loading' ? (
+          <View testID="chat-loading" className="flex-1 items-center justify-center">
             <ActivityIndicator size="large" color={colors.brand.orange} />
           </View>
-        ) : error ? (
+        ) : messages.length === 0 && history.state === 'failed' ? (
           <ErrorState
             title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
-            description={error}
-            onRetry={() => {
-              setError(null);
-              setLoading(true);
-              setTimeout(() => setLoading(false), 1500);
-            }}
-            retryLabel={t('common.retry', { defaultValue: 'Reintentar' })}
+            description={history.error ? t(history.error) : undefined}
+            onRetry={history.retry}
           />
         ) : (
         <FlatList

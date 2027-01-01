@@ -961,6 +961,7 @@
   },
 
   "chat": {
+    "error_title": "Error al cargar mensajes",
     "not_sent": "Puede que no se haya enviado: «{{message}}»",
     "not_sent_count_one": "Puede que no se haya enviado {{count}} mensaje",
     "not_sent_count_many": "Puede que no se hayan enviado {{count}} mensajes",

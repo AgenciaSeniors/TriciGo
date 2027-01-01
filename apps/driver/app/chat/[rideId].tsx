@@ -1,5 +1,6 @@
 import React, { useRef, useMemo, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   FlatList,
   Pressable,
@@ -12,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@tricigo/ui/Screen';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Text } from '@tricigo/ui/Text';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, cubanDark, midnightEmberScreen } from '@tricigo/theme';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
@@ -50,7 +52,7 @@ export default function ChatScreen() {
   const riderInChat = useChatStore((s) => s.remotePresent);
   const flatListRef = useRef<FlatList<any>>(null);
 
-  useChatInit(rideId!);
+  const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
 
   const userId = user?.id;
@@ -315,6 +317,18 @@ export default function ChatScreen() {
         </View>
 
         {/* Messages */}
+        {messages.length === 0 && history.state === 'loading' ? (
+          <View testID="chat-loading" className="flex-1 items-center justify-center">
+            <ActivityIndicator size="large" color={colors.brand.orange} />
+          </View>
+        ) : messages.length === 0 && history.state === 'failed' ? (
+          <ErrorState
+            title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
+            description={history.error ? t(history.error) : undefined}
+            onRetry={history.retry}
+            forceDark={dark}
+          />
+        ) : (
         <FlatList
           ref={flatListRef}
           data={listItems}
@@ -348,6 +362,7 @@ export default function ChatScreen() {
             flatListRef.current?.scrollToEnd({ animated: true })
           }
         />
+        )}
 
         {/* Typing indicator */}
         {remoteTyping && <TypingIndicator theme={scheme} />}
