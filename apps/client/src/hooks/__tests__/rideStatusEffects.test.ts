@@ -201,6 +201,11 @@ describe('fireRideStatusEffects — cancellation wording', () => {
     expect(scheduleLocalNotification).toHaveBeenCalledWith(toast?.text1, toast?.text2);
   });
 
+  it.each(['accepted', 'in_progress'] as const)('says it plainly when the rider was the one who canceled (from %s)', (prev) => {
+    fireRideStatusEffects(prev, makeRide({ status: 'canceled', driver_id: 'drv-1', customer_id: 'rider-1', canceled_by: 'rider-1' }));
+    expect(lastToast()).toMatchObject({ type: 'info', text1: 'rider:ride.rider_canceled_title', text2: 'rider:ride.rider_canceled_msg' });
+  });
+
   it('never tells a rider whose ride had no driver that the driver canceled', () => {
     fireRideStatusEffects('searching', makeRide({ status: 'canceled', driver_id: null }));
     const texts = scheduleLocalNotification.mock.calls.flat() as unknown[];

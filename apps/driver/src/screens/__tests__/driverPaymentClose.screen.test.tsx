@@ -9,6 +9,8 @@
 // ============================================================
 
 import { Pressable, Text } from 'react-native';
+import { act } from 'react';
+import { i18n } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
 import type { Ride } from '@tricigo/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,6 +126,28 @@ beforeEach(() => {
 });
 
 describe('the close says what to collect and what stays', () => {
+  it.each([
+    ['es', true, '1,700 CUP del saldo de los pasajeros'],
+    ['es', false, '1,700 CUP del saldo del pasajero'],
+    ['en', true, "1,700 CUP from the passengers' balances"],
+    ['en', false, "1,700 CUP from the passenger's balance"],
+    ['pt', true, '1,700 CUP do saldo dos passageiros'],
+    ['pt', false, '1,700 CUP do saldo do passageiro'],
+  ] as const)('%s, split %s: says whose balances paid, keeping every amount', async (language, isSplit, expected) => {
+    try {
+      await act(async () => { await i18n.changeLanguage(language); });
+      await finish('mixed', completed({
+        payment_method: 'mixed', final_fare_cup: 2600, final_fare_trc: 2600,
+        wallet_amount_cup: 1700, cash_amount_cup: 900,
+        commission_amount: 390, driver_earnings: 2210, wait_time_charge_cup: 0,
+      }), { is_split: isSplit });
+      expect(screenText()).toContain(expected);
+      expect(cell('cash')).toContain('900 CUP');
+      expect(cell('commission')).toContain('390 CUP');
+      expect(cell('net')).toContain('2,210 CUP');
+    } finally { await act(async () => { await i18n.changeLanguage('es'); }); }
+  });
+
   it('a cash ride: collect the charged fare, with the commission the server took', async () => {
     await finish('cash', completed());
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(6271)}`);

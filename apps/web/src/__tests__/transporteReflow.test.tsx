@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import TransporteHubPage from '../app/transporte/page';
+import HomePage from '../app/page';
+import { getAllCityParams, getCitiesForProvince } from '../lib/cities';
 import { getAllProvinces } from '../lib/coverage';
 
 // The hub reads prices on the server (TG-129); no test contacts a backend.
@@ -39,19 +41,48 @@ it('the store buttons start where the paragraph above them starts', async () => 
   expect(buttons.style.justifyContent).toBe('flex-start');
 });
 
+it('links each province and the special municipality directly in the home HTML', () => {
+  const home = document.createElement('div');
+  home.innerHTML = renderToStaticMarkup(<HomePage />);
+  const links = Array.from(home.querySelectorAll('a[href^="/transporte/"]'));
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(
+    getAllProvinces().map(({ slug }) => `/transporte/${slug}`),
+  );
+  expect(links.map((link) => link.textContent)).toEqual(getAllProvinces().map(({ name }) => name));
+  expect(home.querySelector('a[href="/transporte"]')).not.toBeNull();
+});
+
 it('lets cards grow with the reader’s font or use a single column without losing provinces', async () => {
   const page = await renderHub();
-  const grid = page.querySelector('h2 + div')!;
-  const links = Array.from(grid.querySelectorAll('a'));
+  const grid = page.querySelector('[data-provinces]')!;
+  const links = Array.from(grid.querySelectorAll('h3 a'));
   const provinces = getAllProvinces();
   expect(links.map((link) => link.getAttribute('href'))).toEqual(
     provinces.map(({ slug }) => `/transporte/${slug}`),
   );
   provinces.forEach(({ name, municipios }, index) => {
     expect(links[index]!.textContent).toContain(name);
-    expect(links[index]!.querySelector('span')?.textContent).toMatch(
+    expect(links[index]!.closest('li')?.querySelector('span')?.textContent).toMatch(
       new RegExp(`^${municipios.length} municipios?$`),
     );
   });
   expect(grid.getAttribute('style')).toContain('minmax(min(100%, 12.5rem), 1fr)');
+});
+
+it('links only published municipalities under the right province, with distinct labels', async () => {
+  const grid = (await renderHub()).querySelector('[data-provinces]')!;
+  const expected = getAllCityParams().map(({ provincia, ciudad }) => `/transporte/${provincia}/${ciudad}`);
+  // The directory itself is a ul. Only its nested lists hold municipality links.
+  const cities = Array.from(grid.querySelectorAll(':scope > li > ul a'));
+  expect(cities.map((link) => link.getAttribute('href')).sort()).toEqual(expected.sort());
+  for (const p of getAllProvinces()) {
+    const card = grid.querySelector(`h3 a[href="/transporte/${p.slug}"]`)!.closest('li')!;
+    const published = getCitiesForProvince(p.value);
+    expect(card.querySelectorAll('ul')).toHaveLength(published.length ? 1 : 0);
+    for (const c of published) {
+      const link = card.querySelector(`ul a[href="/transporte/${p.slug}/${c.citySlug}"]`)!;
+      expect(link.textContent).toContain(c.cityName);
+      expect(link.textContent).not.toBe(p.name);
+    }
+  }
 });

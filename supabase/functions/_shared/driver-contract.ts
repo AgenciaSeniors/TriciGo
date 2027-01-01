@@ -8,7 +8,7 @@
 //   - Romanian: sent to administration only (the operating company
 //     MACH DIGITAL TECH S.R.L. is Romanian). The Anexo A body is the
 //     static translation below (TERMS_RO_BODY), based on the live
-//     body_es as of 2026-12-18.
+//     body_es as of 2027-01-01 (00874).
 //
 // The contract body itself (sections I–XVI + declaration + signatures)
 // is the formal "Contrato de Licencia de Uso de Plataforma Digital"
@@ -24,13 +24,13 @@
 // ============================================================
 
 /** ES-version date this Romanian translation was made from. */
-export const TERMS_RO_BASED_ON = '2026-12-18';
+export const TERMS_RO_BASED_ON = '2027-01-01';
 
 export const TERMS_RO_TITLE = 'Termeni și Condiții de Utilizare';
 
 export const TERMS_RO_BODY = `Prin utilizarea TriciGo accepți acești Termeni și Condiții. TriciGo este o platformă operată de MACH DIGITAL TECH S.R.L. care conectează pasageri cu șoferi independenți în Cuba; nu suntem o companie de transport, doar facilităm conexiunea.
 
-Ultima actualizare: 18 decembrie 2026
+Ultima actualizare: 1 ianuarie 2027
 
 1. ACCEPTAREA TERMENILOR
 Prin descărcarea, instalarea sau utilizarea aplicației TriciGo, accepți acești Termeni și Condiții de Utilizare. Dacă nu ești de acord, nu utiliza serviciul. TriciGo își rezervă dreptul de a modifica acești termeni cu notificare prealabilă.
@@ -45,7 +45,7 @@ Pentru a folosi TriciGo trebuie să ai cel puțin 18 ani, să ai un număr de te
 Fiecare utilizator trebuie să își creeze un cont cu un număr de telefon valid. Ești responsabil de menținerea securității contului tău și de toate activitățile realizate prin intermediul acestuia. Nu trebuie să împarți contul cu terți. TriciGo poate suspenda sau anula conturile care încalcă acești termeni.
 
 5. CURSE
-Înainte de a confirma, vezi prețul cursei. Acesta depinde de distanță, de timpul estimat, de tipul de vehicul și de ora din zi. Pe vreme rea (ploaie puternică, furtună sau frig extrem) se poate aplica un supliment, iar aplicația ți-l arată înainte de a solicita cursa. Unele locuri pot avea un tarif minim; în acest caz, aplicația ți-l arată înainte de a solicita cursa. Prețul pe care îl vezi când soliciți cursa este cel pe care îl plătești: se adaugă doar timpul de așteptare, dacă șoferul așteaptă mai mult decât minutele gratuite, și opririle pe care le adaugi în timpul cursei. TriciGo percepe șoferului un comision pentru fiecare cursă finalizată.
+Înainte de a confirma, vezi prețul cursei. Acesta depinde de distanță, de timpul estimat, de tipul de vehicul și de ora din zi. Pe vreme rea (ploaie puternică, furtună sau frig extrem) se poate aplica un supliment, iar aplicația ți-l arată înainte de a solicita cursa. Unele locuri pot avea un tarif minim; în acest caz, aplicația ți-l arată înainte de a solicita cursa. Prețul pe care îl vezi când soliciți cursa este cel pe care îl plătești: se adaugă doar timpul de așteptare, dacă șoferul așteaptă mai mult decât minutele gratuite, și opririle pe care le adaugi în timpul cursei. La o cursă programată, prețul pe care îl vezi este o estimare bazată pe prognoza meteo: îl calculăm din nou când începem să căutăm un șofer și, dacă crește cu 10% sau mai mult, te anunțăm și poți anula gratuit până la începerea cursei. TriciGo percepe șoferului un comision pentru fiecare cursă finalizată.
 
 6. PLĂȚI
 Plățile pot fi efectuate în numerar (CUP) sau cu credite de călătorie TriciCoin. Creditele TriciCoin sunt credit de călătorie preplătit, valorificabil exclusiv pentru serviciile de transport TriciGo (consultă secțiunea «Natura creditelor TriciCoin»). Tarifele sunt afișate în moneda locală (CUP).

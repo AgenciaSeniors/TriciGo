@@ -9,12 +9,12 @@ import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
 import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { CoverageNote } from '@/components/CoverageNote';
-import { PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
+import { PlaceQuestions, PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
 import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { StoreButtons } from '@/components/ui/StoreButtons';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
-import { getAllCityParams, getCityBySlug } from '@/lib/cities';
+import { getAllCityParams, getCitiesForProvince, getCityBySlug } from '@/lib/cities';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 import { organizationRef } from '@/lib/siteJsonLd';
 
@@ -60,7 +60,7 @@ export async function generateMetadata({
   // Río") and fits: over 32 characters here, the <title> passes 80 (TG-127).
   const withProvince = `${city.cityName}, ${city.provinceName}`;
   const place = city.cityName === city.provinceName || withProvince.length > 32 ? city.cityName : withProvince;
-  const title = `Transporte en ${place}: moto, triciclo y auto`;
+  const title = city.content.guide?.title ?? `Transporte en ${place}: moto, triciclo y auto`;
   return {
     title,
     description: city.content.metaDescription,
@@ -84,9 +84,15 @@ export default async function CityPage({
 
   const url = `${SITE}/transporte/${city.provinceSlug}/${city.citySlug}`;
   const provinceUrl = `${SITE}/transporte/${city.provinceSlug}`;
+  const siblings = getCitiesForProvince(city.provinceValue).filter((c) => c.cityValue !== city.cityValue);
   // The guides are linked only while they are published (TG-16).
   const [published, fares] = await Promise.all([getPublishedSlugsServer(), getPublicFaresServer()]);
   const blogLinks = blogLinksFor(city.provinceValue).filter((b) => published.includes(b.slug));
+
+  const { guide, faqs } = city.content;
+  const questions = (
+    <PlaceQuestions heading={guide?.heading ?? `Preguntas frecuentes sobre ${city.cityName}`} faqs={faqs} />
+  );
 
   const serviceJsonLd = {
     '@context': 'https://schema.org',
@@ -146,22 +152,19 @@ export default async function CityPage({
         Pedir un viaje
       </Link>
 
+      {guide && (
+        <section data-local-guide style={{ marginBottom: '2.5rem' }}>
+          {questions}
+        </section>
+      )}
+
       <TransportFares fares={fares} />
 
       <PlaceServices place={city.cityName} />
 
       <PlaceSteps />
 
-      {/* FAQ */}
-      <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>
-        Preguntas frecuentes sobre {city.cityName}
-      </h2>
-      {city.content.faqs.map((f, i) => (
-        <div key={i} style={{ marginBottom: '1.1rem' }}>
-          <h3 style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.3rem' }}>{f.q}</h3>
-          <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.65, fontSize: '0.92rem' }}>{f.a}</p>
-        </div>
-      ))}
+      {!guide && questions}
 
       {/* The province, always; a guides heading only when a guide is published (TG-129). */}
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7, marginTop: '2rem' }}>
@@ -171,6 +174,20 @@ export default async function CityPage({
         </Link>
         .
       </p>
+      {siblings.length > 0 && (
+        <nav data-other-cities aria-labelledby="other-cities-title">
+          <h2 id="other-cities-title" style={{ fontSize: '1.35rem', margin: '2rem 0 0.75rem' }}>
+            Otros municipios de {city.provinceName}
+          </h2>
+          <ul className="link-list link-list--inline">
+            {siblings.map((other) => (
+              <li key={other.citySlug}>
+                <Link href={`/transporte/${other.provinceSlug}/${other.citySlug}`}>{other.cityName}</Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
       {blogLinks.length > 0 && (
         <>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>

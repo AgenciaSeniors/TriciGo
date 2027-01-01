@@ -10,6 +10,7 @@
 import type { Ride } from '@tricigo/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -99,6 +100,23 @@ async function showTrip(overrides: Partial<Ride>) {
 beforeEach(() => {
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+});
+
+it('at 320 dp and 200 percent text moves the whole commission cell to the next row', async () => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 800, scale: 2, fontScale: 2 });
+  try {
+    await showTrip({ status: 'in_progress' });
+    const commission = document.querySelector<HTMLElement>('[data-testid="driver-payment-commission"]')!;
+    expect(commission.textContent).toBe('Comisión~390 CUP');
+    expect(cell('cash')).toContain('~2,600 CUP');
+    expect(cell('net')).toContain('~2,210 CUP');
+    expect(commission.parentElement!.style.flexWrap).toBe('wrap');
+    for (const figure of ['cash', 'commission', 'net']) {
+      const box = document.querySelector<HTMLElement>(`[data-testid="driver-payment-${figure}"]`)!;
+      expect(box.style.flexShrink).toBe('0');
+      expect(parseFloat(box.style.minWidth)).toBeGreaterThanOrEqual(156);
+    }
+  } finally { dimensions.mockRestore(); }
 });
 
 describe('the money on the trip screen', () => {
