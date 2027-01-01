@@ -1925,6 +1925,7 @@
     "see_details": "Ver los detalles",
     "open": "Pedir un envío",
     "error": {
+      "request_closed": "Este pedido se cerró sin hacerse. Confírmalo otra vez para pedirlo.",
       "expired": "El precio venció. Mira el precio nuevo y confírmalo.",
       "place_moved": "El local de recogida cambió de lugar. Mira el precio nuevo y confírmalo.",
       "place_gone": "Ese local ya no está en uso. Elige otro.",

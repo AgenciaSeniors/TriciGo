@@ -53,6 +53,7 @@ const TEXTS: Record<string, { textKey: string }> = {
   SELF_ACTION: { textKey: 'business_parcel.error_self' },
   RETURN_PRICE_CHANGED: { textKey: 'business_parcel.error_price' },
   RETURN_OVER_LIMIT: { textKey: 'business_parcel.error_limit' },
+  BUSINESS_REQUEST_CLOSED: { textKey: 'business_shipment.error.request_closed' },
   CITY_NOT_ACTIVE: { textKey: 'business_shipment.error.city' },
   FX_UNAVAILABLE: { textKey: 'business_shipment.error.later' },
   BUSINESS_UNAVAILABLE: { textKey: 'business_shipment.error.later' },
