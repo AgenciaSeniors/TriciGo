@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import HomeClient from './HomeClient';
 import { JsonLd } from '../components/JsonLd';
+import { getAllProvinces } from '@/lib/coverage';
+import { COVERAGE_LINE } from '@/lib/coverageClaim';
 
 export const metadata: Metadata = {
   // `absolute` sets the exact <title> (bypasses the root "%s | TriciGo" template).
@@ -42,6 +44,19 @@ export default function HomePage() {
       {/* Interactive marketing content (server-rendered since the i18n provider
           no longer gates SSR). Its hero <h1> is the single page heading. */}
       <HomeClient />
+
+      {/* Keep the directory in the server HTML without shipping the province copy
+          to HomeClient or prefetching every destination on a mobile connection. */}
+      <nav className="container home-places" aria-labelledby="home-places-title">
+        <h2 id="home-places-title">Transporte en Cuba</h2>
+        <p>{COVERAGE_LINE} En las demás zonas, consulta la disponibilidad en la app.</p>
+        <ul className="link-list">
+          {getAllProvinces().map(({ slug, name }) => (
+            <li key={slug}><a href={`/transporte/${slug}`}>{name}</a></li>
+          ))}
+        </ul>
+        <a href="/transporte">Ver provincias y municipios</a>
+      </nav>
     </main>
   );
 }

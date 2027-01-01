@@ -5,8 +5,9 @@
 // ============================================================
 
 import type { ReactNode } from 'react';
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -35,6 +36,15 @@ vi.mock('next/link', () => ({
 
 // The map is a canvas the test cannot see; every dynamic() import is a stub.
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
+vi.mock('@tricigo/utils', async (original) => ({
+  ...(await original<object>()),
+  fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }),
+}));
+vi.mock('@/components/AddressAutocomplete', () => ({
+  AddressAutocomplete: ({ onSelect }: { onSelect: (stop: { address: string; latitude: number; longitude: number }) => void }) => (
+    <button type="button" onClick={() => onSelect({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 })}>Choose stop</button>
+  ),
+}));
 
 import TrackRidePage from '@/app/track/[id]/page';
 
@@ -66,8 +76,47 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([]));
   backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [RIDE]));
   await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
+});
+
+it.each(['button', 'Escape'])('cancels a pending retry with %s and ignores its late quote', async (dismissal) => {
+  backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ message: 'Unavailable' }, { status: 503 }));
+  await renderScreen(TrackRidePage);
+  await press(await waitFor(() => getButton('Agregar parada')));
+  await press(getButton('Choose stop'));
+  await waitFor(() => getButton('Reintentar'));
+  let answer!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { answer = resolve; });
+  backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => pending);
+  await press(getButton('Reintentar'));
+  await waitFor(() => expect(backend.requests.filter((r) => r.path.includes('estimate_waypoint_surcharge_preview'))).toHaveLength(2));
+  expect(isDisabled(getButton('Confirmar parada'))).toBe(true);
+  expect(isDisabled(getButton('Cancelar'))).toBe(false);
+  if (dismissal === 'button') await press(getButton('Cancelar'));
+  else await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => { answer(json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1550 })); });
+  await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_waypoints'))).toHaveLength(0);
+});
+
+it('blocks Cancel and Escape while saving the stop', async () => {
+  backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1550 }));
+  let answer!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { answer = resolve; });
+  backend.onPath('/rest/v1/ride_waypoints', (req) => (req.method === 'POST' ? pending : emptyRestResponse(req)));
+  await renderScreen(TrackRidePage);
+  await press(await waitFor(() => getButton('Agregar parada')));
+  await press(getButton('Choose stop'));
+  await press(await waitFor(() => getButton('Confirmar parada')));
+  await waitFor(() => expect(isDisabled(getButton('Cancelar'))).toBe(true));
+  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  await act(async () => { answer(json({ message: 'Unavailable' }, { status: 503 })); });
+  await waitFor(() => expect(isDisabled(getButton('Cancelar'))).toBe(false));
 });
 
 describe('web /track/[id] during a trip with a stop', () => {

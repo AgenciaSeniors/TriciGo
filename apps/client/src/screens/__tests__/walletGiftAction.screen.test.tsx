@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { buttonDisabledColors } from '@tricigo/ui/Button';
 import { useAuthStore } from '@/stores/auth.store';
 import { setThemeMode, themeStore } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
@@ -92,7 +93,14 @@ it.each(['light', 'dark'] as const)('gives native wallet actions equal width and
     const rechargeContrast = contrast(getComputedStyle(getByText('Recargar')).color, rechargeStyle.backgroundColor);
     const giftContrast = contrast(getComputedStyle(getByText('Regalar')).color, giftStyle.backgroundColor);
     expect(giftContrast).toBeGreaterThanOrEqual(4.5);
-    expect(rechargeContrast).toBeGreaterThan(giftContrast);
+    expect(rechargeContrast).toBeGreaterThanOrEqual(4.5);
+    // Orange identifies the primary action. The active secondary label must use active ink,
+    // even when that gives it more text contrast than the primary button.
+    const giftInk = getComputedStyle(getByText('Regalar')).color;
+    const tokens = scheme === 'dark' ? cubanDark : cubanLight;
+    expect(sameColour(giftInk, tokens.ink.primary)).toBe(true);
+    expect(sameColour(giftInk, buttonDisabledColors[scheme].label)).toBe(false);
+    expect(isDisabled(gift)).toBe(false);
 
     for (const button of [gift, recharge]) {
       await act(async () => {

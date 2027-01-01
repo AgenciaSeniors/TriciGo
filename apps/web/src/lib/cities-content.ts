@@ -150,20 +150,24 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "san_jose_de_las_lajas": {
-    "metaDescription": "Del centro a la terminal o rumbo a la Autopista Nacional: pide transporte en San José de las Lajas, capital de Mayabeque, y mira la tarifa en CUP antes.",
-    "intro": "San José de las Lajas es la capital de Mayabeque, sobre la Carretera Central, con la Universidad Agraria a las afueras.",
+    "guide": {
+      "title": "Transporte en San José de las Lajas y viajes a La Habana",
+      "heading": "Del centro a la Universidad Agraria"
+    },
+    "metaDescription": "Cómo marcar la entrada de la Universidad Agraria en San José de las Lajas y comprobar el trayecto hacia La Habana antes de salir.",
+    "intro": "La Universidad Agraria queda a las afueras de San José de las Lajas. Si sales del centro para encontrarte con alguien allí, acuerda con esa persona en qué entrada se van a ver. El nombre de la universidad por sí solo puede dejar el destino en medio del recinto.",
     "faqs": [
       {
-        "q": "¿Puedo pedir un triciclo o una moto para moverme dentro de San José de las Lajas?",
-        "a": "Sí. Desde la app de TriciGo eliges triciclo o moto (motorina/mototaxi) para los tramos cortos dentro del casco urbano de San José de las Lajas, ves la tarifa en CUP antes de confirmar y sigues al conductor en el mapa. En San José de las Lajas TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
+        "q": "¿Dónde espero si salgo de la Universidad Agraria?",
+        "a": "Acerca el mapa hasta ver el acceso por el que vas a salir. Marca la recogida en el lado de la vía donde estarás esperando y revisa que el punto no haya quedado dentro del recinto."
       },
       {
-        "q": "¿Sirve TriciGo para viajar de San José de las Lajas hacia La Habana?",
-        "a": "Para salir de la ciudad por la Autopista Nacional, el servicio de auto es la alternativa al almendrón, la máquina o el botero, con precio en CUP visible antes de confirmar y seguimiento en vivo en el mapa. En San José de las Lajas el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
+        "q": "¿Puedo ir desde San José de las Lajas hasta La Habana?",
+        "a": "Marca la dirección de salida en San José y el destino concreto en La Habana. Comprueba si la app ofrece un vehículo para ese recorrido. La disponibilidad depende de que haya conductores cerca del origen. Si no aparece una opción, no cuentes con el traslado como confirmado."
       },
       {
-        "q": "¿Cómo sé cuánto voy a pagar y cómo abono el viaje o un envío en San José de las Lajas?",
-        "a": "Para moverte por San José de las Lajas, salir hacia la Autopista o mandar un paquete, marca el recorrido y elige el servicio. Antes de confirmar verás un estimado en CUP para esa hora. Si se cobra tiempo de espera, se suma al total. Puedes pagar en efectivo o con TriciCoin."
+        "q": "¿Qué precio comparo si también necesito volver?",
+        "a": "Revisa el estimado en CUP de cada sentido por separado. La hora de regreso, la distancia y el vehículo pueden cambiar el importe. El mínimo de la tabla no cubre la ida y la vuelta. Puede sumarse un cargo por espera."
       }
     ]
   },
@@ -222,20 +226,24 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "santa_clara": {
-    "metaDescription": "Del Parque Vidal al Mausoleo del Che, al Tren Blindado o a la UCLV: elige triciclo, moto o auto en Santa Clara y sigue tu viaje en el mapa con TriciGo.",
-    "intro": "Santa Clara, capital de Villa Clara y nudo del centro de Cuba, se recorre del Parque Vidal al Mausoleo del Che, al Tren Blindado y a la UCLV.",
+    "guide": {
+      "title": "Transporte en Santa Clara del Parque Vidal a la UCLV",
+      "heading": "Cómo salir del Parque Vidal"
+    },
+    "metaDescription": "Ubica tu esquina del Parque Vidal en Santa Clara y elige la entrada de la UCLV o el acceso al Tren Blindado antes de comparar el estimado en CUP.",
+    "intro": "Si vas a salir del Parque Vidal, en Santa Clara, elige primero una esquina para la recogida. Dos personas pueden estar junto al mismo parque y esperar en calles distintas. Para ir a la Universidad Central «Marta Abreu» de Las Villas (UCLV), concreta también la entrada de destino.",
     "faqs": [
       {
-        "q": "¿Cómo pido un triciclo, una moto o un taxi en Santa Clara con TriciGo?",
-        "a": "Abres la app de transporte en Santa Clara, marcas tu punto de recogida y tu destino (por ejemplo, del Parque Vidal al Mausoleo del Che o a la UCLV) y eliges el servicio: triciclo, moto, auto o mensajería. Verás el precio en CUP antes de confirmar y luego podrás seguir al conductor en vivo en el mapa. En Santa Clara TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
+        "q": "¿Cómo evito que el punto quede en el centro del parque?",
+        "a": "Acerca el mapa y busca la esquina que tienes delante. Elige un punto junto a la calle donde pueda detenerse el vehículo. Antes de pedir el viaje, comprueba si hay conductores cerca de esa esquina."
       },
       {
-        "q": "¿Sé cuánto voy a pagar antes de subir al vehículo en Santa Clara?",
-        "a": "En Santa Clara el servicio depende de que haya conductores cerca. Antes de confirmar, consulta el estimado en CUP para tu recorrido. Depende de la hora y del vehículo elegido. La espera adicional puede aumentar el importe. Puedes pagar en efectivo o con TriciCoin."
+        "q": "¿Qué marco para llegar a la UCLV o al Tren Blindado?",
+        "a": "Para la UCLV, confirma con quien te recibe por qué entrada te conviene llegar. Si vas al Tren Blindado, localiza el acceso que quieres usar y verifica que el destino quede junto a la vía, en vez de dentro del conjunto."
       },
       {
-        "q": "¿TriciGo funciona en toda Santa Clara y la provincia de Villa Clara?",
-        "a": "TriciGo funciona sobre todo en La Habana. En Santa Clara el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
+        "q": "¿Cuánto cuesta ir del Parque Vidal a la universidad?",
+        "a": "Con los dos puntos marcados, compara el estimado en CUP de los vehículos que aparezcan. Depende de la hora, la distancia y el tiempo de viaje. Una espera adicional puede aumentar el total."
       }
     ]
   },
@@ -258,20 +266,24 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "sancti_spiritus": {
-    "metaDescription": "Del Puente Yayabo a la Parroquial Mayor o a tu reparto: en la ciudad de Sancti Spíritus, TriciGo te muestra un estimado en CUP antes de subirte.",
-    "intro": "En Sancti Spíritus, el casco colonial y el Puente Yayabo dan paso a los repartos de la ciudad.",
+    "guide": {
+      "title": "Transporte en Sancti Spíritus cerca del puente Yayabo",
+      "heading": "Del puente Yayabo al bulevar de Independencia"
+    },
+    "metaDescription": "Cómo indicar de qué lado del puente Yayabo esperas y elegir un punto de llegada cerca del bulevar de la calle Independencia en Sancti Spíritus.",
+    "intro": "En la ciudad de Sancti Spíritus, decir «estoy en el puente Yayabo» no aclara en qué extremo esperas. Para moverte hacia el bulevar de la calle Independencia, identifica primero de qué lado del río estás y a qué cruce quieres llegar.",
     "faqs": [
       {
-        "q": "¿Cómo pido un triciclo o una moto en Sancti Spíritus con TriciGo?",
-        "a": "Abres la app, marcas tu punto de recogida y tu destino, eliges el servicio (triciclo, moto, auto o mensajería) y antes de confirmar ves el precio en CUP. Cuando aceptas, sigues al conductor en vivo en el mapa hasta que llega. En Sancti Spíritus el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
+        "q": "¿Dónde marco la recogida junto al Yayabo?",
+        "a": "Busca la calle por la que llegaste al puente y coloca el punto en esa misma orilla, en un lugar donde el vehículo pueda detenerse. Revisa en el mapa que no tengas que cruzar el río para encontrarlo."
       },
       {
-        "q": "¿Cuánto cuesta moverme por el centro de Sancti Spíritus?",
-        "a": "Para ir del Puente Yayabo a la Parroquial Mayor o al bulevar de la calle Independencia, marca el trayecto y compara el estimado en CUP de cada vehículo. Puede variar según la hora y el total puede incluir un cargo por espera."
+        "q": "¿Dónde me bajo para seguir a pie por el bulevar?",
+        "a": "Si tu destino está en un tramo peatonal, toma como referencia la esquina por la que vas a entrar. Marca una calle con acceso para vehículos y deja el último tramo para hacerlo a pie."
       },
       {
-        "q": "¿Es seguro viajar con TriciGo y cómo puedo pagar?",
-        "a": "Los conductores de TriciGo están verificados y durante todo el viaje tienes un botón SOS a mano por si necesitas ayuda. Puedes pagar en efectivo o con TriciCoin, el saldo dentro de la app, así que no hace falta llevar el monto justo. Y como ves el seguimiento en vivo en el mapa, siempre sabes por dónde va tu viaje en Sancti Spíritus, desde la plaza Honorato del Castillo hasta el reparto más alejado."
+        "q": "¿Cómo comparo el precio para ir a la Parroquial Mayor?",
+        "a": "Marca el punto donde quieres bajarte y revisa el estimado en CUP para cada vehículo. La hora y la duración del recorrido pueden cambiar el importe. Si el conductor tiene que esperar más del tiempo incluido, puede sumarse un cargo por espera."
       }
     ]
   },
@@ -348,20 +360,24 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "las_tunas": {
-    "metaDescription": "En la ciudad de las esculturas o rumbo a Puerto Padre: pide un triciclo, una moto o un auto en Las Tunas con TriciGo y ve el precio en CUP antes de salir.",
-    "intro": "En la ciudad de Las Tunas, la de las esculturas y el Cucalambé, el centro es llano y las distancias son cortas, de la terminal a la plaza y a los repartos de las afueras.",
+    "guide": {
+      "title": "Transporte en la ciudad de Las Tunas desde la terminal",
+      "heading": "De la terminal al centro y a los repartos"
+    },
+    "metaDescription": "Cómo indicar la salida de la terminal de Las Tunas, marcar una esquina en el centro y llegar a un reparto de la ciudad con una dirección precisa.",
+    "intro": "Al salir de la terminal de Las Tunas, fíjate en la calle que tienes delante. Esa referencia ayuda a distinguir dónde esperas, sobre todo si llegaste en guagua y vas a seguir hacia el centro o a un reparto de la ciudad.",
     "faqs": [
       {
-        "q": "¿Cómo pido un triciclo o una moto en la ciudad de Las Tunas?",
-        "a": "Abre la app de TriciGo, fija tu punto de recogida y tu destino dentro de la provincia (por ejemplo, en el centro de la ciudad de las esculturas o hacia un reparto de las afueras), elige triciclo o moto y confirma. Verás el precio estimado en CUP antes de aceptar y, una vez asignado un conductor verificado, podrás seguir su llegada en el mapa en tiempo real. En Las Tunas TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
+        "q": "¿Cómo indico por dónde salí de la terminal?",
+        "a": "Busca la terminal en el mapa y acerca la vista hasta identificar tu salida. Sitúa el punto junto a la calle donde estés, fuera del área de maniobras de las guaguas. Antes de pedir el viaje, mira si hay conductores cerca."
       },
       {
-        "q": "¿Sirve TriciGo para ir de Amancio o Jobabo hasta la ciudad de Las Tunas?",
-        "a": "Para las distancias entre los municipios del sur (Amancio, Colombia o Jobabo) y la cabecera provincial, el auto suele ser la opción más cómoda, ya que cubre kilómetros que el triciclo no alcanza y funciona como alternativa al almendrón. En Las Tunas el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
+        "q": "¿Qué hago si solo conozco el nombre del reparto?",
+        "a": "Averigua en qué calle está la casa y entre qué esquinas queda. Si no tienes el número de la casa, acuerda una esquina o un comercio cercano con quien te espera y comprueba que el destino quede en el reparto correcto."
       },
       {
-        "q": "¿En qué municipios de Las Tunas está disponible TriciGo?",
-        "a": "TriciGo funciona sobre todo en La Habana. Como en Las Tunas el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
+        "q": "¿Cómo calculo el precio desde el centro hasta mi casa?",
+        "a": "Usa como origen la esquina del centro donde vas a subir y como destino la dirección de tu casa. Compara el estimado en CUP según el vehículo y la hora del viaje. El total puede incluir un cargo por espera."
       }
     ]
   },
@@ -402,20 +418,24 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "manzanillo": {
-    "metaDescription": "Del malecón a La Glorieta y el Parque Céspedes: en Manzanillo, Granma, pide triciclo, motorina o auto desde el celular y sigue el viaje en vivo.",
-    "intro": "Manzanillo, junto al golfo de Guacanayabo, se recorre por el malecón o subiendo de La Glorieta hacia el Parque Céspedes.",
+    "guide": {
+      "title": "Transporte en Manzanillo del Parque Céspedes al malecón",
+      "heading": "Dónde encontrarse cerca de la Glorieta"
+    },
+    "metaDescription": "Elige una esquina del Parque Céspedes en Manzanillo para salir hacia el malecón y distingue el punto de recogida de la dirección de un mandado.",
+    "intro": "La Glorieta de Manzanillo está dentro del Parque Carlos Manuel de Céspedes. Si vas del parque al malecón, elige una esquina para encontrarte con el conductor y una calle de referencia para precisar a qué parte del malecón vas.",
     "faqs": [
       {
-        "q": "¿Cómo pido un triciclo o una moto en Manzanillo con TriciGo?",
-        "a": "Abres la app, marcas tu punto de recogida y tu destino (por ejemplo del Parque Céspedes al malecón o hacia el puerto pesquero) y eliges triciclo o motorina. Antes de confirmar ves el precio en CUP, y una vez en marcha sigues al conductor en vivo en el mapa hasta que llega a recogerte. En Manzanillo el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
+        "q": "¿Qué punto marco si estoy junto a la Glorieta?",
+        "a": "Camina hasta el borde del parque y localiza la esquina más cercana donde pueda detenerse el vehículo. Marca ese punto en la calle y comprueba si hay conductores cerca antes de pedir el viaje."
       },
       {
-        "q": "¿TriciGo cubre todo Manzanillo?",
-        "a": "TriciGo funciona sobre todo en La Habana. Como en Manzanillo el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
+        "q": "¿Cómo indico a qué parte del malecón quiero llegar?",
+        "a": "Usa la calle que desemboca en el tramo que buscas o un lugar cercano que puedas identificar en el mapa. Revisa los dos extremos del recorrido antes de comparar los vehículos."
       },
       {
-        "q": "¿Puedo mandar un paquete o hacer un mandao en Manzanillo sin viajar yo?",
-        "a": "Sí. Con la mensajería de TriciGo envías paquetes, encargos o compras por la ciudad sin moverte: pides el envío desde la app, ves el precio en CUP antes de confirmar y sigues al mensajero en el mapa hasta que entrega en el destino, sea cerca del puerto o subiendo a los repartos. Pagas en efectivo o con TriciCoin. En Manzanillo TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
+        "q": "¿Y si quiero mandar un paquete en vez de viajar?",
+        "a": "En mensajería, el origen es donde el mensajero recoge el paquete. Si otra persona lo entrega cerca del parque, marca la esquina acordada con ella aunque tú estés en el malecón. En el destino, indica el punto de entrega acordado con quien lo recibe."
       }
     ]
   },

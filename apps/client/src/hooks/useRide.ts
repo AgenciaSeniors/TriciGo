@@ -354,7 +354,10 @@ export function useRideActions() {
         if (failed.size > 0) dropFares([...failed]);
       } catch (err) {
         if (!isCurrent()) return;
-        if (isSelected(slug)) setError(getErrorMessage(err, (key, options) => i18next.t(key, options)));
+        if (isSelected(slug)) setError(
+          getErrorMessage(err, (key, options) => i18next.t(key, options)),
+          isNetworkError(err) ? 'NETWORK' : (err as { code?: string } | null)?.code,
+        );
         if (slug !== primarySlug || !isSelected(slug)) failed.add(slug);
         if (answered) dropFares([...failed]);
       } finally {
@@ -715,7 +718,7 @@ export function useRideActions() {
         const balMsg = isNetworkError(balErr)
           ? getErrorMessage(balErr)
           : i18next.t('rider:ride.balance_check_failed_msg', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' });
-        setError(balMsg);
+        setError(balMsg, isNetworkError(balErr) ? 'NETWORK' : null);
         Toast.show({
           type: 'error',
           text1: i18next.t('rider:ride.balance_check_failed_title', { defaultValue: 'Error de verificación' }),
@@ -753,7 +756,7 @@ export function useRideActions() {
         const balMsg = isNetworkError(balErr)
           ? getErrorMessage(balErr)
           : i18next.t('rider:ride.balance_check_failed_msg', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' });
-        setError(balMsg);
+        setError(balMsg, isNetworkError(balErr) ? 'NETWORK' : null);
         Toast.show({
           type: 'error',
           text1: i18next.t('rider:ride.balance_check_failed_title', { defaultValue: 'Error de verificación' }),
@@ -1196,7 +1199,7 @@ export function useRideActions() {
           visibilityTime: 6000,
         });
       } else {
-        setError(errMsg);
+        setError(errMsg, isNetworkError(err) ? 'NETWORK' : null);
         setFlowStep('selecting');
         Toast.show({
           type: 'error',
@@ -1358,7 +1361,7 @@ export function useRideActions() {
         });
         return closedAs === 'canceled' ? 'canceled' : 'closed';
       } else {
-        setError(msg);
+        setError(msg, isNetworkError(err) ? 'NETWORK' : null);
         return 'failed';
       }
     } finally {

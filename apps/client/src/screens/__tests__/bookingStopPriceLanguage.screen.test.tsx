@@ -4,7 +4,7 @@
 // a lost connection, now in the rider's language too, still goes away when it is back.
 // ============================================================
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
@@ -58,7 +58,43 @@ it.each([
 
 it.each([['en', 'Connection error. Check your network.'], ['es', 'Sin conexión a internet. Verifica tu red e intenta de nuevo.']])('takes the %s notice of a lost connection away when it is back', async (language, text) => {
   await act(async () => { await i18n.changeLanguage(language); });
-  useRideStore.getState().setError(text);
+  useRideStore.getState().setError(text, 'NETWORK');
   await renderScreen(HomeScreen);
   await waitFor(() => expect(useRideStore.getState().error).toBeNull());
+});
+
+it.each(['en', 'pt'])('clears a network notice after changing from %s to Spanish offline', async (language) => {
+  online.value = false;
+  await act(async () => { await i18n.changeLanguage(language); });
+  useRideStore.getState().setError(i18n.t('common:errors.network'), 'NETWORK');
+  let renderAgain!: () => void;
+  await renderScreen(() => {
+    const [, refresh] = useState(0);
+    renderAgain = () => refresh((n) => n + 1);
+    return <HomeScreen />;
+  });
+  await act(async () => { await i18n.changeLanguage('es'); });
+  expect(useRideStore.getState().error).not.toBeNull();
+  await act(async () => { online.value = true; renderAgain(); });
+  await waitFor(() => expect(useRideStore.getState().error).toBeNull());
+  expect(useRideStore.getState().errorCode).toBeNull();
+});
+
+it('keeps a server rejection on reconnection, even if its text is the network translation', async () => {
+  online.value = false;
+  let renderAgain!: () => void;
+  await renderScreen(() => {
+    const [, refresh] = useState(0);
+    renderAgain = () => refresh((n) => n + 1);
+    return <HomeScreen />;
+  });
+  const text = i18n.t('common:errors.network');
+  await act(async () => {
+    useRideStore.getState().setError('Transport failed', 'NETWORK');
+    useRideStore.getState().setError(text);
+    online.value = true;
+    renderAgain();
+  });
+  expect(useRideStore.getState().error).toBe(text);
+  expect(useRideStore.getState().errorCode).toBeNull();
 });

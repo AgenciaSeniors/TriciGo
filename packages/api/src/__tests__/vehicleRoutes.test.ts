@@ -2,7 +2,7 @@
 // The router is a fake at the HTTP level that answers with real routes of Havana.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeFixture, routePlace } from '../../../utils/src/__tests__/fixtures/vehicleRoutes';
-import { fetchVehicleNavigationRoute, fetchVehicleRoute, quoteRoutes, resetVehicleRoutes } from '../vehicleRoutes';
+import { fetchVehicleNavigationRoute, fetchVehicleRoute, isVehicleRoutesOn, quoteRoutes, resetVehicleRoutes, warmVehicleRoutes } from '../vehicleRoutes';
 import { clearRouteCache } from '@tricigo/utils';
 
 const db = vi.hoisted(() => ({ read: () => Promise.resolve({ data: null as unknown, error: null as unknown }) }));
@@ -119,8 +119,7 @@ describe('today stays as it is', () => {
   });
 });
 
-// Turning it off has to reach everybody: what the server said is kept for 5 minutes, and a read that
-// fails after them is off, not what it said before (Codex on #2076).
+// A successful off answer replaces on; a timeout or error keeps the session's last answer.
 describe('the switch, once the server said it', () => {
   const status = async () => (await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status;
   const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
@@ -135,14 +134,13 @@ describe('the switch, once the server said it', () => {
     ['an error', async () => ({ data: null, error: { message: 'down' } })],
     ['no network', async () => { throw new TypeError('Network request failed'); }],
     ['no answer in 3 seconds', () => new Promise(() => {})],
-  ])('is off after %s, as if it never was on, and is asked for again in half a minute', async (_name, read) => {
+  ])('keeps on after %s, and is asked for again in half a minute', async (_name, read) => {
     vi.useFakeTimers({ now: Date.now() });
     flag = read;
     asked = [];
     const pending = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
     await vi.advanceTimersByTimeAsync(3000);
-    expect(await pending).toEqual({ ...car });
-    expect(asked.length).toBeLessThanOrEqual(1); // the car's, and nothing round the bay
+    expect((await pending)?.vehicle_route?.status).toBe('avoided');
     expect(flagReads).toBe(2);
     later(31_000);
     flag = on;
@@ -155,6 +153,98 @@ describe('the switch, once the server said it', () => {
     later(6 * MINUTES);
     flag = async () => { throw new TypeError('Network request failed'); };
     expect(await status()).toBeUndefined();
+  });
+});
+
+describe('reading ahead without repricing', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+
+  it('keeps on through a timeout and then an error, even past the five minutes', async () => {
+    expect(await isVehicleRoutesOn()).toBe(true);
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    flag = () => new Promise(() => {});
+    const pending = isVehicleRoutesOn();
+    await vi.advanceTimersByTimeAsync(2999);
+    let answered = false;
+    void pending.then(() => { answered = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    flag = async () => ({ data: null, error: { message: 'down' } });
+    expect(await isVehicleRoutesOn()).toBe(true);
+    expect(flagReads).toBe(3);
+  });
+
+  it.each([false, true])('a hung read cannot replace the newer %s answer', async (newer) => {
+    let finish!: (value: { data: unknown; error: unknown }) => void;
+    flag = () => new Promise((resolve) => { finish = resolve; });
+    const first = isVehicleRoutesOn();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await first).toBe(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    flag = async () => ({ data: { value: newer }, error: null });
+    expect(await isVehicleRoutesOn()).toBe(newer);
+    finish({ data: { value: !newer }, error: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await isVehicleRoutesOn()).toBe(newer);
+    expect(flagReads).toBe(2);
+  });
+
+  it('warm-up and a quote share one pending read, with no extra routes while off', async () => {
+    flag = () => new Promise((resolve) => { setTimeout(() => resolve({ data: { value: false }, error: null }), 1000); });
+    warmVehicleRoutes();
+    const route = fetchVehicleRoute([HOME, MORRO], 'moto_standard');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await route).toEqual({ ...car });
+    warmVehicleRoutes();
+    expect([flagReads, asked.length]).toEqual([1, 1]);
+  });
+
+  it.each(['error', 'timeout'] as const)('a warm-up %s does not postpone the first quote retry', async (fault) => {
+    flag = fault === 'error'
+      ? async () => ({ data: null, error: { message: 'down' } })
+      : () => new Promise(() => {});
+    warmVehicleRoutes();
+    await vi.advanceTimersByTimeAsync(fault === 'timeout' ? 3000 : 0);
+    expect(flagReads).toBe(1);
+    flag = on;
+    expect(await isVehicleRoutesOn()).toBe(true);
+    expect(flagReads).toBe(2);
+  });
+
+  it('a warm-up already used by a quote keeps the normal retry delay', async () => {
+    flag = () => new Promise(() => {});
+    warmVehicleRoutes();
+    const first = isVehicleRoutesOn();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await first).toBe(false);
+    flag = on;
+    expect(await isVehicleRoutesOn()).toBe(false);
+    expect(flagReads).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await isVehicleRoutesOn()).toBe(true);
+    expect(flagReads).toBe(2);
+  });
+
+  it('retains a late warm-up answer without starting another read', async () => {
+    flag = () => new Promise((resolve) => { setTimeout(() => resolve({ data: { value: true }, error: null }), 3200); });
+    warmVehicleRoutes();
+    await vi.advanceTimersByTimeAsync(3200);
+    expect(await isVehicleRoutesOn()).toBe(true);
+    expect(flagReads).toBe(1);
+  });
+
+  it('reset forgets the session answer and ignores an old read', async () => {
+    let finish!: (value: { data: unknown; error: unknown }) => void;
+    flag = () => new Promise((resolve) => { finish = resolve; });
+    warmVehicleRoutes();
+    resetVehicleRoutes();
+    finish({ data: { value: true }, error: null });
+    await vi.advanceTimersByTimeAsync(0);
+    flag = async () => ({ data: null, error: { message: 'down' } });
+    expect(await isVehicleRoutesOn()).toBe(false);
   });
 });
 

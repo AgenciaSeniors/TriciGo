@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Pressable, ActivityIndicator, Alert } from 'react-native';
+import { View, Pressable, ActivityIndicator, Alert, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
@@ -38,6 +38,8 @@ export default function TripDetailScreen() {
 }
 
 function TripDetail() {
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.3;
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, i18n } = useTranslation('driver');
   const [sendingReceipt, setSendingReceipt] = useState(false);
@@ -299,9 +301,9 @@ function TripDetail() {
           <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
         </Pressable>
 
-        <View className="flex-row items-center justify-between mb-4">
-          <Text variant="h3" color="primary">{t('trip.trip_detail', { defaultValue: 'Detalle del viaje' })}</Text>
-          <View className={`px-3 py-1 rounded-full ${statusPill.bg}`}>
+        <View className="flex-row items-center justify-between mb-4" style={{ flexWrap: 'wrap', columnGap: 12, rowGap: 8 }}>
+          <Text variant="h3" color="primary" style={{ flexGrow: 1, flexShrink: 1, flexBasis: '55%', maxWidth: '100%' }}>{t('trip.trip_detail', { defaultValue: 'Detalle del viaje' })}</Text>
+          <View className={`px-3 py-1 rounded-full ${statusPill.bg}`} style={{ flexShrink: 0, maxWidth: '100%' }}>
             <Text variant="caption" style={{ color: statusPill.ink }}>
               {statusPill.label}
             </Text>
@@ -371,11 +373,11 @@ function TripDetail() {
                 // TriciCoin equivalent, too long for that, so it still wraps.
                 const isPlus = r.value.startsWith('+');
                 return (
-                  <View key={r.key} className="flex-row justify-between mb-2" style={isPlus ? { flexWrap: 'wrap', columnGap: 8 } : undefined}>
+                  <View key={r.key} className="flex-row justify-between mb-2" style={isPlus || largeText ? { flexWrap: 'wrap', columnGap: 8 } : undefined}>
                     <Text
                       variant="bodySmall"
                       className="shrink"
-                      style={isPlus ? { ...softInk, flexGrow: 1, flexShrink: 1, flexBasis: r.label.includes(' ') ? '45%' : 'auto' } : softInk}
+                      style={isPlus || largeText ? { ...softInk, flexGrow: 1, flexShrink: 1, flexBasis: r.label.includes(' ') ? '45%' : 'auto', ...(largeText ? { minWidth: 90 * Math.min(fontScale, 2) } : null) } : softInk}
                     >
                       {r.label}
                     </Text>

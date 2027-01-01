@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { View, FlatList, Pressable, RefreshControl, Alert, Image, StyleSheet } from 'react-native';
+import { View, FlatList, Pressable, RefreshControl, Alert, Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
@@ -486,6 +486,8 @@ function WebRidesScreen() {
 }
 
 function NativeRidesScreen() {
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.3;
   const guestRidesEnabled = useGuestRidesEnabled();
   const screenEdges = useTabScreenEdges('rides');
   const { t } = useTranslation('rider');
@@ -777,17 +779,18 @@ function NativeRidesScreen() {
               paddingHorizontal: 14,
               paddingTop: 14,
               paddingBottom: 10,
+              ...(largeText ? { flexWrap: 'wrap', rowGap: 8 } : null),
             }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, ...(largeText ? { minWidth: 200, maxWidth: '100%' } : null) }}>
               {item.service_type && vehicleSelectionImages[item.service_type as ServiceTypeSlug] && (
                 <Image
                   source={vehicleSelectionImages[item.service_type as ServiceTypeSlug]}
-                  style={{ width: 28, height: 28, marginRight: 8 }}
+                  style={{ width: 28, height: 28, marginRight: 8, ...(largeText ? { flexShrink: 0 } : null) }}
                   resizeMode="contain"
                 />
               )}
-              <Text style={{ color: tokens.ink.secondary, fontSize: 12, fontWeight: '600' }}>
+              <Text style={{ color: tokens.ink.secondary, fontSize: 12, fontWeight: '600', ...(largeText ? { flex: 1 } : null) }}>
                 {dayAndKind}
               </Text>
             </View>
@@ -797,6 +800,7 @@ function NativeRidesScreen() {
                 borderRadius: 9999,
                 paddingHorizontal: 10,
                 paddingVertical: 3,
+                ...(largeText ? { flexShrink: 0, maxWidth: '100%' } : null),
               }}
             >
               <Text
@@ -970,7 +974,7 @@ function NativeRidesScreen() {
                       }),
                     }}
                   >
-                    <View className="flex-row items-center mb-2">
+                    <View testID="scheduled-ride-when" className="flex-row items-center mb-2" style={largeText ? { flexWrap: 'wrap', rowGap: 8 } : undefined}>
                       <View
                         style={{
                           width: 32,
@@ -984,7 +988,7 @@ function NativeRidesScreen() {
                       >
                         <Ionicons name="calendar-outline" size={16} color={tokens.accent.orange} />
                       </View>
-                      <View className="flex-1">
+                      <View className="flex-1" style={largeText ? { flexGrow: 1, flexShrink: 1, flexBasis: 160, minWidth: 160 } : undefined}>
                         <Text
                           variant="bodySmall"
                           // TG-399: brand orange is 3.33:1 on white; light uses the link orange (TG-371).

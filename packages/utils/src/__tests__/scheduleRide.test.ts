@@ -59,6 +59,28 @@ describe("the hour is Cuba's, whatever the zone of the device", () => {
     expect(formatScheduledAt(instant)).toMatch(/jue.*10.*dic.*8:30\sp\.\sm\./);
   });
 
+  it.each(['Pacific/Honolulu', 'Pacific/Auckland'])("keeps a New Year pickup when the phone calendar changes year (%s)", (zone) => {
+    process.env.TZ = zone;
+    // 23:45 on Dec 31 in Cuba. The earliest pickup crosses both midnight and the year.
+    const now = Date.parse('2027-01-01T03:45:00Z');
+    const pickup = '2027-01-01T04:15:00.000Z';
+    const field = '2027-01-01T00:15';
+    const { min } = scheduleLimits(now);
+    expect(scheduleToField(min)).toBe(field);
+    expect(scheduleFromField(field)?.toISOString()).toBe(pickup);
+
+    const previousDay = scheduleFromField('2026-12-31T00:15')!;
+    const picked = scheduleWithDay(previousDay, scheduleDayToCalendar(min))!;
+    const confirmed = scheduleFromPicker(scheduleToPicker(picked))!;
+    expect(confirmed.toISOString()).toBe(pickup);
+    expect(scheduleProblem(confirmed, now)).toBeNull();
+
+    // A driver already there at 23:59 cannot start charging on the previous day.
+    expect(waitStartsAt({
+      is_scheduled: true, scheduled_at: confirmed.toISOString(), driver_arrived_at: '2027-01-01T03:59:00Z',
+    })).toBe(pickup);
+  });
+
   // TG-90 cross-review R1: 02:30 does not exist on a phone in Madrid on 2027-03-28 (its clock jumps
   // from 02:00 to 03:00), but it does in Cuba (UTC-4 that day). The phone's zone must not move it.
   it.each(['Europe/Madrid', 'America/Sao_Paulo', 'UTC'])("an hour the phone's clock skips (%s)", (zone) => {

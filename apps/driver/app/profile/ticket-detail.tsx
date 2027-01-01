@@ -160,7 +160,7 @@ export default function DriverTicketDetailScreen() {
     const isOwn = item.sender_id === userId;
     const theirs = ticketBubbleColors(item.is_admin ? 'support' : 'other', isDark);
     const bubbleBg = isOwn ? midnightEmber.accent[500] : theirs.bubble;
-    const bodyColor = isOwn ? midnightEmber.screen.text.inverse : theirs.text;
+    const bodyColor = isOwn ? midnightEmber.screen.text.onAccent : theirs.text;
     return (
       <View className={`mb-3 ${isOwn ? 'items-end' : 'items-start'}`}>
         <View
@@ -168,7 +168,7 @@ export default function DriverTicketDetailScreen() {
           style={{ backgroundColor: bubbleBg }}
         >
           {item.is_admin && (
-            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: isOwn ? midnightEmber.screen.text.inverse : theirs.label }}>
+            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: isOwn ? midnightEmber.screen.text.onAccent : theirs.label }}>
               {t('profile.support_label', { defaultValue: 'Soporte' })}
             </Text>
           )}

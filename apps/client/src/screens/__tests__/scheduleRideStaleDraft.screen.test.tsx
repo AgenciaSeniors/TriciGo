@@ -79,7 +79,7 @@ async function openBookingSheet() {
   await waitFor(() => getByText('Lugares populares'));
   await press(getByText('Hotel Nacional'));
   // The price of now: whichever band the test runs in.
-  return waitFor(() => getButton(/^Solicitar viaje Triciclo · [\d,]+ CUP/));
+  return waitFor(() => getButton(/^(?:Solicitar viaje Triciclo · |Programar Triciclo · aprox\. )[\d,]+ CUP/));
 }
 
 const toggle = () => document.querySelector('[role="switch"][aria-label="Programar viaje"]') as HTMLElement | null;
@@ -185,7 +185,7 @@ describe('rider app, the schedule changes while the confirmation checks (TG-90 B
   it.each(STEPS)('turning "Programar" off during the %s sends nothing', async (step) => {
     await openBookingSheet();
     await turnOnAtThreeInTheMorning();
-    const book = await waitFor(() => getButton(/^Programar Triciclo · [\d,]+ CUP/));
+    const book = await waitFor(() => getButton(/^Programar Triciclo · aprox\. [\d,]+ CUP/));
     const g = holdStep(step);
     await press(book);
     await waitFor(() => expect(g.reached()).toBe(true));
@@ -201,7 +201,7 @@ describe('rider app, the schedule changes while the confirmation checks (TG-90 B
   it.each(STEPS)('changing the hour during the %s sends nothing', async (step) => {
     await openBookingSheet();
     await turnOnAtThreeInTheMorning();
-    const book = await waitFor(() => getButton(/^Programar Triciclo · [\d,]+ CUP/));
+    const book = await waitFor(() => getButton(/^Programar Triciclo · aprox\. [\d,]+ CUP/));
     const g = holdStep(step);
     await press(book);
     await waitFor(() => expect(g.reached()).toBe(true));
@@ -218,7 +218,7 @@ describe('rider app, the schedule changes while the confirmation checks (TG-90 B
   it.each(['tricicoin balance', 'company budget', 'caller check'] as Step[])('control: with the schedule unchanged the held %s still books', async (step) => {
     await openBookingSheet();
     await turnOnAtThreeInTheMorning();
-    const book = await waitFor(() => getButton(/^Programar Triciclo · [\d,]+ CUP/));
+    const book = await waitFor(() => getButton(/^Programar Triciclo · aprox\. [\d,]+ CUP/));
     const g = holdStep(step);
     await press(book);
     await waitFor(() => expect(g.reached()).toBe(true));

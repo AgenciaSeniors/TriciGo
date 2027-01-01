@@ -10,7 +10,8 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { canCancelScheduledPriceRise, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { ScheduledRidePriceNotice } from '@/components/ScheduledRidePriceNotice';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -81,7 +82,9 @@ const STOP_COST_ROW = { flexWrap: 'wrap', columnGap: 8 } as const;
 export function RideActiveView() {
   const { t } = useTranslation('rider');
   // TG-480: in the sheet of a stop, «Confirmar» was cut in the middle at 200 %. One button to a line then.
-  const stopButtonsStack = isLargeText(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const stopButtonsStack = isLargeText(fontScale);
+  const fareLabelRoom = fontScale > 1.3 ? { minWidth: 100 * Math.min(fontScale, 2) } : null;
   const { shownAddress } = useShownAddress();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const insets = useSafeAreaInsets();
@@ -715,7 +718,7 @@ export function RideActiveView() {
   // about reputation rather than a CUP fee.
   const cancelContext = useMemo(() => {
     if (!activeRide) return { emotion: '', fee: '' };
-    const willPenalize = !!ratingImpact?.rating_penalized;
+    const willPenalize = !!ratingImpact?.rating_penalized && !canCancelScheduledPriceRise(activeRide);
     const note = willPenalize
       ? `· ${t('ride.cancel_rating_short', { defaultValue: 'baja tu calificación' })}`
       : '';
@@ -728,7 +731,7 @@ export function RideActiveView() {
       fee: note,
     };
     return { emotion: '', fee: '' };
-  }, [activeRide?.status, ratingImpact, t]);
+  }, [activeRide, ratingImpact, t]);
 
   if (!activeRide) return null;
 
@@ -1597,6 +1600,9 @@ export function RideActiveView() {
         </View>
       )}
 
+      {['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(activeRide.status) && (
+        <ScheduledRidePriceNotice ride={activeRide} />
+      )}
       {/* Fare.
           BUG-293 (Round 3): cash and corporate rides settle in CUP, only
           payment_method='tricicoin' actually denominates in TRC. The
@@ -1615,23 +1621,29 @@ export function RideActiveView() {
           ? formatRideAmount(activeRide, activeRide.estimated_fare_cup ?? 0)
           : null;
         const byCompany = activeRide.payment_method === 'corporate' ? t('corporate.paid_by_company') : null;
+        const labelRoom = { flexGrow: 1, flexShrink: 1, flexBasis: '45%', ...fareLabelRoom } as const;
         return (
           <View
             className="flex-row justify-between items-center mb-6 px-2"
+            style={{ flexWrap: 'wrap', columnGap: 8, rowGap: 4 }}
             accessible={true}
             accessibilityLabel={[t('a11y.fare_amount', { ns: 'common', amount: fareDisplay }), byCompany].filter(Boolean).join('. ')}
           >
-            <View style={{ flexShrink: 1 }}>
-              <Text variant="bodySmall" color="secondary">{t('ride.estimated_fare')}</Text>
-              {byCompany && <Text variant="caption" color="secondary" style={{ fontWeight: '600' }}>{byCompany}</Text>}
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+            {byCompany ? (
+              <View style={labelRoom}>
+                <Text variant="bodySmall" color="secondary">{t('ride.estimated_fare')}</Text>
+                <Text variant="caption" color="secondary" style={{ fontWeight: '600' }}>{byCompany}</Text>
+              </View>
+            ) : (
+              <Text variant="bodySmall" color="secondary" style={labelRoom}>{t('ride.estimated_fare')}</Text>
+            )}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 0, maxWidth: '100%', justifyContent: 'flex-end', alignItems: 'baseline', gap: 6 }}>
               {fareOriginalDisplay ? (
                 <Text variant="caption" color="tertiary" style={{ textDecorationLine: 'line-through' }}>
                   {fareOriginalDisplay}
                 </Text>
               ) : null}
-              <Text variant="h4" color="accent">{fareDisplay}</Text>
+              <Text variant="h4" color="accent" style={{ flexShrink: 0 }}>{fareDisplay}</Text>
             </View>
           </View>
         );
@@ -1690,11 +1702,11 @@ export function RideActiveView() {
             )}
             {hasSplits && (
               <View className="mt-3">
-                <View className="flex-row justify-between items-center py-1">
-                  <Text variant="bodySmall">
+                <View className="flex-row justify-between items-center py-1" style={{ flexWrap: 'wrap', columnGap: 8, rowGap: 4 }}>
+                  <Text variant="bodySmall" style={{ flexGrow: 1, flexShrink: 1, flexBasis: '45%', ...fareLabelRoom }}>
                     {t('ride.split_estimated_share')}
                   </Text>
-                  <Text variant="bodySmall" className="font-bold">
+                  <Text variant="bodySmall" className="font-bold" style={{ flexShrink: 0 }}>
                     {sayFigure(requesterShareFigure(activeRide, splitsRead ? splits : null), formatCUP) ?? '—'}
                   </Text>
                 </View>
@@ -1917,6 +1929,7 @@ export function RideActiveView() {
         onConfirm={handleCancelConfirm}
         isLoading={isLoading}
         ratingImpact={ratingImpact}
+        scheduledPriceRise={canCancelScheduledPriceRise(activeRide)}
         previewLoading={previewLoading}
         rideStatus={activeRide?.status ?? null}
         driverName={rideWithDriver?.driver_name ?? null}
