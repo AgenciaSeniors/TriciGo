@@ -27,6 +27,8 @@ describe('businessParcelService', () => {
   it('calls the functions of 00873 with the parameters they have', async () => {
     const here = { latitude: 23.13, longitude: -82.35 };
     await service.get(RIDE);
+    rpc.mockResolvedValueOnce({ data: [], error: null });
+    await service.getStates([RIDE]);
     await service.quoteReturn(RIDE);
     await service.authorizeReturn(RIDE, 1185);
     await service.getPending(ACCOUNT);
@@ -43,7 +45,18 @@ describe('businessParcelService', () => {
     for (const [fn, args] of rpc.mock.calls) {
       expect([fn, Object.keys(args ?? {}).sort()]).toEqual([fn, declared(fn)]);
     }
-    expect(new Set(rpc.mock.calls.map(([fn]) => fn)).size).toBe(13);
+    expect(new Set(rpc.mock.calls.map(([fn]) => fn)).size).toBe(14);
+  });
+
+  it('a long list goes in parts the server takes, and comes back whole', async () => {
+    const most = Number(/IF cardinality\(p_ride_ids\) > (\d+) THEN/.exec(sql)![1]);
+    const ids = Array.from({ length: 2 * most + 1 }, (_, i) => `ride-${i}`);
+    rpc.mockImplementation((_fn, args: { p_ride_ids: string[] }) => Promise.resolve({ data: args.p_ride_ids.map((ride_id) => ({ ride_id })), error: null }));
+    expect((await service.getStates(ids)).map((row) => row.ride_id)).toEqual(ids);
+    expect(rpc.mock.calls.map(([, args]) => args.p_ride_ids.length)).toEqual([most, most, 1]);
+    rpc.mockClear();
+    expect(await service.getStates([])).toEqual([]);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('the yes of the shop never says that support heard it', async () => {

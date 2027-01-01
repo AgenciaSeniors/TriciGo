@@ -2,7 +2,7 @@
 # Rehearsal of migration 00873 (TG-447): a parcel of a business that was picked up and not delivered.
 #   supabase/tests/00873/run.sh none                                                   -> must FAIL (exit 1)
 #   supabase/tests/00873/run.sh supabase/migrations/00873_business_undelivered_parcel.sql -> must PASS: migration
-#     twice + tests, over the bodies 00868 and 00872 leave, a CRLF copy, races with real sessions, and broken copies the tests catch.
+#     twice + tests, over the cancel_ride 00868 leaves, a CRLF copy, races with real sessions, and broken copies the tests catch.
 # Needs PostGIS. ../00845/lib.sh says how to connect.
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -12,9 +12,9 @@ cd "$DIR" || exit 2  # the scaffold reads other migrations from here
 . "$DIR/../00845/lib.sh"
 [ "$MIG" = none ] && red
 green
-fresh; db -f "$DIR/after-00868-00872.sql" >/dev/null || { echo "could not leave the bodies of 00868 and 00872" >&2; exit 2; }
-for pass in 1 2; do apply "$MIG" || { echo "FAIL after 00868 and 00872 (pass $pass)"; cat "$TMP/apply.err"; exit 1; }; done
-check; report "after 00868 and 00872: " && echo "PASS over the bodies 00868 and 00872 leave, applied twice" || bad=1
+fresh; db -f "$DIR/after-00868.sql" >/dev/null || { echo "could not leave the body of 00868" >&2; exit 2; }
+for pass in 1 2; do apply "$MIG" || { echo "FAIL after 00868 (pass $pass)"; cat "$TMP/apply.err"; exit 1; }; done
+check; report "after 00868: " && echo "PASS over the cancel_ride 00868 leaves, applied twice" || bad=1
 crlf
 . "$DIR/races.sh"
 broken "the five minutes"                     "D6"  "s/v_parcel.at_door_at > now\(\) - interval '5 minutes'/false/"
@@ -31,6 +31,9 @@ broken "the vehicle that has the parcel"      "R5"  's/^  UPDATE public.rides SE
 broken "the commission of the pilot"          "R6"  's/commission_amount = round\(v_return.fare_cup \* c_commission\)::integer/commission_amount = commission_amount/'
 broken "the link of the recipient"            "R12" 's/^  PERFORM public._business_link_revoke\(v_ride.id\);$//'
 broken "the money of a return nobody made"    "R31" "s/^  IF v_return.covered_cup > 0 THEN/  IF false THEN/"
+broken "the shipment of a return TriciGo took" "R42" "s/ AND p.state = 'return_authorized';$/ AND p.state = 'return_authorized' AND NOT EXISTS (SELECT 1 FROM public.business_parcels mine WHERE mine.ride_id = NEW.id AND mine.state = 'in_custody');/"
+broken "who follows the shipment"             "R44" 's/v_access text := public._business_access\(p_ride_id\);/v_access text;/'
+broken "who follows it on the way back"       "R45" "s/^ +\(SELECT h.followed_by FROM public.business_holds h WHERE h.ride_id = v_ride.id\)\);/          NULL);/"
 broken "the REVOKE on the returns"            "00873: business_returns is open" 's/^REVOKE ALL ON public.business_returns .*$//'
 broken "the REVOKE on the functions"          "wrong permissions" 's/^  FROM PUBLIC, anon, authenticated;$/  FROM anon;/'
 unknown "public.cancel_ride(uuid,text)" ride_already_closed ride_closed

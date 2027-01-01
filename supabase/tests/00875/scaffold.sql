@@ -1,11 +1,10 @@
 -- Scaffold of the 00875 rehearsal: the one of 00873 (company A with 100,000 CUP at 1,000 per dollar, a shipment from the booking
--- to the charge with the real functions) with that migration applied, the functions of 00872 that say who follows a shipment, the
+-- to the charge with the real functions) with that migration applied, over the bodies 00872 leaves, the
 -- disputes with the columns of production, and live-bodies.sql. run.sh stands in this folder, so awk finds the migrations.
 -- Stand-ins: the tables that the three reports read and nothing here fills.
 \ir ../00873/scaffold.sql
 SET SESSION AUTHORIZATION tricigo_owner;
-ALTER TABLE public.business_holds ADD COLUMN followed_by uuid REFERENCES public.users(id);
-\set f `awk '/^CREATE OR REPLACE FUNCTION public.(_business_staff|_ride_contact|_business_access|_business_shipment_refused)\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { on = 0 }' ../../migrations/00872_*.sql`
+\set f `awk '/^CREATE OR REPLACE FUNCTION public._business_shipment_refused\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { on = 0 }' ../../migrations/00872_*.sql`
 :f
 \ir ../../migrations/00873_business_undelivered_parcel.sql
 
