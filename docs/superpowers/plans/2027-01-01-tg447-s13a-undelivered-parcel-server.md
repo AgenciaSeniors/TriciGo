@@ -67,7 +67,7 @@ shipments a day at most, each one whole.
 | Nothing charges the debt by itself | L33 |
 | The trail is kept a year from the end, and whole | K1, K2, K4, K7 |
 | And longer with a dispute, unpaid money or a charge not made, on either leg | K5, K6, K9 to K14 |
-| Never while the parcel is open | K3 |
+| Never while the parcel is open | K3, K16 |
 
 What may be missing in those queries has a check with it missing: the arrival (W2, W6, W7), the pickup (W3, W8), the final
 price (W3, W15) and the ride of the return (K15, L25). And each state of a shipment: searching W1, going to the shop W2, at the shop W3,
@@ -76,7 +76,7 @@ in dispute W14 and W15, canceled W16.
 
 ## Checks
 
-`supabase/tests/00873/run.sh`: 172 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 17 races with real
+`supabase/tests/00873/run.sh`: 173 checks, over what 00870 and 00872 leave, with the `cancel_ride` of before and after 00868; 17 races with real
 sessions; 36 broken copies and 2 unknown bodies the migration has to refuse. `packages/api` compares the calls of the
 service with the parameters the migration declares.
 

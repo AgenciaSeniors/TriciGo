@@ -241,6 +241,7 @@ BEGIN
   PERFORM rehearsal.t('K1 the calls and the steps go; what was decided stays', NULL, NULL, took || year_ || 'SELECT concat_ws(''/'', (SELECT count(*) FROM public.business_parcel_events), p.state, p.reason, p.failed_contacts) FROM public.business_parcels p', '0/in_custody/nobody_there/2');
   PERFORM rehearsal.t('K2 364 days: all of it stays', NULL, NULL, took || replace(year_, '366', '364') || trail, '1');
   PERFORM rehearsal.t('K3 nobody decided yet: it stays', NULL, NULL, nobody || year_ || trail, '1');
+  PERFORM rehearsal.t('K16 nor while its end is not written, with all of it charged', NULL, NULL, home || 'UPDATE public.business_parcels SET state = ''return_authorized'' RETURNING 1' || s || year_ || trail, '1');
   PERFORM rehearsal.t('K4 brought back: it goes', NULL, NULL, home || year_ || trail, '0');
   PERFORM rehearsal.t('K5 but not with a dispute of the way back, and the ride still completed', NULL, NULL, home || format(argued, 'back()', 'open') || year_ || trail, '1');
   PERFORM rehearsal.t('K9 nor of the way out', NULL, NULL, home || format(argued, 'ride()', 'open') || year_ || trail, '1');

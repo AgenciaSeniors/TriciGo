@@ -34,7 +34,7 @@ broken "the whole debt opens it"              "L23" 's/^    PERFORM public._busi
 broken "a return that was not made"           "L25" 's/^  PERFORM public._business_block\(v_return.corporate_account_id\);  -- with no debt.*$//'
 broken "a charge that counts once"            "L32" 's/^             AND NOT EXISTS \(SELECT 1 FROM public.business_extras x WHERE x.ride_id = h.ride_id\)\)$/             )/'
 broken "the year of the trail"                "K2"  "s/now\(\) - interval '365 days'/now() - interval '1 day'/"
-broken "a parcel nobody decided about"        "K3"  "s/^      WHERE p.state IN \('delivered', 'returned', 'in_custody'\) AND /      WHERE /"
+broken "a parcel that has not ended"          "K16" "s/^      WHERE p.state IN \('delivered', 'returned', 'in_custody'\) AND /      WHERE /"
 broken "a dispute on the way back"            "K5"  "s/^           WHERE EXISTS \(SELECT 1 FROM public.ride_disputes .*$/           WHERE false/"
 broken "a dispute that is not new"            "K11" "s/d.status NOT IN \('resolved_rider', 'resolved_driver', 'closed'\)/d.status = 'open'/"
 broken "a charge that was not made"           "K14" "s/^              OR EXISTS \(SELECT 1 FROM public.business_holds h WHERE h.ride_id = leg.id AND h.status = 'active'\)\)$/              )/"
