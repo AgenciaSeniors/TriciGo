@@ -1898,6 +1898,7 @@
     "unanswered_text": "The connection was lost before the answer. Check it: if it was already requested, we show you that same one; if not, it is requested now for {{price}}. It is never requested twice.",
     "check": "Check the delivery",
     "checking": "Checking…",
+    "parked_text": "Before another account signed in on this browser you confirmed a delivery and its answer never came. Check it before you request another one.",
     "leave": "Go back without requesting it",
     "places_error": "We could not load the pickup places.",
     "no_places": "A pickup place is missing",

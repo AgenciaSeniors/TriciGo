@@ -1898,6 +1898,7 @@
     "unanswered_text": "Se cortó la conexión antes de la respuesta. Compruébalo: si ya estaba pedido, te mostramos ese mismo; si no, se pide ahora por {{price}}. Nunca se pide dos veces.",
     "check": "Comprobar el envío",
     "checking": "Comprobando…",
+    "parked_text": "Antes de que entrara otra cuenta en este navegador confirmaste un envío y no llegó la respuesta. Compruébalo antes de pedir otro.",
     "leave": "Volver sin pedirlo",
     "places_error": "No pudimos cargar los locales de recogida.",
     "no_places": "Falta un local de recogida",

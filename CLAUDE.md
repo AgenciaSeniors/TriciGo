@@ -2219,7 +2219,7 @@ En una empresa del piloto de Negocios (00840) nadie agrega a una persona directa
 
 Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
 - **El borrador es de una persona y un negocio** (las dos `key` de `ShipmentDesk` y `NewShipment`). Un dato nuevo del envío va ahí dentro, o aparece en la tienda siguiente.
-- **Un pedido sin respuesta se repite con la misma clave y los mismos datos,** guardados en `sessionStorage` (`shipmentRequest.ts`) hasta que el servidor conteste. Solo un `AppError` 400 de `businessDeliveryService.book` dice que no se pidió nada. La clave se olvida solo con el envío, con ese 400 en el primer intento o con la respuesta de `settleRequest`; buscarlo en una lista de viajes no prueba nada.
+- **Un pedido sin respuesta se repite con la misma clave y los mismos datos,** guardados en `sessionStorage` (`shipmentRequest.ts`) hasta que el servidor conteste. Solo un `AppError` 400 de `businessDeliveryService.book` dice que no se pidió nada. La clave se olvida solo con el envío, con ese 400 en el primer intento o con la respuesta de `settleRequest`; buscarlo en una lista de viajes no prueba nada. Otro envío en curso tampoco, ni que entre otra cuenta: se borran el nombre y el teléfono, pero la clave queda sola (`parkedRequest`) hasta que esa persona vuelva. Todo pasa por `settle()` en `shipmentRequest.ts`.
 - **El vencimiento del precio se cuenta desde que se pidió,** no contra `expires_at`: un navegador no lee la hora del servidor, y el reloj de la tienda puede ir una hora adelantado.
 - **La dirección de un cliente de la tienda no queda en los recientes del navegador** (`AddressAutocomplete recents={false}`).
 - Ningún menú enlaza la página: solo `/profile/corporate`, a quien puede pedir.

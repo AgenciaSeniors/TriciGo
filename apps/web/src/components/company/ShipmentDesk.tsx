@@ -3,19 +3,19 @@
 // What one person does in /negocios (TG-446): picks the business, asks for a
 // shipment and sees how it goes. One at a time: that is the rule of the server.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { businessService, rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
-import { ButtonLink } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { Fields, SelectField } from '@/components/ui/Field';
 import { Card } from '@/components/ui/Group';
 import { StateMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { useRead } from '@/lib/useRead';
 import { NewShipment } from './NewShipment';
-import { forgetRequest, keptRequest } from './shipmentRequest';
+import { keptRequest, parkedRequest, settle } from './shipmentRequest';
 import { ShipmentStatus } from './ShipmentStatus';
 
 /** Where the person works, and their shipment in progress. */
@@ -30,6 +30,9 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const desk = useRead(userId, readDesk, { refresh: 'tab' });
   const [kept, setKept] = useState(() => keptRequest(userId));
   const [picked, setPicked] = useState<string | null>(kept?.business.id ?? null);
+  /** One of this person from before another account signed in here: only its key is left. */
+  const [parked, setParked] = useState(() => parkedRequest(userId));
+  const [settling, setSettling] = useState(false);
   const [held, setHeld] = useState(false);
   /** The shipment on the page, and the last one this person is done with. */
   const [shown, setShown] = useState<string | null>(null);
@@ -40,24 +43,52 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const { reload } = desk;
   const stale = useCallback(() => { void reload(); }, [reload]);
   // The one without an answer stays on the page even if this person leaves the business meanwhile.
-  const hold = useCallback((now: boolean) => { setHeld(now); setKept((was) => (now ? was ?? keptRequest(userId) : null)); }, [userId]);
+  const hold = useCallback((now: boolean) => { setHeld(now); setKept(keptRequest(userId)); }, [userId]);
 
   const activeId = desk.data?.activeId ?? null;
   const rideId = shown ?? followed ?? (activeId === done ? null : activeId);
-  // With one at a time, the shipment in progress is the one that had no answer.
+  useEffect(() => { setFollowed(rideId); }, [rideId]);
+  // The shipment on the page may be the one that had no answer, or another one, of another tab: only the server knows.
+  // It is asked again each time the page looks for shipments, until it says.
+  const asking = useRef(false);
+  const { data } = desk;
   useEffect(() => {
-    setFollowed(rideId);
     const request = rideId && keptRequest(userId);
+    if (!request || request.closed || asking.current) return;
+    asking.current = true;
+    settle({ businessId: request.business.id, key: request.key }, true)
+      .then(() => setKept(keptRequest(userId)), (err: unknown) => console.error('Could not settle the request:', err))
+      .finally(() => { asking.current = false; });
+  }, [rideId, userId, data]);
+  const settleParked = useCallback(async () => {
+    const request = parkedRequest(userId);
     if (!request) return;
-    forgetRequest(request.key);
-    setKept(null);
-  }, [rideId, userId]);
+    setSettling(true);
+    try {
+      const settled = await settle(request);
+      setParked(null);
+      if (settled.result === 'booked') setShown((now) => now ?? settled.ride_id);
+    } catch (err) {
+      console.error('Could not settle the request:', err);
+    } finally {
+      setSettling(false);
+    }
+  }, [userId]);
+  useEffect(() => { void settleParked(); }, [settleParked]);
 
   if (desk.failed) return <WebErrorState onRetry={desk.reload} retrying={desk.busy} />;
   if (!desk.data) return <WebSkeletonRows count={3} />;
 
   const { businesses } = desk.data;
   if (rideId) return <ShipmentStatus key={rideId} rideId={rideId} justBooked={shown !== null} onAnother={() => { setDone(rideId); setShown(null); setFollowed(null); void reload(); }} />;
+
+  if (parked) {
+    return (
+      <StateMessage icon="clock" title={t('business_shipment.unanswered')} description={t('business_shipment.parked_text')}>
+        <Button look="primary" wide busy={settling} onClick={() => { void settleParked(); }}>{t(settling ? 'business_shipment.checking' : 'business_shipment.check')}</Button>
+      </StateMessage>
+    );
+  }
 
   const open = businesses.filter((one) => one.status === 'approved' && one.can_book);
   const business = open.find((one) => one.id === (picked ?? (open.length === 1 ? open[0]!.id : null)))
