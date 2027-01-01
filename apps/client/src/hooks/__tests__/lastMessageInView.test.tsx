@@ -104,3 +104,55 @@ it('a finger on the list, or leaving the chat, cancels the second scroll', async
   await vi.advanceTimersByTimeAsync(1000);
   expect(scrollToEnd).toHaveBeenCalledTimes(2);
 });
+
+it('while a finger moves the list, or it still glides, a change of its height does not take it to the end', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onScrollBeginDrag();
+  // "Escribiendo…" shows up under the list.
+  chat.onLayout();
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  // The finger leaves near the end, and the list goes on up.
+  chat.onScrollEndDrag(dragEnded(20));
+  chat.onMomentumScrollBegin();
+  chat.onLayout();
+  await vi.advanceTimersByTimeAsync(1000);
+  chat.onMomentumScrollEnd(dragEnded(300));
+  await vi.advanceTimersByTimeAsync(1000);
+  chat.onLayout();
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+it('a change of height during a drag that ends at the last message shows it again', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onScrollBeginDrag();
+  chat.onLayout();
+  chat.onScrollEndDrag(dragEnded(10));
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(400);
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+});
+
+it('a message that comes during a drag does not hide where the person let go', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onScrollBeginDrag();
+  chat.onContentSizeChange();
+  chat.onScrollEndDrag(dragEnded(300));
+  await vi.advanceTimersByTimeAsync(1000);
+  chat.onLayout();
+  // Only the one of the new message, as before.
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+});
+
+it('a glide whose end is never told does not leave the keyboard over the last message', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onScrollBeginDrag();
+  chat.onScrollEndDrag(dragEnded(10));
+  chat.onMomentumScrollBegin();
+  await vi.advanceTimersByTimeAsync(3100);
+  chat.onLayout();
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+});
