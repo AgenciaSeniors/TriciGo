@@ -901,6 +901,22 @@ describe('what the business has not paid', { timeout: 30_000 }, () => {
     expect(queryAllButtons(d('pay', { amount: formatTRC(0) }))).toEqual([]);
   });
 
+  it('a driver who waits at the shop can fill it meanwhile: it is read on the way back, and what was written stays', async () => {
+    debt = { ...NO_DEBT, limit_cup: 5_000 };
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(one('step_parcel')), 8_000);
+    await typeInto(getField(one('recipient')), 'Rosa Prueba');
+    const back = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    debt = { ...NO_DEBT, limit_cup: 5_000, committed_cup: 5_000, blocked: true };
+    await back();
+    await waitFor(() => expect(screenText()).toContain(d('blocked_committed')), 8_000);
+    expect(getField(one('recipient')).closest('[hidden]')).not.toBeNull();
+    debt = { ...NO_DEBT, limit_cup: 5_000 };
+    await back();
+    await waitFor(() => expect(getField(one('recipient')).closest('[hidden]')).toBeNull(), 8_000);
+    expect(getField(one('recipient')).value).toBe('Rosa Prueba');
+  });
+
   it('a payment without an answer goes again with its key', async () => {
     debt = DEBT;
     let lost = true;

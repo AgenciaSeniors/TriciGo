@@ -27,6 +27,20 @@ CREATE FUNCTION rehearsal.on_way(n integer DEFAULT 1) RETURNS text LANGUAGE plpg
   UPDATE public.rides SET status = 'in_progress', pickup_at = now() WHERE id = rehearsal.ride(n);
   DELETE FROM public.http_calls; DELETE FROM public.freed_drivers;
   RETURN 'on its way'; END $$;
+-- Booked, and the driver waits at the shop since p_minutes ago, at 100 CUP a minute: 5 are free and 20 are charged at most.
+CREATE FUNCTION rehearsal.at_shop(n integer DEFAULT 1, p_minutes integer DEFAULT 30) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+  UPDATE public.service_type_configs SET per_wait_minute_rate_cup = 100;
+  PERFORM rehearsal.book(n); PERFORM rehearsal.act_as('');
+  UPDATE public.rides SET status = 'accepted', accepted_at = now(), driver_id = rehearsal.driver(n)::uuid WHERE id = rehearsal.ride(n);
+  UPDATE public.rides SET status = 'arrived_at_pickup' WHERE id = rehearsal.ride(n);
+  UPDATE public.rides SET driver_arrived_at = now() - make_interval(mins => p_minutes), pickup_at = NULL WHERE id = rehearsal.ride(n);
+  UPDATE public.delivery_details SET pickup_photo_url = 'photo' WHERE ride_id = rehearsal.ride(n);
+  RETURN 'waiting'; END $$;
+-- The ride of the shipment n changes as p_set says, without its triggers.
+CREATE FUNCTION rehearsal.ride_is(p_set text, n integer DEFAULT 1) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+  PERFORM set_config('session_replication_role', 'replica', true);
+  EXECUTE format('UPDATE public.rides SET %s WHERE id = rehearsal.ride(%s)', p_set, n);
+  PERFORM set_config('session_replication_role', 'origin', true); RETURN 'is'; END $$;
 -- The driver is at the door for p_seconds, calls p_calls times and says that nobody is there.
 CREATE FUNCTION rehearsal.nobody(n integer DEFAULT 1, p_seconds integer DEFAULT 300, p_calls integer DEFAULT 2) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
   PERFORM rehearsal.act_as(rehearsal.driver_user(n));

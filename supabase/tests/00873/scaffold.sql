@@ -42,6 +42,11 @@ DROP FUNCTION public._assist_claim_or_refuse(uuid);
 \set f `awk '/^CREATE OR REPLACE FUNCTION public.(_business_shipment_account|_business_recipient_sms|_business_link_revoke)\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { on = 0 }' ../../migrations/00844_*.sql`
 :f
 \ir live-bodies.sql
+\set f `awk '/^CREATE OR REPLACE FUNCTION public._ride_wait_starts_at\(/ { on = 1 } on { print } on && /\$fn\$;$/ { exit }' ../../migrations/00740_*.sql`
+:f
+-- The one of 00845 has four columns. The states are the ones of 00104.
+ALTER TABLE public.ride_disputes ADD COLUMN ride_id uuid UNIQUE REFERENCES public.rides(id),
+  ADD CONSTRAINT chk_dispute_status_valid CHECK (status IN ('open', 'under_review', 'resolved_rider', 'resolved_driver', 'escalated', 'closed'));
 
 -- rides_set_vehicle (00713): a new ride takes the vehicle the driver has chosen now. Here, always another one.
 CREATE FUNCTION public.chosen_vehicle() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN

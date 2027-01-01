@@ -195,7 +195,12 @@ Eduardo's answers of 28 December. They win over anything above that says otherwi
   authorized and is not charged yet, or a lower limit. What is paid is what is charged
   already: a return still on its way does not keep a business that owes nothing closed,
   unless it fills the limit alone. If that return is not made and nothing is owed, it opens.
-  Nothing charges this debt by itself, and it is apart from the recovery of a
+  A parcel already on board can still come back.
+- **The wait of a driver at the shop counts while it runs**, up to that moment and with the
+  rules of its charge. If the shop cancels, or another driver has to come, that wait is not
+  charged; but if it had filled the limit and the business owes something, it stays closed
+  until it pays.
+- Nothing charges this debt by itself, and it is apart from the recovery of a
   recharge that was returned (TG-493).
 
 | For | Function |
