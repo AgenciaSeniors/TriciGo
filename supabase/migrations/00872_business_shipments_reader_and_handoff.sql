@@ -157,8 +157,25 @@ AS $function$
          + make_interval(mins => LEAST(GREATEST(public.get_platform_config_numeric('business_search_minutes', 60), 10), 1440)::integer);
 $function$;
 
--- The ones whose time is over. Not one that support has in hand, as in cleanup_orphan_searching_rides, nor one with an offer
--- on a driver's screen: it ends a minute later. One that somebody has locked is being taken, and is left.
+-- Its time is over, and nothing keeps it going. Not one that support has in hand, as in cleanup_orphan_searching_rides, nor one
+-- with an offer on a driver's screen: it ends a minute later.
+CREATE OR REPLACE FUNCTION public._business_search_is_over(p_ride public.rides)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  SELECT p_ride.status = 'searching'
+     AND EXISTS (SELECT 1 FROM public.business_holds h WHERE h.ride_id = p_ride.id AND h.status = 'active')
+     AND public._business_search_ends_at(p_ride) <= now()
+     AND NOT EXISTS (SELECT 1 FROM public.ride_assist ra WHERE ra.ride_id = p_ride.id
+                       AND (ra.help_requested_at > now() - k.keep OR (ra.owner_id IS NOT NULL AND ra.owner_opened_at > now() - k.keep)))
+     AND NOT EXISTS (SELECT 1 FROM public.ride_offers o WHERE o.ride_id = p_ride.id AND o.status = 'pending' AND o.expires_at > now())
+  FROM (SELECT make_interval(secs => public.get_platform_config_numeric('support_help_keepalive_s', 1800)::double precision) AS keep) k;
+$function$;
+
+-- One that somebody has locked is being taken, and is left. Canceling one takes a while, and the rest of the list goes on
+-- meanwhile: a driver takes the next one and leaves it, and its time starts again. So each one is asked again once it is locked.
 CREATE OR REPLACE FUNCTION public.expire_business_searches()
  RETURNS integer
  LANGUAGE plpgsql
@@ -171,19 +188,17 @@ DECLARE
   v_ended  integer := 0;
   v_failed integer := 0;
   v_error  text;
-  v_keep   interval := make_interval(secs => public.get_platform_config_numeric('support_help_keepalive_s', 1800)::double precision);
 BEGIN
   FOR v_id IN
     SELECT r.id FROM public.business_holds h JOIN public.rides r ON r.id = h.ride_id
-     WHERE h.status = 'active' AND r.status = 'searching' AND public._business_search_ends_at(r) <= now()
-       AND NOT EXISTS (SELECT 1 FROM public.ride_assist ra WHERE ra.ride_id = r.id
-                         AND (ra.help_requested_at > now() - v_keep OR (ra.owner_id IS NOT NULL AND ra.owner_opened_at > now() - v_keep)))
-       AND NOT EXISTS (SELECT 1 FROM public.ride_offers o WHERE o.ride_id = r.id AND o.status = 'pending' AND o.expires_at > now())
+     WHERE h.status = 'active' AND r.status = 'searching' AND public._business_search_is_over(r)
      ORDER BY r.id LIMIT 200
   LOOP
     BEGIN
       SELECT * INTO v_ride FROM public.rides r WHERE r.id = v_id AND r.status = 'searching' FOR UPDATE SKIP LOCKED;
       CONTINUE WHEN NOT FOUND;
+      -- In a statement of its own: the one that took the lock reads the other tables as they were before it.
+      CONTINUE WHEN NOT public._business_search_is_over(v_ride);
       UPDATE public.rides SET status = 'canceled', canceled_at = now(), cancellation_reason = 'business_search_expired' WHERE id = v_id;
       v_ended := v_ended + 1;
     EXCEPTION WHEN OTHERS THEN
@@ -609,12 +624,14 @@ $patch$;
 -- Who may call what. ----------------------------------------------------------------------
 REVOKE ALL ON FUNCTION
   public._business_staff(uuid, uuid), public._ride_contact(uuid, uuid), public._business_access(uuid), public._business_stage(public.rides),
-  public._business_can_cancel(public.rides), public._business_search_ends_at(public.rides), public.expire_business_searches(),
+  public._business_can_cancel(public.rides), public._business_search_ends_at(public.rides), public._business_search_is_over(public.rides),
+  public.expire_business_searches(),
   public._business_cancel_text(public.rides), public._business_shipment_refused()
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION
   public._business_staff(uuid, uuid), public._ride_contact(uuid, uuid), public._business_access(uuid), public._business_stage(public.rides),
-  public._business_can_cancel(public.rides), public._business_search_ends_at(public.rides), public.expire_business_searches(),
+  public._business_can_cancel(public.rides), public._business_search_ends_at(public.rides), public._business_search_is_over(public.rides),
+  public.expire_business_searches(),
   public._business_cancel_text(public.rides), public._business_shipment_refused()
   TO service_role;
 REVOKE ALL ON FUNCTION public._business_requester_left(uuid) FROM PUBLIC;
@@ -666,7 +683,7 @@ DECLARE
 BEGIN
   FOR v_fn IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0
     AND p.proname IN ('_business_staff', '_ride_contact', '_business_requester_left', '_business_access', '_business_stage', '_business_can_cancel',
-      '_business_search_ends_at', 'expire_business_searches', '_business_cancel_text', 'get_business_shipments', '_business_shipment_refused',
+      '_business_search_ends_at', '_business_search_is_over', 'expire_business_searches', '_business_cancel_text', 'get_business_shipments', '_business_shipment_refused',
       'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'tg_rides_business_requester_left')
   LOOP
     EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
@@ -686,7 +703,7 @@ BEGIN
            has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_x, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_x
     FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('_business_staff', '_ride_contact', '_business_requester_left', '_business_access', '_business_stage', '_business_can_cancel',
-        '_business_search_ends_at', 'expire_business_searches', '_business_cancel_text', 'get_business_shipments', '_business_shipment_refused',
+        '_business_search_ends_at', '_business_search_is_over', 'expire_business_searches', '_business_cancel_text', 'get_business_shipments', '_business_shipment_refused',
         'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'tg_rides_business_requester_left')
   LOOP
     IF r.anon_x <> r.for_policy OR r.auth_x <> (r.for_app OR r.for_policy)
