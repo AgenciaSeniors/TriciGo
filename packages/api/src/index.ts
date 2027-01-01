@@ -210,8 +210,12 @@ export {
   type CorporatePreferredPayment,
   type CorporateRequestReceipt,
 } from './services/corporate.service';
-export { businessService, type BusinessInvitation, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
-export { businessDeliveryService, type BookedDelivery, type BusinessParcel, type BusinessQuote } from './services/business-delivery.service';
+export { businessService, type BusinessInvitation, type BusinessPerson, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
+export {
+  businessDeliveryService, type BookedDelivery, type BusinessLinkAction, type BusinessLinkAnswer, type BusinessParcel, type BusinessQuote,
+  type BusinessShipment, type BusinessShipmentCursor, type BusinessShipmentDetail, type BusinessShipmentFilters, type BusinessShipmentState,
+  type SettledRequest,
+} from './services/business-delivery.service';
 export {
   corporateRequestKeys,
   corporateRequestKeyName,

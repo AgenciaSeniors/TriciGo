@@ -108,6 +108,8 @@
     "auto_canceled_no_drivers_after_5min": "Ningún conductor tomó el viaje",
     "admin_cancel": "Cancelado por el equipo de TriciGo",
     "company_no_longer_pays": "La empresa dejó de pagar el viaje",
+    "business_search_expired": "Ningún conductor tomó el envío a tiempo",
+    "business_canceled": "El negocio canceló el envío",
     "scheduled_price_rose": "Cancelado porque subió el precio del viaje programado",
     "rider_canceled": "Cancelado por el pasajero",
     "moto_deportiva_fallback": "Se cambió a Moto",

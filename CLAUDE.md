@@ -2215,6 +2215,28 @@ En una empresa del piloto de Negocios (00840) nadie agrega a una persona directa
 - **Quien cobre un envío (S7, 00846) lee la membresía (`is_active` y `can_book`) y el local (`corporate_account_id` e `is_active`) con `FOR SHARE`, antes del dinero.**
 - En la web, `PlaceForm` no guarda un texto sin punto. Un toque en el mapa a 150 m o menos de la dirección mueve solo la puerta; más lejos es otra dirección. Ensayo: `supabase/tests/00843/run.sh`.
 
+### `/negocios`: pedir un envío de un negocio del piloto (TG-446, 2027-01-01)
+
+Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
+- **El borrador es de una persona y un negocio** (las dos `key` de `ShipmentDesk` y `NewShipment`). Un dato nuevo del envío va ahí dentro, o aparece en la tienda siguiente.
+- **Un pedido sin respuesta se repite con la misma clave y los mismos datos,** guardados en `sessionStorage` (`shipmentRequest.ts`) hasta que el servidor conteste. Solo un `AppError` 400 de `businessDeliveryService.book` dice que no se pidió nada. La clave se olvida solo con el envío, con ese 400 en el primer intento o con la respuesta de `settleRequest`; buscarlo en una lista de viajes no prueba nada. Otro envío en curso tampoco, ni que entre otra cuenta: se borran el nombre y el teléfono, pero la clave queda sola (`parkedRequest`) hasta que esa persona vuelva. Todo pasa por `settle()` en `shipmentRequest.ts`.
+- **El vencimiento del precio se cuenta desde que se pidió,** no contra `expires_at`: un navegador no lee la hora del servidor, y el reloj de la tienda puede ir una hora adelantado.
+- **La dirección de un cliente de la tienda no queda en los recientes del navegador** (`AddressAutocomplete recents={false}`).
+- Ningún menú enlaza la página: solo `/profile/corporate`, a la gente de un negocio del piloto.
+- **El historial lo filtra y lo pagina el servidor** (00872, `ShipmentList.tsx`). Nunca filtrar en el navegador una página como si fuera todo.
+- **Repetir un envío solo llena el formulario:** la persona ve el destino anterior en el mapa y lo confirma, y el precio y la clave son nuevos.
+- **Un CSV para Excel en español se separa con punto y coma** (`shipmentsCsv.ts`); con comas queda todo en una columna.
+
+### Envíos de un negocio: quién los ve, los sigue y los cancela (00872, TG-446)
+
+- **Quién responde por un envío lo dice `_ride_contact(viaje, customer_id)`**, no `rides.customer_id`: quien lo pidió, mientras trabaje en el negocio; si se fue, la persona que nombró un administrador (`business_holds.followed_by`); si no, un administrador. Se calcula cada vez, así que no hay nada que correr cuando alguien se va. De un viaje sin reserva es su pasajero. **Un aviso nuevo de un viaje, o una función que dé el teléfono del pasajero, usa `_ride_contact`.**
+- **Quien dejó el negocio no lee ni escribe ese viaje:** lo cierran la política restrictiva `r_business_requester_left`, el trigger `trg_rides_business_requester_left` y ocho funciones. **Una función SECURITY DEFINER nueva que lea un viaje por `customer_id = auth.uid()` suma `AND NOT public._business_requester_left(id)`:** ahí la política no corre.
+- **La tienda usa cinco funciones** (`businessDeliveryService` en `@tricigo/api`): `get_business_shipments`, `get_business_shipment`, `hand_over_business_shipment`, `manage_business_link` y `cancel_business_shipment`. Un administrador ve todo y lo cobrado; un empleado, lo que pidió o sigue, sin lo cobrado; nadie, un saldo.
+- **Cancelar va atado al estado que mostró la pantalla,** solo antes de recoger. Quien lo pidió cancela con las reglas de `cancel_ride`; si lo hace otra persona del negocio, nadie pierde estrellas.
+- **La búsqueda de un envío no depende de la página abierta:** `cleanup_orphan_searching_rides` no lo toca y `expire_business_searches()` (cada minuto) lo cancela a los `business_search_minutes` (60), contados desde que empezó o desde que un conductor lo dejó. **Una tarea que elige filas y después las bloquea vuelve a mirar todas las condiciones con la fila bloqueada, en otra sentencia** (`_business_search_is_over`): la que toma el bloqueo lee las demás tablas como estaban antes.
+- **Un pedido sin respuesta lo cierra el servidor, por su clave:** `settle_business_request()` (`settleRequest` en `@tricigo/api`) devuelve su envío, también terminado, o cierra la clave para que una copia tardía no pida nada (`business_request_closed`). Nunca se busca en las listas: un envío que termina entre dos consultas no está en ninguna, y la página pedía otro. Las claves cerradas se borran a los 30 días (tarea `prune-business-closed-requests`, cada hora).
+- Parchea 16 funciones con verja md5 (también `book_business_delivery`); una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** sin aplicar en prod.
+
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
 **Estado:** aplicada en prod el 2026-09-27, después de la 00599, la 00600 y la 00601, y ninguna de ellas redefine nada de la 00598. Los cuatro cuerpos de prod coinciden byte a byte con git. La prueba combinada de `supabase/tests/00600/run.sh` pasa en los dos órdenes.
