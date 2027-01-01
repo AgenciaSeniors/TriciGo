@@ -85,15 +85,37 @@ const CATEGORY_ICONS = {
   cafes: 'cafe-outline',
 } as const;
 
-// The seven-day cache is keyed by words alone. Use the same nearby band as
-// web for category shortcuts, without overwriting the list for the next city.
-function nearbySavedPlaces(rows: AddressSearchResult[], origin: GeoPoint): AddressSearchResult[] {
+const near25km = (a: GeoPoint, b: GeoPoint) => proximityBucket(haversineDistance(a, b)) === 0;
+
+// The seven-day cache is keyed by words alone, so its rows can be of another
+// city. They go through the same nearby band as web, without overwriting the
+// list for the next city. Rows asked for from around here (`askedFrom`) all
+// stay: the nearest hospital of a rural area can be farther than that band, and
+// the search with a connection lists it from this same point.
+function nearbySavedPlaces(rows: AddressSearchResult[], here: GeoPoint, askedFrom: GeoPoint | null): AddressSearchResult[] {
+  const sameArea = !!askedFrom && near25km(askedFrom, here);
   return rows.flatMap((row) => {
     const point = usablePosition(row.latitude, row.longitude);
-    if (!point) return [];
-    const distance = haversineDistance(origin, point);
-    return proximityBucket(distance) === 0 ? [{ row, distance }] : [];
+    if (!point || !(sameArea || near25km(here, point))) return [];
+    return [{ row, distance: haversineDistance(here, point) }];
   }).sort((a, b) => a.distance - b.distance).map(({ row }) => row);
+}
+
+/** "hotel" and "hoteles": two category searches that ask for the same kind of place. */
+function sameCategory(a: string | undefined, b: string): boolean {
+  const before = categoryQueryCategories(a);
+  const now = categoryQueryCategories(b);
+  return !!before && !!now && before.size === now.size && [...now].every((c) => before.has(c));
+}
+
+/** A search nobody answered, and where the rows that stand in for its answer come from. */
+interface FailedSearch {
+  text: string;
+  /** Where the rows in the list were asked from. Null: all of Cuba, or an older version did not say. */
+  askedFrom: GeoPoint | null;
+  /** The rows still in memory when the list shows the ones on disk. */
+  kept: AddressSearchResult[];
+  keptFrom: GeoPoint | null;
 }
 
 interface AddressSearchInputProps {
@@ -204,7 +226,7 @@ function AddressSearchInputInner({
   const [isLocating, setIsLocating] = useState(false);
   const [geocodeError, setGeocodeError] = useState<string | null>(null);
   /** The last search got no answer: `results` are the ones saved from an earlier one, or none (TG-408). */
-  const [failedSearch, setFailedSearch] = useState<{ text: string; kept: AddressSearchResult[] } | null>(null);
+  const [failedSearch, setFailedSearch] = useState<FailedSearch | null>(null);
   const searchFailed = failedSearch !== null;
   /** `results` come from a search without an origin in Cuba (see visibleRowCap). */
   const [nationalResults, setNationalResults] = useState(false);
@@ -583,7 +605,7 @@ function AddressSearchInputInner({
         setNationalResults(national);
         setFailedSearch(null);
         // Cache successful results
-        setCachedResults(text, searchResults).catch(() => {});
+        setCachedResults(text, searchResults, userLocation).catch(() => {});
 
         // Background cross-street enrichment (only for generic streets, not POIs).
         // LABEL ONLY — the row keeps its own coordinates. enrichWithCrossStreets
@@ -641,13 +663,19 @@ function AddressSearchInputInner({
         if (replaced()) return;
         // Rows an older version cached for a category word were not chosen
         // by category (TG-105).
-        const cached = filterCategoryQueryResults((await getCachedResults(text).catch(() => null)) ?? [], text);
+        const saved = await getCachedResults(text).catch(() => null);
+        const cached = filterCategoryQueryResults(saved?.results ?? [], text);
         if (replaced()) return;
+        // Nothing saved for "hoteles", and the list still has what was saved
+        // for "hotel": those rows answer both, so they and the notice stay.
+        if (cached.length === 0 && kept.length === 0 && sameCategory(failedSearch?.text, text)) return;
         // An older version did not save who found a row. Until those expire (7 days) they count as
         // Google's, which must be named wherever a place of theirs is shown.
         setResults(cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept);
         setNationalResults(!searchOriginInCuba(userLocation));
-        setFailedSearch({ text, kept: cached.length ? kept : [] });
+        setFailedSearch(cached.length > 0
+          ? { text, askedFrom: saved?.origin ?? null, kept, keptFrom: userLocation }
+          : { text, askedFrom: userLocation, kept: [], keptFrom: null });
       } finally {
         // Only the search for the query still in the box may settle the UI.
         // A slower, older search finishing here used to clear the spinner
@@ -658,7 +686,7 @@ function AddressSearchInputInner({
         }
       }
     }, SEARCH_DEBOUNCE_MS);
-  }, [userLocation]);
+  }, [userLocation, failedSearch]);
 
   // A search that got no answer runs again when the connection comes back.
   const online = useOnlineStatus();
@@ -825,12 +853,20 @@ function AddressSearchInputInner({
   const hasActiveQuery = queryLower.length >= 2;
   // GPS can replace a stored origin after the failed search settles. Recheck
   // both sources at render time so the notice and the list agree without a retry.
+  // The words in the box count as much as the ones that failed: these rows stay
+  // in the list while the search for the new words is under way.
   const results = useMemo(() => {
-    if (!failedSearch || !categoryQueryCategories(failedSearch.text)) return receivedResults;
-    if (failedSearch.text !== query) return [];
-    if (!userLocation) return receivedResults;
-    const nearby = nearbySavedPlaces(receivedResults, userLocation);
-    return nearby.length ? nearby : nearbySavedPlaces(failedSearch.kept, userLocation);
+    if (!failedSearch) return receivedResults;
+    const failedCategory = categoryQueryCategories(failedSearch.text) !== null;
+    if (!failedCategory && !categoryQueryCategories(query)) return receivedResults;
+    const received = filterCategoryQueryResults(receivedResults, query);
+    if (!userLocation) return received;
+    // A far place found by its name says nothing about what is near.
+    const origin = (point: GeoPoint | null) => (failedCategory ? point : null);
+    const nearby = nearbySavedPlaces(received, userLocation, origin(failedSearch.askedFrom));
+    return nearby.length
+      ? nearby
+      : nearbySavedPlaces(filterCategoryQueryResults(failedSearch.kept, query), userLocation, origin(failedSearch.keptFrom));
   }, [failedSearch, query, receivedResults, userLocation]);
 
   const handleSelectPrediction = (pred: PredictedDestination) => {

@@ -21,8 +21,12 @@ const hotel = (displayName: string, point = matanzas) => ({
 const capital = hotel('Hotel Capital', havana);
 const bay = hotel('Hotel Bahía');
 const noInternet = () => { throw new TypeError('Network request failed'); };
+const saved = tr('home.offline_results', { ns: 'rider' });
+const nothingSaved = tr('home.search_failed', { ns: 'rider' });
+const searching = tr('home.searching_more', { ns: 'rider' });
 let backend: FakeSupabase;
 let connected: boolean;
+let served: ReturnType<typeof hotel>;
 
 beforeEach(async () => {
   clearPoiCaches();
@@ -30,11 +34,12 @@ beforeEach(async () => {
   await AsyncStorage.removeItem('last_known_location');
   setFakeLocation(matanzas.latitude, matanzas.longitude);
   connected = false;
+  served = hotel('Hotel Nuevo');
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => connected ? emptyRestResponse(req) : noInternet());
   backend.onPath('/rest/v1/rpc/', () => connected ? json([]) : noInternet());
   backend.onPath('/rest/v1/rpc/search_pois_smart', () => connected ? json([
-    { ...matanzas, name: 'Hotel Nuevo', address: 'Calle Dos', category: 'hotel', tricigo_category: 'hotel' },
+    { latitude: served.latitude, longitude: served.longitude, name: served.displayName, address: 'Calle Dos', category: 'hotel', tricigo_category: 'hotel' },
   ]) : noInternet());
   backend.onFunction('search-places-google', () => connected ? json({ source: 'live', data: [] }) : noInternet());
   await backend.signIn({ id: '11111111-1111-4111-8111-111111111111' });
@@ -59,7 +64,7 @@ it('shows only nearby cached hotels, nearest first, without changing the saved l
   expect(screenText()).not.toMatch(/Hotel Capital|Hotel Lejano|Hotel Inválido|Cafetería/);
   expect(screenText()).toMatch(/Hotel Bahía.*Hotel Río/s);
   expect(screenText()).toContain('Powered by Google');
-  expect(await getCachedResults('hotel')).toEqual(rows);
+  expect((await getCachedResults('hotel'))?.results).toEqual(rows);
 });
 
 it('reports a failed search if all saved hotels are distant and retries normally', async () => {
@@ -112,4 +117,79 @@ it('uses a nearby result still in memory when all disk rows belong to another ci
   await search();
   expect(getByText('Hotel Nuevo')).toBeTruthy();
   expect(screenText()).not.toMatch(/Hotel Capital|Powered by/);
+});
+
+// The nearest hospital of a rural area can be farther than the 25 km of the cut.
+it.each([
+  ['saved on the phone', clearPoiCaches],
+  ['still in memory', clearGeocodeCache],
+  ['in memory, with the hotels of another city on the phone', async () => {
+    await clearGeocodeCache();
+    await setCachedResults('hotel', [capital], havana);
+  }],
+])('keeps the only hotel, 30 km away, that the search with a connection listed from here: %s', async (_where, forgetTheOther) => {
+  served = hotel('Hotel Treinta', { ...matanzas, latitude: 22.775 });
+  connected = true;
+  await renderScreen(AddressSearchInput, { onSelect: vi.fn(), autoExpand: true, savedLocations: [], recentAddresses: [] });
+  await typeInto(getField('Buscar dirección...'), 'hotel');
+  await waitFor(() => expect(screenText()).toMatch(/Hotel Treinta.*30\.0 km/s), 8000);
+  expect(screenText()).not.toContain('No pudimos buscar');
+  await forgetTheOther();
+  connected = false;
+  await typeInto(getField('Buscar dirección...'), '');
+  await typeInto(getField('Buscar dirección...'), 'hotel');
+  await waitFor(() => expect(screenText()).toContain('No pudimos buscar'), 8000);
+  expect(screenText()).toContain(saved);
+  expect(screenText()).toMatch(/Hotel Treinta.*30\.0 km/s);
+  expect(screenText()).not.toContain('Hotel Capital');
+});
+
+it.each([
+  ['20 km from where it was asked', { ...matanzas, latitude: 23.225 }, true],
+  ['30 km from where it was asked', { ...matanzas, latitude: 23.315 }, false],
+])('cuts a distant saved hotel only when the rider left that area: %s', async (_where, askedFrom, stays) => {
+  await setCachedResults('hotel', [hotel('Hotel Treinta', { ...matanzas, latitude: 22.775 })], askedFrom);
+  await search();
+  expect(screenText().includes('Hotel Treinta')).toBe(stays);
+  expect(screenText()).toContain(stays ? saved : nothingSaved);
+});
+
+it('keeps the list and its notice while the rider goes on typing in the same category', async () => {
+  await setCachedResults('hotel', [capital, bay]);
+  await search('hotel');
+  for (const words of ['hotele', 'hoteles']) {
+    await typeInto(getField('Buscar dirección...'), words);
+    expect(screenText()).toContain(searching);
+    expect(getByText('Hotel Bahía')).toBeTruthy();
+    expect(screenText()).toContain(saved);
+    expect(screenText()).not.toContain('Hotel Capital');
+  }
+  // Nothing was saved for "hoteles": what was saved for "hotel" still answers it.
+  await waitFor(() => expect(screenText()).not.toContain(searching), 8000);
+  expect(getByText('Hotel Bahía')).toBeTruthy();
+  expect(screenText()).toContain(saved);
+});
+
+it('does not offer the hotels for another category', async () => {
+  await setCachedResults('hotel', [bay]);
+  await search('hotel');
+  await typeInto(getField('Buscar dirección...'), 'farmacia');
+  const spinner = () => getField('Buscar dirección...').parentElement!.querySelector('[role="progressbar"]');
+  expect(spinner()).not.toBeNull();
+  expect(screenText()).not.toContain('Hotel Bahía');
+  expect(screenText()).toContain(nothingSaved);
+  await waitFor(() => expect(spinner()).toBeNull(), 8000);
+  expect(screenText()).not.toContain('Hotel Bahía');
+  expect(screenText()).toContain(nothingSaved);
+});
+
+it('hides a distant place found by its name as soon as the words are a category', async () => {
+  // Saved from here: it was listed for its name, not for being near.
+  await setCachedResults('hotel capital', [capital, bay], matanzas);
+  await search('hotel capital');
+  expect(getByText('Hotel Capital')).toBeTruthy();
+  await typeInto(getField('Buscar dirección...'), 'hotel');
+  expect(screenText()).toContain(searching);
+  expect(screenText()).not.toContain('Hotel Capital');
+  expect(getByText('Hotel Bahía')).toBeTruthy();
 });
