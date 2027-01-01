@@ -540,6 +540,28 @@ BEGIN
 END;
 $function$;
 
+-- The ones of a list that had a problem, or are a return: a shipment without a row here goes as any other. Who may read each
+-- one, and its state, are the ones of get_business_parcel. No money, no notes and no code.
+CREATE OR REPLACE FUNCTION public.get_business_parcel_states(p_ride_ids uuid[])
+ RETURNS TABLE (ride_id uuid, kind text, state text, outbound_ride_id uuid, return_ride_id uuid)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+  IF cardinality(p_ride_ids) > 200 THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Pide como mucho 200 envíos a la vez.', DETAIL = 'parcel_too_many';
+  END IF;
+  RETURN QUERY
+    SELECT i.id, p.j ->> 'kind', p.j ->> 'state', (p.j ->> 'outbound_ride_id')::uuid, (p.j #>> '{return,ride_id}')::uuid
+    FROM (SELECT DISTINCT u.id FROM unnest(p_ride_ids) AS u(id)
+          WHERE EXISTS (SELECT 1 FROM public.business_parcels b WHERE b.ride_id = u.id)
+             OR EXISTS (SELECT 1 FROM public.business_returns t WHERE t.return_ride_id = u.id)) i
+    CROSS JOIN LATERAL (SELECT public.get_business_parcel(i.id) AS j) p
+    WHERE p.j IS NOT NULL;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.get_business_return_quote(p_ride_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1345,7 +1367,7 @@ GRANT EXECUTE ON FUNCTION
 REVOKE ALL ON FUNCTION
   public.get_driver_parcel(uuid), public.driver_start_absence(uuid, double precision, double precision),
   public.driver_log_failed_contact(uuid, uuid),
-  public.driver_report_parcel(uuid, text, text, double precision, double precision), public.get_business_parcel(uuid),
+  public.driver_report_parcel(uuid, text, text, double precision, double precision), public.get_business_parcel(uuid), public.get_business_parcel_states(uuid[]),
   public.get_business_return_quote(uuid), public.authorize_business_return(uuid, integer, text, boolean),
   public.admin_update_business_parcel(uuid, text, text, text, text), public.admin_take_business_parcel(uuid, text, text),
   public.admin_open_business_parcels(), public.admin_set_business_pending_limit(uuid, integer, text),
@@ -1354,7 +1376,7 @@ REVOKE ALL ON FUNCTION
 GRANT EXECUTE ON FUNCTION
   public.get_driver_parcel(uuid), public.driver_start_absence(uuid, double precision, double precision),
   public.driver_log_failed_contact(uuid, uuid),
-  public.driver_report_parcel(uuid, text, text, double precision, double precision), public.get_business_parcel(uuid),
+  public.driver_report_parcel(uuid, text, text, double precision, double precision), public.get_business_parcel(uuid), public.get_business_parcel_states(uuid[]),
   public.get_business_return_quote(uuid), public.authorize_business_return(uuid, integer, text, boolean),
   public.admin_update_business_parcel(uuid, text, text, text, text), public.admin_take_business_parcel(uuid, text, text),
   public.admin_open_business_parcels(), public.admin_set_business_pending_limit(uuid, integer, text),
@@ -1368,7 +1390,7 @@ DECLARE
 BEGIN
   FOR v_fn IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0
     AND p.proname IN (
-      'get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending', '_business_pending', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end')
+      'get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_parcel_states', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending', '_business_pending', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end')
   LOOP
     EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
   END LOOP;
@@ -1378,7 +1400,7 @@ $crlf$;
 -- Assert the end state. ---------------------------------------------------------------------
 DO $check$
 DECLARE
-  c_app  CONSTANT text[] := ARRAY['get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending'];
+  c_app  CONSTANT text[] := ARRAY['get_driver_parcel', 'driver_start_absence', 'driver_log_failed_contact', 'driver_report_parcel', 'get_business_parcel', 'get_business_parcel_states', 'get_business_return_quote', 'authorize_business_return', 'admin_update_business_parcel', 'admin_take_business_parcel', 'admin_open_business_parcels', 'admin_set_business_pending_limit', 'get_business_pending', 'pay_business_pending'];
   c_all  CONSTANT text[] := c_app || ARRAY['_business_pending', 'tg_business_extras_limit', '_business_parcel_news', '_business_parcel_tell_shop', '_business_parcel_tell_team', '_driver_parcel', '_driver_parcel_ride', '_business_parcel_open', '_parcel_refuse_changed', '_driver_parcel_near', '_business_return_terms', '_parcel_staff_ride', '_business_return_move', '_business_return_give_back', 'run_business_parcels', 'tg_rides_business_on_board', 'tg_rides_business_parcel_end'];
   r record;
 BEGIN
