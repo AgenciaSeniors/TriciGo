@@ -142,6 +142,12 @@ describe('terms and privacy fallbacks (TG-128)', () => {
     );
   });
 
+  it('pt: the price of a scheduled ride', () => {
+    expect(legal('pt').terms.rides_text).toContain(
+      'Em uma viagem agendada, o preço que você vê é uma estimativa com a previsão do tempo: calculamos de novo quando começamos a procurar motorista e, se subir 10% ou mais, avisamos você, que pode cancelar de graça até a viagem começar.',
+    );
+  });
+
   it('en and pt: the same rules', () => {
     for (const locale of ['en', 'pt'] as const) {
       const { terms, privacy } = legal(locale);

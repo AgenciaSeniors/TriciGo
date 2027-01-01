@@ -2,7 +2,8 @@
 --
 -- /terms said "El precio que ves al pedir es el que pagas". Since 00868 a ride for later is priced again when
 -- its search opens, so that is no longer true for it. Eduardo approved the sentence on 2027-01-01. Apply it
--- after 00868. Same method as 00788: each change replaces one exact sentence of cms_content that must appear
+-- after 00868. Right after it, publish the function generate-driver-contract: its contract takes the Spanish
+-- annex from cms_content and carries the Romanian one inside, and both have to say the same. Same method as 00788: each change replaces one exact sentence of cms_content that must appear
 -- once; if it is gone and the new one is there, it was already made and is skipped; anything else stops the
 -- migration and changes nothing. Repeatable. Rehearsal: supabase/tests/00874.
 SET LOCAL lock_timeout = '3s';

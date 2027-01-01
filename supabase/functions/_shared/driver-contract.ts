@@ -8,7 +8,7 @@
 //   - Romanian: sent to administration only (the operating company
 //     MACH DIGITAL TECH S.R.L. is Romanian). The Anexo A body is the
 //     static translation below (TERMS_RO_BODY), based on the live
-//     body_es as of 2026-12-18.
+//     body_es as of 2027-01-01 (00874).
 //
 // The contract body itself (sections I–XVI + declaration + signatures)
 // is the formal "Contrato de Licencia de Uso de Plataforma Digital"
