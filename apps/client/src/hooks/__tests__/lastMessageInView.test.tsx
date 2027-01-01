@@ -1,10 +1,13 @@
 // useLastMessageInView (@tricigo/ui): a chat stays at its last message, and somebody who went up to
 // read older ones is not moved by the keyboard.
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useLastMessageInView } from '@tricigo/ui/useLastMessageInView';
-import { renderScreen } from '@tricigo/screen-test/dom';
+import { cleanupScreens, renderScreen } from '@tricigo/screen-test/dom';
 
 type Handlers = ReturnType<typeof useLastMessageInView>;
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
 
 async function mount(list: unknown): Promise<Handlers> {
   let handlers!: Handlers;
@@ -53,4 +56,37 @@ it('without the scroll view of the phone it asks the list', async () => {
   const chat = await mount({ getNativeScrollRef: () => null, scrollToEnd });
   chat.onLayout();
   expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+});
+
+/** Android: a scroll runs before the rows of the same moment are on screen, so it goes to the end there was. */
+function androidList() {
+  let onScreen = 0;
+  const list = { offset: 0, draw: (height: number) => { setTimeout(() => { onScreen = height; }, 16); }, scrollToEnd: () => { list.offset = onScreen; } };
+  return list;
+}
+
+it('Android: the last rows come after the scroll, and the last message ends up in view', async () => {
+  const list = androidList();
+  const chat = await mount({ getNativeScrollRef: () => list });
+  // Ten rows, the first a list draws, and then the other two.
+  list.draw(1000); chat.onContentSizeChange();
+  await vi.advanceTimersByTimeAsync(50);
+  list.draw(1200); chat.onContentSizeChange();
+  expect(list.offset).toBe(1000);
+  await vi.advanceTimersByTimeAsync(400);
+  expect(list.offset).toBe(1200);
+});
+
+it('a finger on the list, or leaving the chat, cancels the second scroll', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onContentSizeChange();
+  chat.onScrollBeginDrag();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+
+  chat.onContentSizeChange();
+  await cleanupScreens();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
 });
