@@ -2222,7 +2222,8 @@ En una empresa del piloto de Negocios (00840) nadie agrega a una persona directa
 - **La tienda usa cinco funciones** (`businessDeliveryService` en `@tricigo/api`): `get_business_shipments`, `get_business_shipment`, `hand_over_business_shipment`, `manage_business_link` y `cancel_business_shipment`. Un administrador ve todo y lo cobrado; un empleado, lo que pidió o sigue, sin lo cobrado; nadie, un saldo.
 - **Cancelar va atado al estado que mostró la pantalla,** solo antes de recoger. Quien lo pidió cancela con las reglas de `cancel_ride`; si lo hace otra persona del negocio, nadie pierde estrellas.
 - **La búsqueda de un envío no depende de la página abierta:** `cleanup_orphan_searching_rides` no lo toca y `expire_business_searches()` (cada minuto) lo cancela a los `business_search_minutes` (60), contados desde que empezó o desde que un conductor lo dejó. **Una tarea que elige filas y después las bloquea vuelve a mirar todas las condiciones con la fila bloqueada, en otra sentencia** (`_business_search_is_over`): la que toma el bloqueo lee las demás tablas como estaban antes.
-- Parchea 15 funciones con verja md5; una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** sin aplicar en prod.
+- **Un pedido sin respuesta lo cierra el servidor, por su clave:** `settle_business_request()` (`settleRequest` en `@tricigo/api`) devuelve su envío, también terminado, o cierra la clave para que una copia tardía no pida nada (`business_request_closed`). Nunca se busca en las listas: un envío que termina entre dos consultas no está en ninguna, y la página pedía otro.
+- Parchea 16 funciones con verja md5 (también `book_business_delivery`); una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** sin aplicar en prod.
 
 ### Un paquete de un negocio que se recogió y no se entregó (00873, TG-447)
 

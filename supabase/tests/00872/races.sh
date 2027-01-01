@@ -1,10 +1,10 @@
 # Races of the 00872 rehearsal, with sessions of their own on the migrated database. run.sh sources it.
 # Each one starts with a shipment of Cora's with Fede at the door, or still looking for a driver.
-again() { fresh; apply "$MIG" || { cat "$TMP/apply.err"; exit 1; }; check; report "" || exit 1
+start() { fresh; apply "$MIG" || { cat "$TMP/apply.err"; exit 1; }; check; report "" || exit 1
   db -c "CREATE FUNCTION rehearsal.as_(p_uid text, p_sql text) RETURNS text LANGUAGE plpgsql AS \$\$ DECLARE v text; d text; BEGIN
            PERFORM set_config('request.jwt.claim.sub', p_uid, true); EXECUTE p_sql INTO v; PERFORM set_config('request.jwt.claim.sub', '', true); RETURN v;
-         EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS d = PG_EXCEPTION_DETAIL; RETURN d; END \$\$" \
-     -c "SELECT rehearsal.as_('$cora', rehearsal.book(1))" -c "UPDATE public.rides SET created_at = now() - interval '61 minutes'" >/dev/null; }
+         EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS d = PG_EXCEPTION_DETAIL; RETURN d; END \$\$" >/dev/null; }
+again() { start; db -c "SELECT rehearsal.as_('$cora', rehearsal.book(1))" -c "UPDATE public.rides SET created_at = now() - interval '61 minutes'" >/dev/null; }
 taken() { db -c "UPDATE public.rides SET status = 'arrived_at_pickup', accepted_at = now(), driver_id = 'f1000000-0000-4000-8000-000000000006'" >/dev/null; }
 s_() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt "$@" 2>&1; }
 # Runs the first in a transaction that waits 0.6 s before COMMIT, and the second 0.2 s later.
@@ -62,4 +62,18 @@ sed '/CONTINUE WHEN NOT public._business_search_is_over(v_ride);/d' "$MIG" > "$T
 cmp -s "$MIG" "$TMP/one-look.sql" && { echo "could not break the migration: the second look" >&2; exit 2; }
 real="$MIG"; MIG="$TMP/one-look.sql"
 is "without the second look the race is lost" "$(both "$restart")" "2 canceled/released canceled/released/new time"
+MIG="$real"
+
+# A request and the question of what became of it, at once and in both orders. It ends as one thing: a shipment, or a closed key.
+ask="SELECT substring(rehearsal.as_('$cora', rehearsal.book(1)) FROM 'searching|business_[a-z_]+')"
+settle="SELECT rehearsal.as_('$cora', 'SELECT public.settle_business_request(''aaaaaaaa-0000-4000-8000-00000000000a'', ''77777777-0000-4000-8000-000000000001'') ->> ''result''')"
+both_end() { start; two "$1" "$2"
+  echo "$(head -1 "$TMP/one") $(cat "$TMP/two") $(db -c "SELECT (SELECT count(*) FROM public.rides) || '/' || (SELECT count(*) FROM public.business_holds) || '/' || (SELECT count(*) FROM public.business_closed_requests)")"; }
+is "the request is first: the question waits for it, and finds the shipment" "$(both_end "$ask" "$settle")" "searching booked 1/1/0"
+is "the question is first: the request waits for it, and books nothing" "$(both_end "$settle" "$ask")" "closed business_request_closed 0/0/1"
+# Without the lock the question does not wait: it says that there is none, and there is one.
+sed '/^   FOR NO KEY UPDATE OF e;$/d; s/^   WHERE e.corporate_account_id = p_account_id AND e.user_id = v_uid$/&;/' "$MIG" > "$TMP/no-lock.sql"
+cmp -s "$MIG" "$TMP/no-lock.sql" && { echo "could not break the migration: the lock of the request" >&2; exit 2; }
+MIG="$TMP/no-lock.sql"
+is "without the lock there is a shipment and a closed key" "$(both_end "$ask" "$settle")" "searching closed 1/1/1"
 MIG="$real"

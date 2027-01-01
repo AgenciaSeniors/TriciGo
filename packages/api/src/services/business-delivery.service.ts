@@ -139,6 +139,9 @@ export interface BusinessLinkAnswer {
   share_token: string | null;
 }
 
+/** What became of a request without an answer. Closed: there is no shipment, and its key can never book one. */
+export type SettledRequest = { result: 'booked'; ride_id: string; status: string; fare_cup: number } | { result: 'closed' };
+
 /** The most that one page brings (get_business_shipments). */
 const LONGEST_PAGE = 200;
 
@@ -184,8 +187,9 @@ export const businessDeliveryService = {
    * until it has an answer: the same key gives back the same shipment, also with a newer quote.
    *
    * An AppError with status 400 is a refusal: nothing was booked now (BUSINESS_REQUEST_CHANGED: it was
-   * before, with other data). After any other error there may be a shipment, so the screen says that it could
-   * not be confirmed and sends the same key again, never a new one.
+   * before, with other data; BUSINESS_REQUEST_CLOSED: settleRequest gave it up). After any other error there may
+   * be a shipment, so the screen says that it could not be confirmed and sends the same key again, or asks
+   * settleRequest, and never makes a new key before one of them answers.
    */
   async book(requestKey: string, quoteId: string, parcel: BusinessParcel): Promise<BookedDelivery> {
     const { data, error } = await getSupabaseClient().rpc('book_business_delivery', {
@@ -206,6 +210,21 @@ export const businessDeliveryService = {
     });
     if (error) throw failure(error, 'BUSINESS_BOOKING_FAILED');
     return data as BookedDelivery;
+  },
+
+  /**
+   * What became of a request whose answer got lost, before the person leaves it: its shipment, also one that ended,
+   * or nothing, and then a late copy of it books nothing either. Asked again it says the same. After any error it is
+   * still not known: the key and its data have to stay.
+   */
+  async settleRequest(accountId: string, requestKey: string): Promise<SettledRequest> {
+    const { data, error } = await getSupabaseClient().rpc('settle_business_request', { p_account_id: accountId, p_request_key: requestKey });
+    if (error) throw failure(error, 'BUSINESS_REQUEST_UNKNOWN');
+    const settled = data as SettledRequest | null;
+    if (settled?.result !== 'closed' && !(settled?.result === 'booked' && settled.ride_id)) {
+      throw new AppError('settle_business_request answered something else', 'BUSINESS_REQUEST_UNKNOWN', 500);
+    }
+    return settled;
   },
 
   /** One page of the shipments of a business, newest first. `next` asks for the one after, or is null at the end. */
