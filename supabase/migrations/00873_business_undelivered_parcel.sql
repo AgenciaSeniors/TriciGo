@@ -1262,7 +1262,7 @@ $x$,
   END IF;
   -- A card recharge already open would credit the wallet of the creator.
 $x$),
-    ('public.notify_ride_status_change()', ARRAY['80550451c12466cc2f26f65c1c4e2280', '016acc623fc03aafa7cac4cdb5c74f28'], ARRAY['2f3b8116c571007aee2be17661aa93c3', 'ded681e947fbe26c077ca00db394ba02'],
+    ('public.notify_ride_status_change()', ARRAY['80550451c12466cc2f26f65c1c4e2280', '934ad92bb7e19e4387441d025ad8dd20'], ARRAY['2f3b8116c571007aee2be17661aa93c3', '9a188083e6821a81422415c54a4b5d06'],
      $x$  v_service_key := get_service_role_key();
   IF v_service_key IS NULL OR v_service_key = '' THEN
 $x$,

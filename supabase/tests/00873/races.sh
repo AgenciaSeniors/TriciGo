@@ -52,7 +52,8 @@ s_ -c "$job" > "$TMP/two"; wait
 is "somebody has the ride: the job says so and leaves the return as it was" "$(grep -c 'nothing could be done' "$TMP/two") $(db -c "SELECT status FROM public.business_returns") $(db -c "SELECT rehearsal.money()")" "1 authorized 97630/9763.00/2370 0/0.00 0"
 is "and makes it the next minute" "$(db -c "$job") $(db -c "SELECT rehearsal.money()")" "job 1 97630/9763.00/1185 1007/100.70 178"
 
-again 0; db -c "SELECT rehearsal.owes(3000)" >/dev/null
+# The account of the commissions exists since the first ride; the stand-in that creates it is not made for two at once.
+again 0; db -c "SELECT rehearsal.owes(3000)" -c "SELECT public.ensure_wallet_account('00000000-0000-0000-0000-000000000001', 'platform_revenue')" >/dev/null
 two $ana "$(pay 1000 $k1)" $ana "$(pay 1000 $k1)"
 is "the same payment twice at once: one" "$(said 'owed [0-9]+') $(db -c "SELECT rehearsal.money()")" " 2 owed 2000; 99000/9900.00/0 0/0.00 1000 owes 2000"
 two $ana "$(pay 2000 $k2)" $beto "$(pay 2000 "${k2%2}3")"
