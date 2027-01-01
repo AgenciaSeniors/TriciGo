@@ -42,12 +42,11 @@ export async function readParcel(rideId: string): Promise<ShopParcel | null> {
   }
 }
 
-/** The ones of a list that have something to say. undefined: they could not be read. */
+/** The ones of a list that have something to say. undefined: they could not be read, also when the server cannot say it yet. */
 export async function readParcelStates(rideIds: readonly string[]): Promise<ReadonlyMap<string, ParcelStateRow> | undefined> {
   try {
     return new Map((await businessParcelService.getStates(rideIds)).map((row) => [row.ride_id, row]));
   } catch (err) {
-    if (err instanceof AppError && err.code === 'BUSINESS_UNAVAILABLE') return new Map();
     console.error('The parcels could not be read:', err);
     return undefined;
   }

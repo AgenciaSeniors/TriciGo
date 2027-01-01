@@ -591,11 +591,11 @@ describe('a parcel that could not be delivered', { timeout: 30_000 }, () => {
     expect(files).toEqual([]);
   });
 
-  it('before the server has any of this, a shipment goes as always', async () => {
+  it('before the server has any of this, a shipment goes as always and the list does not guess', async () => {
     const missing = () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 });
     for (const fn of ['get_business_parcel', 'get_business_parcel_states', 'get_business_pending']) backend.onPath(`/rest/v1/rpc/${fn}`, missing);
     await openList();
-    expect(rowsShown()[0]!.textContent).toContain(one('delivered'));
+    expect(rowsShown()[0]!.textContent).toContain(p('finished'));
     await openOne('Cliente 1');
     await waitFor(() => expect(screenText()).toContain(one('delivered')), 8_000);
     expect(screenText()).not.toContain(p('title'));

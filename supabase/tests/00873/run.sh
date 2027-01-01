@@ -2,7 +2,7 @@
 # Rehearsal of migration 00873 (TG-447): a parcel of a business that was picked up and not delivered.
 #   supabase/tests/00873/run.sh none                                                   -> must FAIL (exit 1)
 #   supabase/tests/00873/run.sh supabase/migrations/00873_business_undelivered_parcel.sql -> must PASS: migration
-#     twice + tests, over the bodies 00872 leaves, a CRLF copy, races with real sessions, and broken copies the tests catch.
+#     twice + tests, over the bodies 00868 and 00872 leave, a CRLF copy, races with real sessions, and broken copies the tests catch.
 # Needs PostGIS. ../00845/lib.sh says how to connect.
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -12,9 +12,9 @@ cd "$DIR" || exit 2  # the scaffold reads other migrations from here
 . "$DIR/../00845/lib.sh"
 [ "$MIG" = none ] && red
 green
-fresh; db -f "$DIR/after-00872.sql" >/dev/null || { echo "could not leave the bodies of 00872" >&2; exit 2; }
-for pass in 1 2; do apply "$MIG" || { echo "FAIL after 00872 (pass $pass)"; cat "$TMP/apply.err"; exit 1; }; done
-check; report "after 00872: " && echo "PASS over the bodies 00872 leaves, applied twice" || bad=1
+fresh; db -f "$DIR/after-00868-00872.sql" >/dev/null || { echo "could not leave the bodies of 00868 and 00872" >&2; exit 2; }
+for pass in 1 2; do apply "$MIG" || { echo "FAIL after 00868 and 00872 (pass $pass)"; cat "$TMP/apply.err"; exit 1; }; done
+check; report "after 00868 and 00872: " && echo "PASS over the bodies 00868 and 00872 leave, applied twice" || bad=1
 crlf
 . "$DIR/races.sh"
 broken "the five minutes"                     "D6"  "s/v_parcel.at_door_at > now\(\) - interval '5 minutes'/false/"
