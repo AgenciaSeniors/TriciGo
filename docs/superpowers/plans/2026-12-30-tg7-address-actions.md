@@ -61,6 +61,14 @@ word target grew from 24.5 to 48 px. The actions occupied separate lines in ten
 cases. These are synthetic layout examples at 320 px with a 16 px root, not
 phone screenshots or evidence of native keyboard behavior.
 
+The fixture measured 16 px of side padding in each action. A phone ignored the
+first version of it (`paddingHorizontal: 16`): there the `px-8` of size "lg" is
+`paddingLeft: 28` and `paddingRight: 28`, which Yoga reads first, so each button
+was 24 pt wider and wrapped sooner than in the fixture. The sheet now sets
+`paddingLeft` and `paddingRight`, which replace the ones of the class, and a
+third case checks it. This comes from reading the NativeWind compiler and Yoga,
+not from a phone.
+
 | Scale | Before | After |
 | --- | --- | --- |
 | 100% | [Original](../../qa/tg7-address-actions/before-1x.png) | [Larger targets](../../qa/tg7-address-actions/after-1x.png) |

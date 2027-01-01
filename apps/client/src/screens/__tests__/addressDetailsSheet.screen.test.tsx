@@ -14,9 +14,9 @@
 // ============================================================
 
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { act } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, press, renderScreen, typeInto } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
@@ -24,6 +24,19 @@ import { TOUCH_TARGET_MIN } from '@tricigo/theme';
 import { tabBarHeight } from '@/lib/tabBar';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+
+/** The style the sheet gives each button, as the phone gets it: react-native-web rewrites it. */
+const givenStyle = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('@tricigo/ui/Button', async (original) => {
+  const real = await original<typeof import('@tricigo/ui/Button')>();
+  return {
+    ...real,
+    Button: (props: React.ComponentProps<typeof real.Button>) => {
+      givenStyle.set(props.title, props.style);
+      return <real.Button {...props} />;
+    },
+  };
+});
 
 const PLACEHOLDER = tr('ride.details_placeholder', { ns: 'rider' });
 
@@ -263,5 +276,16 @@ describe('address sheet actions (TG-7)', () => {
     }
     await press(cancel);
     expect(sheetIsOpen()).toBe(false);
+  });
+
+  it('gives the labels the same room on a phone as in a browser', async () => {
+    await renderScreen(Harness, { address: 'Test destination', target: 'dropoff' });
+    // What NativeWind makes of the px-8 of size "lg" (14 pt per rem). Yoga reads
+    // paddingLeft and paddingRight before paddingHorizontal.
+    const fromClass = { paddingLeft: 28, paddingRight: 28 };
+    for (const title of [tr('cancel'), tr('save')]) {
+      const onPhone = { ...fromClass, ...StyleSheet.flatten(givenStyle.get(title) as object) };
+      expect(onPhone, title).toMatchObject({ paddingLeft: 16, paddingRight: 16 });
+    }
   });
 });

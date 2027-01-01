@@ -35,7 +35,9 @@ const TAB_BAR_CLEARANCE = 60;
 
 // Measure each action at its label's natural width. A wrapped button can
 // occupy a full line without squeezing the other label into half a row.
-const actionStyle = { flexGrow: 1, maxWidth: '100%', paddingHorizontal: 16 } as const;
+// Left and right, not paddingHorizontal: on a phone the px-8 of size "lg" is a
+// paddingLeft and a paddingRight, and those win over paddingHorizontal.
+const actionStyle = { flexGrow: 1, maxWidth: '100%', paddingLeft: 16, paddingRight: 16 } as const;
 
 /**
  * Text typed but neither saved nor cancelled, per account, endpoint and point.
