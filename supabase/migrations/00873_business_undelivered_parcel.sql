@@ -1192,8 +1192,8 @@ CREATE OR REPLACE TRIGGER trg_rides_business_parcel_end
   FOR EACH ROW WHEN (NEW.status = 'completed' AND OLD.status IS DISTINCT FROM 'completed' AND NEW.corporate_account_id IS NOT NULL)
   EXECUTE FUNCTION public.tg_rides_business_parcel_end();
 
--- 10. The live bodies, each changed in one place. Three of them have two known bodies: the one of today and the one
--- 00872 leaves.
+-- 10. The live bodies, each changed in one place. Four of them have two known bodies: the one of today, and the
+-- one 00868 (cancel_ride) or 00872 (the other three) leaves.
 DO $patch$
 DECLARE
   r       record;
@@ -1202,7 +1202,7 @@ DECLARE
   v_which integer;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.cancel_ride(uuid,text)', ARRAY['8556a6474d9be344070b1ef4df06022d'], ARRAY['8f52a1ae2121a04d458b345a383d7956'],
+    ('public.cancel_ride(uuid,text)', ARRAY['8556a6474d9be344070b1ef4df06022d', '6ae1d33742d68692beb1b41468181be6'], ARRAY['8f52a1ae2121a04d458b345a383d7956', 'c41edbc7edc1872e2d2fe3518a2845de'],
      $x$  v_canceled_by := v_caller_uid;
 $x$,
      $x$  -- 00873: with the parcel of a business in the vehicle nobody cancels.
