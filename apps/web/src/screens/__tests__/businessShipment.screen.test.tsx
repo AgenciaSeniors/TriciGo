@@ -6,6 +6,7 @@
 // and the server of the test books once per key, as 00848 does.
 // ============================================================
 
+import { readdirSync, readFileSync } from 'node:fs';
 import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -32,6 +33,7 @@ vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: t
 vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 
 import BusinessShipmentsPage from '@/app/negocios/page';
+import { keepRequest, keptRequest, parkedRequest } from '@/components/company/shipmentRequest';
 import { I18nProvider } from '@/app/providers';
 import { finishStyle, onMap, resetMapbox } from './support/fakeMapbox';
 
@@ -496,7 +498,7 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     await cleanupScreens();
     await open(tr('active_ride_banner.status_searching', { ns: 'web' }));
     expect(bookings()).toHaveLength(1);
-    expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name);
+    await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name), 8_000);
   });
 
   it('a page that was loaded again still holds the one that never arrived, for the business it was for', async () => {
@@ -620,6 +622,142 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     await press(getButton(t('check')));
     await inProgress();
     expect(booked.size).toBe(1);
+  });
+
+  /** The copy of the first request, that was on its way all this time. */
+  const lateCopy = () => businessDeliveryService.book(bookings()[0]!.p_request_key as string, 'quote-1', { pickupId: pickups[0]!.id } as never);
+  const otherRide = (status = 'searching') => ({
+    id: uuid(7_600), customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status, estimated_fare_cup: 900, final_fare_cup: null,
+    pickup_address: 'Calle 1', dropoff_address: 'Calle 2', created_at: new Date().toISOString(),
+  });
+  const searching = tr('active_ride_banner.status_searching', { ns: 'web' });
+  const noAnswers = () => backend.onPath('/rest/v1/rpc/settle_business_request', () => { throw new TypeError('Failed to fetch'); });
+
+  it('a shipment of another tab is not the one without an answer: the server closes that one, and what was written comes back', async () => {
+    await withoutAnswer('never arrives');
+    await cleanupScreens();
+    rides = [otherRide()];
+    await open(searching);
+    const key = bookings()[0]!.p_request_key;
+    await waitFor(() => expect(closings()).toEqual([{ p_account_id: AZUL.id, p_request_key: key }]), 8_000);
+    await flush();
+    expect(JSON.stringify(sessionStorage)).toContain(ROSA.name);
+    rides[0]!.status = 'completed';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(queryAllButtons(t('another'))).toHaveLength(1), 8_000);
+    booking = 'ok';
+    await expect(lateCopy()).rejects.toMatchObject({ code: 'BUSINESS_REQUEST_CLOSED' });
+    expect(booked.size).toBe(0);
+    await press(getButton(t('another')));
+    await waitFor(() => expect(screenText()).toContain(t('error.request_closed')), 8_000);
+    expect(screenText()).toContain(ROSA.name);
+    // It is in the form now, and nowhere else.
+    expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name);
+    await priced();
+    await press(confirmButton());
+    await inProgress();
+    expect(booked.size).toBe(1);
+    expect([...booked.keys()]).not.toContain(key);
+  });
+
+  it('without an answer about it, its key and its data stay, and it is asked about again', async () => {
+    await withoutAnswer('never arrives');
+    await cleanupScreens();
+    rides = [otherRide()];
+    noAnswers();
+    await open(searching);
+    await waitFor(() => expect(closings()).toHaveLength(1), 8_000);
+    await flush();
+    const key = bookings()[0]!.p_request_key as string;
+    expect(JSON.stringify(sessionStorage)).toContain(key);
+    expect(JSON.stringify(sessionStorage)).not.toContain('closed');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(closings()).toHaveLength(2), 8_000);
+    rides[0]!.status = 'completed';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(queryAllButtons(t('another'))).toHaveLength(1), 8_000);
+    await press(getButton(t('another')));
+    await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+    expect(JSON.stringify(sessionStorage)).toContain(key);
+  });
+
+  const comesBack = async () => {
+    await withoutAnswer('never arrives');
+    await act(async () => { await backend.signIn(LUIS); });
+    await waitFor(() => expect(screenText()).toContain(t('step_parcel')), 8_000);
+    // Of a customer of the shop nothing stays; the key of the request does.
+    const left = JSON.stringify(sessionStorage);
+    for (const secret of [ROSA.name, CAPITOLIO.place_name]) expect(left).not.toContain(secret);
+    expect(left).toContain(bookings()[0]!.p_request_key as string);
+    expect(closings()).toEqual([]);
+  };
+
+  it('the key that another account found is settled when its person comes back, before there can be another', async () => {
+    await comesBack();
+    await act(async () => { await backend.signIn(ANA); });
+    await waitFor(() => expect(screenText()).toContain(t('step_parcel')), 8_000);
+    expect(closings()).toEqual([{ p_account_id: AZUL.id, p_request_key: bookings()[0]!.p_request_key }]);
+    booking = 'ok';
+    await expect(lateCopy()).rejects.toMatchObject({ code: 'BUSINESS_REQUEST_CLOSED' });
+    expect(JSON.stringify(sessionStorage)).not.toContain(bookings()[0]!.p_request_key as string);
+  });
+
+  it('while nobody knows of that one, there is no form, and it can be asked again', async () => {
+    await comesBack();
+    const settles = { result: 'closed' };
+    noAnswers();
+    await act(async () => { await backend.signIn(ANA); });
+    await waitFor(() => expect(screenText()).toContain(t('parked_text')), 8_000);
+    expect(screenText()).not.toContain(t('step_parcel'));
+    expect(JSON.stringify(sessionStorage)).toContain(bookings()[0]!.p_request_key as string);
+    backend.onPath('/rest/v1/rpc/settle_business_request', () => json(settles));
+    await press(getButton(t('check')));
+    await waitFor(() => expect(screenText()).toContain(t('step_parcel')), 8_000);
+  });
+
+  it('with the storage blocked, a shipment of another tab does not take the key away either', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+    await withoutAnswer('never arrives');
+    rides = [otherRide()];
+    noAnswers();
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain(searching), 8_000);
+    await waitFor(() => expect(closings().length).toBeGreaterThan(0), 8_000);
+    rides[0]!.status = 'completed';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(queryAllButtons(t('another'))).toHaveLength(1), 8_000);
+    await press(getButton(t('another')));
+    await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+    backend.onPath('/rest/v1/rpc/settle_business_request', () => json({ result: 'closed' }));
+    await press(getButton(t('leave')));
+    await priced();
+    blocked.mockRestore();
+  });
+
+  it('another request never takes the place of one without an answer: that one leaves its key', async () => {
+    await withoutAnswer('never arrives');
+    const first = keptRequest(ANA.id)!;
+    keepRequest({ ...first, key: uuid(8_001) });
+    expect(parkedRequest(ANA.id)).toEqual({ userId: ANA.id, businessId: AZUL.id, key: first.key });
+    keptRequest(LUIS.id);
+    expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name);
+    await cleanupScreens();
+    await open();
+    expect(new Set(closings().map((one) => one.p_request_key))).toEqual(new Set([first.key, uuid(8_001)]));
+    expect(parkedRequest(ANA.id)).toBeNull();
+  });
+
+  it('only an answer about a key erases it: nothing else calls forgetRequest', () => {
+    const calls = (readdirSync('src', { recursive: true }) as string[])
+      .filter((file) => /\.tsx?$/.test(file) && !file.includes('__tests__'))
+      .flatMap((file) => [...readFileSync(`src/${file}`, 'utf8').matchAll(/forgetRequest\(.*/g)].map((hit) => `${file.split('/').pop()}: ${hit[0]}`));
+    expect(calls.sort()).toEqual([
+      'NewShipment.tsx: forgetRequest(request.key);',  // booked
+      'NewShipment.tsx: forgetRequest(request.key);',  // refused the only time it was sent
+      'NewShipment.tsx: forgetRequest(settledKey);',  // closed by the server before
+      'shipmentRequest.ts: forgetRequest(key);',  // settle()
+      'shipmentRequest.ts: forgetRequest(key: string): void {',
+    ]);
   });
 
   it('stays on the page for somebody who left the business meanwhile', async () => {

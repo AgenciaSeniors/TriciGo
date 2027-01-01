@@ -500,7 +500,8 @@ CREATE TABLE IF NOT EXISTS public.business_closed_requests (
   PRIMARY KEY (user_id, corporate_account_id, request_key)
 );
 COMMENT ON TABLE public.business_closed_requests IS
-  '00872: requests for a shipment that were closed without one, so that a late copy books nothing. Written only by settle_business_request(). A row goes after 30 days: the price of its request lasted ten minutes.';
+  '00872: requests for a shipment that were closed without one, so that a late copy books nothing. Written only by settle_business_request(). prune_business_closed_requests() deletes a row after 30 days: the price of its request lasted ten minutes.';
+CREATE INDEX IF NOT EXISTS business_closed_requests_closed_at_idx ON public.business_closed_requests (closed_at);
 ALTER TABLE public.business_closed_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.business_closed_requests FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.business_closed_requests TO service_role;
@@ -541,11 +542,31 @@ BEGIN
   IF v_member THEN  -- nobody else can book for that business
     INSERT INTO public.business_closed_requests (user_id, corporate_account_id, request_key)
     VALUES (v_uid, p_account_id, p_request_key) ON CONFLICT DO NOTHING;
-    DELETE FROM public.business_closed_requests c WHERE c.user_id = v_uid AND c.closed_at < now() - interval '30 days';
   END IF;
   RETURN jsonb_build_object('result', 'closed');
 END;
 $function$;
+
+-- Oldest first, and no more than p_batch each time. An error is raised on purpose: check_cron_sql_failures reads it (00640).
+CREATE OR REPLACE FUNCTION public.prune_business_closed_requests(p_batch integer DEFAULT 5000)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_deleted integer;
+BEGIN
+  DELETE FROM public.business_closed_requests d
+   WHERE (d.user_id, d.corporate_account_id, d.request_key) IN (
+     SELECT c.user_id, c.corporate_account_id, c.request_key FROM public.business_closed_requests c
+      WHERE c.closed_at < now() - interval '30 days' ORDER BY c.closed_at LIMIT p_batch);
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  RETURN v_deleted;
+END;
+$function$;
+SELECT cron.unschedule('prune-business-closed-requests') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'prune-business-closed-requests');
+SELECT cron.schedule('prune-business-closed-requests', '47 * * * *', 'SELECT public.prune_business_closed_requests();');
 
 -- 5. The live bodies. ---------------------------------------------------------------------
 DO $patch$
@@ -697,13 +718,13 @@ $patch$;
 REVOKE ALL ON FUNCTION
   public._business_staff(uuid, uuid), public._ride_contact(uuid, uuid), public._business_access(uuid), public._business_stage(public.rides),
   public._business_can_cancel(public.rides), public._business_search_ends_at(public.rides), public._business_search_is_over(public.rides),
-  public.expire_business_searches(),
+  public.expire_business_searches(), public.prune_business_closed_requests(integer),
   public._business_cancel_text(public.rides), public._business_shipment_refused()
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION
   public._business_staff(uuid, uuid), public._ride_contact(uuid, uuid), public._business_access(uuid), public._business_stage(public.rides),
   public._business_can_cancel(public.rides), public._business_search_ends_at(public.rides), public._business_search_is_over(public.rides),
-  public.expire_business_searches(),
+  public.expire_business_searches(), public.prune_business_closed_requests(integer),
   public._business_cancel_text(public.rides), public._business_shipment_refused()
   TO service_role;
 REVOKE ALL ON FUNCTION public._business_requester_left(uuid) FROM PUBLIC;
@@ -758,7 +779,7 @@ BEGIN
   FOR v_fn IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0
     AND p.proname IN ('_business_staff', '_ride_contact', '_business_requester_left', '_business_access', '_business_stage', '_business_can_cancel',
       '_business_search_ends_at', '_business_search_is_over', 'expire_business_searches', '_business_cancel_text', 'get_business_shipments', '_business_shipment_refused',
-      'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'settle_business_request', 'tg_rides_business_requester_left')
+      'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'settle_business_request', 'prune_business_closed_requests', 'tg_rides_business_requester_left')
   LOOP
     EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
   END LOOP;
@@ -778,7 +799,7 @@ BEGIN
     FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('_business_staff', '_ride_contact', '_business_requester_left', '_business_access', '_business_stage', '_business_can_cancel',
         '_business_search_ends_at', '_business_search_is_over', 'expire_business_searches', '_business_cancel_text', 'get_business_shipments', '_business_shipment_refused',
-        'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'settle_business_request', 'tg_rides_business_requester_left')
+        'get_business_shipment', 'hand_over_business_shipment', 'manage_business_link', 'cancel_business_shipment', 'settle_business_request', 'prune_business_closed_requests', 'tg_rides_business_requester_left')
   LOOP
     IF r.anon_x <> r.for_policy OR r.auth_x <> (r.for_app OR r.for_policy)
        OR (NOT r.prosecdef AND r.proname NOT IN ('_business_stage', '_business_shipment_refused')) THEN
@@ -801,6 +822,9 @@ BEGIN
      OR EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.rides'::regclass AND NOT tgisinternal AND tgname COLLATE "C" < 'rides_client_write_guard' COLLATE "C"
                   AND tgname = 'trg_rides_business_requester_left') THEN
     RAISE EXCEPTION '00872: the trigger that refuses who left is missing, off or too early';
+  END IF;
+  IF (SELECT count(*) FROM cron.job WHERE jobname = 'prune-business-closed-requests' AND active) <> 1 THEN
+    RAISE EXCEPTION '00872: the job prune-business-closed-requests is not scheduled once';
   END IF;
   IF (SELECT count(*) FROM cron.job WHERE jobname = 'expire-business-searches' AND active) <> 1 THEN
     RAISE EXCEPTION '00872: the job expire-business-searches is not scheduled once';

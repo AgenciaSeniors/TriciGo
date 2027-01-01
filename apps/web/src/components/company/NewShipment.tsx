@@ -5,7 +5,7 @@
 // (the page gives it a key), so nothing of the first stays and a late answer has nowhere to go.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { businessDeliveryService, businessService, type BusinessQuote, type MyBusiness } from '@tricigo/api';
+import { businessDeliveryService, businessService, type BusinessQuote, type MyBusiness, type SettledRequest } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { ServiceTypeSlug } from '@tricigo/types';
 import { formatTRC, newRequestId } from '@tricigo/utils';
@@ -23,7 +23,7 @@ import { ShipmentConfirm } from './ShipmentConfirm';
 import { ShipmentDestination } from './ShipmentDestination';
 import { codeOf, isOtherShipment, isRefusal, NO_LONGER_ALLOWED, PLACE_CHANGED, PRICE_IS_OVER, shipmentErrorKey } from './shipmentErrors';
 import { ShipmentForm } from './ShipmentForm';
-import { forgetRequest, keepRequest, type ShipmentRequest } from './shipmentRequest';
+import { forgetRequest, keepRequest, settle, type ShipmentRequest } from './shipmentRequest';
 
 const STEPS = ['parcel', 'destination', 'confirm'] as const;
 type Step = (typeof STEPS)[number];
@@ -53,10 +53,19 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
   const [service, setService] = useState<ServiceTypeSlug | null>(kept?.form.service ?? null);
   const [step, setStep] = useState<Step>(kept ? 'confirm' : 'parcel');
   const [round, setRound] = useState(0);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [unanswered, setUnanswered] = useState<ShipmentRequest | null>(kept);
+  const [refusal, setRefusal] = useState<string | null>(kept?.closed ? 'business_shipment.error.request_closed' : null);
+  const [unanswered, setUnanswered] = useState<ShipmentRequest | null>(kept?.closed ? null : kept);
   const [sending, setSending] = useState(false);
   const once = useOneAtATime();
+
+  // It was settled while another shipment was on the page: what was written is here now.
+  const settledKey = kept?.closed ? kept.key : null;
+  const wasWritten = useRef(onWritten);
+  useEffect(() => {
+    if (!settledKey) return;
+    forgetRequest(settledKey);
+    wasWritten.current();
+  }, [settledKey]);
 
   const held = sending || unanswered !== null;
   useEffect(() => { onHeld(held); }, [held, onHeld]);
@@ -87,21 +96,17 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
     setStep('parcel');
   }, [places.data, pickup, fields.pickupId, held]);
 
-  /**
-   * The end of a request without an answer: the shipment there is, or its key closed for good, so that one still on
-   * its way to the server is refused there. Without either of them it keeps its key and its data, and this throws.
-   */
-  const settle = async (request: ShipmentRequest): Promise<'booked' | 'closed'> => {
-    const settled = await businessDeliveryService.settleRequest(request.business.id, request.key);
-    forgetRequest(request.key);
+  /** The end of a request without an answer: the shipment there is, or none, and then nothing can book it any more. */
+  const finish = async (request: ShipmentRequest): Promise<SettledRequest['result']> => {
+    const settled = await settle({ businessId: request.business.id, key: request.key });
     if (settled.result === 'closed') {
       // Back to the form with all of it, also in a page that was loaded again.
       onWritten();
       setUnanswered(null);
-      return 'closed';
+    } else {
+      onBooked(settled.ride_id);
     }
-    onBooked(settled.ride_id);
-    return 'booked';
+    return settled.result;
   };
 
   /** The same key and the same data each time: the server gives back the shipment there is. */
@@ -119,10 +124,11 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
         setUnanswered(request);
         return;
       }
-      // Nothing was booked: the next confirmation is another request. Of one that was sent before, that one may still arrive.
+      // Nothing was booked with this one: the next confirmation is another request. That is the word of the server about
+      // its key if it was sent once. Of one that was sent before, the first one may still arrive.
       if (unanswered) {
         try {
-          if (await settle(request) === 'booked') return;
+          if (await finish(request) === 'booked') return;
         } catch (failed) {
           console.error('Could not close the request:', failed);
           setRefusal('business_shipment.error.network');
@@ -161,7 +167,7 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
     setSending(true);
     setRefusal(null);
     try {
-      await settle(request);
+      await finish(request);
     } catch (err) {
       console.error('Could not look for the shipment:', err);
       setRefusal('business_shipment.error.network');

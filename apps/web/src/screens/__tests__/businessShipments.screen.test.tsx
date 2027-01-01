@@ -598,6 +598,45 @@ describe('one shipment', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(formatTRC(1_350));
   });
 
+  it('with one without an answer nobody asks for it again, and what was written for it is not replaced without asking', async () => {
+    const other = { id: uuid(7_960), customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'searching', created_at: new Date().toISOString(), estimated_fare_cup: 900, pickup_address: '', dropoff_address: '' };
+    let there = false;
+    const nobody = () => { throw new TypeError('Failed to fetch'); };
+    backend.onPath('/rest/v1/rpc/book_business_delivery', nobody);
+    backend.onPath('/rest/v1/rpc/settle_business_request', nobody);
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, there && (req.path.includes('id=eq.') && !req.path.includes('customer_id=eq.') || other.status === 'searching') ? [other] : []));
+    await openList();
+    await openOne('Cliente 1');
+    await press(getButton(t('repeat')));
+    await waitFor(() => expect(screenText()).toContain(t('repeating')), 8_000);
+    await press(getButton(one('to_destination')));
+    await press(getButton(one('to_price')));
+    await waitFor(() => expect(screenText()).toContain(one('confirm', { price: formatTRC(1_900) })), 8_000);
+    await press(document.getElementById('shipment-confirm')!);
+    await waitFor(() => expect(screenText()).toContain(one('unanswered')), 8_000);
+    await cleanupScreens();
+    // Another tab has one on its way, and it ends.
+    there = true;
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(tr('active_ride_banner.status_searching', { ns: 'web' })), 8_000);
+    await press(getButton(t('list')));
+    await waitFor(() => expect(rowsShown()).toHaveLength(1), 8_000);
+    await openOne('Cliente 1');
+    other.status = 'completed';
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await flush();
+    expect(queryAllButtons(t('repeat'))).toEqual([]);
+    expect(JSON.stringify(sessionStorage)).toContain('tricigo_business_request');
+    // The server says that there is none.
+    backend.onPath('/rest/v1/rpc/settle_business_request', () => json({ result: 'closed' }));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(queryAllButtons(t('repeat'))).toHaveLength(1), 8_000);
+    await press(getButton(t('repeat')));
+    await answer(t('replace'));
+    await waitFor(() => expect(screenText()).toContain(t('repeating')), 8_000);
+    expect(sessionStorage.length).toBe(0);
+  });
+
   it('who may not ask for shipments comes to the list', async () => {
     businesses = [{ ...AZUL, role: 'employee', can_book: false }];
     await renderScreen(BusinessShipmentsPage);
