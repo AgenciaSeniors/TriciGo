@@ -35,7 +35,7 @@ SET lock_timeout = '500ms';
 
 DO $needs$
 BEGIN
-  IF to_regprocedure('public._business_access(uuid)') IS NULL OR to_regprocedure('public._business_block(uuid,boolean)') IS NULL THEN
+  IF to_regprocedure('public._business_access(uuid)') IS NULL OR to_regprocedure('public._business_block(uuid,integer)') IS NULL THEN
     RAISE EXCEPTION '00875: apply 00872 and 00873 first';
   END IF;
 END
@@ -232,10 +232,10 @@ BEGIN
   v_refunded := p_amount_cup - v_forgiven;
 
   IF v_forgiven > 0 THEN
-    -- Orders open when nothing is owed (TG-5, 15444): a part that is forgiven does not open them, and all of it does, as paying.
+    -- Orders open when nothing is owed (TG-5, 15444): a part that is forgiven does not open them, and all of it does:
+    -- what is forgiven counts in paid_cup, and a mark on a paid debt is worth nothing.
     PERFORM public._business_block(v_hold.corporate_account_id);  -- what it reached, before this takes a part away
     UPDATE public.business_extras SET paid_cup = paid_cup + v_forgiven, forgiven_cup = forgiven_cup + v_forgiven WHERE ride_id = p_ride_id;
-    PERFORM public._business_block(v_hold.corporate_account_id, true);
   END IF;
 
   IF v_refunded > 0 THEN

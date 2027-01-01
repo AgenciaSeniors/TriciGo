@@ -1,0 +1,22 @@
+[
+  [
+    "_business_quote_fare(text,integer,integer,double precision,double precision,timestamptz)",
+    "6cc37c7564022a01db0a30bd9145d336",
+    "f19ef60a1d0bcf134a9ea5af00868114"
+  ],
+  [
+    "issue_business_quote(uuid,uuid,text,double precision,double precision,double precision,double precision,integer,integer,text)",
+    "b4517fda223850d03160e34d0855fb77",
+    "06e9b4846c9f3dc277e309f1f0d152a0"
+  ],
+  [
+    "_reprice_scheduled_ride(uuid)",
+    "94ddf5af83434b0bfb9c5621729b428f",
+    "fd24a752f7274345ea8c2d26cbe1d846"
+  ],
+  [
+    "tg_rides_scheduled_quote()",
+    "d469928b47a3f152d7e1b199fb623530",
+    "d239bc542365e31a0791cd32785e74b9"
+  ]
+]

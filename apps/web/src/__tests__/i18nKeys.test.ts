@@ -17,6 +17,9 @@ import { checkDefaults, checkStrings, checkUses, scanApp, type Resources } from 
 const KEY_MODULES: Record<string, string> = {
   // The refusals of an invitation, for the two screens of the web that show them.
   'src/components/company/invitationErrors.ts': 'web',
+  // And of a shipment of a business.
+  'src/components/company/shipmentErrors.ts': 'web',
+  'src/components/company/shipmentStates.ts': 'web',
 };
 
 const scans = scanApp(join(__dirname, '..', '..'), ['src'], KEY_MODULES);

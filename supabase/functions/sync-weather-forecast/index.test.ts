@@ -1,14 +1,19 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({ config: new Map<string, unknown>(), rows: [] as Array<Record<string, unknown>>,
-  tables: [] as string[], conflict: '', prune: '', failWrite: false }));
+  areas: [] as Array<{ slug: string; weather_points: Array<{ name: string; lat: number; lng: number }> }>, saved: new Map<string, Array<Record<string, unknown>>>(), failArea: '', tables: [] as string[], conflict: '', prune: '', failWrite: false }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({ createClient: () => ({ from: (table: string) => {
   db.tables.push(table);
+  if (table === 'service_areas') return { select: () => ({ eq: () => ({ order: async () => ({ data: db.areas, error: null }) }) }) };
   return {
     select: () => ({ in: async (_: string, keys: string[]) => ({ data: keys.map(key => ({ key, value: db.config.get(key) })), error: null }) }),
     upsert: async (rows: typeof db.rows, options: { onConflict: string }) => {
-      db.rows = rows; db.conflict = options.onConflict; return { error: db.failWrite ? { message: 'private details' } : null };
+      const area = String(rows[0]?.area ?? 'habana');
+      if (db.failWrite || area === db.failArea) return { error: { message: 'private details' } };
+      db.saved.set(area, rows);
+      if (area === 'habana') { db.rows = rows; db.conflict = options.onConflict; }
+      return { error: null };
     },
-    delete: () => ({ lt: async (_: string, cutoff: string) => { db.prune = cutoff; return { error: null }; } }),
+    delete: () => ({ lt: (_: string, cutoff: string) => { db.prune = cutoff; return { error: null, eq: async () => ({ error: null }) }; } }),
   };
 } }) }));
 const KEY = 'sb_secret_TESTtestTESTtestTESTtest01';
@@ -23,6 +28,12 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   db.config = new Map([['openweather_api_key', 'forecast-test-key'], ['weather_surge_enabled', 'true']]);
+  db.areas = [{ slug: 'habana', weather_points: [
+    { name: 'centro', lat: 23.137, lng: -82.359 }, { name: 'playa', lat: 23.112, lng: -82.43 },
+    { name: 'boyeros', lat: 22.99, lng: -82.405 }, { name: 'habana_del_este', lat: 23.16, lng: -82.265 },
+    { name: 'arroyo_naranjo', lat: 23.045, lng: -82.34 },
+  ] }];
+  db.saved.clear(); db.failArea = '';
   db.rows = []; db.tables = []; db.conflict = ''; db.prune = ''; db.failWrite = false;
   fetchMock.mockReset().mockImplementation(async () => new Response(JSON.stringify({ list: [slot()] })));
 });
@@ -54,7 +65,7 @@ describe('scheduled weather forecast (TG-90)', () => {
     expect(Date.parse(String(db.rows[0].fetched_at)) - Date.parse(db.prune)).toBe(6 * 3600000);
     expect(fetchMock).toHaveBeenCalledTimes(5);
     for (const [url] of fetchMock.mock.calls) expect(new URL(String(url)).pathname).toBe('/data/2.5/forecast');
-    expect(new Set(db.tables)).toEqual(new Set(['platform_config', 'weather_forecast_slots']));
+    expect(new Set(db.tables)).toEqual(new Set(['platform_config', 'service_areas', 'weather_forecast_slots']));
   });
   it('chooses the worst eligible point without borrowing another probability', () => {
     const readings = [...module.parseSlots({ list: [slot(0.99, 300)] }, 'centro'), ...module.parseSlots({ list: [slot(0.49, 211)] }, 'playa'), ...module.parseSlots({ list: [slot(0.5, 501)] }, 'boyeros')];
@@ -74,12 +85,50 @@ describe('scheduled weather forecast (TG-90)', () => {
     expect(db.rows).toEqual([]); expect(db.prune).toBe('');
   });
   it('reports write failures to the cron watchdog without pruning', async () => {
-    db.failWrite = true; expect((await run()).status).toBe(500); expect(db.prune).toBe('');
+    db.failWrite = true; expect((await run()).status).toBe(502); expect(db.prune).toBe('');
   });
   it('rejects non-service callers before reading configuration', async () => {
     expect((await run('not-service')).status).toBe(401); expect(db.tables).toEqual([]); expect(fetchMock).not.toHaveBeenCalled();
   });
   it('honors the kill switch without external requests', async () => {
     db.config.set('weather_surge_enabled', false); expect((await run()).body).toMatchObject({ skipped: true }); expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('area forecast (TG-33)', () => {
+  beforeEach(() => {
+    db.areas.push({ slug: 'matanzas', weather_points: [
+      { name: 'matanzas', lat: 23.05, lng: -81.58 }, { name: 'cardenas', lat: 23.04, lng: -81.20 },
+      { name: 'varadero', lat: 23.15, lng: -81.25 },
+    ] });
+  });
+  it.each(['habana', 'matanzas'])('a rainy forecast in %s leaves the other area clear', async area => {
+    fetchMock.mockImplementation(async (input: string) => {
+      const havana = Number(new URL(input).searchParams.get('lon')) < -82;
+      return new Response(JSON.stringify({ list: [slot(0.7, havana === (area === 'habana') ? 502 : 800)] }));
+    });
+    expect((await run()).status).toBe(200);
+    expect(db.saved.get(area)?.[0]).toMatchObject({ multiplier: 2 });
+    expect(db.saved.get(area === 'habana' ? 'matanzas' : 'habana')?.[0]).toMatchObject({ multiplier: 1 });
+    expect(db.saved.get('matanzas')?.[0].codes).toHaveLength(3);
+    expect(db.saved.get('matanzas')?.[0].area).toBe('matanzas');
+    expect(db.saved.get('habana')?.[0]).not.toHaveProperty('area');
+    expect(db.conflict).toBe('slot_start');
+  });
+  it.each(['habana', 'matanzas'])('a source outage in %s preserves its slots and updates the other', async area => {
+    db.saved.set(area, [{ multiplier: 1.7 }]);
+    fetchMock.mockImplementation(async (input: string) => {
+      const havana = Number(new URL(input).searchParams.get('lon')) < -82;
+      if (havana === (area === 'habana')) throw Error('upstream failed');
+      return new Response(JSON.stringify({ list: [slot()] }));
+    });
+    expect((await run()).status).toBe(502);
+    expect(db.saved.get(area)).toEqual([{ multiplier: 1.7 }]);
+    expect(db.saved.get(area === 'habana' ? 'matanzas' : 'habana')?.[0]).toMatchObject({ multiplier: 1.7 });
+  });
+  it('a failed Havana write does not prevent the Matanzas update', async () => {
+    db.failArea = 'habana';
+    expect((await run()).status).toBe(502);
+    expect(db.saved.get('matanzas')).toHaveLength(1);
   });
 });

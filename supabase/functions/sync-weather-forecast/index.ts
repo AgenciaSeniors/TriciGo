@@ -1,14 +1,8 @@
 // TG-90: independent of sync-weather; a failed forecast never changes today's surcharge.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { readServiceAreas } from '../_shared/service-areas.ts';
 
-const HAVANA_POINTS = [
-  { name: 'centro', lat: 23.137, lng: -82.359 },
-  { name: 'playa', lat: 23.112, lng: -82.43 },
-  { name: 'boyeros', lat: 22.99, lng: -82.405 },
-  { name: 'habana_del_este', lat: 23.16, lng: -82.265 },
-  { name: 'arroyo_naranjo', lat: 23.045, lng: -82.34 },
-];
 interface ForecastReading {
   slot_start: string;
   multiplier: number;
@@ -81,22 +75,36 @@ Deno.serve(async (req: Request) => {
     }
     const apiKey = String(config.get('openweather_api_key') ?? '').replace(/"/g, '');
     if (!apiKey || apiKey === 'YOUR_API_KEY') return json(503, { error: 'Forecast key unavailable' });
-    const readings = await Promise.all(HAVANA_POINTS.map(async point => {
+    const areas = await readServiceAreas(supabase);
+    const failed: string[] = [];
+    let count = 0;
+    let pointsOk = 0;
+    await Promise.all(areas.map(async area => {
       try {
-        const response = await fetch(`https://api.openweathermap.org/data/2.5/forecast?lat=${point.lat}&lon=${point.lng}&appid=${encodeURIComponent(apiKey)}&units=metric`,
-          { signal: AbortSignal.timeout(10000) });
-        return response.ok ? parseSlots(await response.json(), point.name) : [];
-      } catch { return []; }
+        const readings = await Promise.all(area.weather_points.map(async point => {
+          try {
+            const response = await fetch('https://api.openweathermap.org/data/2.5/forecast?lat=' + point.lat + '&lon=' + point.lng + '&appid=' + encodeURIComponent(apiKey) + '&units=metric',
+              { signal: AbortSignal.timeout(10000) });
+            return response.ok ? parseSlots(await response.json(), point.name) : [];
+          } catch { return []; }
+        }));
+        const fetchedAt = new Date().toISOString();
+        const rows = aggregateSlots(readings.flat(), fetchedAt);
+        if (!rows.length) { failed.push(area.slug); return; }
+        const havana = area.slug === 'habana';
+        const table = havana ? 'weather_forecast_slots' : 'weather_area_forecast_slots';
+        const { error: writeError } = await supabase.from(table).upsert(
+          havana ? rows : rows.map(r => ({ area: area.slug, ...r })), { onConflict: havana ? 'slot_start' : 'area,slot_start' });
+        if (writeError) { failed.push(area.slug); return; }
+        let prune = supabase.from(table).delete().lt('slot_start', new Date(Date.parse(fetchedAt) - 6 * 3600000).toISOString());
+        if (!havana) prune = prune.eq('area', area.slug);
+        const { error: pruneError } = await prune;
+        if (pruneError) { failed.push(area.slug); return; }
+        count += rows.length;
+        pointsOk += readings.filter(r => r.length).length;
+      } catch { failed.push(area.slug); }
     }));
-    const fetchedAt = new Date().toISOString();
-    const rows = aggregateSlots(readings.flat(), fetchedAt);
-    if (!rows.length) return json(502, { error: 'All forecast sources failed' });
-    const { error: writeError } = await supabase.from('weather_forecast_slots').upsert(rows, { onConflict: 'slot_start' });
-    if (writeError) return json(500, { error: 'Could not save forecast' });
-    const { error: pruneError } = await supabase.from('weather_forecast_slots').delete()
-      .lt('slot_start', new Date(Date.parse(fetchedAt) - 6 * 3600000).toISOString());
-    if (pruneError) return json(500, { error: 'Could not prune forecast' });
-    return json(200, { ok: true, slots: rows.length, points_ok: readings.filter(r => r.length).length });
+    return json(failed.length ? 502 : 200, { ok: !failed.length, slots: count, points_ok: pointsOk, failed });
   } catch {
     // Upstream errors can contain the request URL and its key. Never echo or log them.
     return json(500, { error: 'Forecast synchronization failed' });

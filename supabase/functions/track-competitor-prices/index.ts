@@ -143,8 +143,6 @@ Deno.serve(async (req) => {
       rulesByType.set(r.service_type, list);
     });
 
-    const { data: surgeData } = await supabase.rpc('get_weather_surge');
-    const surge = typeof surgeData === 'number' ? surgeData : 1.0;
 
     const { data: fxRow } = await supabase
       .from('exchange_rates').select('usd_cup_rate').eq('is_current', true).maybeSingle();
@@ -173,6 +171,10 @@ Deno.serve(async (req) => {
       const pairs = catMap.filter((m) => m.competitor === competitor);
 
       await runBounded(routes, CONCURRENCY, deadline, async (route) => {
+        const { data: surgeData, error: surgeError } = await supabase.rpc('get_weather_surge_at', { p_lat: route.pickup_lat, p_lng: route.pickup_lng });
+        // Do not persist a made-up comparison if this route's weather cannot be read.
+        if (surgeError || typeof surgeData !== 'number') { summary[competitor].errors++; return; }
+        const surge = surgeData;
         const result = await adapter.quoteAll(
           { id: route.id, pickup_lat: route.pickup_lat, pickup_lng: route.pickup_lng, dropoff_lat: route.dropoff_lat, dropoff_lng: route.dropoff_lng },
           credential,

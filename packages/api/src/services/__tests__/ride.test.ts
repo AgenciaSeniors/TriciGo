@@ -631,7 +631,7 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
     ({ id: 'exp-zone', status: 'active', service_type: 'auto_standard', variant_a_multiplier: a, variant_b_multiplier: b });
 
   // pricing_experiments answers `active`; every other table the Auto config. The zone RPC answers
-  // `zoneMinCup` for Auto (none when null), get_weather_surge `surge`, every other RPC 1. The
+  // `zoneMinCup` for Auto (none when null), get_weather_surge_at `surge`, every other RPC 1. The
   // signed-in rider is 'rider-b' (variant B) unless a quote names another one (support's for_user_id).
   function setUp(zoneMinCup: number | null, active: unknown, surge = 1) {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'rider-b' } }, error: null });
@@ -646,7 +646,7 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
             data: zoneMinCup == null ? [] : [{ service_type: 'auto_standard', min_fare_cup: zoneMinCup, zone_name: AIRPORT }],
             error: null,
           })
-        : Promise.resolve({ data: fn === 'get_weather_surge' ? surge : 1, error: null }));
+        : Promise.resolve({ data: fn === 'get_weather_surge_at' ? surge : 1, error: null }));
   }
 
   beforeEach(resetZoneQuote);
@@ -5527,13 +5527,13 @@ describe('scheduled forecast quotes (TG-90)', () => {
   });
   function weather(data: unknown, error: unknown = null) {
     mockRpc.mockImplementation((name: string) => Promise.resolve(name === 'get_weather_forecast_surge'
-      ? { data, error } : { data: name === 'get_weather_surge' ? 3 : null, error: null }));
+      ? { data, error } : { data: name === 'get_weather_surge_at' ? 3 : null, error: null }));
   }
   it('uses the forecast and never current weather, with the clear-price alternative', async () => {
     weather({ source: 'forecast', multiplier: 1.7, potential_multiplier: 1.7, pop: 0.5, condition: 'rain' });
     const fare = await rideService.getLocalFareEstimate({ ...trip, scheduled_at: at });
     expect(fare).toMatchObject({ estimated_fare_cup: 5100, surge_multiplier: 1.7, is_forecast: true, forecast_pop: 0.5, fare_if_clear_cup: 3000 });
-    expect(mockRpc).toHaveBeenCalledWith('get_weather_forecast_surge', { p_at: at });
+    expect(mockRpc).toHaveBeenCalledWith('get_weather_forecast_surge', { p_at: at, p_lat: trip.pickup_lat, p_lng: trip.pickup_lng });
     expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_surge')).toBe(false);
   });
   it.each([0.3, 0.49])('possible rain at %f stays at 3000, with a 5100 advisory', async pop => {

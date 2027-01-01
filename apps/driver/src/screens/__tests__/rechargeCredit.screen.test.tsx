@@ -29,7 +29,6 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import RechargeScreen from '../../../app/wallet/recharge';
 import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
-import { router } from 'expo-router';
 import { colors } from '@tricigo/theme';
 
 const darkPageTertiary = (() => {
@@ -296,8 +295,11 @@ describe('driver recharge: the shared header (TG-104)', () => {
 describe('driver recharge: from Cuba', () => {
   const NOTICE = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede probar en tricigo.com/recargar con tu número. Si la página no lo deja pagar, escribe a soporte.';
   const SUPPORT = 'Si estás en Cuba, escribe a soporte para recargar tu saldo de trabajo.';
+  // TG-35: the WhatsApp of the operator on shift, with the request written.
+  const SUPPORT_CHAT = `https://wa.me/5350000099?text=${encodeURIComponent('Hola, soy conductor de TriciGo y quiero recargar mi saldo en persona.')}`;
   beforeEach(() => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    backend.onPath('/rest/v1/rpc/get_support_contact', () => json({ phone: '+5350000099' }));
     // create-netopia-payment-intent for a card paid from Cuba, as it answers.
     backend.onFunction('create-netopia-payment-intent', () => json({
       ok: false,
@@ -314,14 +316,12 @@ describe('driver recharge: from Cuba', () => {
     vi.mocked(Alert.alert).mockClear();
     const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
     openURL.mockClear();
-    const push = vi.spyOn(router, 'push').mockImplementation(() => {});
     await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
     expect(screenText()).toContain(SUPPORT);
     expect(screenText()).not.toContain('tricigo.com/recargar');
     expect(links()).toEqual(['Escribir a soporte']);
     await press(link('Escribir a soporte'));
-    expect(push).toHaveBeenCalledWith('/profile/help');
-    expect(openURL).not.toHaveBeenCalled();
+    expect(openURL.mock.calls).toEqual([[SUPPORT_CHAT]]);
     await typeInto(getField(AMOUNT_FIELD), '20');
     await press(getButton('Pagar con tarjeta'));
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
@@ -342,9 +342,8 @@ describe('driver recharge: from Cuba', () => {
     expect(links()).toEqual(['Abrir la página para familiares', 'Escribir a soporte']);
     await press(link('Abrir la página para familiares'));
     expect(openURL).toHaveBeenCalledWith('https://tricigo.com/recargar');
-    const push = vi.spyOn(router, 'push').mockImplementation(() => {});
     await press(link('Escribir a soporte'));
-    expect(push).toHaveBeenCalledWith('/profile/help');
+    expect(openURL).toHaveBeenLastCalledWith(SUPPORT_CHAT);
 
     await typeInto(getField(AMOUNT_FIELD), '20');
     await press(getButton('Pagar con tarjeta'));

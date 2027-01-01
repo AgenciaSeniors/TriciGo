@@ -27,6 +27,7 @@ import { useWalletRideLinks, walletRideId, walletRideFare } from '@tricigo/utils
 import { useTranslation } from '@tricigo/i18n/web';
 import type { WalletMovement, WalletMovementFilter } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { InPersonRecharge } from '@/components/InPersonRecharge';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
@@ -572,6 +573,8 @@ function WalletView({ userId }: { userId: string }) {
                 <Link href="/recargar" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
                   {t('wallet.recharge_cuba_link')}
                 </Link>
+                <br />
+                <InPersonRecharge />
               </p>
 
               {/* Quick amounts (USD) */}

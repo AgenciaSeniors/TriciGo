@@ -1,3 +1,4 @@
+
 // ============================================================
 // TriciGo — Admin Service
 // Admin panel operations. Uses service role where needed.
@@ -707,6 +708,13 @@ function requireWrittenRow(rows: unknown[] | null): void {
   throw new AppError('The update wrote no row', 'NOTHING_WRITTEN', 400);
 }
 
+export interface AreaWeatherStatus {
+  area: string; name: string; condition: string; description: string; temp: number;
+  multiplier: number; lastCheck: string | null; surgeActive: boolean;
+  manualUntil: string | null; manualMultiplier: number; manualAvailable: boolean;
+}
+
+
 export const adminService = {
   async getAdminTransactionsPage(options: PanelPageOptions<LedgerFilters>) {
     return readPage(ledgerQuery(options.filters ?? {}), options, ['created_at'], ledgerRow);
@@ -1400,8 +1408,8 @@ export const adminService = {
   }> {
     const supabase = getSupabaseClient();
 
-    // Weather surge is global now: the current multiplier + the last check
-    // both live in platform_config (written by the sync-weather EF). The rain
+    // Havana keeps the legacy multiplier and last check in platform_config
+    // for installed apps and the previous weather writer. The rain
     // declared by hand has its own two keys (00775, set_manual_rain_surge).
     const { data: rows, error } = await supabase
       .from('platform_config')
@@ -1447,14 +1455,33 @@ export const adminService = {
     }
   },
 
+  /** Havana's legacy keys remain authoritative until every weather writer is deployed. */
+  async getAreaWeatherStatuses(): Promise<AreaWeatherStatus[]> {
+    const [havana, response] = await Promise.all([
+      this.getWeatherStatus(), getSupabaseClient().rpc('get_area_weather_status'),
+    ]);
+    if (response.error && response.error.code !== 'PGRST202') throw response.error;
+    const rows = Array.isArray(response.data) ? response.data as Partial<AreaWeatherStatus>[] : [];
+    return [
+      { area: 'habana', name: 'La Habana', ...havana },
+      ...rows.filter(r => r.area && r.area !== 'habana').map(r => ({
+        area: r.area!, name: r.name ?? r.area!, condition: r.condition ?? 'unknown', description: r.description ?? '',
+        temp: Number(r.temp) || 0, multiplier: Number(r.multiplier) || 1, lastCheck: r.lastCheck ?? null,
+        surgeActive: Number(r.multiplier) > 1, manualAvailable: true, manualMultiplier: havana.manualMultiplier,
+        manualUntil: r.manualUntil && Date.parse(r.manualUntil.replace(/(\.\d{3})\d+/, '$1')) > serverNowMs()
+          ? new Date(r.manualUntil.replace(/(\.\d{3})\d+/, '$1')).toISOString() : null,
+      })),
+    ];
+  },
+
   /**
    * TG-168 (00775): the panel's "Está lloviendo" button. Declares rain for `hours` (1 to 6), or
    * turns it off with 0. The server lets only admins, super admins and operators do it, and
    * records who did in admin_actions. Returns when it ends (null when off).
    */
-  async setManualRainSurge(hours: number): Promise<{ until: string | null; multiplier: number }> {
+  async setManualRainSurge(hours: number, area = 'habana'): Promise<{ until: string | null; multiplier: number }> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('set_manual_rain_surge', { p_hours: hours });
+    const { data, error } = await supabase.rpc('set_manual_rain_surge', area === 'habana' ? { p_hours: hours } : { p_hours: hours, p_area: area });
     // RPC_MISSING (PGRST202) tells the panel that 00775 is not applied yet.
     if (error) throw adminRpcError(error, 'set_manual_rain_surge');
     const result = (data ?? {}) as { until?: string | null; multiplier?: number | string };
