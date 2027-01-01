@@ -2100,6 +2100,8 @@
     "reoffer_cooldown_s_help": "Segundos mínimos desde que una oferta expiró para volver a ofrecérsela al mismo conductor. Las ofertas rechazadas explícitamente nunca se repiten.",
     "searching_abandon_seconds": "Tolerancia de búsqueda abandonada (s)",
     "searching_abandon_seconds_help": "Segundos que una búsqueda sobrevive sin señales del pasajero (app cerrada o en segundo plano) antes de cancelarse sola.",
+    "business_search_minutes": "Búsqueda de un envío de negocio (min)",
+    "business_search_minutes_help": "Minutos que se busca conductor para un envío de un negocio, aunque quien lo pidió cierre la página. Al terminar se cancela y lo reservado vuelve al negocio. De 10 a 1440.",
     "reactivation_push_after_s": "Aviso a desconectados tras (s)",
     "reactivation_push_after_s_help": "Segundos de búsqueda sin aceptación antes de notificar a conductores aprobados desconectados para que se conecten.",
     "reactivation_push_cooldown_s": "Anti-spam de reactivación (s)",

@@ -205,6 +205,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   dispatch_heartbeat_window_s: { type: 'number', helpKey: 'platform_config.dispatch_heartbeat_window_s_help' },
   reoffer_cooldown_s: { type: 'number', helpKey: 'platform_config.reoffer_cooldown_s_help' },
   searching_abandon_seconds: { type: 'number', helpKey: 'platform_config.searching_abandon_seconds_help' },
+  business_search_minutes: { type: 'number', helpKey: 'platform_config.business_search_minutes_help' },
   reactivation_push_after_s: { type: 'number', helpKey: 'platform_config.reactivation_push_after_s_help' },
   reactivation_push_cooldown_s: { type: 'number', helpKey: 'platform_config.reactivation_push_cooldown_s_help' },
   reactivation_push_enabled: { type: 'text', helpKey: 'panel_texts.reactivation_push_enabled_help' },

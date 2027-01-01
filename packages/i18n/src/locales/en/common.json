@@ -99,6 +99,8 @@
     "auto_canceled_no_drivers_after_5min": "No driver took the ride",
     "admin_cancel": "Canceled by the TriciGo team",
     "company_no_longer_pays": "The company stopped paying for the ride",
+    "business_search_expired": "No driver took the shipment in time",
+    "business_canceled": "The business canceled the shipment",
     "rider_canceled": "Canceled by the passenger",
     "moto_deportiva_fallback": "Switched to Moto",
     "delivery_details_failed": "The delivery details could not be saved",

@@ -338,7 +338,7 @@ One day of review each. S13 has a server half and an app half.
 | S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00847 | S4 |
 | S7 | 445 | Booking in one transaction with its own key, 15% stored | 00848 | S3, S5, S6 |
 | S8 | 447 | Settlement, failed settlements, what was missing | 00849 | S7 |
-| S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup | Yes | S7 |
+| S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup, the search without the tab ([plan](2027-01-01-tg446-business-shipments.md)) | 00872 | S7 |
 | S10 | 446 | `/negocios`: quote, confirm, recover | No | S7 |
 | S11 | 446 | Recipient's message, page and token | Yes | S1 |
 | S12 | 446 | History, filters, repeat, CSV | No | S9 |
