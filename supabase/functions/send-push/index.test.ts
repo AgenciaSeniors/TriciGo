@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OFFERS_CHANNEL_READ_TIMEOUT_MS } from '../_shared/push-channels.ts';
+import { newVapidKeys } from '../../../scripts/web-push/generate-vapid-keys.mjs';
 
 // Runs the real send-push handler to check who may send which push (00642, marketing role).
 // supabase-js (esm.sh) is replaced with a fake client: a session table for auth.getUser, a role
@@ -17,6 +18,11 @@ const db = vi.hoisted(() => ({
   reportReads: [] as string[],
   reportFailure: {} as Record<string, 'error' | 'throw' | 'never'>,
   inserts: [] as Array<{ table: string; rows: unknown }>,
+  // The browsers that asked for notices (TG-18), and who opted out of what.
+  browsers: [] as Array<{ id: string; user_id: string; endpoint: string; p256dh: string; auth: string }>,
+  browserReads: 0,
+  browserFailure: null as null | 'error' | 'never',
+  preferences: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -55,6 +61,13 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       if (table === 'user_devices') {
         return Promise.resolve({ data: db.devices.map((d) => ({ user_id: TARGET, ...d })), error: null });
       }
+      if (table === 'web_push_subscriptions') {
+        db.browserReads += 1;
+        if (db.browserFailure === 'error') return Promise.resolve({ data: null, error: { message: 'relation does not exist' } });
+        if (db.browserFailure === 'never') return new Promise(() => {});
+        return Promise.resolve({ data: db.browsers.filter((row) => filters.every((f) => f(row))), error: null });
+      }
+      if (table === 'notification_preferences') return Promise.resolve({ data: db.preferences, error: null });
       if (!isReport) return Promise.resolve({ data: [], error: null });
       db.reportReads.push(table);
       const failure = db.reportFailure[table];
@@ -119,6 +132,12 @@ beforeEach(() => {
   db.reports = { app_opens: [], push_registration_status: [] };
   db.reportReads.length = 0;
   db.reportFailure = {};
+  db.browsers = [];
+  db.browserReads = 0;
+  db.browserFailure = null;
+  db.preferences = [];
+  delete env.VAPID_PUBLIC_KEY;
+  delete env.VAPID_PRIVATE_KEY;
   fetchMock.mockClear();
   db.sessions = { 'jwt-admin': ADMIN, 'jwt-marketing': MARKETING, 'jwt-customer': CUSTOMER, 'jwt-operator': OPERATOR };
   db.roles = { [ADMIN]: 'admin', [MARKETING]: 'marketing', [CUSTOMER]: 'customer', [OPERATOR]: 'operator' };
@@ -508,5 +527,124 @@ describe('send-push: the operator', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).logged).toBeUndefined();
     expect(db.inserts.map((i) => i.table)).toEqual(['notifications']);
+  });
+});
+
+// TG-18: the browsers that asked for notices on tricigo.com. What one message looks like is tested in
+// _shared/web-push.test.ts; here, who gets it and that the phones never notice.
+describe('send-push: browsers', () => {
+  const PHONE = 'ExponentPushToken[a]';
+  const EXPO = 'https://exp.host/--/api/v2/push/send';
+  const DESK = 'https://fcm.googleapis.com/fcm/send/desk';
+  let background: Promise<unknown>[];
+
+  async function aBrowserOf(user_id: string, endpoint: string) {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    db.browsers.push({
+      id: endpoint,
+      user_id,
+      endpoint,
+      p256dh: Buffer.from(await crypto.subtle.exportKey('raw', pair.publicKey)).toString('base64url'),
+      auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url'),
+    });
+  }
+  const sentTo = () => fetchMock.mock.calls.map(([url]) => url);
+
+  beforeEach(async () => {
+    Object.assign(env, newVapidKeys());
+    background = [];
+    vi.stubGlobal('EdgeRuntime', { waitUntil: (work: Promise<unknown>) => { background.push(work); } });
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await aBrowserOf(TARGET, DESK);
+    fetchMock.mockImplementation(async (url) => (url === EXPO
+      ? new Response('{"data":{"status":"ok"}}', { status: 200 })
+      : new Response(null, { status: 201 })));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    // Only these: the handler and fetch are stubbed once for the whole file.
+    delete (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime;
+    fetchMock.mockImplementation(async () => new Response('{"data":[]}', { status: 200 }));
+  });
+
+  it('someone with no phone gets it in the browser, and once in the inbox', async () => {
+    const res = await internalPush('ride');
+    await Promise.all(background);
+    expect(sentTo()).toEqual([DESK]);
+    // The answer counts phones, as before: the crons and the panel read it.
+    expect(await res.json()).toMatchObject({ sent: 0, failed: 0, message: 'No devices found' });
+    expect(db.inserts.map((i) => i.table)).toEqual(['notifications']);
+  });
+
+  it('someone with both gets both, and the count is the one of the phones', async () => {
+    db.devices = [{ push_token: PHONE, platform: 'ios' }];
+    const res = await internalPush('ride');
+    await Promise.all(background);
+    expect(sentTo().sort()).toEqual([EXPO, DESK].sort());
+    expect(await res.json()).toMatchObject({ sent: 1, failed: 0, total_tokens: 1 });
+  });
+
+  it('nobody else gets it', async () => {
+    await aBrowserOf(ADMIN, 'https://fcm.googleapis.com/fcm/send/somebody-else');
+    await internalPush('ride');
+    await Promise.all(background);
+    expect(sentTo()).toEqual([DESK]);
+  });
+
+  it('who turned the category off gets nothing, in the browser either', async () => {
+    db.preferences = [{ user_id: TARGET, ride_updates: false }];
+    await internalPush('ride');
+    await Promise.all(background);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a push that only the server may write to the inbox goes to the browser too', async () => {
+    await pushOnly({ apikey: SERVICE_KEY });
+    await Promise.all(background);
+    expect(sentTo()).toEqual([DESK]);
+  });
+
+  it('a call that is refused writes to no browser', async () => {
+    expect((await push('jwt-customer', 'campaign')).status).toBe(403);
+    expect((await push('jwt-marketing', 'ride')).status).toBe(403);
+    expect(background).toEqual([]);
+    expect(db.browserReads).toBe(0);
+  });
+
+  it.each(['error', 'never'] as const)('the phones and the answer do not wait for the browsers nor fail with them (%s)', async (failure) => {
+    db.devices = [{ push_token: PHONE, platform: 'ios' }];
+    db.browserFailure = failure;
+    const res = await internalPush('ride');
+    expect(await res.json()).toMatchObject({ sent: 1, failed: 0 });
+    await vi.waitFor(() => expect(db.browserReads).toBe(1));
+    expect(sentTo()).toEqual([EXPO]);
+    expect(db.inserts.map((i) => i.table)).toEqual(['notifications']);
+  });
+
+  it('without the keys it is as if there were no browsers', async () => {
+    delete env.VAPID_PRIVATE_KEY;
+    db.devices = [{ push_token: PHONE, platform: 'ios' }];
+    const res = await internalPush('ride');
+    await Promise.all(background);
+    expect(res.status).toBe(200);
+    expect(db.browserReads).toBe(0);
+    expect(sentTo()).toEqual([EXPO]);
+  });
+
+  describe('the key the site subscribes with', () => {
+    const ask = async () => (await handler(new Request('https://example.supabase.co/functions/v1/send-push'))).json();
+
+    it('is the public one, for anybody', async () => {
+      const said = await ask();
+      expect(said).toEqual({ vapid_public_key: env.VAPID_PUBLIC_KEY });
+      expect(JSON.stringify(said)).not.toContain(env.VAPID_PRIVATE_KEY);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('is null while there is none: the site does not offer the notices', async () => {
+      delete env.VAPID_PRIVATE_KEY;
+      expect(await ask()).toEqual({ vapid_public_key: null });
+    });
   });
 });
