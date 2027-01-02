@@ -218,6 +218,9 @@ export {
 } from './services/business-delivery.service';
 export { businessParcelService, type AuthorizedReturn, type BusinessPending, type OpenParcel, type ParcelReturn, type ParcelStateRow, type ReturnQuote, type ShopParcel, type ShopParcelState } from './services/business-parcel.service';
 export {
+  businessCaseService, type BusinessCharge, type BusinessClaim, type BusinessClaimKind, type BusinessClaimStatus, type BusinessCorrection, type OpsBusinessClaim,
+} from './services/business-case.service';
+export {
   corporateRequestKeys,
   corporateRequestKeyName,
   CORPORATE_REQUEST_KEY_STORAGE_FAILED,
