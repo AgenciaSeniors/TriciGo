@@ -5,7 +5,7 @@
 import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CUBA_CENTER, MAP_ROUTE, MAP_THEME, mapStyleFor, MIN_PICK_ZOOM, type MapThemeName } from '@tricigo/utils';
-import { cleanupScreens, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getButton, isDisabled, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
@@ -204,9 +204,9 @@ describe('choosing an end (TG-8)', () => {
     expect(theMap().getZoom()).toBeLessThan(MIN_PICK_ZOOM);
     const [far, tooFar] = onMapCenterChange.mock.lastCall!;
     expect(tooFar).toBe(true);
-    const confirm = () => getButton<HTMLButtonElement>(tr('book.confirm_pickup', { ns: 'web' }));
+    const confirm = () => getButton(tr('book.confirm_pickup', { ns: 'web' }));
     await change({ centerAddress: 'Ciego de Ávila', centerAddressPoint: far });
-    expect(confirm().disabled).toBe(true);
+    expect(isDisabled(confirm())).toBe(true);
     expect(screenText()).toContain(tr('book.map_come_closer', { ns: 'web' }));
     expect(screenText()).not.toContain('Ciego de Ávila');
 
@@ -214,7 +214,7 @@ describe('choosing an end (TG-8)', () => {
     const [near, stillFar] = onMapCenterChange.mock.lastCall!;
     expect(stillFar).toBe(false);
     await change({ centerAddress: 'Milanés e/ Ayuntamiento y Santa Teresa', centerAddressPoint: near });
-    expect(confirm().disabled).toBe(false);
+    expect(isDisabled(confirm())).toBe(false);
   });
 
   it('a window that changes size is not the hand of the rider', async () => {
