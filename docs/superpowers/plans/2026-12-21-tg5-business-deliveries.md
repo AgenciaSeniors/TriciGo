@@ -343,7 +343,7 @@ One day of review each. S13 has a server half and an app half.
 | S11 | 446 | Recipient's message, page and token | Yes | S1 |
 | S12 | 446 | History, filters, repeat, CSV | No | S9 |
 | S13a, S13b | 447 | Undelivered parcel, custody and return, on the server and then in the driver app | Yes, no | S8 |
-| S14 | 447 | Corrections, approval of extras, disputes to the shop, claims | Yes | S8, S9 |
+| S14 | 447 | Corrections, approval of extras, disputes to the shop, claims ([plan](2027-01-01-tg447-s14-corrections-and-claims.md)) | 00875 | S9, S13a |
 | S15 | 445 | Card recharges, refunds and chargebacks. Not in the first version (D1) | Yes | S4 |
 | S16 | 446, 447 | The first vertical test end to end, panel and web with the same numbers | No | all but S15 |
 

@@ -428,7 +428,7 @@ export default function NotificationsScreen() {
             >
               <Text
                 variant="caption"
-                style={{ color: isActive ? '#FFFFFF' : colors.neutral[600], fontWeight: '600' }}
+                style={{ color: isActive ? colors.neutral[950] : colors.neutral[600], fontWeight: '600' }}
               >
                 {t(`notifications.${f}`)}
               </Text>
@@ -437,7 +437,7 @@ export default function NotificationsScreen() {
                   className="min-w-[18px] min-h-[18px] rounded-full items-center justify-center px-1"
                   style={{ backgroundColor: isActive ? 'rgba(255,255,255,0.25)' : colors.brand.orange }}
                 >
-                  <Text variant="badge" style={{ color: '#FFFFFF', fontSize: 10 }}>
+                  <Text variant="badge" style={{ color: colors.neutral[950], fontSize: 10 }}>
                     {unreadCount > 99 ? '99+' : String(unreadCount)}
                   </Text>
                 </View>
@@ -448,7 +448,7 @@ export default function NotificationsScreen() {
         </View>
         {hasUnread && (
           <Pressable onPress={handleMarkAllRead} accessibilityRole="button" style={MARK_ALL}>
-            <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold text-right">
+            <Text variant="caption" style={{ color: colors.link.onLight }} className="font-semibold text-right">
               {t('notifications.mark_all_read')}
             </Text>
           </Pressable>

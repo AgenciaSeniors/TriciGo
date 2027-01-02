@@ -32,6 +32,8 @@ import { useBicycleSupported } from '@/hooks/useBicycleSupported';
 import { usePhotoSlots, type PhotoSlot } from '@/components/vehicle/usePhotoSlots';
 import { PhotoSlotRow } from '@/components/vehicle/PhotoSlotRow';
 import { platePayload, plateFormState } from '@/lib/vehiclePlate';
+import { sportPayload } from '@/components/vehicle/SportMotoField';
+import type { VehicleSportStatus } from '@tricigo/types';
 import { vehicleErrorText } from '@/lib/vehicleLabel';
 
 const RECOVERY_FLOW = 'edit-vehicle-photo';
@@ -73,17 +75,31 @@ export default function EditVehicleScreen() {
   const tripStatus = useDriverRideStore((s) => s.activeTrip?.status);
   const onTrip = !!tripStatus && TRIP_IN_PROGRESS.has(tripStatus);
   // Type and plate as loaded, and whether it is the vehicle he works with.
-  const savedRef = useRef<{ type: string; plate: string; hasPlate: boolean; chosen: boolean } | null>(null);
+  const savedRef = useRef<{ type: string; plate: string; hasPlate: boolean; chosen: boolean; approved: boolean } | null>(null);
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [fields, setFields] = useState<VehicleFieldsValue>(EMPTY_VEHICLE_FIELDS);
+  const [savedSport, setSavedSport] = useState<{ status: VehicleSportStatus | null; reason: string | null }>();
   // Bound to the vehicle this screen opened: a photo recovered after Android killed the app goes
   // back only to that vehicle's form, never to another one's (00745).
+  /** This save asks for a review of the mark: a new one, or one that was not approved. */
+  const asksForSport = fields.type === 'moto' && fields.sport && savedSport?.status !== 'approved' && savedSport?.status !== 'pending';
+  /** This save takes an approved mark off a moto that stays one. */
+  const dropsSport = fields.type === 'moto' && !fields.sport && savedSport?.status === 'approved';
   const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<PhotoDoc>(RECOVERY_FLOW, INITIAL_PHOTOS, vehicleId);
   // TG-4: the bicycle only once the server takes it, or when it is already this vehicle; a bicycle
   // needs only its own photo.
   const bicycleSupported = useBicycleSupported();
   const isPhotoNeeded = (photo: PhotoDoc) => requiredDocumentTypes(fields.type).includes(photo.type);
+  // An approved vehicle that keeps its type and plate is not reviewed again, so a photo is welcome but not asked for.
+  // Only a moto that is marked as a sport one is reviewed, by its own photo. Every save asked for the three, also to
+  // take that mark off.
+  const keepsApproval = (): boolean => {
+    const saved = savedRef.current;
+    return !!saved?.approved && !!fields.type
+      && !vehicleChangeNeedsReview(saved, { type: fields.type, plate: platePayload(fields.plate, fields.hasPlate, fields.type).plate_number });
+  };
+  const isPhotoRequired = (photo: PhotoDoc) => isPhotoNeeded(photo) && (!keepsApproval() || (asksForSport && photo.type === 'vehicle_photo'));
 
   // UI state
   const [loading, setLoading] = useState(true);
@@ -114,8 +130,10 @@ export default function EditVehicleScreen() {
           plate: plate.plate,
           hasPlate: plate.hasPlate,
           capacity: String(v.capacity),
+          sport: v.sport_status != null,
         });
-        savedRef.current = { type: v.type, plate: v.plate_number, hasPlate: plate.hasPlate, chosen: v.is_active };
+        setSavedSport({ status: v.sport_status ?? null, reason: v.sport_reason ?? null });
+        savedRef.current = { type: v.type, plate: v.plate_number, hasPlate: plate.hasPlate, chosen: v.is_active, approved: v.review_status === 'approved' };
       } else if (vehicleIdParam) {
         // Deleted, or not his: nothing to edit here.
         Alert.alert('', t('vehicles.not_found', { defaultValue: 'No encontramos ese vehículo en tu cuenta.' }), [
@@ -154,10 +172,10 @@ export default function EditVehicleScreen() {
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = (): boolean => {
     const e = validateVehicleFields(fields, t, savedRef.current);
-    // The photos this type needs: the three, or only its own for a bicycle (TG-4).
-    if (!photos.filter(isPhotoNeeded).every((p) => p.uri)) {
-      e.photos = isBicycleFields(fields)
-        ? t('profile.bicycle_photo_required')
+    // The photos this save needs: the three, or only its own for a bicycle (TG-4) or a sport mark.
+    if (!photos.filter(isPhotoRequired).every((p) => p.uri)) {
+      e.photos = photos.filter(isPhotoRequired).length === 1
+        ? isBicycleFields(fields) ? t('profile.bicycle_photo_required') : t('vehicles.sport_photo_required')
         : t('profile.all_photos_required', { defaultValue: 'Debes subir las 3 fotos de verificación' });
     }
     setErrors(e);
@@ -200,7 +218,16 @@ export default function EditVehicleScreen() {
     }
     const needsReview = driverStatus === 'approved' && changesTypeOrPlate;
     if (!needsReview) {
-      await saveVehicle(vId, false);
+      if (!dropsSport) {
+        await saveVehicle(vId, false);
+        return;
+      }
+      // An approved mark that goes off comes back only through another review.
+      const sameId = vId;
+      Alert.alert(t('vehicles.sport_off_title'), t('vehicles.sport_off_body'), [
+        { text: tc('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('vehicles.sport_off_ok'), onPress: () => { void saveVehicle(sameId, false); } },
+      ]);
       return;
     }
     // The server refuses it for the vehicle he works with while online or on a
@@ -268,13 +295,15 @@ export default function EditVehicleScreen() {
         ...vehicleNumbers(fields),
         color: fields.color.trim(),
         ...plate,
+        ...sportPayload(fields.type, fields.sport),
       });
       // The next accept announces the vehicle as it is now; one that went back
       // to review is not the one he works with any more (the server un-chose it).
       const updated = savedRef.current?.chosen
         ? await changeWorkVehicle(driverId, update, (v) => (v.is_active ? v : null))
         : await update();
-      savedRef.current = { type: fields.type, plate: plate.plate_number, hasPlate: plate.has_plate, chosen: updated.is_active };
+      savedRef.current = { type: fields.type, plate: plate.plate_number, hasPlate: plate.has_plate, chosen: updated.is_active, approved: updated.review_status === 'approved' };
+      setSavedSport({ status: updated.sport_status ?? null, reason: null });
 
       Alert.alert(
         '',
@@ -282,7 +311,9 @@ export default function EditVehicleScreen() {
           ? t('profile.vehicle_review_sent', {
               defaultValue: 'Enviamos el cambio a revisión. Te avisamos cuando lo aprobemos.',
             })
-          : t('profile.vehicle_update_success', { defaultValue: 'Vehículo actualizado.' }),
+          : asksForSport && updated.sport_status === 'pending'
+            ? t('vehicles.sport_sent')
+            : t('profile.vehicle_update_success', { defaultValue: 'Vehículo actualizado.' }),
         [{ text: 'OK', onPress: () => router.back() }],
       );
     } catch (err) {
@@ -314,6 +345,7 @@ export default function EditVehicleScreen() {
               errors={shownErrors}
               choices={vehicleChoices(bicycleSupported, savedRef.current?.type)}
               typeLocked={saving}
+              savedSport={savedSport}
             />
 
             {/* ── Verification Photos ── */}
@@ -325,7 +357,9 @@ export default function EditVehicleScreen() {
                 </Text>
               </View>
               <Text variant="caption" color="secondary" className="mb-4">
-                {t('profile.verification_photos_desc', { defaultValue: 'Sube las fotos requeridas para verificar el cambio' })}
+                {!keepsApproval()
+                  ? t('profile.verification_photos_desc', { defaultValue: 'Sube las fotos requeridas para verificar el cambio' })
+                  : asksForSport ? t('vehicles.photos_for_sport') : t('vehicles.photos_optional')}
               </Text>
 
               {photos.map((photo, index) => isPhotoNeeded(photo) && (
@@ -334,6 +368,7 @@ export default function EditVehicleScreen() {
                   label={photoLabel(photo)}
                   icon={photo.icon}
                   slot={photo}
+                  optional={!isPhotoRequired(photo)}
                   onPress={() => choosePhotoSource(index, photoLabel(photo))}
                 />
               ))}

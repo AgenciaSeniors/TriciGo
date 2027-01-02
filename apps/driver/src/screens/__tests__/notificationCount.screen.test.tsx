@@ -44,7 +44,7 @@ describe('driver unread count', () => {
     await renderScreen(InboxAndBell);
     await waitFor(() => expect(getButton('Notificaciones, 57').textContent).toBe('57'), 2000);
     expect(getByText('No leídas').parentElement?.textContent).toBe('No leídas57');
-    expect(screenText()).toContain('Hay 37 notificaciones sin leer más. Desliza para cargarlas.');
+    expect(screenText()).toContain('Hay 37 notificaciones más sin leer. Desliza para cargarlas.');
     expect(useNotificationStore.getState().notifications).toHaveLength(20);
     expect(backend.requests.some((req) => isUnreadCount(req) && req.path.startsWith('/rest/v1/notifications'))).toBe(true);
     expect(screenText()).not.toContain('Notice 20');

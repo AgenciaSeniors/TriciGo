@@ -961,6 +961,7 @@
   },
 
   "chat": {
+    "error_title": "Erro ao carregar mensagens",
     "not_sent": "Pode não ter sido enviada: “{{message}}”",
     "not_sent_count_one": "{{count}} mensagem pode não ter sido enviada",
     "not_sent_count_many": "{{count}} mensagens podem não ter sido enviadas",
@@ -1753,7 +1754,24 @@
     "plate_no_plate_hint": "Se não tiver placa, marque “Meu veículo não tem placa”.",
     "change_offline_hint": "Fique offline antes de mudar o tipo ou a placa do veículo com que você trabalha.",
     "change_trip_hint": "Termine a viagem em andamento antes de mudar o tipo ou a placa do veículo.",
-    "not_found": "Não encontramos esse veículo na sua conta."
+    "not_found": "Não encontramos esse veículo na sua conta.",
+    "sport_checkbox": "É uma moto esportiva",
+    "photos_optional": "Esta mudança não precisa delas. Só pedimos se você mudar o tipo ou a placa.",
+    "photos_for_sport": "Para revisar se é uma moto esportiva, basta a foto do veículo.",
+    "sport_photo_required": "Envie uma foto da moto para podermos revisá-la.",
+    "sport_sent": "Veículo atualizado. Vamos revisar se é uma moto esportiva; enquanto isso, ela recebe pedidos de moto.",
+    "sport_off_title": "Remover a marca de moto esportiva?",
+    "sport_off_body": "Você vai parar de receber pedidos de Moto Esportiva. Para voltar a recebê-los, teremos que revisá-la de novo.",
+    "sport_off_ok": "Remover a marca",
+    "sport_hint": "Nós a revisamos com a foto. Aprovada, você também recebe os pedidos de Moto Esportiva.",
+    "sport_status_approved": "Aprovada: recebe pedidos de Moto Esportiva além dos de moto.",
+    "sport_status_pending": "Em revisão. Enquanto isso, recebe pedidos de moto.",
+    "sport_status_rejected": "Não aprovada: {{reason}}. Salve de novo para pedir outra revisão.",
+    "sport_status_rejected_no_reason": "Não aprovada. Salve de novo para pedir outra revisão.",
+    "sport_badge_approved": "Moto esportiva: aprovada",
+    "sport_badge_pending": "Moto esportiva: em revisão",
+    "sport_badge_rejected": "Moto esportiva: não aprovada ({{reason}})",
+    "sport_badge_rejected_no_reason": "Moto esportiva: não aprovada"
   },
   "driver": {
     "cannot_offline_active_ride": "Você não pode ficar offline durante uma viagem ativa",

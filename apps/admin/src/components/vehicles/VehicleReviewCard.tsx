@@ -120,16 +120,21 @@ function DocumentTile({
   doc,
   url,
   required,
+  onPicture,
 }: {
   label: string;
   doc: Doc | undefined;
   /** undefined while signing, null when it could not be signed. */
   url: string | null | undefined;
   required: boolean;
+  /** The picture of this link is on the screen. */
+  onPicture?: (url: string) => void;
 }) {
   const { t } = useTranslation('admin');
   const rejectionReason = doc && 'rejection_reason' in doc && !doc.is_verified ? doc.rejection_reason : null;
   const rejected = !!rejectionReason;
+  // A signed link can still lead to no picture (the file is gone, the link expired). A new link tries again.
+  const [failed, setFailed] = useState<string | null>(null);
   const state = !doc
     ? { text: t('vehicle_review.doc_missing'), tone: required ? TONE.rejected : TONE.muted }
     : doc.is_verified
@@ -151,7 +156,7 @@ function DocumentTile({
         <Clock className="h-4 w-4 animate-spin" aria-hidden="true" />
       </div>
     );
-  } else if (url === null) {
+  } else if (url === null || url === failed) {
     preview = (
       <div className="flex h-24 items-center justify-center rounded-md bg-red-500/5 text-11 text-red-700 dark:text-red-400">
         {t('vehicle_review.doc_load_error')}
@@ -175,7 +180,13 @@ function DocumentTile({
   } else {
     preview = (
       <a href={url} target="_blank" rel="noopener noreferrer" className="block">
-        <img src={url} alt={label} className="h-24 w-full rounded-md object-cover transition-opacity hover:opacity-80" />
+        <img
+          src={url}
+          alt={label}
+          onLoad={() => onPicture?.(url)}
+          onError={() => setFailed(url)}
+          className="h-24 w-full rounded-md object-cover transition-opacity hover:opacity-80"
+        />
       </a>
     );
   }
@@ -212,6 +223,11 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
+  // 00856: the Moto Deportiva mark, decided on its own once the vehicle is approved.
+  const [sportBusy, setSportBusy] = useState(false);
+  const [sportRejecting, setSportRejecting] = useState(false);
+  const [sportReason, setSportReason] = useState('');
+  const [photoShown, setPhotoShown] = useState<string | null>(null);
 
   const docs = useMemo(() => newestByType(card.documents), [card.documents]);
   const photo = docs.get('vehicle_photo');
@@ -239,6 +255,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   // Close the reject panel when the card is replaced by a newer version of the vehicle.
   useEffect(() => {
     setRejecting(false);
+    setSportRejecting(false);
   }, [card.review_token]);
 
   // A reload that fails leaves the parent's list as it was; it is not this decision's error.
@@ -294,6 +311,39 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
     }
   };
 
+  // The server approves the mark only with a photo of the moto (vehicle_photo_missing), and nobody approves
+  // one they cannot see: until the picture is on the card, or when it could not be opened. A PDF has no
+  // picture here, only its link.
+  const sportPhotoMissing = !photo;
+  const photoUrl = urlOf(photo);
+  const sportPhotoSeen = !!photo && !!photoUrl && (isPdf(photo) || photoShown === photoUrl);
+  const sportReviewable = !removed && card.sport_status === 'pending' && card.review_status === 'approved';
+  const decideSport = async (decision: 'approve' | 'reject') => {
+    const text = sportReason.trim();
+    if (sportBusy || (decision === 'reject' && text.length < 3)) return;
+    setSportBusy(true);
+    try {
+      await vehicleReviewService.reviewSport(card, decision, decision === 'reject' ? text : null);
+      showToast('success', decision === 'approve' ? t('vehicle_review.toast_sport_approved') : t('vehicle_review.toast_sport_rejected'));
+      setSportRejecting(false);
+      setSportReason('');
+      await reloadList();
+    } catch (err) {
+      await fail(err);
+    } finally {
+      setSportBusy(false);
+    }
+  };
+  const sportText = card.sport_status === 'approved'
+    ? t('vehicle_review.sport_approved')
+    : card.sport_status === 'pending'
+      ? t('vehicle_review.sport_pending')
+      : card.sport_status === 'rejected'
+        ? card.sport_reason
+          ? t('vehicle_review.sport_rejected_reason', { reason: card.sport_reason })
+          : t('vehicle_review.sport_rejected')
+        : null;
+
   const statusText =
     card.review_status === 'rejected' && card.review_reason
       ? t('vehicle_review.status_rejected_reason', { reason: card.review_reason })
@@ -340,6 +390,14 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       <div className="mt-3 flex flex-wrap gap-1.5">
         <span className={`${CHIP} ${TONE[card.review_status]}`}>{statusText}</span>
         {card.is_active && <span className={`${CHIP} ${TONE.primary}`}>{t('vehicle_review.chosen')}</span>}
+        {sportText && (
+          <span
+            data-testid="sport-chip"
+            className={`${CHIP} ${card.sport_status === 'approved' ? TONE.approved : card.sport_status === 'pending' ? TONE.pending : TONE.rejected}`}
+          >
+            {sportText}
+          </span>
+        )}
         {card.plate_to_confirm && (
           <span className={`${CHIP} ${TONE.pending}`}>{t('vehicle_review.badge_plate_to_confirm')}</span>
         )}
@@ -416,7 +474,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
         {t('vehicle_review.documents')}
       </p>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.5rem,40%)),1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.5rem,30%)),1fr))]">
-        <DocumentTile label={t('vehicle_review.doc_vehicle_photo')} doc={photo} url={urlOf(photo)} required />
+        <DocumentTile label={t('vehicle_review.doc_vehicle_photo')} doc={photo} url={urlOf(photo)} required onPicture={setPhotoShown} />
         {!isBicycle && (
           <DocumentTile
             label={card.has_plate ? t('vehicle_review.doc_vehicle_registration') : t('vehicle_review.doc_vehicle_registration_no_plate')}
@@ -526,6 +584,73 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                 >
                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                   {busy ? t('vehicle_review.saving') : t('vehicle_review.reject_confirm')}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 00856: the Moto Deportiva mark, once the moto itself is approved. */}
+      {canReview && sportReviewable && (
+        <div className="mt-3 border-t border-line pt-3" data-testid="sport-review">
+          <p className="mb-2 text-12 text-ink-muted">{t('vehicle_review.sport_review_hint')}</p>
+          {sportPhotoMissing && (
+            <p className="mb-2 text-12 font-medium text-amber-800 dark:text-amber-400">{t('vehicle_review.sport_photo_missing')}</p>
+          )}
+          {!sportRejecting ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSportRejecting(true)}
+                disabled={sportBusy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-12.5 font-medium text-red-700 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400"
+              >
+                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('vehicle_review.sport_reject')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void decideSport('approve')}
+                disabled={sportBusy || !sportPhotoSeen}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-12.5 font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {sportBusy ? t('vehicle_review.saving') : t('vehicle_review.sport_approve')}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-lg border border-red-500/20 bg-red-500/5 p-3">
+              <label className="flex flex-col gap-1">
+                <span className="text-12.5 font-medium text-ink">{t('vehicle_review.sport_reject_title')}</span>
+                <textarea
+                  aria-label={t('vehicle_review.sport_reject_title')}
+                  value={sportReason}
+                  onChange={(e) => setSportReason(e.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  disabled={sportBusy}
+                  className="w-full resize-y rounded-lg border border-line bg-surface px-2.5 py-2 text-13 text-ink placeholder:text-ink-subtle focus:border-red-500 focus:outline-none"
+                />
+                <span className="text-11 text-ink-muted">{t('vehicle_review.sport_reject_hint')}</span>
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSportRejecting(false)}
+                  disabled={sportBusy}
+                  className="rounded-lg px-3 py-1.5 text-12.5 font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink disabled:opacity-50"
+                >
+                  {t('vehicle_review.cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void decideSport('reject')}
+                  disabled={sportBusy || !isReasonValid(sportReason)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-3 py-1.5 text-12.5 font-medium text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  {sportBusy ? t('vehicle_review.saving') : t('vehicle_review.reject_confirm')}
                 </button>
               </div>
             </div>

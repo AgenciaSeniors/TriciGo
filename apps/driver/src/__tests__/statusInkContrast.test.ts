@@ -256,15 +256,19 @@ describe('status inks in className (TG-100)', () => {
     }
   });
 
-  it.each(['light', 'dark'] as const)('both earnings trends and their arrows read on the pill in %s', (scheme) => {
+  it.each(['light', 'dark'] as const)('every earnings trend (none, up, down) and its arrow read on the pill in %s', (scheme) => {
     const source = readFileSync(join(ROOT, 'apps/driver/app/(tabs)/earnings.tsx'), 'utf8');
-    const background = /backgroundColor: (trendPct >= 0[^,]+),/.exec(source)![1]!;
-    const paints = [...source.matchAll(/<Text style=\{\{ color: (trendPct >= 0[^,]+), fontSize: 12/g)];
-    expect(paints).toHaveLength(2);
-    for (const positive of [true, false]) {
-      const state = { 'trendPct >= 0': positive, isDark: scheme === 'dark' };
-      const surface = over(sourcePaint(background, state), parseColor((scheme === 'dark' ? cubanDark : cubanLight).bg.elev1)!);
-      for (const [, ink] of paints) expect(contrast(sourcePaint(ink!, state), surface)).toBeGreaterThanOrEqual(4.5);
+    const palette = scheme === 'dark' ? 'cubanDark' : 'cubanLight';
+    const paint = (expression: string) => sourcePaint(expression.replace(/\bpalette\b/g, palette), { isDark: scheme === 'dark' });
+    const trends = [...source.matchAll(/\{ symbol: '([→↑↓])', ink: (.+?), fill: (.+?) \}/g)];
+    expect(trends.map(([, symbol]) => symbol)).toEqual(['→', '↑', '↓']);
+    // The pill, the arrow and the words use those paints and no other.
+    expect(source.match(/backgroundColor: trend\.fill,/g)).toHaveLength(1);
+    expect(source.match(/<Text style=\{\{ color: trend\.ink, fontSize: 12/g)).toHaveLength(2);
+    for (const [, symbol, ink, fill] of trends) {
+      const surface = over(paint(fill!), paint('palette.bg.elev1'));
+      // Over the pill: a see-through ink counts as it is seen.
+      expect(contrast(over(paint(ink!), surface), surface), symbol).toBeGreaterThanOrEqual(4.5);
     }
   });
 

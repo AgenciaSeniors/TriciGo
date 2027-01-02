@@ -157,6 +157,12 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
     // totalEarnings (BRUTO) → la tendencia no coincidía con el número mostrado.
     return Math.round(((periodStats.netEarnings - prevPeriodEarnings) / prevPeriodEarnings) * 100);
   }, [periodStats.netEarnings, prevPeriodEarnings]);
+  // No change is neither good nor bad, as on the home.
+  const trend = trendPct === null || trendPct === 0
+    ? { symbol: '→', ink: palette.ink.secondary, fill: palette.bg.elev2 }
+    : trendPct > 0
+      ? { symbol: '↑', ink: isDark ? colors.success.light : colors.success.dark, fill: '#22C55E22' }
+      : { symbol: '↓', ink: isDark ? colors.error.onDark : colors.error.dark, fill: '#EF444422' };
 
   const hasNoEarningsData =
     !loading && !tripsUnread && periodStats.totalEarnings === 0 && periodStats.completedCount === 0;
@@ -311,16 +317,16 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                     alignSelf: 'flex-start',
                     flexDirection: 'row',
                     alignItems: 'center',
-                    backgroundColor: trendPct >= 0 ? '#22C55E22' : '#EF444422',
+                    backgroundColor: trend.fill,
                     borderRadius: 9999,
                     paddingHorizontal: 12,
                     paddingVertical: 5,
                   }}
                 >
-                  <Text style={{ color: trendPct >= 0 ? (isDark ? colors.success.light : colors.success.dark) : (isDark ? colors.error.onDark : colors.error.dark), fontSize: 12, fontWeight: '700', marginRight: 4 }}>
-                    {trendPct >= 0 ? '↑' : '↓'}
+                  <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', marginRight: 4 }}>
+                    {trend.symbol}
                   </Text>
-                  <Text style={{ color: trendPct >= 0 ? (isDark ? colors.success.light : colors.success.dark) : (isDark ? colors.error.onDark : colors.error.dark), fontSize: 12, fontWeight: '700', ...TABULAR }}>
+                  <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', ...TABULAR }}>
                     {Math.abs(trendPct)}% {t('earnings.vs_prev_period', { defaultValue: 'vs período anterior' })}
                   </Text>
                 </View>

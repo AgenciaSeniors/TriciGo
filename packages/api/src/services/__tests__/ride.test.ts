@@ -272,58 +272,95 @@ describe('rideService.getLocalFareEstimate', () => {
       dropoff_lng: -82.3964,
     };
 
-    // Routes each table query: service_type_configs by slug, platform_config by key.
-    function routeFrom(opts: { offset?: number | null; deportivaMin?: number | null }) {
+    // service_type_configs by slug; every other table answers nothing. The offset row of 00679
+    // (platform_config) answers -200: it must not be read any more.
+    const read: string[] = [];
+    // The bands of the service: its own rates, or what the read of pricing_rules answers.
+    let bands: ((own: Record<string, unknown>) => { data: unknown; error: unknown }) | null = null;
+    beforeEach(() => { bands = null; });
+    function routeFrom(deportiva: Record<string, unknown>) {
       (mockFrom as unknown as { mockImplementation: (fn: (table: string) => unknown) => void }).mockImplementation((table = '') => {
+        read.push(table);
         const chain = createMockQueryChain();
         const filters: Record<string, unknown> = {};
         chain.eq.mockImplementation((col: string, val: unknown) => { filters[col] = val; return chain; });
         const resolve = () => {
-          if (table === 'platform_config') {
-            return opts.offset == null
-              ? { data: null, error: null }
-              : { data: { value: opts.offset }, error: null };
-          }
+          if (table === 'platform_config') return { data: { value: -200 }, error: null };
           if (table === 'service_type_configs') {
-            if (filters.slug === 'moto_deportiva') {
-              return opts.deportivaMin == null
-                ? { data: null, error: null }
-                : { data: { min_fare_cup: opts.deportivaMin }, error: null };
-            }
-            return { data: MOTO_CONFIG, error: null };
+            return { data: filters.slug === 'moto_deportiva' ? deportiva : MOTO_CONFIG, error: null };
           }
           return { data: null, error: null };
         };
         chain.single.mockImplementation(() => Promise.resolve(resolve()));
         chain.maybeSingle.mockImplementation(() => Promise.resolve(resolve()));
+        if (table === 'pricing_rules') {
+          (chain as unknown as { then: unknown }).then = (ok: (v: unknown) => unknown) => {
+            const own = filters.service_type === 'moto_deportiva' ? deportiva : MOTO_CONFIG;
+            const { slug: _slug, ...rates } = own as Record<string, unknown>;
+            return Promise.resolve(filters.service_type === 'moto_deportiva' && bands
+              ? bands(rates) : { data: [{ ...rates, id: 'band' }], error: null }).then(ok);
+          };
+        }
         return chain;
       });
     }
 
-    it('prices the moto estimate plus the offset, floored at its own minimum', async () => {
-      routeFrom({ offset: null, deportivaMin: 0 });
+    // 00856: the same price as the moto, from its own rates, editable like any service.
+    it('costs the same as the moto when its rates are the moto\'s', async () => {
+      routeFrom({ ...MOTO_CONFIG, slug: 'moto_deportiva' });
       const moto = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_standard' });
-
-      routeFrom({ offset: -200, deportivaMin: 553 });
       const sport = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_deportiva' });
-
       expect(sport.service_type).toBe('moto_deportiva');
-      expect(sport.estimated_fare_cup).toBe(Math.max(moto.estimated_fare_cup - 200, 553));
-      expect(sport.estimated_fare_trc).toBe(sport.estimated_fare_cup);
-      expect(sport.fare_range_min_cup).toBe(Math.max(moto.fare_range_min_cup - 200, 553));
-      expect(sport.fare_range_max_cup).toBe(Math.max(moto.fare_range_max_cup - 200, 553));
-      expect(sport.stops_surcharge_cup).toBe(moto.stops_surcharge_cup);
-      expect(sport.estimated_distance_m).toBe(moto.estimated_distance_m);
+      expect(sport.estimated_fare_cup).toBe(moto.estimated_fare_cup);
+      expect(sport.fare_range_min_cup).toBe(moto.fare_range_min_cup);
+      expect(sport.fare_range_max_cup).toBe(moto.fare_range_max_cup);
     });
 
-    it('uses -200 and no minimum when the config rows cannot be read', async () => {
-      routeFrom({ offset: null, deportivaMin: 0 });
+    it('follows its own rates when they are changed, without the old offset', async () => {
+      routeFrom({ ...MOTO_CONFIG, slug: 'moto_deportiva', per_km_rate_cup: Number(MOTO_CONFIG.per_km_rate_cup) * 2 });
       const moto = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_standard' });
-
-      routeFrom({ offset: null, deportivaMin: null });
+      read.length = 0;
       const sport = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_deportiva' });
+      expect(sport.estimated_fare_cup).toBeGreaterThan(moto.estimated_fare_cup);
+      expect(read).not.toContain('platform_config');
+    });
 
-      expect(sport.estimated_fare_cup).toBe(moto.estimated_fare_cup - 200);
+    // Its config keeps the low minimum of before (the floor the server refuses under), which is not a
+    // price: without the band a short trip cost 569 CUP and the moto 781 (Codex, second round, B01).
+    describe('its minimum comes from its band and never from the floor of the server', () => {
+      const SHORT = { ...TRIP, dropoff_lat: 23.1360, dropoff_lng: -82.3610 };
+      const MIN = Number(MOTO_CONFIG.min_fare_cup);
+      const FLOOR = MIN - 200;
+      const quote = () => rideService.getLocalFareEstimate({ ...SHORT, service_type: 'moto_deportiva' });
+      beforeEach(() => { routeFrom({ ...MOTO_CONFIG, slug: 'moto_deportiva', min_fare_cup: FLOOR }); });
+
+      it('with its band, the minimum of the band', async () => {
+        bands = (rates) => ({ data: [{ ...rates, id: 'band', min_fare_cup: MIN }], error: null });
+        const sport = await quote();
+        expect(sport.estimated_fare_cup).toBe((await rideService.getLocalFareEstimate({ ...SHORT, service_type: 'moto_standard' })).estimated_fare_cup);
+        expect(sport.estimated_fare_cup).toBeGreaterThanOrEqual(MIN);
+      });
+
+      // Codex, third round, B01: a band of 500 with a floor of 569 was quoted at 500, and the server refused the ride.
+      it.each([[FLOOR - 69, FLOOR], [FLOOR - 1, FLOOR], [FLOOR, FLOOR], [FLOOR + 12, FLOOR + 12]])('with a band of %s it is never under what the server takes', async (band, fare) => {
+        bands = (rates) => ({ data: [{ ...rates, id: 'band', base_fare_cup: 0, per_km_rate_cup: 1, per_minute_rate_cup: 0, min_fare_cup: band }], error: null });
+        expect((await quote()).estimated_fare_cup).toBe(fare);
+      });
+
+      it('the read fails: the error of that read, which can be tried again', async () => {
+        bands = () => ({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+        await expect(quote()).rejects.toMatchObject({ code: '57014' });
+        bands = (rates) => ({ data: [{ ...rates, id: 'band', min_fare_cup: MIN }], error: null });
+        expect((await quote()).estimated_fare_cup).toBeGreaterThanOrEqual(MIN);
+      });
+
+      it.each([
+        ['no band', []],
+        ['a band of another hour', [{ id: 'band', base_fare_cup: 0, per_km_rate_cup: 1, per_minute_rate_cup: 0, min_fare_cup: 1, time_window_start: '00:00:00', time_window_end: '00:00:00' }]],
+      ])('%s: it has no price', async (_name, data) => {
+        bands = () => ({ data, error: null });
+        await expect(quote()).rejects.toMatchObject({ code: 'SERVICE_NOT_PRICED' });
+      });
     });
   });
 
@@ -633,10 +670,10 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
   // pricing_experiments answers `active`; every other table the Auto config. The zone RPC answers
   // `zoneMinCup` for Auto (none when null), get_weather_surge_at `surge`, every other RPC 1. The
   // signed-in rider is 'rider-b' (variant B) unless a quote names another one (support's for_user_id).
-  function setUp(zoneMinCup: number | null, active: unknown, surge = 1) {
+  function setUp(zoneMinCup: number | null, active: unknown, surge = 1, config = AUTO_CONFIG) {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'rider-b' } }, error: null });
     const chain = createMockQueryChain();
-    chain.single.mockResolvedValue({ data: AUTO_CONFIG, error: null });
+    chain.single.mockResolvedValue({ data: config, error: null });
     chain.maybeSingle.mockResolvedValue({ data: null, error: null });
     const experimentChain = createMockQueryChain({ data: active, error: null });
     mockFrom.mockImplementation((...args: unknown[]) => (args[0] === 'pricing_experiments' ? experimentChain : chain));
@@ -731,13 +768,33 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
   });
 
   it('a route without a zone minimum keeps the discount of a variant under 1', async () => {
+    const longTrip = { pickup_lat: 22.9972, pickup_lng: -82.40807, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
     setUp(null, null);
-    const plain = await zoneService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40807) });
+    const plain = await zoneService.getLocalFareEstimate({ service_type: 'auto_standard', ...longTrip });
     setUp(null, experiment(0.9, 0.9));
-    const discounted = await zoneService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40807) });
+    const discounted = await zoneService.getLocalFareEstimate({ service_type: 'auto_standard', ...longTrip });
     expect(discounted.estimated_fare_cup).toBe(Math.round(plain.estimated_fare_cup * 0.9));
+    expect(discounted.estimated_fare_cup).toBeGreaterThan(AUTO_CONFIG.min_fare_cup);
     expect(discounted.zone_min_fare_cup).toBeUndefined();
     expect(discounted.delivery_estimate).toBeUndefined();
+  });
+
+  // The server refuses a ride under the minimum of its service (tg_rides_validate_estimated_fare), and a short trip
+  // costs that or little more: with a variant of 0.9 its quote could not be requested (Codex on 00856, fourth round, B01).
+  it.each([0.9, 0.5])('a variant of %s never quotes under the minimum of the service, without a zone or in a delivery', async (variant) => {
+    const FLOOR = 3700; // this trip is 3900 on the local estimate of the route, and 3510 with a variant of 0.9
+    const config = { ...AUTO_CONFIG, min_fare_cup: FLOOR };
+    setUp(null, null, 1, config);
+    const plain = await zoneService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40810) });
+    expect(plain.estimated_fare_cup * 0.9).toBeLessThan(FLOOR);
+    expect(plain).toMatchObject({ min_fare_applied: false });
+    setUp(null, experiment(variant, variant), 1, config);
+    const discounted = await zoneService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40810) });
+    expect(discounted).toMatchObject({ estimated_fare_cup: FLOOR, estimated_fare_trc: FLOOR, min_fare_applied: true });
+    setUp(24500, experiment(variant, variant), 1, config);
+    const zone = await zoneService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40811) });
+    expect(zone.estimated_fare_cup).toBe(24500);
+    expect(zone.delivery_estimate!.estimated_fare_cup).toBe(FLOOR);
   });
 });
 
@@ -5561,6 +5618,49 @@ describe('scheduled forecast quotes (TG-90)', () => {
     expect(fare.estimated_fare_cup).toBe(9000);
     expect(fare.is_forecast).toBeUndefined();
     expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_forecast_surge')).toBe(false);
+  });
+  // 00856: a sport moto is a service like any other, without the fare of the moto less 200 CUP.
+  it('a sport moto for later takes the forecast and the band of its hour, at the price of the moto', async () => {
+    const bands = [
+      { id: 'morning', time_window_start: '06:00:00', time_window_end: '12:00:00', min_fare_cup: 3000 },
+      { id: 'evening', time_window_start: '18:00:00', time_window_end: '24:00:00', min_fare_cup: 8000 },
+    ].map((band) => ({ base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0, ...band }));
+    const read: string[] = [];
+    (mockFrom as unknown as { mockImplementation: (fn: (table: string) => unknown) => void }).mockImplementation((table) => {
+      read.push(table);
+      const chain = createMockQueryChain({ data: table === 'pricing_rules' ? bands : [], error: null });
+      // The floor of the sport moto is under its band: it must never be the price.
+      chain.single.mockResolvedValue({ data: { ...TRICICLO_CONFIG, min_fare_cup: 2800, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0 }, error: null });
+      chain.maybeSingle.mockResolvedValue({ data: table === 'platform_config' ? { value: -200 } : null, error: null });
+      return chain;
+    });
+    weather({ source: 'forecast', multiplier: 1.7, potential_multiplier: 1.7, pop: 0.5, condition: 'rain' });
+    const moto = await rideService.getLocalFareEstimate({ ...trip, service_type: 'moto_standard', scheduled_at: at });
+    read.length = 0;
+    const sport = await rideService.getLocalFareEstimate({ ...trip, service_type: 'moto_deportiva', scheduled_at: at });
+    const price = { estimated_fare_cup: 5100, fare_if_clear_cup: 3000, surge_multiplier: 1.7, is_forecast: true, forecast_source: 'forecast' };
+    expect(moto).toMatchObject(price);
+    expect(sport).toMatchObject({ ...price, service_type: 'moto_deportiva' });
+    expect(read).toContain('pricing_rules');
+    expect(read).not.toContain('platform_config');
+    expect(mockRpc.mock.calls.some(([name]) => name === 'get_weather_surge')).toBe(false);
+  });
+  // The server refuses a ride under the minimum of its service, so no price it announces is under it either.
+  it('the price with clear weather and the one with rain are never under the minimum of the service', async () => {
+    const withVariant = (multiplier: number) => {
+      mockGetUser.mockResolvedValue({ data: { user: { id: 'rider-b' } }, error: null });
+      const chain = createMockQueryChain({ data: [], error: null });
+      chain.single.mockResolvedValue({ data: { ...TRICICLO_CONFIG, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0 }, error: null });
+      chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+      const experiment = createMockQueryChain({ data: { id: 'exp', variant_a_multiplier: multiplier, variant_b_multiplier: multiplier }, error: null });
+      mockFrom.mockImplementation((...args: unknown[]) => (args[0] === 'pricing_experiments' ? experiment : chain));
+    };
+    withVariant(0.7);
+    weather({ source: 'forecast', multiplier: 1.7, potential_multiplier: 1.7, pop: 0.5, condition: 'rain' });
+    expect(await rideService.getLocalFareEstimate({ ...trip, scheduled_at: at })).toMatchObject({ estimated_fare_cup: 3570, fare_if_clear_cup: 3000 });
+    withVariant(0.5);
+    weather({ source: 'forecast', multiplier: 1, potential_multiplier: 1.7, pop: 0.4, condition: 'rain' });
+    expect(await rideService.getLocalFareEstimate({ ...trip, scheduled_at: '2026-12-29T15:30:00Z' })).toMatchObject({ estimated_fare_cup: 3000, fare_if_rain_cup: 3000 });
   });
   it('different scheduled slots have separate deduplication keys', async () => {
     weather({ source: 'forecast', multiplier: 1, potential_multiplier: 1, pop: 0, condition: 'clear' });
