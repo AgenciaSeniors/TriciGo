@@ -857,7 +857,8 @@ describe('limits', () => {
     faqs: Array.from({ length: 200 }, (_, index) => ({ topic: `tema_${index}`, question: long(160), answer: `${long(440)}. A${long(440)}.` })),
     history: Array.from({ length: 16 }, (_, index) => ({ question: long(500 / letter.length, letter), text: long(1000), facts: ['saldo', 'M1', 'M2', 'M3'], sameConversation: index < 10 })),
   });
-  const guides = [...GUIDES].sort((a, b) => b.text.es.length - a.text.es.length).slice(0, 2);
+  // The two longest that this question can open: the one about the assistant itself is not among them.
+  const guides = GUIDES.filter((guide) => guide.id !== 'ayuda/asistente').sort((a, b) => b.text.es.length - a.text.es.length).slice(0, 2);
   const everything = (Object.keys(account) as AccountTool[]).map((tool) => call(tool));
   const bothGuides = guides.map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`));
   const chatter = { ...(answer({ frases: Array(12).fill(long(20)) }) as Completion), content: long(300) };
