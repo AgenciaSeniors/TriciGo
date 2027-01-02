@@ -24,6 +24,9 @@
 //   - The pointer is dropped only for its own id, after the screen shows the
 //     matching confirmation.
 //
+// The request for a fleet follows the same rules under a name of its own
+// (fleetRequestSubmission.ts, TG-18).
+//
 // Limit (documented in docs/qa/tg273-evidence.md): recovery is same device and
 // same browser only. With local storage cleared, a new submission is a new
 // request; nothing tries to match it to an old one by company data.
@@ -140,7 +143,12 @@ export function webLocks(getLocks: () => WebLockManager | undefined = originalWe
   };
 }
 
-export function corporateRequestKeys(store: CorporateRequestKeyStore, lock: CorporateRequestKeyLock = processLock(store)) {
+export function corporateRequestKeys(
+  store: CorporateRequestKeyStore,
+  lock: CorporateRequestKeyLock = processLock(store),
+  /** Storage key of an owner's id: each kind of request has its own. */
+  nameOf: (ownerId: string) => string = corporateRequestKeyName,
+) {
   const read = async (name: string): Promise<CorporateRequestPointer> => {
     try {
       return parse(await store.getItem(name));
@@ -148,12 +156,39 @@ export function corporateRequestKeys(store: CorporateRequestKeyStore, lock: Corp
       return { state: 'unreadable' };
     }
   };
-  const lockName = (ownerId: string) => `${corporateRequestKeyName(ownerId)}:lock`;
+  const lockName = (ownerId: string) => `${nameOf(ownerId)}:lock`;
+
+  /** What is stored, when it can be told: the id, or null for none. */
+  const stored = async (name: string): Promise<string | null> => {
+    const current = await read(name);
+    if (current.state === 'corrupt') {
+      throw coded(CORPORATE_REQUEST_KEY_CORRUPT, 'The stored company request id is unreadable.');
+    }
+    if (current.state === 'unreadable') {
+      throw coded(CORPORATE_REQUEST_KEY_STORAGE_FAILED, 'The company request id could not be read.');
+    }
+    return current.state === 'pending' ? current.id : null;
+  };
+
+  /** Stores an id and reads it back. */
+  const keep = async (name: string, id: string): Promise<string> => {
+    try {
+      const fresh: StoredCorporateRequestKey = { id, status: 'pending' };
+      await store.setItem(name, JSON.stringify(fresh));
+    } catch (err) {
+      throw coded(CORPORATE_REQUEST_KEY_STORAGE_FAILED, 'The company request id could not be stored.', err);
+    }
+    const back = await read(name);
+    if (back.state !== 'pending' || back.id !== id) {
+      throw coded(CORPORATE_REQUEST_KEY_STORAGE_FAILED, 'The company request id could not be read back.');
+    }
+    return id;
+  };
 
   return {
     /** What the owner's pointer holds now. Never writes. */
     peek(ownerId: string): Promise<CorporateRequestPointer> {
-      return read(corporateRequestKeyName(ownerId));
+      return read(nameOf(ownerId));
     },
 
     /**
@@ -168,34 +203,30 @@ export function corporateRequestKeys(store: CorporateRequestKeyStore, lock: Corp
      * without a lock. In every case the caller must not send.
      */
     claim(ownerId: string, boundId?: string): Promise<string> {
-      const name = corporateRequestKeyName(ownerId);
+      const name = nameOf(ownerId);
       return lock.run(lockName(ownerId), async () => {
-        const current = await read(name);
-        if (current.state === 'corrupt') {
-          throw coded(CORPORATE_REQUEST_KEY_CORRUPT, 'The stored company request id is unreadable.');
-        }
-        if (current.state === 'unreadable') {
-          throw coded(CORPORATE_REQUEST_KEY_STORAGE_FAILED, 'The company request id could not be read.');
-        }
-        if (current.state === 'pending') return boundId ?? current.id;
-        const id = boundId ?? newCorporateRequestId();
-        try {
-          const fresh: StoredCorporateRequestKey = { id, status: 'pending' };
-          await store.setItem(name, JSON.stringify(fresh));
-        } catch (err) {
-          throw coded(CORPORATE_REQUEST_KEY_STORAGE_FAILED, 'The company request id could not be stored.', err);
-        }
-        const back = await read(name);
-        if (back.state !== 'pending' || back.id !== id) {
-          throw coded(CORPORATE_REQUEST_KEY_STORAGE_FAILED, 'The company request id could not be read back.');
-        }
-        return id;
+        const id = await stored(name);
+        if (id) return boundId ?? id;
+        return keep(name, boundId ?? newCorporateRequestId());
+      });
+    },
+
+    /**
+     * The id of the next request, when the server already decided the one of
+     * this id: a new one, or the one another form stored meanwhile. Throws as
+     * claim does, and then the caller must not send.
+     */
+    replace(ownerId: string, decidedId: string): Promise<string> {
+      const name = nameOf(ownerId);
+      return lock.run(lockName(ownerId), async () => {
+        const id = await stored(name);
+        return id && id !== decidedId ? id : keep(name, newCorporateRequestId());
       });
     },
 
     /** Drops the pointer only when it holds this id. Never touches a corrupt record or another id. */
     async clear(ownerId: string, id: string): Promise<void> {
-      const name = corporateRequestKeyName(ownerId);
+      const name = nameOf(ownerId);
       try {
         await lock.run(lockName(ownerId), async () => {
           const current = await read(name);

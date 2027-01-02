@@ -151,6 +151,7 @@ describe('the page a notice opens', () => {
     ['lost_item', { ride_id: RIDE }],
     [undefined, { type: 'support_ticket', ticket_id: OTHER }],
     [undefined, { type: 'business_invitation' }],
+    [undefined, { type: 'fleet_update' }],
     [undefined, {}],
   ];
 

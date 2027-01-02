@@ -251,7 +251,7 @@ Quien usa tricigo.com los activa en Configuración (`WebPushGroup`, `apps/web/sr
 - **Un aviso que ya salió puede llegar después de cerrar la sesión,** así que `push-sw.js` le pregunta al servidor (`is_web_push_current`) antes de mostrarlo. Sin un sí en 6 segundos muestra «Abre TriciGo para ver tus avisos.», sin nada de la persona: el navegador le quita el permiso a un sitio que recibe un aviso y no muestra ninguno. El id de una suscripción es nuevo cada vez que se activan, y por eso uno viejo nunca vale.
 - **Apagar dice qué dirección** (`unregister_web_push(p_endpoint)`), nunca «la de esta sesión»: un pedido que llega tarde borraba la que otra pestaña acababa de activar. En el navegador, las pestañas van de a una (`oneTabAtATime`, en `webPush.ts`).
 - `push-sw.js` no intercepta pedidos ni guarda páginas. No agregarle ninguna de las dos cosas. No tiene sesión ni variables: el servidor y la clave publicable le llegan en la URL con que se registra.
-- Ensayo: `supabase/tests/00878/run.sh`. **Estado:** sin aplicar en prod.
+- Ensayo: `supabase/tests/00878/run.sh`. **Estado:** aplicada en prod el 2027-01-02 (`20270102035043`).
 
 ### Códigos de login: topes por día y por número (2026-10-09)
 

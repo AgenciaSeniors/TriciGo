@@ -404,6 +404,7 @@ Cada línea es el título de una sección y el archivo donde está.
 ### Empresas, Negocios y flotas: [`docs/claude/empresas-y-flotas.md`](docs/claude/empresas-y-flotas.md)
 
 - Flotas: una invitación revisada queda congelada para su dueño (00600, verificado 2026-09-25) → `empresas-y-flotas.md`
+- Flotas: la solicitud y cada cambio del dueño se guardan enteros, una vez y en orden (00885, TG-18) → `empresas-y-flotas.md`
 - Fleet membership 3-way gate (corporate) → `empresas-y-flotas.md`
 - Empleados de una empresa: quitar, volver a agregar y proteger a quien la creó (00675, 2026-11-05) → `empresas-y-flotas.md`
 - Personas de un negocio del piloto: entran con una invitación (00842, TG-444) → `empresas-y-flotas.md`

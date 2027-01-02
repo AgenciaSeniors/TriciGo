@@ -6,6 +6,8 @@ import type { IconName } from '@/components/ui/Icon';
 const WALLET = ['wallet', 'payment', 'wallet_recharge', 'wallet_recharge_refund', 'wallet_credit', 'wallet_debit'];
 
 const BUSINESS_INVITATION = 'business_invitation';
+/** A fleet was approved, rejected or suspended, or a driver joined or left it (00676). */
+const FLEET_UPDATE = 'fleet_update';
 
 function textOf(notification: AppNotification, key: string): string | null {
   const value = (notification.data as Record<string, unknown> | null)?.[key];
@@ -23,6 +25,7 @@ export function notificationHref(notification: AppNotification): string {
   if (ticketId) return `/support/${ticketId}`;
   // Somebody was invited to a business, or said yes to one (00842).
   if (textOf(notification, 'type') === BUSINESS_INVITATION) return '/profile/corporate';
+  if (textOf(notification, 'type') === FLEET_UPDATE) return '/profile/fleet';
   // A dispute over the person's ride (00865): the ride shows it. A driver answers in his app.
   const dispute = openedDispute(notification.data);
   if (dispute) return dispute.respondent === 'rider' ? `/rides/${dispute.rideId}` : '/';
@@ -70,6 +73,7 @@ const ICONS: Record<string, IconName> = {
 export function notificationIcon(notification: AppNotification): IconName {
   if (supportTicketId(notification.data)) return 'ticket';
   if (textOf(notification, 'type') === BUSINESS_INVITATION) return 'building';
+  if (textOf(notification, 'type') === FLEET_UPDATE) return 'people';
   if (WALLET.includes(notification.type)) return textOf(notification, 'transfer_id') ? 'gift' : 'wallet';
   return ICONS[notification.type] ?? 'bell';
 }

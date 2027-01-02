@@ -55,6 +55,19 @@ export function fleetEditFormFromFleet(fleet: DriverFleet): FleetEditFormValues 
   };
 }
 
+/**
+ * The form when the fleet was changed from somewhere else while it was open: what the owner did not touch
+ * is as the fleet has it now, and what they typed stays.
+ */
+export function rebaseFleetEditForm(form: FleetEditFormValues, from: DriverFleet, to: DriverFleet): FleetEditFormValues {
+  const before = fleetEditFormFromFleet(from);
+  const rebased = { ...form, ...fleetEditFormFromFleet(to) };
+  for (const key of Object.keys(before) as (keyof FleetEditFormValues)[]) {
+    if (String(form[key]) !== String(before[key])) Object.assign(rebased, { [key]: form[key] });
+  }
+  return rebased;
+}
+
 // An empty count clears the column; anything else is a whole number of 1 or more.
 function parseCount(value: string): { value: number | null } | 'invalid' {
   const text = value.trim();

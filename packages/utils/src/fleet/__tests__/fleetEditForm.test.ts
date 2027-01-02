@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { DriverFleet } from '@tricigo/types';
-import { fleetEditFormFromFleet, parseFleetEditForm, type FleetEditFormValues } from '../fleetEditForm';
+import { fleetEditFormFromFleet, parseFleetEditForm, rebaseFleetEditForm, type FleetEditFormValues } from '../fleetEditForm';
 
 const FLEET = {
   id: 'f1',
@@ -39,6 +39,15 @@ describe('fleetEditFormFromFleet', () => {
   it('turns nulls into empty fields', () => {
     const empty = { ...FLEET, city: null, vehicle_count_estimate: null, operating_hours_start: null } as DriverFleet;
     expect(fleetEditFormFromFleet(empty)).toMatchObject({ city: '', vehicleCount: '', hoursStart: '' });
+  });
+});
+
+describe('rebaseFleetEditForm', () => {
+  it('keeps what was typed, and takes the rest from the fleet as it is now', () => {
+    const now = { ...FLEET, name: 'Otro nombre', city: 'Matanzas', vehicle_types: ['auto_standard'], operating_zones: ['Playa'], operating_hours_end: null } as DriverFleet;
+    expect(rebaseFleetEditForm(form({ name: 'Flota del Este', zones: '', vehicleTypes: ['moto_standard'] }), FLEET, now)).toEqual({
+      ...form(), name: 'Flota del Este', zones: '', vehicleTypes: ['moto_standard'], city: 'Matanzas', hoursEnd: '',
+    });
   });
 });
 

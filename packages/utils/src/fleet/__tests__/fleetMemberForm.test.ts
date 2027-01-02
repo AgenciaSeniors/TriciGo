@@ -34,6 +34,10 @@ describe('addDriverFailure', () => {
     expect(addDriverFailure({ code: 'FLEET_MEMBER_EXISTS', message: 'Ese teléfono ya está en tu flota.' })).toBe('exists');
   });
 
+  it('and an invitation that TriciGo reviewed before it was corrected', () => {
+    expect(addDriverFailure({ code: 'FLEET_MEMBER_REVIEWED' })).toBe('reviewed');
+  });
+
   it.each([
     ['a lost connection', new Error('Fleet members lookup failed: TypeError: Network request failed')],
     ['another database error', { code: '42501', message: 'permission denied' }],

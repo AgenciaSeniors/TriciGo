@@ -7,13 +7,23 @@
 // ============================================================
 
 import React, { useState } from 'react';
-import { View, Pressable, Alert, ScrollView } from 'react-native';
+import { View, Pressable, Alert, Platform, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import type { FleetMemberInput } from '@tricigo/types';
-import { buildFleetRequest, createFleetRequestSubmission } from '@tricigo/api';
+import {
+  buildFleetRequest,
+  CORPORATE_REQUEST_KEY_CORRUPT,
+  CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
+  CORPORATE_REQUEST_KEY_STORAGE_FAILED,
+  CORPORATE_REQUEST_SESSION_CHANGED,
+  createFleetRequestSubmission,
+  processLock,
+  webLocks,
+  type CorporateRequestKeyStore,
+} from '@tricigo/api';
 import {
   FLEET_VEHICLE_TYPES,
   fleetOwnerContactPhone,
@@ -26,6 +36,7 @@ import {
   type FleetRequestFormErrors,
   type FleetRequestRowErrors,
 } from '@tricigo/utils/fleet/fleetRequestForm';
+import { fleetActionFailure } from '@tricigo/utils/fleet/fleetMemberActions';
 import { Text } from '../Text';
 import { Card } from '../Card';
 import { Button } from '../Button';
@@ -43,14 +54,24 @@ const ROW_ERROR_FIELDS: Partial<Record<keyof FleetMemberInput, keyof FleetReques
   driver_email: 'email',
 };
 
+// Nothing was sent, and why. The same words as a company's request, in both apps.
+const NOT_SENT_KEYS: Record<string, string> = {
+  [CORPORATE_REQUEST_SESSION_CHANGED]: 'rider:corporate.form_session_changed',
+  [CORPORATE_REQUEST_KEY_STORAGE_FAILED]: 'rider:corporate.form_storage_failed',
+  [CORPORATE_REQUEST_KEY_CORRUPT]: 'rider:corporate.form_storage_corrupt',
+  [CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE]: 'rider:corporate.form_lock_unavailable',
+};
+
 interface Props {
   ownerUserId: string;
   /** The phone of the session. Empty, the form asks for one and saves that as the contact. */
   ownerPhone: string;
+  /** The app's AsyncStorage: a request keeps its id there until it was sent whole. */
+  requestStore: CorporateRequestKeyStore;
   onSubmitted: () => void;
 }
 
-export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props) {
+export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSubmitted }: Props) {
   const { t } = useTranslation('driver');
 
   // A passenger who signed in with Google or Apple may have no phone on the session.
@@ -82,8 +103,9 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
   const [errors, setErrors] = useState<FleetRequestFormErrors>(noFleetRequestErrors);
   const [showFixFields, setShowFixFields] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  // Remembers the account a failed attempt created, so a retry reuses it.
-  const [submission] = useState(createFleetRequestSubmission);
+  // Every try is the same request for the server, also one whose answer was lost
+  // and one made after the app was closed half way. On the web the tabs share the store.
+  const [submission] = useState(() => createFleetRequestSubmission(requestStore, Platform.OS === 'web' ? webLocks() : processLock()));
 
   const toggleVehicleType = (id: string) => {
     setVehicleTypes((prev) =>
@@ -167,10 +189,20 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         members: validMembers,
       });
       await submission.submit(account, fleet);
+      // Not in a browser, where another tab may still have the form open. Nobody
+      // waits for the phone here: an id that stays does no harm.
+      if (Platform.OS !== 'web') void submission.forget(ownerUserId);
 
       onSubmitted();
     } catch (err) {
-      Alert.alert(t('common.error', { defaultValue: 'Error' }), getErrorMessage(err));
+      const notSent = NOT_SENT_KEYS[(err as { code?: string } | null)?.code ?? ''];
+      const sentBefore = fleetActionFailure(err) === 'already_sent';
+      Alert.alert(
+        t('common.error', { defaultValue: 'Error' }),
+        notSent ? t(notSent) : sentBefore ? t('fleet.error_already_sent') : getErrorMessage(err),
+      );
+      // The fleet is there to be seen and corrected.
+      if (sentBefore) onSubmitted();
     } finally {
       setSubmitting(false);
     }
@@ -181,6 +213,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
   const Chip = ({ selected, onPress, label }: { selected: boolean; onPress: () => void; label: string }) => (
     <Pressable
       onPress={onPress}
+      disabled={submitting}
       className={`px-3 py-2 rounded-lg border ${
         selected
           ? 'bg-primary-500 border-primary-500'
@@ -206,6 +239,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
       <Card variant="outlined" padding="lg" className="mb-3">
         <Text variant="h4" className="mb-3">{t('fleet.request_fleet', { defaultValue: 'Flota' })}</Text>
         <Input
+          editable={!submitting}
           label={t('fleet.request_fleet_name', { defaultValue: 'Nombre de la flota *' })}
           value={fleetName}
           onChangeText={setFleetName}
@@ -213,12 +247,14 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         />
         <View className="h-3" />
         <Input
+          editable={!submitting}
           label={t('fleet.request_tax_id', { defaultValue: 'NIT' })}
           value={taxId}
           onChangeText={setTaxId}
         />
         <View className="h-3" />
         <Input
+          editable={!submitting}
           label={t('fleet.request_city', { defaultValue: 'Ciudad / municipio principal *' })}
           value={city}
           onChangeText={setCity}
@@ -229,6 +265,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
           <>
             <View className="h-3" />
             <Input
+              editable={!submitting}
               label={t('fleet.request_owner_phone', { defaultValue: 'Tu teléfono de contacto *' })}
               value={typedOwnerPhone}
               onChangeText={checkedField('ownerPhone', setTypedOwnerPhone)}
@@ -241,12 +278,14 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         )}
         <View className="h-3" />
         <Input
+          editable={!submitting}
           label={t('fleet.request_responsible', { defaultValue: 'Responsable (nombre)' })}
           value={responsibleName}
           onChangeText={setResponsibleName}
         />
         <View className="h-3" />
         <Input
+          editable={!submitting}
           label={t('fleet.request_contact_email', { defaultValue: 'Correo de contacto' })}
           value={responsibleEmail}
           onChangeText={checkedField('responsibleEmail', setResponsibleEmail)}
@@ -275,6 +314,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         </View>
         <View className="h-3" />
         <Input
+          editable={!submitting}
           label={t('fleet.request_vehicle_count', { defaultValue: 'Cantidad estimada' })}
           value={vehicleCount}
           onChangeText={setVehicleCount}
@@ -283,6 +323,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         />
         <View className="h-3" />
         <Input
+          editable={!submitting}
           label={t('fleet.request_zones', { defaultValue: 'Zonas que cubren (separadas por coma)' })}
           value={zones}
           onChangeText={setZones}
@@ -300,6 +341,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         <View className="flex-row items-start gap-2 mb-3">
           <View className="flex-1">
             <Input
+              editable={!submitting}
               value={hoursStart}
               onChangeText={checkedField('hoursStart', setHoursStart)}
               placeholder="06:00"
@@ -310,6 +352,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
           <Text variant="body" color="secondary" className="mt-3">—</Text>
           <View className="flex-1">
             <Input
+              editable={!submitting}
               value={hoursEnd}
               onChangeText={checkedField('hoursEnd', setHoursEnd)}
               placeholder="22:00"
@@ -319,6 +362,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
           </View>
         </View>
         <Input
+          editable={!submitting}
           label={t('fleet.request_rides_per_day', { defaultValue: 'Viajes estimados por día (por vehículo)' })}
           value={ridesPerDay}
           onChangeText={setRidesPerDay}
@@ -333,7 +377,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
           <Text variant="h4">
             {t('fleet.request_drivers', { defaultValue: 'Conductores ({{total}})', total: members.length })}
           </Text>
-          {members.length < MAX_MEMBERS && (
+          {members.length < MAX_MEMBERS && !submitting && (
             <Pressable
               onPress={addMember}
               hitSlop={8}
@@ -351,7 +395,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
               <Text variant="bodySmall" color="secondary">
                 {t('fleet.request_driver_row', { defaultValue: 'Conductor {{row}}', row: i + 1 })}
               </Text>
-              {members.length > 1 && (
+              {members.length > 1 && !submitting && (
                 <Pressable
                   onPress={() => removeMember(i)}
                   hitSlop={8}
@@ -363,6 +407,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
               )}
             </View>
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_name', { defaultValue: 'Nombre completo *' })}
               value={m.driver_name}
               onChangeText={(v) => updateMember(i, 'driver_name', v)}
@@ -371,6 +416,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
             />
             <View className="h-2" />
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_phone', { defaultValue: 'Teléfono *' })}
               value={m.driver_phone}
               onChangeText={(v) => updateMember(i, 'driver_phone', v)}
@@ -381,6 +427,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
             />
             <View className="h-2" />
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_email', { defaultValue: 'Correo electrónico' })}
               value={m.driver_email ?? ''}
               onChangeText={(v) => updateMember(i, 'driver_email', v)}
@@ -391,12 +438,14 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
             />
             <View className="h-2" />
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_license', { defaultValue: 'Nº de licencia' })}
               value={m.driver_license_number ?? ''}
               onChangeText={(v) => updateMember(i, 'driver_license_number', v)}
             />
             <View className="h-2" />
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_id_number', { defaultValue: 'Carné de identidad' })}
               value={m.driver_id_number ?? ''}
               onChangeText={(v) => updateMember(i, 'driver_id_number', v)}
