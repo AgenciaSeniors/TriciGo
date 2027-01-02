@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { inter, interLatinExt } from './webFonts';
 import './globals.css';
+import './public-pages.css';
 import { I18nProvider } from './providers';
 import { WebHeader } from './web-header';
 import { WebFooter } from './web-footer';

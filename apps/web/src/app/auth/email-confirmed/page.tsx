@@ -6,6 +6,7 @@
 // estampa users.email_verified_at — el gate del login por correo y del reset de
 // contraseña. Deliberadamente NO inicia sesión: el click solo prueba el buzón.
 
+import { Icon } from '@/components/ui/Icon';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient } from '@tricigo/api';
@@ -49,27 +50,27 @@ export default function EmailConfirmedPage() {
   }, []);
 
   return (
-    <main
+    <main data-public="confirmation"
       style={{
         minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: 24,
-        background: 'var(--bg, #0a0a0a)',
-        color: 'var(--text, #f5f5f5)',
+        background: 'var(--bg-page)',
+        color: 'var(--text-primary)',
       }}
     >
       <div style={{ maxWidth: 420, textAlign: 'center' }}>
         {status === 'verifying' && (
           <>
-            <div style={{ fontSize: 44, marginBottom: 16 }}>⏳</div>
+            <div style={{ fontSize: 44, marginBottom: 16 }}><Icon size={44} name="clock" /></div>
             <h1 style={{ fontSize: 22, marginBottom: 8 }}>{t('email_confirmed.verifying', { defaultValue: 'Confirmando tu correo…' })}</h1>
           </>
         )}
         {status === 'success' && (
           <>
-            <div style={{ fontSize: 44, marginBottom: 16 }}>✅</div>
+            <div style={{ fontSize: 44, marginBottom: 16 }}><Icon size={44} name="check" /></div>
             <h1 style={{ fontSize: 22, marginBottom: 8 }}>{t('email_confirmed.success_title', { defaultValue: 'Correo confirmado' })}</h1>
             <p style={{ opacity: 0.8, lineHeight: 1.5 }}>
               {email ? `${t('email_confirmed.success_email', { defaultValue: '{{email}} quedó verificado.', email })} ` : ''}
@@ -81,7 +82,7 @@ export default function EmailConfirmedPage() {
         )}
         {status === 'error' && (
           <>
-            <div style={{ fontSize: 44, marginBottom: 16 }}>⚠️</div>
+            <div style={{ fontSize: 44, marginBottom: 16 }}><Icon size={44} name="warning" /></div>
             <h1 style={{ fontSize: 22, marginBottom: 8 }}>{t('email_confirmed.error_title', { defaultValue: 'No pudimos confirmar el correo' })}</h1>
             <p style={{ opacity: 0.8, lineHeight: 1.5 }}>
               {t('email_confirmed.error_desc', {

@@ -25,6 +25,9 @@ it.each([
 ] as const)('keeps the service from /%s in the booking link even without prices', async (slug, service, label) => {
   const page = document.createElement('div');
   page.innerHTML = renderToStaticMarkup(await ServiceLanding({ slug }));
+  const scene = page.querySelector('[data-story]')!;
+  expect(scene.getAttribute('data-story')).toBe(slug === 'mensajeria' ? 'entrega' : slug);
+  expect(scene.querySelector('img[alt=""]')).toBeTruthy();
   const links = page.querySelectorAll('a[href^="/book"]');
   expect(links).toHaveLength(1);
   expect(links[0]?.textContent).toBe(label);

@@ -2,6 +2,7 @@
 // page. Static folder takes precedence over the /transporte/[provincia] dynamic
 // segment, so this resolves correctly. Server-rendered + in the sitemap.
 
+import { ServiceStory } from '@/components/ServiceStory';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
@@ -55,7 +56,7 @@ export default async function AirportHubPage() {
   };
 
   return (
-    <main className="transport-hub" style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main className="transport-hub" data-public="airport" style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba', href: '/transporte' }, { name: 'Aeropuerto de La Habana' }]} />
@@ -68,17 +69,20 @@ export default async function AirportHubPage() {
         Elige tu destino para ver la distancia y el tiempo aproximado del viaje.
       </p>
 
+      <ServiceStory story="terminal" />
+
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Rutas desde el aeropuerto
       </h2>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 13.75rem), 1fr))', gap: '0.75rem' }}>
         {AIRPORT_ROUTES.map((r, i) => (
           <Link
+            className="place-choice"
             key={r.slug}
             href={`${AIRPORT.hubPath}/${r.slug}`}
             style={{
               display: 'block',
-              padding: '1rem 1.1rem',
+              padding: '1rem 2.5rem 1rem 1.1rem',
               background: 'var(--bg-card)',
               border: '1px solid var(--border-light)',
               borderRadius: '0.75rem',

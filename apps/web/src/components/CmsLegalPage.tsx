@@ -12,7 +12,7 @@ import { looksLikeHtml, parseTextBlocks, splitSections } from '@/lib/textBlocks'
 export function CmsLegalPage({ title, body, tocLabel }: { title: string; body: string; tocLabel: string }) {
   if (looksLikeHtml(body)) {
     return (
-      <main style={legalPageStyle}>
+      <main data-public="legal" style={legalPageStyle}>
         <h1 style={{ ...legalTitleStyle, marginBottom: '2rem' }}>{title}</h1>
         <div
           style={{ color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}

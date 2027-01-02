@@ -38,6 +38,7 @@ export function PlaceServices({ place }: { place: string }) {
           <Link
             key={s.slug}
             href={`/${s.slug}`}
+            className="place-choice"
             data-service-link={s.slug}
             style={{
               display: 'flex',

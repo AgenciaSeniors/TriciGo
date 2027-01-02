@@ -3,6 +3,7 @@
 // intent. Honest pricing: the measured trip to one named place, by hour, and the
 // estimate of the real address before confirming. Service + BreadcrumbList JSON-LD.
 
+import { ServiceRoute } from '@/components/ServiceRoute';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -83,7 +84,7 @@ export default async function AirportRoutePage({
   };
 
   return (
-    <main className="transport-hub" style={{ maxWidth: 760, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main className="transport-hub" data-public="airport-detail" style={{ maxWidth: 760, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
@@ -116,6 +117,8 @@ export default async function AirportRoutePage({
       >
         Pedir mi viaje
       </Link>
+
+      <ServiceRoute src="/images/vehicles/markers/auto@3x.png" destination={r.slug} />
 
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.25rem' }}>
         {r.intro}

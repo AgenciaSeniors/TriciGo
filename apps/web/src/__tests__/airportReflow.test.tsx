@@ -17,6 +17,13 @@ function renderPage(element: ReactElement) {
 
 // jsdom checks the markup. Browser measurements are in docs/qa/tg17/airport.
 function checkReflow(page: HTMLElement, titleLimit: string, actions: number) {
+  const route = page.querySelector('[data-route="airport"]');
+  if (route) {
+    expect(route.getAttribute('aria-hidden')).toBe('true');
+    expect(route.querySelector('image')?.getAttribute('href')).toContain('/markers/auto@3x.png');
+  } else {
+    expect(page.querySelector('[data-story="terminal"] img[alt=""]')).toBeTruthy();
+  }
   const crumbs = page.querySelector('nav')!;
   // Each step is an item of its own, so a long path wraps between them. The last one is this page.
   expect(crumbs.querySelectorAll('li')).toHaveLength(crumbs.querySelectorAll('a').length + 1);

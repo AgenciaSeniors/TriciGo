@@ -1,77 +1,30 @@
 'use client';
 
-import Image from 'next/image';
+import type { ReactNode } from 'react';
+import { HowItWorks } from '@/components/HowItWorks';
+import { Explore } from '@/components/Explore';
+import { StreetPickup } from '@/components/StreetPickup';
+import { StreetScene } from '@/components/StreetScene';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n/web';
 import { HOME_FAQS } from '@/lib/home-faq';
 import { StoreLinks } from '@/components/ui/StoreButtons';
 
-/* ── SVG Icons for Features ── */
-
-function IconPricing() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <line x1="12" y1="1" x2="12" y2="23" />
-      <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-    </svg>
-  );
-}
-
-function IconTracking() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <polygon points="3 11 22 2 13 21 11 13 3 11" />
-    </svg>
-  );
-}
-
-function IconSafety() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-      <polyline points="9 12 11 14 15 10" />
-    </svg>
-  );
-}
-
-function IconPayment() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="1" y="4" width="22" height="16" rx="2" ry="2" />
-      <line x1="1" y1="10" x2="23" y2="10" />
-    </svg>
-  );
-}
-
-/* ── HomeClient: all interactive/translated content ── */
-
-export default function HomeClient() {
+export default function HomeClient({ opening }: { opening?: ReactNode } = {}) {
   const { t } = useTranslation('web');
 
-  const steps = [
-    { num: 1, title: t('home.how_step1_title'), desc: t('home.how_step1_desc') },
-    { num: 2, title: t('home.how_step2_title'), desc: t('home.how_step2_desc') },
-    { num: 3, title: t('home.how_step3_title'), desc: t('home.how_step3_desc') },
-  ];
-
   const services = [
-    { key: 'triciclo', img: '/images/vehicles/triciclo.png', title: t('home.service_triciclo'), desc: t('home.service_triciclo_desc') },
-    { key: 'moto', img: '/images/vehicles/moto.png', title: t('home.service_moto'), desc: t('home.service_moto_desc') },
-    { key: 'auto', img: '/images/vehicles/auto.png', title: t('home.service_auto'), desc: t('home.service_auto_desc') },
-    { key: 'mensajeria', img: '/images/vehicles/mensajeria.png', title: t('home.service_mensajeria'), desc: t('home.service_mensajeria_desc') },
-  ];
-
-  const features = [
-    { icon: <IconPricing />, title: t('home.feature_pricing_title'), desc: t('home.feature_pricing_desc') },
-    { icon: <IconTracking />, title: t('home.feature_tracking_title'), desc: t('home.feature_tracking_desc') },
-    { icon: <IconSafety />, title: t('home.feature_safety_title'), desc: t('home.feature_safety_desc') },
-    { icon: <IconPayment />, title: t('home.feature_payment_title'), desc: t('home.feature_payment_desc') },
-  ];
+    { key: 'triciclo', title: t('home.service_triciclo'), desc: t('home.service_triciclo_desc') },
+    { key: 'moto', title: t('home.service_moto'), desc: t('home.service_moto_desc') },
+    { key: 'auto', title: t('home.service_auto'), desc: t('home.service_auto_desc') },
+    { key: 'mensajeria', title: t('home.service_mensajeria'), desc: t('home.service_mensajeria_desc') },
+  ] as const;
 
   return (
     <>
       {/* ── Hero ── */}
-      <section className="section">
+      {opening ?? (
+      <section className="section ride-intro">
         <div className="container">
           <div className="hero">
             <div>
@@ -89,42 +42,16 @@ export default function HomeClient() {
                 <StoreLinks className="btn-store" />
               </div>
             </div>
-            <div className="hero__visual">
-              <div className="hero__phone-frame">
-                <Image
-                  src="/images/screenshots/02-home.png"
-                  alt="TriciGo - App de transporte. Pide triciclos, motos y autos."
-                  width={390}
-                  height={793}
-                  priority
-                />
-              </div>
-            </div>
+            <StreetPickup />
           </div>
         </div>
       </section>
+      )}
 
-      {/* ── How it works ── */}
-      <section className="section section--gray">
-        <div className="container">
-          <h2 className="section-title text-center">{t('home.how_title')}</h2>
-          <p className="section-subtitle text-center" style={{ maxWidth: 500, margin: '0.75rem auto 0' }}>
-            {t('home.how_subtitle')}
-          </p>
-          <div className="steps-grid">
-            {steps.map((s) => (
-              <div key={s.num} className="step-card">
-                <div className="step-number">{s.num}</div>
-                <h3>{s.title}</h3>
-                <p>{s.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <HowItWorks />
 
       {/* ── Services ── */}
-      <section className="section">
+      <section id="servicios" className="section">
         <div className="container">
           <h2 className="section-title text-center">{t('home.services_title')}</h2>
           <p className="section-subtitle text-center" style={{ maxWidth: 500, margin: '0.75rem auto 0' }}>
@@ -133,13 +60,7 @@ export default function HomeClient() {
           <div className="services-grid">
             {services.map((svc) => (
               <Link key={svc.key} href={`/${svc.key}`} className="service-card" style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
-                <Image
-                  src={svc.img}
-                  alt={svc.title}
-                  width={80}
-                  height={80}
-                  style={{ width: 80, height: 80, objectFit: 'contain', margin: '0 auto 1rem', display: 'block' }}
-                />
+                <StreetScene service={svc.key} />
                 <h3>{svc.title}</h3>
                 <p>{svc.desc}</p>
               </Link>
@@ -148,409 +69,7 @@ export default function HomeClient() {
         </div>
       </section>
 
-      {/* ── Features ── */}
-      <section className="section section--gray">
-        <div className="container">
-          <h2 className="section-title text-center">{t('home.features_title')}</h2>
-          <div className="features-grid">
-            {features.map((f, i) => (
-              <div key={i} className="feature-card">
-                <div className="feature-icon">{f.icon}</div>
-                <div>
-                  <h3>{f.title}</h3>
-                  <p>{f.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Todo lo que puedes hacer (bento) ── */}
-      <section className="section">
-        <div className="container">
-          <div style={{ textAlign: 'center', maxWidth: 620, margin: '0 auto' }}>
-            <span className="bento-eyebrow">La app</span>
-            <h2 className="section-title">Todo lo que puedes hacer</h2>
-            <p className="section-subtitle">
-              TriciGo es más que pedir un viaje: mira el precio antes, comparte, suma paradas y viaja a tu manera.
-            </p>
-          </div>
-
-          <div className="bento">
-            {/* Precio antes de pedir — primary, tall */}
-            <div className="bento-tile bento-tile--primary bento-2 bento-tall">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" />
-                </svg>
-              </div>
-              <h3 style={{ fontSize: '1.35rem' }}>Mira el precio antes de pedir</h3>
-              <p>Elige tu destino y el vehículo, mira el precio estimado y confirma. Pagas en efectivo, con saldo TriciCoin o una parte con cada uno.</p>
-            </div>
-
-            {/* Agrega paradas */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><line x1="12" y1="7" x2="12" y2="13" /><line x1="9" y1="10" x2="15" y2="10" />
-                </svg>
-              </div>
-              <h3>Agrega paradas</h3>
-              <p>¿Surgió una parada? Súmala en pleno viaje y el precio se ajusta solo.</p>
-            </div>
-
-            {/* Chatea con tu conductor */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
-              </div>
-              <h3>Chatea con tu conductor</h3>
-              <p>Coordina la recogida con mensajes dentro de la app.</p>
-            </div>
-
-            {/* Direcciones guardadas — glow */}
-            <div className="bento-tile bento-tile--glow">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-                </svg>
-              </div>
-              <h3>Direcciones guardadas</h3>
-              <p>Guarda casa y trabajo y pide en dos toques. Tu historial, siempre a mano.</p>
-            </div>
-
-            {/* Tu viaje a tu medida */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="21" y1="4" x2="14" y2="4" /><line x1="10" y1="4" x2="3" y2="4" /><line x1="21" y1="12" x2="12" y2="12" /><line x1="8" y1="12" x2="3" y2="12" /><line x1="21" y1="20" x2="16" y2="20" /><line x1="12" y1="20" x2="3" y2="20" /><line x1="14" y1="2" x2="14" y2="6" /><line x1="8" y1="10" x2="8" y2="14" /><line x1="16" y1="18" x2="16" y2="22" />
-                </svg>
-              </div>
-              <h3>Tu viaje a tu medida</h3>
-              <p>Modo silencio, espacio para equipaje y opciones de accesibilidad (silla de ruedas y más).</p>
-            </div>
-
-            {/* Comparte y divide — full-width row */}
-            <div className="bento-tile bento-tile--row bento-4">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="6" y1="3" x2="6" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" />
-                </svg>
-              </div>
-              <div>
-                <h3>Comparte y divide</h3>
-                <p>En triciclo, comparte los asientos libres y pagas menos. ¿Viajan juntos? Divide la cuenta con quien va contigo, sin cuentas a mano.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Seguridad (bento) ── */}
-      <section className="section section--gray">
-        <div className="container">
-          <div style={{ textAlign: 'center', maxWidth: 620, margin: '0 auto' }}>
-            <span className="bento-eyebrow">Seguridad</span>
-            <h2 className="section-title">Viaja tranquilo, siempre</h2>
-            <p className="section-subtitle">
-              Tu seguridad va contigo en cada viaje: conductores verificados, seguimiento en vivo
-              y un botón de emergencia a un toque.
-            </p>
-          </div>
-
-          <div className="bento">
-            {/* SOS — primary, wide */}
-            <div className="bento-tile bento-tile--primary bento-2">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-              </div>
-              <h3 style={{ fontSize: '1.35rem' }}>Botón SOS</h3>
-              <p>Un toque para pedir ayuda y avisar a tus contactos de confianza en una emergencia. Disponible durante todo el viaje.</p>
-            </div>
-
-            {/* Conductores verificados */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" />
-                </svg>
-              </div>
-              <h3>Conductores verificados</h3>
-              <p>Identidad y documentos revisados antes de manejar.</p>
-            </div>
-
-            {/* Seguimiento en vivo — glow */}
-            <div className="bento-tile bento-tile--glow">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" />
-                </svg>
-              </div>
-              <h3>Seguimiento en vivo</h3>
-              <p>Mira tu viaje en el mapa en tiempo real, de la recogida al destino.</p>
-            </div>
-
-            {/* Comparte tu viaje — full-width row */}
-            <div className="bento-tile bento-tile--row bento-4">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                </svg>
-              </div>
-              <div>
-                <h3>Comparte tu viaje</h3>
-                <p>Comparte tu ubicación en vivo con tu familia y suma contactos de confianza que pueden seguir tu recorrido hasta que llegas.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── TriciCoin (bento) ── */}
-      <section className="section">
-        <div className="container">
-          <div style={{ textAlign: 'center', maxWidth: 620, margin: '0 auto' }}>
-            <span className="bento-eyebrow">TriciCoin</span>
-            <h2 className="section-title">Paga sin efectivo</h2>
-            <p className="section-subtitle">
-              TriciCoin es el saldo de la app. Cargas, pagas tus viajes en segundos y hasta le
-              regalas saldo a quien quieras.
-            </p>
-          </div>
-
-          <div className="bento">
-            {/* 1:1 stat — primary, tall */}
-            <div className="bento-tile bento-tile--primary bento-2 bento-tall">
-              <Image
-                src="/images/coins/tricoin-small.png"
-                alt="Moneda TriciCoin"
-                width={64}
-                height={64}
-                style={{ width: 64, height: 64, objectFit: 'contain', marginBottom: '1.25rem' }}
-              />
-              <div className="bento-stat">1 TriciCoin<br />= 1 peso</div>
-              <p style={{ marginTop: '0.75rem' }}>
-                Sin conversiones raras: un TriciCoin vale exactamente un peso. Lo que cargas es lo que vale.
-              </p>
-            </div>
-
-            {/* Carga */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4z" />
-                </svg>
-              </div>
-              <h3>Carga tu billetera</h3>
-              <p>Suma saldo y tienes tus créditos listos para viajar.</p>
-            </div>
-
-            {/* Paga */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                </svg>
-              </div>
-              <h3>Paga en segundos</h3>
-              <p>Sin buscar cambio: el viaje se descuenta solo del saldo.</p>
-            </div>
-
-            {/* Regala — wide */}
-            <div className="bento-tile bento-tile--row bento-2">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="20 12 20 22 4 22 4 12" /><rect x="2" y="7" width="20" height="5" /><line x1="12" y1="22" x2="12" y2="7" /><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" /><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
-                </svg>
-              </div>
-              <div>
-                <h3>Regala saldo</h3>
-                <p>Mándale TriciCoin a un familiar o a un amigo para sus próximos viajes, al instante.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Invita y gana (referidos) ── */}
-      <section className="section section--gray">
-        <div className="container">
-          <div className="bento">
-            <div className="bento-tile bento-tile--primary bento-tile--row bento-4">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" />
-                </svg>
-              </div>
-              <div style={{ flex: 1 }}>
-                <h3 style={{ fontSize: '1.4rem' }}>Invita y gana</h3>
-                <p>
-                  Comparte tu código de invitación. Cuando tu amigo se registra y hace su primer viaje,
-                  los dos ganan saldo TriciCoin para moverse. Tu código está en la app, en la sección de referidos.
-                </p>
-                <div style={{ marginTop: '1.1rem' }}>
-                  <div className="hero__store-buttons">
-                    <StoreLinks className="btn-store btn-store--white" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── TriciGo para empresas (bento) ── */}
-      <section className="section">
-        <div className="container">
-          <div style={{ textAlign: 'center', maxWidth: 620, margin: '0 auto' }}>
-            <span className="bento-eyebrow">Para empresas</span>
-            <h2 className="section-title">Movilidad para tu empresa</h2>
-            <p className="section-subtitle">
-              Mueve a tu personal o a tus clientes por la ciudad, con todo facturado y bajo control.
-            </p>
-          </div>
-
-          <div className="bento">
-            {/* CTA — dark, tall */}
-            <div className="bento-tile bento-tile--dark bento-2 bento-tall">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 21h18" /><path d="M5 21V7l8-4v18" /><path d="M19 21V11l-6-4" /><line x1="9" y1="9" x2="9" y2="9.01" /><line x1="9" y1="12" x2="9" y2="12.01" /><line x1="9" y1="15" x2="9" y2="15.01" />
-                </svg>
-              </div>
-              <h3>Cuenta corporativa, sin mensualidad</h3>
-              <p>Pagas solo los viajes que tu empresa consume. Una factura mensual, todo el equipo en una sola cuenta.</p>
-              <div className="bento-spacer" />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
-                <Link href="/empresas" className="bento-btn bento-btn--white" style={{ flex: '1 1 14rem' }}>Conocer TriciGo Empresas</Link>
-                <Link href="/empresas/registro" className="bento-btn bento-btn--ghost" style={{ flex: '1 1 14rem' }}>Solicitar cuenta</Link>
-              </div>
-            </div>
-
-            {/* Presupuesto */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
-                </svg>
-              </div>
-              <h3>Control de presupuesto</h3>
-              <p>Límite mensual, tope por viaje y horarios permitidos.</p>
-            </div>
-
-            {/* Reportes */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" />
-                </svg>
-              </div>
-              <h3>Reportes por empleado</h3>
-              <p>Quién viaja, cuánto y a dónde, mes a mes.</p>
-            </div>
-
-            {/* Facturas */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /><line x1="10" y1="9" x2="8" y2="9" />
-                </svg>
-              </div>
-              <h3>Facturas en PDF</h3>
-              <p>Descarga cada mes el desglose por empleado y servicio.</p>
-            </div>
-
-            {/* Flota */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M5 17h14M5 17a2 2 0 0 1-2-2v-3l2-5a2 2 0 0 1 1.9-1.4h10.2A2 2 0 0 1 19 5l2 5v3a2 2 0 0 1-2 2" /><circle cx="7.5" cy="17" r="1.5" /><circle cx="16.5" cy="17" r="1.5" />
-                </svg>
-              </div>
-              <h3>Flota exclusiva (opcional)</h3>
-              <p>Si tienes conductores propios, los viajes van solo a ellos.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Para conductores (bento) ── */}
-      <section id="conductores" className="section section--gray">
-        <div className="container">
-          <div style={{ textAlign: 'center', maxWidth: 620, margin: '0 auto' }}>
-            <span className="bento-eyebrow">Para conductores</span>
-            <h2 className="section-title">¿Tienes moto, triciclo o auto?</h2>
-            <p className="section-subtitle">
-              Convierte tu vehículo en una fuente de ingreso. Manejas cuando quieres, cobras en pesos
-              y aceptas solo los viajes que te convienen.
-            </p>
-          </div>
-
-          <div className="bento">
-            {/* CTA — primary, tall */}
-            <div className="bento-tile bento-tile--primary bento-2 bento-tall">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-                </svg>
-              </div>
-              <h3 style={{ fontSize: '1.4rem' }}>Genera ingresos con tu vehículo</h3>
-              <p>Precio claro y sin regateo en la calle. Tú eliges cuándo manejas y cuánto.</p>
-              <div className="bento-spacer" />
-              <div className="hero__store-buttons" style={{ marginTop: '1.25rem' }}>
-                <StoreLinks
-                  app="driver"
-                  className="btn-store btn-store--white"
-                  label={(store) => `Descarga TriciGo Conductor en ${store}`}
-                />
-                <a href="/conductores" className="bento-btn bento-btn--ghost">
-                  Mira cómo empezar
-                </a>
-              </div>
-            </div>
-
-            {/* Showcase — motorina */}
-            <div className="bento-tile bento-tile--showcase bento-2">
-              <Image
-                src="/images/vehicles/moto.png"
-                alt="Motorina para conductores TriciGo"
-                width={120}
-                height={120}
-                style={{ width: 120, height: 120, objectFit: 'contain', marginBottom: '0.75rem' }}
-              />
-              <h3>Tu moto, tu negocio</h3>
-              <p>Conéctate cuando quieras y genera ingresos a tu ritmo.</p>
-            </div>
-
-            {/* Benefit — horarios */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-                </svg>
-              </div>
-              <h3>A tu ritmo</h3>
-              <p>Manejas cuando quieres, sin horarios fijos.</p>
-            </div>
-
-            {/* Benefit — cobras en pesos */}
-            <div className="bento-tile">
-              <div className="bento-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-                </svg>
-              </div>
-              <h3>Cobras en pesos</h3>
-              <p>En efectivo o TriciCoin, según prefieras.</p>
-            </div>
-          </div>
-        </div>
-      </section>
+      <Explore />
 
       {/* ── Preguntas frecuentes ── */}
       <section className="section section--gray">

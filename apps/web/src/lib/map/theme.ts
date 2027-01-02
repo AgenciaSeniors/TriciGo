@@ -8,7 +8,7 @@
 // change of theme repaints them without a line of JavaScript.
 // ============================================================
 
-import { MAP_PICKUP_SIZE, MAP_THEME, VEHICLE_MARKER_LENGTH, type MapThemeName } from '@tricigo/utils';
+import { MAP_PICKUP_SIZE, MAP_THEME, VEHICLE_MARKER_LENGTH, type MapThemeName } from '@tricigo/utils/mapBrand';
 import { DROPOFF_PIN_HEIGHT, DROPOFF_PIN_WIDTH } from './dropoffPin';
 import { STOP_MARKER_SIZE } from './markers';
 
@@ -16,6 +16,12 @@ function variables(theme: MapThemeName): string {
   const { base, route, pickup, dropoff, self, halo } = MAP_THEME[theme];
   const values: Record<string, string | number> = {
     land: base.land,
+    building: base.building,
+    street: base.street,
+    arterial: base.arterial,
+    park: base.park,
+    water: base.water,
+    secondary: base.label,
     label: base.labelStrong,
     'route-center': route.center,
     'route-casing': route.casing,

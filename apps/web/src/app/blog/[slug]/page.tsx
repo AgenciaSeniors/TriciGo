@@ -103,7 +103,7 @@ export default async function BlogPostPage() {
   };
 
   return (
-    <main
+    <main data-public="article"
       style={{ maxWidth: 800, margin: '0 auto', paddingBlock: '2rem', paddingInline: sidePadding, overflowWrap: 'anywhere' }}
     >
       <JsonLd data={articleJsonLd} />
@@ -113,7 +113,7 @@ export default async function BlogPostPage() {
       <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Blog', href: '/blog' }, { name: title }]} />
 
       {post.cover_image_url && (
-        <div style={{ position: 'relative', width: '100%', height: 300, marginBottom: '1.5rem' }}>
+        <div style={{ position: 'relative', width: '100%', aspectRatio: '2 / 1', marginBottom: '1.5rem' }}>
           <Image
             src={post.cover_image_url}
             alt={title}

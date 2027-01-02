@@ -43,7 +43,7 @@ export default function HomePage() {
 
       {/* Interactive marketing content (server-rendered since the i18n provider
           no longer gates SSR). Its hero <h1> is the single page heading. */}
-      <HomeClient />
+      {process.env.NODE_ENV === 'development' && process.env.TG505_JOURNEY === '1' ? <JourneyPreview /> : <HomeClient />}
 
       {/* Keep the directory in the server HTML without shipping the province copy
           to HomeClient or prefetching every destination on a mobile connection. */}
@@ -59,4 +59,9 @@ export default function HomePage() {
       </nav>
     </main>
   );
+}
+
+async function JourneyPreview() {
+  const JourneyHome = (await import('../components/journey/JourneyHome')).default;
+  return <JourneyHome />;
 }

@@ -1,0 +1,214 @@
+/* TriciGo public pages share the same type, surface and focus tokens as the app. */
+[data-public] > h1,
+.section-title {
+  letter-spacing: -0.038em;
+  text-wrap: balance;
+}
+[data-public] > h1::before {
+  content: '';
+  display: block;
+  height: 0.3rem;
+  width: 2.75rem;
+  border-radius: var(--radius-full);
+  margin-bottom: 1.05rem;
+  background: var(--primary);
+  transform-origin: left;
+}
+[data-public] :is(h2, h3), .service-card h3 {
+  letter-spacing: -0.02em;
+  text-wrap: pretty;
+}
+[data-public] p { text-wrap: pretty; }
+[data-public] > h1 + p { max-width: 68ch; }
+[data-public] > a[href^="/book"], [data-public] .hero__store-buttons a {
+  max-width: 100%;
+  text-align: center;
+}
+[data-public="places"] #donde-funciona,
+[data-public="contact"] .content-section {
+  padding: clamp(1rem, 3vw, 1.65rem);
+  background: var(--bg-light);
+  border-radius: 1.35rem;
+  border: 1px solid var(--border-light);
+}
+[data-public="contact"] .content-section > h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+[data-public="contact"] .content-section svg {
+  flex: none;
+  color: var(--primary-text);
+}
+[data-public="region"] [data-coverage-note] {
+  box-shadow: inset 4px 0 var(--primary);
+}
+[data-public] :is(.place-choice, .story-card, .content-section, .faq-item) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-public] .place-choice {
+  position: relative;
+}
+[data-public="places"] .place-choice::after,
+[data-public="airport"] .place-choice::after {
+  content: '';
+  position: absolute;
+  width: 0.48rem;
+  height: 0.48rem;
+  right: 1.05rem;
+  top: calc(50% - 0.24rem);
+  border-top: 2px solid var(--primary-text);
+  border-right: 2px solid var(--primary-text);
+  transform: rotate(45deg);
+}
+[data-public] .place-choice:is(:focus-visible, :hover, :active),
+[data-public="blog"] a:is(:focus-visible, :hover, :active) .story-card {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+[data-public="legal"] > nav {
+  box-shadow: 0 6px 24px rgb(0 0 0 / 5%);
+}
+[data-public="legal"] > nav li::marker,
+[data-public="service"] > ol li::marker,
+[data-public="region"] > ol li::marker,
+[data-public="business"] .content-section ol li::marker {
+  font-weight: 800;
+  color: var(--primary-text);
+}
+[data-public="legal"] > section {
+  border-top: 1px solid var(--border-light);
+  padding-top: 1.5rem;
+}
+[data-public="legal"] > section:target > h2 {
+  text-decoration: underline var(--primary);
+  text-decoration-thickness: 0.18rem;
+  text-underline-offset: 0.3em;
+}
+[data-public="blog"] .story-card {
+  background: var(--bg-card);
+  position: relative;
+}
+.story-copy { position: relative; }
+.story-copy:first-child::before {
+  content: '';
+  display: block;
+  width: 2rem;
+  height: 0.25rem;
+  margin-bottom: 1rem;
+  background: var(--primary);
+  border-radius: 1rem;
+}
+[data-public="blog"] :is(input, button):focus-visible,
+[data-public] .place-choice:focus-visible {
+  outline: 3px solid var(--text-primary);
+  outline-offset: 3px;
+}
+.footer-enhanced .footer-section-title { letter-spacing: 0.045em; }
+.footer-enhanced a:focus-visible, .header-glass a:focus-visible {
+  outline: 3px solid var(--text-primary);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-public] > h1::before { animation: draw-line 360ms ease-out; }
+  .faq-item[open] > :not(summary) { animation: open-answer 180ms ease-out; }
+  [data-public] .place-choice, .story-card,
+  [data-public] > a[href^="/book"], .hero__store-buttons a {
+    transition: translate 180ms ease, box-shadow 180ms ease;
+  }
+  [data-public] .place-choice:active, [data-public] > a[href^="/book"]:active,
+  .hero__store-buttons a:active, .service-card:active { translate: 0 2px; }
+  @media (hover: hover) {
+    [data-public] .place-choice:hover, [data-public="blog"] a:hover .story-card,
+    [data-public] > a[href^="/book"]:hover { translate: 0 -3px; }
+  }
+  /* The copy is always visible, including when timeline support is absent. */
+  @supports (animation-timeline: view()) {
+    .bento-tile, .story-copy, [data-public="driver"] > ol > li,
+    [data-public="contact"] .content-section, [data-public="business"] .content-section > h2,
+    [data-public="region"] .place-choice img, [data-public="service"] .place-choice img {
+      animation: public-entry linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
+@keyframes public-entry { from { translate: 0 10px; } to { translate: 0 0; } }
+@keyframes draw-line { from { transform: scaleX(0.2); } to { transform: scaleX(1); } }
+@keyframes open-answer { from { translate: 0 -4px; } to { translate: 0 0; } }
+
+.island-preview {
+  position: relative;
+  background: var(--map-water);
+  border-radius: 1.25rem;
+  overflow: hidden;
+  margin-bottom: 1rem;
+}
+.island-preview svg { display: block; width: 100%; }
+.island-preview strong {
+  position: absolute;
+  bottom: 8%;
+  left: 4%;
+  max-width: 55%;
+  font-size: clamp(.8rem, 2vw, 1.15rem);
+  color: var(--map-label);
+}
+@media (max-width: 26rem) {
+  .island-preview strong { position: static; display: block; padding: 0 1rem .75rem; max-width: none; }
+}
+.place-choice[data-highlighted="true"] { box-shadow: inset 0 0 0 2px var(--primary); }
+@media (prefers-reduced-motion: no-preference) {
+  .island-preview circle { transition: r .22s, fill .22s; }
+}
+
+.saved-preview { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.saved-preview { margin-top: 1rem; }
+.saved-preview span { border-radius: .8rem; padding: .55rem .8rem; background: var(--bg-card); font-weight: 600; font-size: .85rem; }
+
+[data-public="invite"], [data-public="confirmation"] { overflow-wrap: anywhere; }
+[data-public="invite"] :is(button,a):focus-visible, .bento-tile button:focus-visible { outline: 3px solid var(--text-primary); outline-offset: 3px; }
+.bento-tile--row > div:last-child { min-width: 0; }
+[data-public="travel"] figure { margin-bottom: 2rem; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-public="confirmation"] svg, [data-public="invite"] svg { animation: open-answer .22s ease-out; }
+}
+
+.share-story { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-top: 1.1rem; }
+.share-story > img { width: min(100%, 22.5rem); height: auto; border-radius: 1rem; }
+.share-story > div { margin-top: 0; flex: 1 1 13rem; }
+
+/* Public pages linked from the Havana journey. */
+[data-public] .public-story-title {
+  font-size:clamp(2.15rem,5vw,3.65rem)!important;
+  line-height:1.06!important;letter-spacing:-.055em;max-width:19ch;text-wrap:balance;
+}
+[data-public] .public-story-title::before {
+  display:block;content:"";width:3.4rem;height:.36rem;margin-bottom:1.25rem;
+  border-radius:1rem;background:var(--primary);
+}
+[data-public] .public-story-title + p {max-width:59ch;font-size:1.12rem!important}
+[data-public] [data-story="jornada"],[data-public] [data-story="equipo"] {
+  border-radius:1.8rem;overflow:hidden;box-shadow:0 12px 38px #45220f15;
+}
+.recharge-intro {
+  border-radius:1.75rem;padding:1.75rem 6%;
+  background:radial-gradient(ellipse at 85% 4%,#ffdf9c66,transparent 68%),var(--bg-accent);
+}
+.recharge-intro h1 {letter-spacing:-.04em}
+@media(prefers-reduced-motion:no-preference) {
+  .recharge-intro img {animation:recharge-coin .8s ease-out both}
+}
+@keyframes recharge-coin {from{transform:translateY(-8px) rotate(-10deg)}to{transform:none}}
+
+/* Keep the transaction and its status together. The artwork stays secondary on phones. */
+.family-topup {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start;gap:clamp(1.5rem,4vw,4rem);width:min(1024px,92%);margin:auto;padding:3.25rem 0;overflow-wrap:anywhere}
+.family-topup__story {display:flex;flex-direction:column}
+.family-topup .recharge-intro {padding:0;background:none;text-align:start!important}
+.family-topup .recharge-intro h1 {font-size:clamp(2rem,4vw,3.15rem)!important;letter-spacing:-.055em!important}
+.family-topup__story>p {margin:.95rem 0 .25rem;color:var(--text-secondary);line-height:1.5}
+@media(max-width:820px){
+ .family-topup {max-width:470px;grid-template-columns:100%;gap:1rem;padding-block:1.6rem}
+ .family-topup__story {display:grid;grid-template-columns:32% minmax(0,1fr);align-items:center;gap:0 1rem}
+ .family-topup__story .recharge-intro {grid-column:1/-1;margin-bottom:1rem!important}
+ .family-topup__story>p {font-size:.9rem;margin:0}
+}

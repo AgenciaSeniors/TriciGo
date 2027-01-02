@@ -1,5 +1,7 @@
 'use client';
 
+import Image from 'next/image';
+import { ChapterArt } from '@/components/ChapterArt';
 import { useState, useRef, useCallback, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, isElToqueSource, useFeatureFlagState } from '@tricigo/api';
@@ -272,8 +274,9 @@ export default function RechargePage() {
   // In every state: the server's HTML is the loading one, and without it the page
   // Google reads had no text at all (TG-127).
   const identity = (
-    <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
+    <div className="recharge-intro" style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
       <div style={{ fontSize: '1.35rem', fontWeight: 800, letterSpacing: '-0.02em', marginBottom: '0.85rem' }}>
+        <Image src="/images/coins/tricoin-stack.png" width={40} height={40} unoptimized alt="" style={{ verticalAlign: 'middle', marginRight: '0.55rem' }} />
         Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
       </div>
       <h1 style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.15, margin: 0 }}>
@@ -374,11 +377,15 @@ export default function RechargePage() {
   }
 
   return (
-    <main style={{ maxWidth: 460, margin: '0 auto', padding: '2.5rem 1.25rem 3.5rem' }}>
-      {identity}
+    <main className="family-topup">
+      <div className="family-topup__story">
+        {identity}
+        <ChapterArt topic="money" />
+        <p>{t('explore.topupStep')}</p>
+      </div>
 
+      <div>
       {resultBanner}
-
       {/* Card */}
       <div style={{
         background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: 18,
@@ -546,6 +553,7 @@ export default function RechargePage() {
         <p style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: 'var(--text-tertiary)', fontSize: '0.78rem', margin: '1rem 0 0' }}>
           <span style={{ flexShrink: 0, display: 'flex' }}><IconLock /></span> {t(`recharge.paid_with_${provider}`)}
         </p>
+      </div>
       </div>
     </main>
   );

@@ -1,0 +1,57 @@
+.scene {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 42rem);
+  min-width: 0;
+  margin: 0 auto;
+  aspect-ratio: 7 / 4;
+  overflow: hidden;
+  border-radius: clamp(1.25rem, 3vw, 2.25rem);
+  background: #e9ceba;
+  box-shadow: 0 16px 38px -12px rgb(80 42 16 / 25%);
+}
+.scene canvas, .stand { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.stand {
+  background:
+    radial-gradient(circle at 77% 21%, #ffefc4 0 7%, transparent 7.4%),
+    linear-gradient(172deg, #efc9b2, #fae3cb 36%, #debcab 65%);
+}
+.stand img {
+  position: absolute;
+  width: 100%;
+  height: auto;
+  left: 0;
+  bottom: 0;
+  mask-image: linear-gradient(transparent, #000 9%);
+}
+.birds { position: absolute; left: 17%; top: 15%; width: 14%; color: #875136; }
+
+.stand { pointer-events: none; }
+.toggle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  right: .38rem;
+  top: .38rem;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  color: white;
+  background: radial-gradient(circle closest-side, rgb(23 16 12 / 65%) 73%, transparent 77%);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.toggle:focus-visible { outline: 3px solid white; box-shadow: 0 0 0 5px #28201b; }
+@media (prefers-reduced-motion: no-preference) {
+  .birds { animation: glide 1.8s linear both paused; }
+  .scene[data-playing="true"] .birds { animation-play-state: running; }
+  .toggle { transition: opacity .2s ease; }
+}
+@media (hover: hover) {
+  .scene[data-playing="true"]:not(:hover, :focus-within) .toggle { opacity: .55; }
+}
+@keyframes glide {
+  from { transform: translate(-30%, 16%); }
+  to { transform: translate(64%, -26%); }
+}

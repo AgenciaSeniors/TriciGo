@@ -57,7 +57,7 @@ export function LegalPage({
   const numbered = sections.every((s) => /^\d+[.)]/.test(s.title));
 
   return (
-    <main style={legalPageStyle}>
+    <main data-public="legal" style={legalPageStyle}>
       <h1 style={{ ...legalTitleStyle, marginBottom: '0.5rem' }}>
         {title}
       </h1>
