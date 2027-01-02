@@ -10,7 +10,6 @@ import { scheduledRidePriceMessage, formatRideAmount, canCancelScheduledPriceRis
 } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
-import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideCanceled } from '@/lib/rideEvents';
 import './part-card.css';
 
@@ -78,7 +77,6 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
     }
   }, [ride, taken, waiting]);
 
-  useReadAgain(onRefresh, waiting || live);
   useEffect(() => {
     if (!waiting && !live) return;
     const timer = setInterval(() => {

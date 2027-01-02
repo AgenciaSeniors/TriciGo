@@ -37,7 +37,10 @@ describe('/cookies', () => {
     expect(page).toContain('Sentry no guarda cookies en tu navegador.');
     // The suggestions cache, lib/rideShare.ts (TG-18) and lib/useSupportPhone.ts.
     expect(page).toContain('los destinos que te sugerimos, los viajes cuyo enlace compartiste y el teléfono de soporte;');
-    expect(page).toContain('Última actualización: 10 de diciembre de 2026');
+    // The notices of the browser, and /book starts with the payment of Settings (TG-18).
+    expect(page).toContain('si activas los avisos en este navegador, la dirección que el navegador crea para recibirlos y una nota de qué sesión los activó. Se borran cuando los apagas o cierras la sesión;');
+    expect(page).not.toContain('método de pago');
+    expect(page).toContain('Última actualización: 2 de enero de 2027');
   });
 
   it('no longer says that PostHog always runs', () => {

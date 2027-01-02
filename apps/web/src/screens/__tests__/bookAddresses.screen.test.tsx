@@ -437,7 +437,7 @@ describe('review round 2: B09 an edit while the request waits cancels it', { tim
   }
 
   it('editing the destination during the wallet check creates no ride', async () => {
-    localStorage.setItem('tricigo_payment_method', 'tricicoin');
+    profile = { id: 'cp1', user_id: RIDER.id, default_payment_method: 'tricicoin' };
     await renderScreen(BookPage);
     await pick('pickup_placeholder', 'Capitolio', A);
     await pick('dropoff_placeholder', 'Hotel Nacional', B);

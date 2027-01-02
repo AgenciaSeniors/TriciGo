@@ -14,7 +14,7 @@ Checked the rider app and web code on 2026-12-23 at `master` `7eba0610`. Nine fe
 |---|---|---|---|
 | 1 | Block and report | Web [driver actions](../apps/web/src/components/DriverSafetyActions.tsx) offer both actions in chat and ride details. The app offers both in chat and blocking in ride details. Both list blocked users under `/profile/blocked-users`. | Check reporting, unblocking and whether dispatch excludes a blocked driver from new requests. |
 | 2 | Web Push | [Web settings](../apps/web/src/app/profile/settings/page.tsx) has a switch for this browser (`WebPushGroup`). [send-push](../supabase/functions/send-push/index.ts) writes to the browsers next to the phones, with the same categories. Off until `00878` is applied and the VAPID keys are loaded ([runbook](runbooks/web-push.md)). | With the keys loaded, get a test notice with every tab closed on desktop Chrome, Android Chrome and an iPhone with the site on its home screen. Repeat after signing out and after another account signs in. |
-| 3 | Share a delivery | `DeliveryShareButton` and `RideActiveView` combine the tracking link and four-digit code. Web uses the browser share sheet or copies the message, once per tap (`useShareAction`). Canceling neither copies nor marks the delivery as shared, and the page says so when the browser blocks both ways. | Check it on a physical device, also after restoring the permission. |
+| 3 | Share a delivery | `DeliveryShareButton` and `RideActiveView` combine the tracking link and four-digit code. Web uses the browser share sheet or copies the message, once per tap (`useShareAction`). Canceling neither copies nor marks the delivery as shared, and the page says so when the browser blocks both ways. `/rides/[id]` has the button too while the delivery is on: it asks the server for the link at each tap, so a revoked one is never sent. | Check it on a physical device, also after restoring the permission. |
 | 4 | Notification preferences | Both settings screens use `notificationService` for ride updates, chat messages, payment updates and promotions. [Web settings](../apps/web/src/app/profile/settings/page.tsx) save one category at a time. | Check each switch after reload and verify that a failed save restores the previous value. These switches do not grant browser permission or consent to marketing email. |
 | 5 | Gift QR | The [web scanner](../apps/web/src/app/wallet/gift/scan/page.tsx) accepts rider, driver and web gift links. It uses the browser detector or a local decoder. The app uses `GiftQrScanner`. | Keep full page loads into and out of the camera route. Test all three link formats, unrelated codes, denied permission, retry and camera release on a physical device. |
 | 6 | Trip insurance | Excluded from 2.0.0. The app keeps the selector code inside `ReviewingView`, a booking step nothing opens: turning the switch on would not show it. | Keep `trip_insurance_enabled` off. Do not add a web selector or enable charges. |
@@ -92,16 +92,13 @@ Para Web Push, ver [TG-18](#tg-18-rider-parity). Los viajes programados están e
 
 | Función | Web | App | Comentario |
 |---|---|---|---|
-| Pedir un viaje a cargo de la empresa | Selector «Cobrar a» en `/book` | No se puede: `profile/corporate` muestra y administra la cuenta, pero nada la elige al pedir | Falta en la app |
-| Recibo y propina de un viaje ya terminado | `/track/[id]` y `/rides/[id]`, en cualquier momento | Solo en la pantalla del final (`RideCompleteView`) | En la app, quien la cierra ya no los tiene |
-| Cancelar con el viaje en curso | Hasta que el conductor llega a la recogida | También durante el viaje | |
-| Hablar con el conductor | WhatsApp y chat | Llamada y chat | |
-| Método de pago por defecto | Se guarda, pero `/book` empieza con el último usado en ese navegador o con efectivo | Se usa al pedir | Falta en la web |
-| Resultado de una recarga con tarjeta | Sigue preguntando después de un rechazo | Se detiene en el primer rechazo | Falta en la app |
+| Recibo y propina de un viaje ya terminado | `/track/[id]` y `/rides/[id]`, en cualquier momento | Solo en la pantalla del final (`RideCompleteView`) | En la app, quien la cierra ya no los tiene (TG-515) |
+| Hablar con el conductor | Llamada, WhatsApp y chat | Llamada y chat | |
+| Resultado de una recarga con tarjeta | Sigue preguntando después de un rechazo | Se detiene en el primer rechazo | Falta en la app (TG-515) |
 | Marcar como de emergencia un contacto ya guardado | Sí | Solo al agregarlo | |
 | SOS | Un toque y una confirmación | Mantener presionado 2 segundos | |
 | Filtros del historial | Estado, servicio, pago, fechas y «Corporativo» | Estado, servicio y pago | |
-| Preferencias de viaje | En el menú del perfil siempre y, con el interruptor prendido, también en `/book`; apagado, la página dice «Próximamente» | Ninguna pantalla abre `profile/ride-preferences`; las ya guardadas sí van con el viaje | Falta una entrada en la app |
+| Preferencias de viaje | En el menú del perfil siempre y, con el interruptor prendido, también en `/book`; apagado, la página dice «Próximamente» | Ninguna pantalla abre `profile/ride-preferences`; las ya guardadas sí van con el viaje | Falta una entrada en la app (TG-515) |
 | Aviso de cookies y analítica | `CookieConsent` (PostHog solo con «Aceptar») | Sin aviso: PostHog arranca con la app | Solo la web pregunta |
 | Lista de comprobantes de recarga | `/wallet/receipts` («Ver recibos») | Botón «Comprobante» en cada recarga que ya tiene su PDF | Mismo dato, otra forma |
 | Recarga para otra persona (diáspora) | `/recargar` | No hay; el aviso de pago desde Cuba abre `/recargar` en el navegador | Solo web |

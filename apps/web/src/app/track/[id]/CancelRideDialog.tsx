@@ -60,7 +60,7 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
   const [impact, setImpact] = useState<CancellationRatingImpact | null>(null);
   const [previewLoading, setPreviewLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<false | 'failed' | 'unknown'>(false);
+  const [failed, setFailed] = useState<false | 'failed' | 'unknown' | 'on_board'>(false);
   /** After a failure the impact is read again: without it, she may still cancel. */
   const [previewRound, setPreviewRound] = useState(0);
   /** The server refused: the impact was another by then (TG-507). Nothing was canceled. */
@@ -128,6 +128,12 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
         onVersionChanged();
         return;
       }
+      // With the parcel of a business in the vehicle, nobody cancels (00873).
+      if ((err as { code?: string } | null)?.code === 'PARCEL_ON_BOARD') {
+        setFailed('on_board');
+        setBusy(false);
+        return;
+      }
       if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
         // The answer may be what was lost: the ride says whether it was canceled, and by whom.
         const { refused, ride } = await rideService.readAfterCancelError(rideId, userId, err);
@@ -159,7 +165,7 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
         </h2>
 
         {movedOn ? (
-          <p role="alert" className="track-dialog-note">{cancelable ? t('web:track.cancel_moved_on') : t('web:track.cancel_too_late')}</p>
+          <p role="alert" className="track-dialog-note">{cancelable && current.status !== 'in_progress' ? t('web:track.cancel_moved_on') : t('web:track.cancel_too_late')}</p>
         ) : searching ? (
           <p className="track-dialog-text">{t('ride.cancel_search_msg')}</p>
         ) : (
@@ -206,7 +212,7 @@ export function CancelRideDialog({ rideId, userId, scheduledPriceRise, expected,
             {impact?.rating_penalized ? t('ride.cancel_impact_changed_drop') : t('ride.cancel_impact_changed_free')}
           </p>
         )}
-        {failed && !movedOn && <p role="alert" className="track-dialog-error">{failed === 'unknown' ? t('ride.cancel_unconfirmed') : t('web:track.cancel_failed')}</p>}
+        {failed && !movedOn && <p role="alert" className="track-dialog-error">{failed === 'unknown' ? t('ride.cancel_unconfirmed') : failed === 'on_board' ? t('web:business_shipment.error.picked_up') : t('web:track.cancel_failed')}</p>}
 
         {movedOn ? cancelable && (
           <button type="button" className="track-dialog-btn track-dialog-btn--danger" disabled={reading} onClick={onReview}>

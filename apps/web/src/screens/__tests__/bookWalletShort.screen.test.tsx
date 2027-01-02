@@ -12,7 +12,7 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -81,7 +81,7 @@ beforeEach(async () => {
   );
   await backend.signIn(RIDER);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
-  localStorage.setItem('tricigo_payment_method', 'tricicoin');
+  backend.onPath('/rest/v1/customer_profiles', (req) => restRowsResponse(req, [{ id: 'cp1', user_id: RIDER.id, default_payment_method: 'tricicoin' }]));
 });
 
 describe('web /book with TriciCoin (TG-81)', () => {
@@ -98,7 +98,7 @@ describe('web /book with TriciCoin (TG-81)', () => {
 
     await press(queryAllButtons('Pagar en efectivo')[0]!);
     await waitFor(() => expect(screenText()).not.toContain(NOTICE));
-    expect(localStorage.getItem('tricigo_payment_method')).toBe('cash');
+    expect(getButton('Pagar en efectivo').getAttribute('aria-pressed')).toBe('true');
   }, 30000);
 
   it('a balance that covers the ride shows no warning', async () => {

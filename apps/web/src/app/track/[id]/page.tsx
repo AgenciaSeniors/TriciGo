@@ -50,6 +50,7 @@ import { DeliveryShareButton } from './DeliveryShareButton';
 import { TripShareStatus } from './TripShareStatus';
 import { useRideOfferStats } from './useRideOfferStats';
 import { useTripShare } from '../../../hooks/useTripShare';
+import { useLinkWithCode } from '../../../hooks/useLinkWithCode';
 import { createShareReadGuard, keepShareToken, rideShareText, shareOrCopy, withoutShareToken } from '../../../lib/rideShare';
 import { useShareAction, wasShared } from '../../../lib/useShareAction';
 import { useOneAtATime } from '@/lib/useOneAtATime';
@@ -70,8 +71,8 @@ function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<st
   return t('web:track.seen_hours_ago', { hours: Math.floor(diffMin / 60), defaultValue: 'hace {{hours}}h' });
 }
 
-/** The server takes a rider's cancel in these (and the app offers it in the same ones). */
-const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'];
+/** The server takes a rider's cancel in these, and the app offers it in the same ones. */
+const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'];
 
 /** The stops of a trip are read again this often, whatever Realtime says. */
 const STOPS_READ_MS = 15_000;
@@ -347,6 +348,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     fetchRide();
   }, [shareReads, fetchRide]);
   const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, guestRide: ride?.requester_rides_along === false, userId, onRevoked: onShareRevoked });
+  const linkWithCode = useLinkWithCode(ride);
 
   // "Compartir viaje": the phone's share sheet, or the clipboard where there is
   // none. Safari refuses both when the link took too long to create: the link
@@ -850,6 +852,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
         // The page never knew the passenger's phone: /book asks for it again.
         owner: userId,
         guest: guest.isGuest ? { name: guest.name ?? '' } : undefined,
+        paymentMethod: ride.payment_method,
+        walletRatio: ride.wallet_ratio,
       }));
     } catch { /* storage unavailable: book opens empty */ }
     router.push('/book');
@@ -1238,7 +1242,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 </>
               )}
               {/* The link and the code in one message for the recipient (TG-18, point 3). */}
-              {otp && tripShare.shareToken && (
+              {otp && tripShare.shareToken && linkWithCode && (
                 <DeliveryShareButton shareToken={tripShare.shareToken} otp={otp} onShared={tripShare.markShared} />
               )}
               <div className="track-package">
@@ -1453,7 +1457,6 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 </div>
               )}
               <TripShareStatus shared={tripShare.tripShared} guestRide={guest.isGuest} revoking={tripShare.revoking} onRevoke={tripShare.revoke} />
-              {/* Also with the driver at the pickup: the server takes it and the app offers it. */}
               {CANCELABLE_STATUSES.includes(ride.status) && (
                 <button
                   type="button"

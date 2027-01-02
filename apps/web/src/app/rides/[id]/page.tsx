@@ -18,9 +18,11 @@ import { FareLines } from '@/components/FareLines';
 import { RateSource } from '@/components/RateSource';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
+import { useLinkWithCode } from '@/hooks/useLinkWithCode';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { rememberRideShared } from '@/lib/rideShare';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -30,6 +32,7 @@ import { isWaitingForItsTime } from '@tricigo/utils';
 import { Wordmark } from '@/components/ui/Wordmark';
 import { DriverCard } from '../../track/DriverCard';
 import { RouteCard } from '../../track/RouteCard';
+import { DeliveryShareButton } from '../../track/[id]/DeliveryShareButton';
 import { AlertIcon, BackIcon, ChatIcon, CheckIcon, MailIcon, ReceiptIcon, SearchIcon } from '../../track/icons';
 import '../../track/[id]/track.css';
 import '../rides.css';
@@ -119,6 +122,7 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
 
   // ── Cargo/delivery details (only for ride_mode='cargo') ──
   const [cargo, setCargo] = useState<CargoDetails | null>(null);
+  const linkWithCode = useLinkWithCode(ride);
 
   // ── Fare-split participants (read-only status, only when is_split) ──
   const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined, ride?.status);
@@ -183,9 +187,11 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
       .catch(() => { /* the next read */ });
   }, [rideId]);
 
-  // Who drove is a read of its own. When it fails, the rating and the driver's
-  // card are missing: read it again when the connection or the tab comes back.
-  useReadAgain(refreshRide, ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id);
+  // Read it again when the connection or the tab comes back: a ride that is still on changed meanwhile (its
+  // link can be revoked too), and of one that ended who drove is a read of its own. When that one fails,
+  // the rating and the driver's card are missing.
+  useReadAgain(refreshRide, !loading && !!ride && (!STATUS_TONES[ride.status]
+    || (ride.status === 'completed' && !!ride.driver_id && !ride.driver_user_id)));
 
   // Fetch delivery details for cargo rides (parity con el bloque cargo del detalle móvil).
   useEffect(() => {
@@ -438,6 +444,15 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                       <div key={label} className="track-row"><dt>{label}</dt><dd>{value}</dd></div>
                     ))}
                   </dl>
+                  {/* While it is on its way, as in the app: for whoever receives it. */}
+                  {cargo.delivery_otp && ride.share_token && linkWithCode && !STATUS_TONES[ride.status] && (
+                    <DeliveryShareButton
+                      shareToken={ride.share_token}
+                      otp={cargo.delivery_otp}
+                      currentLink={() => rideService.getShareTokenForRide(ride.id)}
+                      onShared={() => rememberRideShared(ride.id)}
+                    />
+                  )}
                   {(cargo.pickup_photo_url || cargo.delivery_photo_url) && (
                     <div className="track-photos">
                       {cargo.pickup_photo_url && (

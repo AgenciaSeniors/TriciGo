@@ -148,7 +148,6 @@ it('TG-167 web quote without FX keeps CUP and booking eligibility', async () => 
     pickup: { label: 'Capitolio', address: 'Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Vedado', latitude: 23.1436, longitude: -82.3815 },
   }));
-  localStorage.setItem('tricigo_payment_method', 'cash');
   await renderScreen(BookPage);
   await waitFor(() => expect(screenText()).toContain('1,250 CUP'), 15000);
   expect(screenText()).not.toContain('~$');

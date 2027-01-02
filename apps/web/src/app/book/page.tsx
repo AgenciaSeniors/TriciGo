@@ -86,6 +86,10 @@ const DELIVERY_ERROR_ID = 'delivery-field-error';
 const DELIVERY_BLOCK_ID = 'book-delivery';
 const PAYMENT_BLOCK_ID = 'book-payment';
 
+/** What a person pays with when no company does: the payments Settings offers (TG-18). */
+const ownPaymentOf = (value: string | null | undefined): PaymentMethod | null =>
+  (['cash', 'tricicoin', 'mixed'] as const).find((method) => method === value) ?? null;
+
 /** Puts the field to fix in sight, with the focus. */
 function revealField(id: string) {
   const field = document.getElementById(id);
@@ -164,6 +168,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
         if (profile?.ride_preferences) {
           setRidePrefs(coherentRidePreferences(profile.ride_preferences));
         }
+        setDefaultPayment(ownPaymentOf(profile?.default_payment_method));
         corporateService.getMyAccounts(user.id).then(setCorporateAccounts).catch(() => {});
       } catch { /* ignore — saved locations are optional */ }
     }
@@ -191,13 +196,15 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
 
   /* ─── Ride state ─── */
   const [serviceType, setServiceType] = useState<ServiceTypeSlug>('triciclo_basico');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('tricigo_payment_method');
-      if (saved === 'cash' || saved === 'tricicoin' || saved === 'mixed') return saved as PaymentMethod;
-    }
-    return 'cash';
-  });
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  /** The choice of Settings (customer_profiles.default_payment_method), once it is read. */
+  const [defaultPayment, setDefaultPayment] = useState<PaymentMethod | null>(null);
+  /** How the person pays when no company does, and whether they picked it for this ride. */
+  const ownPayment = useRef<{ method: PaymentMethod; picked: boolean }>({ method: 'cash', picked: false });
+  const pickPayment = (method: PaymentMethod) => {
+    ownPayment.current = { method, picked: true };
+    setPaymentMethod(method);
+  };
   const [walletRatio, setWalletRatio] = useState(0.5);
   const [walletBalance, setWalletBalance] = useState<number>(0);
   // TG-81: only a balance actually read can say the wallet falls short.
@@ -667,7 +674,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       const raw = sessionStorage.getItem('tricigo_book_draft');
       if (!raw) return;
       sessionStorage.removeItem('tricigo_book_draft');
-      const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug; owner?: string; guest?: { name?: string } };
+      const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug; owner?: string; guest?: { name?: string }; paymentMethod?: string; walletRatio?: number | null };
       // The trip of another account of this browser.
       if (d.owner !== user.id) return;
       const ok = (l?: LocationPreset): l is LocationPreset => !!l && Number.isFinite(l.latitude) && Number.isFinite(l.longitude);
@@ -682,12 +689,11 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       // Each setter reads the other end as it was before the draft: with both, nothing is left to choose.
       if (ok(d.pickup) && ok(d.dropoff)) setSelectionStep('done');
       if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
-      if (d.guest) {
-        setDraftGuest({ name: String(d.guest.name ?? '') });
-        // A ride for someone else is paid whole in one way: with the split payment that this browser
-        // remembers, the passenger was dropped.
-        setPaymentMethod((method) => (method === 'mixed' ? 'cash' : method));
-      }
+      if (d.guest) setDraftGuest({ name: String(d.guest.name ?? '') });
+      // It is paid as the ride it replaces, whatever Settings says.
+      const payment = ownPaymentOf(d.paymentMethod);
+      if (payment) pickPayment(payment);
+      if (payment === 'mixed' && typeof d.walletRatio === 'number') setWalletRatio(d.walletRatio);
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -722,11 +728,6 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       } catch { /* ignore — user can set manually */ }
     })();
   }, [userLat, userLng, pickup]);
-
-  /* ─── Persist payment method ─── */
-  useEffect(() => {
-    localStorage.setItem('tricigo_payment_method', paymentMethod);
-  }, [paymentMethod]);
 
   /* ─── Load wallet balance ─── */
   useEffect(() => {
@@ -1225,6 +1226,16 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
     if (draftGuest) setGuestDraft({ owner: user.id, contact: { name: draftGuest.name, phone: '' }, issue: null });
   }, [draftGuest, user.id]);
 
+  // Every ride starts with the payment of Settings, as in the app; one picked before it was read stays.
+  useEffect(() => {
+    if (!defaultPayment || ownPayment.current.picked) return;
+    // A ride for someone else is paid whole in one way: a split payment would drop the passenger.
+    const method = defaultPayment === 'mixed' && guestDraft ? 'cash' : defaultPayment;
+    ownPayment.current.method = method;
+    setPaymentMethod(method);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultPayment]);
+
   /**
    * Everything the request says besides the route and the hour, which have their own counters: who
    * travels, the vehicle, the payment, the code and its discount, the notes and the package. The
@@ -1668,7 +1679,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       )}
       {walletShort && (
         <>
-          <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
+          <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => pickPayment('cash')} />
           {currentGuest && <p className="book-hint" style={{ margin: '0.5rem 0 0' }}>{t('guest_ride.short_cash')}</p>}
         </>
       )}
@@ -2261,7 +2272,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                     <button
                       type="button"
                       className="book-choice"
-                      onClick={() => { setSelectedCorporateId(null); setPaymentMethod('cash'); }}
+                      onClick={() => { setSelectedCorporateId(null); setPaymentMethod(ownPayment.current.method); }}
                       aria-pressed={!selectedCorporateId}
                     >
                       {!selectedCorporateId && <ChoiceMark />}
@@ -2314,7 +2325,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                   <button
                     type="button"
                     className="book-choice"
-                    onClick={() => setPaymentMethod('cash')}
+                    onClick={() => pickPayment('cash')}
                     aria-label={t('book.wallet_short_pay_cash', { defaultValue: 'Pagar en efectivo' })}
                     aria-pressed={paymentMethod === 'cash'}
                   >
@@ -2324,7 +2335,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                   <button
                     type="button"
                     className="book-choice"
-                    onClick={() => setPaymentMethod('tricicoin')}
+                    onClick={() => pickPayment('tricicoin')}
                     aria-label={t('book.pay_tricicoin_aria', { defaultValue: 'Pagar con TriciCoin' })}
                     aria-pressed={paymentMethod === 'tricicoin'}
                   >
@@ -2335,7 +2346,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                   <button
                     type="button"
                     className="book-choice"
-                    onClick={() => setPaymentMethod('mixed' as PaymentMethod)}
+                    onClick={() => pickPayment('mixed')}
                     aria-label={t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
                     aria-pressed={paymentMethod === 'mixed'}
                   >

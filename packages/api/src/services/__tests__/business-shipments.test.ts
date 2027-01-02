@@ -28,6 +28,7 @@ const functions: Record<string, (body: Record<string, unknown>) => unknown> = {
       .slice(0, Math.min(Number(body.p_limit), 200));
   },
   get_business_shipment: (body) => ({ ...rows.find((r) => r.ride_id === body.p_ride_id), can_cancel: true }),
+  is_business_shipment: (body) => rows.some((r) => r.ride_id === body.p_ride_id),
   hand_over_business_shipment: (body) => ({ followed_by: body.p_user_id }),
   manage_business_link: (body) => ({ result: body.p_action === 'revoke' ? 'revoked' : 'renewed', share_token: body.p_action === 'revoke' ? null : 'abc' }),
   cancel_business_shipment(body) {
@@ -123,6 +124,14 @@ describe('one shipment', () => {
       { fn: 'hand_over_business_shipment', body: { p_ride_id: 'ride-1', p_user_id: 'gil' } },
       { fn: 'manage_business_link', body: { p_ride_id: 'ride-1', p_action: 'revoke' } },
     ]);
+  });
+
+  it('says whether a ride is one, and never a guess when nobody answers', async () => {
+    expect(await service.isShipment('ride-1')).toBe(true);
+    expect(await service.isShipment('ride-of-a-person')).toBe(false);
+    refuseFrom = 3;
+    refusal = { status: 503, body: { message: 'down' } };
+    await expect(service.isShipment('ride-1')).rejects.toBeInstanceOf(Error);
   });
 
   it('is canceled with the state the screen showed', async () => {

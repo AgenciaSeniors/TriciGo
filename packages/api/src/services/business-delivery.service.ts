@@ -271,6 +271,13 @@ export const businessDeliveryService = {
     return data as BusinessShipmentDetail;
   },
 
+  /** Whether a ride of the person who asks is a shipment of a business. */
+  async isShipment(rideId: string): Promise<boolean> {
+    const { data, error } = await getSupabaseClient().rpc('is_business_shipment', { p_ride_id: rideId });
+    if (error) throw failure(error, 'BUSINESS_SHIPMENT_FAILED');
+    return data === true;
+  },
+
   /** An admin names who follows it, once who asked for it left: another admin, or somebody who may ask for shipments. */
   async handOverShipment(rideId: string, userId: string): Promise<{ followed_by: string | null }> {
     const { data, error } = await getSupabaseClient().rpc('hand_over_business_shipment', { p_ride_id: rideId, p_user_id: userId });

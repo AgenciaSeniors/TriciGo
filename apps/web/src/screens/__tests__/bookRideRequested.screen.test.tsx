@@ -231,9 +231,6 @@ describe('web /book, ride_requested', () => {
 });
 
 describe('guest rides on the web', () => {
-  // A failed assertion in mixed mode must not hide guest inputs in the next case.
-  afterEach(() => { localStorage.removeItem('tricigo_payment_method'); });
-
   const label = (key: string) => tr('guest_ride.' + key, { ns: 'web' });
   const flag = (value: boolean) => backend.onPath('/rest/v1/platform_config', (req) =>
     restRowsResponse(req, req.path.includes('key=eq.guest_rides_enabled') ? [{ value }] : []),
