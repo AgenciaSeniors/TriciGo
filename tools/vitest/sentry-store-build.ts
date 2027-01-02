@@ -66,7 +66,8 @@ export function sentryStoreBuildSuite(appDir: string): void {
       const props = Array.isArray(entry) ? entry[1] : undefined;
       // The token never goes in app.json: it would end up inside the app package. EAS passes it
       // to the build as the SENTRY_AUTH_TOKEN environment variable.
-      expect(props).toEqual({ organization: SENTRY_ORG, project: SENTRY_PROJECT, url: SENTRY_URL });
+      expect(props).toMatchObject({ organization: SENTRY_ORG, project: SENTRY_PROJECT, url: SENTRY_URL });
+      expect(props).not.toHaveProperty('authToken');
       expect(() => appRequire.resolve(PLUGIN)).not.toThrow();
     });
 

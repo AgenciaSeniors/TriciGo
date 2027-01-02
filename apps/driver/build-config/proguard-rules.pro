@@ -1,9 +1,10 @@
 # ============================================================
 # TriciGo Driver — ProGuard / R8 rules
 # ============================================================
+# The store build runs R8 with these rules (plugins/with-proguard-rules.js).
 # Every dependency that uses reflection, JNI, or serialization at
-# runtime needs an explicit -keep so R8 doesn't strip it. Adding a
-# new native lib or Stripe-style SDK? Add a rule here before shipping.
+# runtime needs an explicit -keep so R8 doesn't strip it. A dependency
+# with Android code and no rule here fails androidReleaseBuild.test.ts.
 # ============================================================
 
 # Preserve line numbers so Sentry stack traces are useful.
@@ -43,11 +44,6 @@
 -keep interface com.reactnativecommunity.** { *; }
 -dontwarn com.reactnativecommunity.**
 
-# ── AsyncStorage (explícito, además del catch-all) ─────────────────
-# Usado en boot: auth store, location buffer, voice guidance pref.
--keep class com.reactnativecommunity.asyncstorage.** { *; }
--keepclassmembers class com.reactnativecommunity.asyncstorage.** { *; }
-
 # ── Safe Area Context (th3rdwave) ──────────────────────────────────
 -keep class com.th3rdwave.safeareacontext.** { *; }
 -dontwarn com.th3rdwave.safeareacontext.**
@@ -55,11 +51,6 @@
 # ── DateTimePicker (reactcommunity) ────────────────────────────────
 -keep class com.reactcommunity.rndatetimepicker.** { *; }
 -dontwarn com.reactcommunity.**
-
-# ── Vector Icons (oblador) ─────────────────────────────────────────
-# Carga fuentes TTF por nombre en runtime; keepnames por seguridad.
--keep class com.oblador.vectoricons.** { *; }
--keepnames class com.oblador.** { *; }
 
 # ── Assets referenciados por nombre (fonts, raw) ──────────────────
 # shrinkResources puede eliminar TTFs si no detecta referencia estática.
@@ -70,14 +61,11 @@
 -keepclassmembers class **.R$drawable { *; }
 
 # ── Expo modules core ──────────────────────────────────────────────
--keep class expo.modules.** { *; }
+# Also covers our own modules: expo.modules.driveroverlay and expo.modules.webviewproxy.
 -keep class expo.** { *; }
 -dontwarn expo.modules.**
 
-# ── expo-av (sound effects) ────────────────────────────────────────
--keep class expo.modules.av.** { *; }
-
-# ── Mapbox Maps SDK v10 ────────────────────────────────────────────
+# ── Mapbox Maps SDK ────────────────────────────────────────────────
 -keep class com.mapbox.** { *; }
 -keep interface com.mapbox.** { *; }
 -dontwarn com.mapbox.**
@@ -88,13 +76,7 @@
 
 # ── Sentry (@sentry/react-native) ──────────────────────────────────
 -keep class io.sentry.** { *; }
--keep class com.getsentry.** { *; }
--keep class io.sentry.android.** { *; }
 -dontwarn io.sentry.**
-
-# ── PostHog analytics ──────────────────────────────────────────────
--keep class com.posthog.** { *; }
--dontwarn com.posthog.**
 
 # ── OkHttp / Okio (Supabase client transport) ─────────────────────
 -dontwarn okhttp3.**
