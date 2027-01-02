@@ -2,204 +2,243 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState } from 'react';
+import { useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { StoreLinks } from './ui/StoreButtons';
-import { ChapterArt, type Topic } from './ChapterArt';
+import { Stories, Icon } from './HomeStories';
+import { Reasons } from './HomePeople';
 import s from './explore.module.css';
 
-const reasons = [
-  { id: 'price', person: 'nena', name: 'Nena', href: '/transporte', pose: 'contento', gesture: 'habla' },
-  { id: 'who', person: 'pancho', name: 'Pancho', href: '#seguridad', pose: 'contento', gesture: 'habla' },
-  { id: 'where', person: 'yoel', name: 'Yoel', href: '/transporte', pose: 'habla', gesture: 'contento' },
-  { id: 'package', person: 'keyla', name: 'Keyla', href: '/mensajeria', pose: 'habla', gesture: 'contento' },
-];
-
-function Greeting({ reason, index }: { reason: typeof reasons[number]; index: number }) {
+function Safety() {
   const { t } = useTranslation('web');
-  const { person, name, pose, gesture } = reason;
-  const button = useRef<HTMLButtonElement>(null);
-  const [play, setPlay] = useState(0);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    const element = button.current;
-    if (!element || play || !window.IntersectionObserver) return;
-    const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string; downlink?: number } }).connection;
-    if (net?.saveData || net?.effectiveType?.includes('2g') || (net?.downlink ?? Infinity) < 2) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let timer: number | undefined;
-    const observer = new IntersectionObserver(([entry]) => {
-      window.clearTimeout(timer);
-      if (!entry?.isIntersecting || reduced.matches) return;
-      timer = window.setTimeout(() => {
-        if (!reduced.matches) setPlay(1);
-      }, index * 175);
-    }, { threshold: .3 });
-    observer.observe(element);
-    return () => { observer.disconnect(); window.clearTimeout(timer); };
-  }, [index, play]);
-
+  const [alerts, show] = useState(false);
   return (
-    <button ref={button} className={s.arch} type="button" data-person={person}
-      aria-label={t('explore.greet', { name })} onClick={() => setPlay(n => n + 1)}>
-      <span key={play} className={ready ? s.waving : undefined}>
-        <Portrait name={person + '-' + pose} />
-        {play > 0 && <Image src={'/images/escenas/' + person + '-' + gesture + '.webp'}
-          alt="" width={248} height={312} unoptimized loading="eager" onLoad={() => setReady(true)} />}
-      </span>
-    </button>
+    <section id="seguridad" className={s.section} data-topic="safe">
+      <div className={s.center}>
+        <span className={s.label}>{t('explore.safe0')}</span>
+        <h2>
+          {t('landing.pickup')} <em>{t('landing.door')}</em>
+        </h2>
+      </div>
+      <div className={s.sequence}>
+        {['recogida', 'compartir', 'casa'].map((name, i) => (
+          <article key={name}>
+            <div className={s.frame}>
+              <Image src={'/images/paseo/' + name + '-lite.webp'} fill unoptimized alt="" />
+            </div>
+            <div className={s.stop} />
+            <h3>{t('landing.step' + i)}</h3>
+            <p>{t('landing.step' + i + 'body')}</p>
+          </article>
+        ))}
+      </div>
+      <div className={s.notice}>
+        <Icon name="shield" />
+        <div id="sos" aria-live="polite">
+          <strong>{t(alerts ? 'landing.alert' : 'landing.sos')}</strong>
+          <p>{t(alerts ? 'landing.sms' : 'landing.hold')}</p>
+        </div>
+        <button type="button" className={s.link} aria-controls="sos" onClick={() => show(!alerts)}>
+          {t(alerts ? 'landing.backSOS' : 'landing.alerts')}
+        </button>
+      </div>
+      <Link className={s.link} href="/support#seguridad">
+        {t('explore.safeLink')} →
+      </Link>
+    </section>
   );
 }
-
-function Reasons() {
+function Wallet() {
   const { t } = useTranslation('web');
-  return <section id="por-que" className={s.why}>
-    <div className={s.wrap}>
-      <h2>{t('explore.why0').split(/(TriciGo)/).map(part => part === 'TriciGo' ? <span key={part}>{part}</span> : part)}</h2>
-      <div className={s.reasons}>
-        {reasons.map((reason, index) => <article key={reason.id} data-reason={reason.id}>
-          <Greeting reason={reason} index={index} />
-          <div>
-            <span className={s.kicker}>{reason.name}</span>
-            <h3>{t('explore.' + reason.id + '0')}</h3>
-            <p>{t('explore.' + reason.id + '1')}</p>
-            <Link className={s.link} href={reason.href}>{t('explore.' + reason.id + '2')}</Link>
+  const [gift, setGift] = useState(false);
+  const enabled = useFeatureFlag('diaspora_recharge_enabled');
+  return (
+    <section className={s.tint} data-topic="money" id="tricicoin">
+      <div className={s.section + ' ' + s.wallet}>
+        <figure>
+          <div className={s.family}>
+            <Image
+              key={String(gift)}
+              src={gift ? '/images/paseo/compartir-lite.webp' : '/images/escenas/familia.webp'}
+              fill
+              unoptimized
+              alt=""
+            />
           </div>
-        </article>)}
-      </div>
-    </div>
-  </section>;
-}
-
-const moments = [
-  { name: 'travel', person: 'chago-contento', items: ['capacity', 'places', 'prefs', 'schedule', 'map', 'stops', 'chat', 'offer'] },
-  { name: 'guest', person: '', items: [] },
-  { name: 'parcel', person: 'keyla-habla', items: ['code', 'prep', 'bike', 'deliver'] },
-  { name: 'paying', person: 'mariela-habla', items: ['wallet', 'split', 'promo', 'receipt'] },
-  { name: 'problem', person: 'nena-serio', items: ['lost', 'profile', 'match', 'signal', 'offline', 'help'] },
-];
-
-function Portrait({ name }: { name: string }) {
-  return <Image src={'/images/escenas/' + name + '.webp'} width={360} height={454} unoptimized alt="" />;
-}
-
-function Answers({ items }: { items: string[] }) {
-  const { t } = useTranslation('web');
-  return <div className={s.answers}>
-    {items.map((id, index) => <details key={id} open={index === 0}>
-      <summary>{t('explore.' + id + '0')}</summary>
-      <p>{t('explore.' + id + '1')}</p>
-    </details>)}
-  </div>;
-}
-
-function Choices({ keys, selected, choose, panel, label }: {
-  keys: string[]; selected: number; choose: (i: number) => void; panel: string; label: string;
-}) {
-  const { t } = useTranslation('web');
-  return <div role="group" aria-label={label} className={s.choices}>
-    {keys.map((k, i) => <button type="button" key={k} aria-controls={panel} aria-pressed={i === selected}
-      onClick={() => choose(i)}>{t('explore.' + k + '0')}</button>)}
-  </div>;
-}
-
-function Moments() {
-  const { t } = useTranslation('web');
-  const [at, choose] = useState(0);
-  return <section id="funciones" className={s.moments}>
-    <div className={s.wrap}>
-      <h2>{t('explore.all0')}</h2>
-      <p>{t('explore.all1')}</p>
-      <Choices keys={moments.map(m => m.name)} selected={at} choose={choose} label={t('explore.all0')} panel="moment" />
-      <div id="moment">
-        {moments.map(({ name, person, items }, i) => <div key={name} data-moment={name} hidden={i !== at}>
-          {name === 'guest' ? <GuestTrip /> : <div className={s.pair}>
-            <figure className={s.portrait}>
-              <figcaption><b>{t('explore.' + name + '1')}</b>{t('explore.' + name + '2')}</figcaption>
-              <Portrait name={person} />
-            </figure>
-            <div>
-              <Answers items={items} />
-              {name === 'parcel' && <Link className={s.link} href="/mensajeria">{t('explore.ship0')}</Link>}
-              {name === 'paying' && <Link className={s.link} href="#tricicoin">{t('explore.money0')}</Link>}
-              {name === 'problem' && <Link className={s.link} href="/support">{t('explore.support0')}</Link>}
+          <Image
+            className={s.coins}
+            src="/images/coins/tricoin-stack.png"
+            width={180}
+            height={180}
+            unoptimized
+            alt=""
+          />
+        </figure>
+        <div>
+          <span className={s.brand}>
+            Trici<em>Coin</em>
+          </span>
+          <div id="wallet-story" aria-live="polite">
+            <h2>
+              {t(gift ? 'landing.gift' : 'landing.ride')}{' '}
+              <em>{t(gift ? 'landing.yoel' : 'landing.mother')}</em>
+            </h2>
+            <p>{t(gift ? 'landing.send' : 'landing.recharge')}</p>
+            <div className={s.advice}>
+              <strong>{t(gift ? 'landing.direct' : 'landing.card')}</strong>
+              <p>{t(gift ? 'explore.give1' : 'landing.review')}</p>
             </div>
-          </div>}
-        </div>)}
-      </div>
-    </div>
-  </section>;
-}
-
-function GuestTrip() {
-  const { t } = useTranslation('web');
-  const [step, choose] = useState(0);
-  return <div id="para-otra-persona">
-      <div className={s.guestScene} data-stop={step}>
-        <div className={s.together} aria-hidden="true">
-          <Portrait name="yoel-habla" />
-          <Portrait name="nena-contento" />
-          <div className={s.path}><i /><i /><i />
-            <Image unoptimized src="/images/vehicles/selection/triciclo.png" width={80} height={80} alt="" />
+          </div>
+          <div className={s.actions}>
+            <button
+              type="button"
+              className={s.link}
+              aria-controls="wallet-story"
+              onClick={() => setGift(!gift)}
+            >
+              {t(gift ? 'landing.backCard' : 'landing.have')} →
+            </button>
+            {enabled && !gift && (
+              <Link className={s.pill} href="/recargar">
+                {t('explore.reload0')}
+              </Link>
+            )}
           </div>
         </div>
-        <div className={s.dialogue}>
-          <span className={s.kicker}>{t('explore.news0')}</span>
-          <h3>{t('explore.news1')}</h3>
-          <p>{t('explore.news2')}</p>
-          <Choices keys={['guest1','guest2','guest3']} selected={step} choose={choose}
-            label={t('explore.news1')} panel="guest-step" />
-          <div id="guest-step" aria-live="polite"><p key={step}>{t('explore.guest' + (step + 1) + '1')}</p></div>
-          <small>{t('explore.limits0')}</small>
+      </div>
+    </section>
+  );
+}
+function Company() {
+  const { t } = useTranslation('web');
+  const [role, choose] = useState('office');
+  return (
+    <section id="empresas" data-topic="business" className={s.section}>
+      <div className={s.center}>
+        <span className={s.label}>{t('explore.business0')}</span>
+        <h2>
+          {t('landing.hotel')} <em>{t('landing.team')}</em>
+        </h2>
+      </div>
+      <div className={s.duo}>
+        <div className={s.hotel}>
+          <Image
+            key={role}
+            src={'/images/escenas/' + (role === 'office' ? 'recepcion' : 'turno') + '.webp'}
+            alt=""
+            fill
+            unoptimized
+          />
+        </div>
+        <div>
+          <div className={s.selector}>
+            {['office', 'worker'].map((key) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={key === role}
+                aria-controls="hotel-steps"
+                onClick={() => choose(key)}
+              >
+                {t('landing.' + key)}
+              </button>
+            ))}
+          </div>
+          <div aria-live="polite" id="hotel-steps">
+            {(role === 'office' ? ['guest', 'clock', 'receipt'] : ['guest', 'travel', 'shield']).map(
+              (icon, i) => (
+                <div className={s.point} key={role + i}>
+                  <Icon name={icon} />
+                  <div>
+                    <h3>{t('landing.' + role + i)}</h3>
+                    <p>{t('landing.' + role + i + 'body')}</p>
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
         </div>
       </div>
-  </div>;
-}
-
-function Chapter({ id, topic, items, children }: {
-  id: string; topic: Topic; items: string[]; children: ReactNode;
-}) {
-  const { t } = useTranslation('web');
-  return <section id={id} className={s.chapter} data-topic={topic}>
-    <div className={s.wrap}>
-      <div className={s.pair}>
-        <ChapterArt topic={topic} />
-        <div className={s.body}>
-          <span className={s.kicker}>{t('explore.' + topic + '0')}</span>
-          <h2>{t('explore.' + topic + '1')}</h2>
-          <p>{t('explore.' + topic + '2')}</p>
-          <Answers items={items} />
-          {children}
-        </div>
+      <div className={s.note}>
+        <Icon name="paying" />
+        {t('landing.prepaid')}
       </div>
-    </div>
-  </section>;
-}
-
-export function Explore() {
-  const { t } = useTranslation('web');
-  return <div className={s.explore}>
-    <Reasons />
-    <Moments />
-    <Chapter id="seguridad" topic="safe" items={['share','sos','report']}>
-      <Link className={s.link} href="/support#seguridad">{t('explore.safeLink')}</Link>
-    </Chapter>
-    <Chapter id="tricicoin" topic="money" items={['load','pay','give','invite']}>
-      <Link className={s.action} href="/recargar">{t('explore.reload0')}</Link>
-      <div className="hero__store-buttons" data-stores=""><StoreLinks className="btn-store btn-store--white" /></div>
-    </Chapter>
-    <Chapter id="empresas" topic="business" items={['team','budget','bill']}>
       <div className={s.actions}>
-        <Link href="/empresas/registro" className={s.action}>{t('explore.company1')}</Link>
-        <Link href="/empresas" className={s.link}>{t('explore.company0')}</Link>
+        <Link className={s.pill} href="/empresas/registro">
+          {t('explore.company1')}
+        </Link>
+        <Link className={s.link} href="/empresas">
+          {t('explore.company0')} →
+        </Link>
       </div>
-    </Chapter>
-    <Chapter id="conductores" topic="driver" items={['vehicles','only','earn','desk']}>
-      <div className="hero__store-buttons" data-stores="">
-        <StoreLinks app="driver" className="btn-store btn-store--white" label={store => t('explore.start1', { store })} />
-        <Link className={s.link} href="/conductores">{t('explore.start0')}</Link>
+    </section>
+  );
+}
+function Drivers() {
+  const { t } = useTranslation('web');
+  const [open, toggle] = useState(false);
+  return (
+    <section id="conductores" data-topic="driver" className={s.crew}>
+      <div className={s.section}>
+        <div className={s.top}>
+          <div>
+            <span className={s.label}>{t('explore.driver0')}</span>
+            <h2>
+              {t('landing.join')} <em>La Piquera</em>
+            </h2>
+          </div>
+          <div>
+            <p>{t('landing.drive')}</p>
+            <div className={s.actions}>
+              <button
+                type="button"
+                className={s.pill}
+                aria-expanded={open}
+                aria-controls="requirements"
+                onClick={() => toggle(!open)}
+              >
+                {t(open ? 'landing.backCrew' : 'landing.need')}{' '}
+                <span aria-hidden="true">{open ? '↑' : '↓'}</span>
+              </button>
+              <Link className={s.link} href="/conductores">
+                {t('explore.start0')} →
+              </Link>
+            </div>
+          </div>
+        </div>
+        <div className={s.lower}>
+          <div hidden={open} className={s.crewImage}>
+            <Image
+              unoptimized
+              fill
+              alt="Pancho, Yani, Rafa y Mariela"
+              src="/images/blog/bienvenidos-tricigo-cuba.webp"
+            />
+          </div>
+          <div hidden={!open} id="requirements" className={s.requirements}>
+            {['motor', 'bike'].map((key) => (
+              <div key={key}>
+                <Icon name={key === 'bike' ? 'parcel' : 'travel'} />
+                <h3>{t('landing.' + key)}</h3>
+                <p>{t('landing.' + key + 'body')}</p>
+              </div>
+            ))}
+            <p>{t('landing.plate')}</p>
+          </div>
+        </div>
       </div>
-    </Chapter>
-  </div>;
+    </section>
+  );
+}
+export function Explore() {
+  return (
+    <div className={s.explore}>
+      <Reasons />
+      <Stories />
+      <Safety />
+      <Wallet />
+      <Company />
+      <Drivers />
+    </div>
+  );
 }

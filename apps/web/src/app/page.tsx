@@ -36,6 +36,13 @@ const serviceJsonLd = {
 };
 
 export default function HomePage() {
+  if(process.env.NODE_ENV === 'development' && process.env.TG505_JOURNEY === '1') {
+    return import('../components/journey/JourneyHome').then(({default: JourneyHome}) => home(<JourneyHome />));
+  }
+  return home(<HomeClient />);
+}
+
+function home(content: React.ReactNode) {
   return (
     <main>
       {/* Structured data */}
@@ -43,7 +50,7 @@ export default function HomePage() {
 
       {/* Interactive marketing content (server-rendered since the i18n provider
           no longer gates SSR). Its hero <h1> is the single page heading. */}
-      {process.env.NODE_ENV === 'development' && process.env.TG505_JOURNEY === '1' ? <JourneyPreview /> : <HomeClient />}
+      {content}
 
       {/* Keep the directory in the server HTML without shipping the province copy
           to HomeClient or prefetching every destination on a mobile connection. */}
@@ -59,9 +66,4 @@ export default function HomePage() {
       </nav>
     </main>
   );
-}
-
-async function JourneyPreview() {
-  const JourneyHome = (await import('../components/journey/JourneyHome')).default;
-  return <JourneyHome />;
 }

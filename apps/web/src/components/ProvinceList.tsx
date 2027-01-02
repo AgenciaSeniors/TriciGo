@@ -7,21 +7,31 @@ import { MapThemeStyle } from './MapThemeStyle';
 // Approximate positions on the island illustration. These dots locate places,
 // never vehicles, boundaries or the extent of live coverage.
 const points: Record<string, [number, number]> = {
-  pinar_del_rio: [60, 63], artemisa: [99, 48], la_habana: [121, 32],
-  mayabeque: [143, 45], matanzas: [180, 52], villa_clara: [237, 49],
-  cienfuegos: [229, 74], sancti_spiritus: [271, 73], ciego_de_avila: [311, 87],
-  camaguey: [357, 107], las_tunas: [409, 132], holguin: [456, 140],
-  granma: [412, 166], santiago_de_cuba: [455, 173], guantanamo: [501, 167],
+  pinar_del_rio: [60, 63],
+  artemisa: [99, 48],
+  la_habana: [121, 32],
+  mayabeque: [143, 45],
+  matanzas: [180, 52],
+  villa_clara: [237, 49],
+  cienfuegos: [229, 74],
+  sancti_spiritus: [271, 73],
+  ciego_de_avila: [311, 87],
+  camaguey: [357, 107],
+  las_tunas: [409, 132],
+  holguin: [456, 140],
+  granma: [412, 166],
+  santiago_de_cuba: [455, 173],
+  guantanamo: [501, 167],
   isla_de_la_juventud: [110, 105],
 };
 
-type Province = { value: string; slug: string; name: string; detail: string };
+type Province = { value: string; name: string };
 
 export function ProvinceList({ provinces, children }: { provinces: Province[]; children: ReactNode }) {
   const [selected, select] = useState('la_habana');
-  function highlight({target}: {target: EventTarget}) {
+  function highlight({ target }: { target: EventTarget }) {
     if (target instanceof Element) {
-      const province = target.closest<HTMLElement>("[data-province]")?.dataset.province;
+      const province = target.closest<HTMLElement>('[data-province]')?.dataset.province;
       if (province) select(province);
     }
   }
@@ -37,13 +47,24 @@ export function ProvinceList({ provinces, children }: { provinces: Province[]; c
           {provinces.map(({ value }) => {
             const point = points[value];
             if (!point) return null;
-            return <circle key={value} cx={point[0]} cy={point[1]} r={value === selected ? 9 : 4}
-              stroke="var(--map-label)" strokeWidth="1.5" fill={value === selected ? 'var(--primary)' : 'var(--bg-card)'} />;
+            return (
+              <circle
+                key={value}
+                cx={point[0]}
+                cy={point[1]}
+                r={value === selected ? 9 : 4}
+                stroke="var(--map-label)"
+                strokeWidth="1.5"
+                fill={value === selected ? 'var(--primary)' : 'var(--bg-card)'}
+              />
+            );
           })}
         </svg>
-        <strong>{provinces.find(p => p.value === selected)?.name}</strong>
+        <strong>{provinces.find((p) => p.value === selected)?.name}</strong>
       </div>
-      <div onFocus={highlight} onPointerOver={highlight}>{children}</div>
+      <div onFocus={highlight} onPointerOver={highlight}>
+        {children}
+      </div>
     </>
   );
 }

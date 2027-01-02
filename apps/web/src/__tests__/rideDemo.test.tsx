@@ -137,10 +137,10 @@ it('respects manual pause across re-entry, finishes once and handles reduced mot
 
 it('uses different moments for the home cards and opens the matching delivery and driver examples', async () => {
   const home = renderToStaticMarkup(<HomeClient />);
-  expect(home).toContain('/escenas/panaderia.webp');
-  expect(home).toContain('/escenas/turno.webp');
+  expect(home).toContain('/paseo/parada-lite.webp');
+  expect(home).toContain('/escenas/recepcion.webp');
   expect(home).toContain('/escenas/piquera.webp');
-  expect(home).toContain('/escenas/regreso.webp');
+  expect(home).toContain('/paseo/casa-lite.webp');
   expect(home).toContain('/escenas/familia.webp');
   expect(home).not.toMatch(/escenas\/(entrega|equipo|jornada)\.webp/);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import s from './home-close.module.css';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { Wordmark } from '@/components/ui/Wordmark';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -11,6 +13,7 @@ export function WebFooter() {
   const { t } = useTranslation('web');
   const rechargeOn = useFeatureFlag('diaspora_recharge_enabled');
   const pathname = usePathname();
+  const home=pathname==='/';
   // Not marked in the server HTML, like the header: a blog address with nothing to show is
   // rendered under another path (middleware.ts).
   const [mounted, setMounted] = useState(false);
@@ -22,7 +25,17 @@ export function WebFooter() {
   );
 
   return (
-    <footer className="footer-enhanced">
+    <footer className={home?"footer-enhanced "+s.footer:"footer-enhanced"}>
+{home?<div className={s.bottom}>
+<div className={s.grid}>
+<div className={s.address}><Wordmark/><a href="mailto:soporte@tricigo.com">soporte@tricigo.com</a></div>
+<div><strong>{t('footer.services')}</strong>
+{['triciclo','moto','auto','mensajeria'].map(id=><span key={id}>{page('/'+id,t('home.service_'+id))}</span>)}</div>
+<div><strong>TriciGo</strong>{page('/conductores',t('footer.drivers'))}{page('/empresas',t('footer.empresas'))}{rechargeOn&&page('/recargar',t('recharge.nav'))}{page('/blog',t('footer.blog'))}</div>
+<div><strong>{t('landing.problemShort')}</strong>{page('/support',t('landing.help'))}{page('/transporte',t('footer.coverage'))}{page('/contact',t('footer.contact'))}{page('/login',t('footer.login'))}</div>
+</div>
+<div className={s.legal}><span>© TriciGo {new Date().getFullYear()}</span>{page('/privacy',t('footer.privacy'))}{page('/terms',t('footer.terms'))}{page('/cookies',t('footer.cookies'))}
+<details><summary>{t('landing.legal')}</summary>{page('/refunds',t('footer.refunds'))}{page('/delivery-policy',t('footer.delivery_policy'))}{page('/account/delete',t('footer.delete_account'))}{page('/aml',t('footer.aml'))}</details></div></div>:
       <div className="footer-grid">
         <div>
           <div className="footer-brand-name">
@@ -79,7 +92,7 @@ export function WebFooter() {
             {page('/contact', t('footer.contact', { defaultValue: 'Contacto' }))}
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Payment processor + Romanian consumer-protection compliance row.
           Required by NETOPIA's POS enrollment checklist: the NETOPIA badge
@@ -131,7 +144,7 @@ export function WebFooter() {
         </div>
       </div>
 
-      <div className="footer-copy">
+      {!home&&<div className="footer-copy">
         TriciGo &copy; {new Date().getFullYear()} &middot; {t('footer.download')}:{' '}
         {/* Keep the names together. When they must stack, hide the divider
             instead of giving it a third line (TG-135 V40, TG-314). */}
@@ -156,11 +169,12 @@ export function WebFooter() {
             App Store
           </a>
         </span>
-      </div>
+      </div>}
       {/* No opacity: on top of --text-tertiary it fell below 4.5:1 (TG-57). */}
       <div className="footer-copy" style={{ marginTop: '0.5rem', fontSize: '0.75rem' }}>
         {t('profile.about_operator', { defaultValue: 'TriciGo es un servicio operado por MACH DIGITAL TECH S.R.L.' })} &middot; CUI 54552055 &middot; Nr. Reg. Com. J2026027319006 &middot; Str. Lungă nr. 149, Ap. P3, Brașov, {t('profile.about_country', { defaultValue: 'Rumanía' })}
       </div>
+    {home&&<div className={s.goodbye}><Image src="/images/paseo/parada-lite.webp" alt="" fill unoptimized/><strong>{t('landing.bye')} <em>La Parada</em></strong></div>}
     </footer>
   );
 }

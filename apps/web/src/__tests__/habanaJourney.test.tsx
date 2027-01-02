@@ -22,7 +22,8 @@ describe('Havana story', () => {
 
   it('leaves the existing home independent of the new scenes', () => {
     const markup = renderToStaticMarkup(<HomeClient />);
-    expect(markup).not.toContain('/images/paseo/');
+    expect(markup).not.toContain('data-journey');
+    expect(markup).not.toContain('viajeros.webp');
     expect(markup).toContain('ride-intro');
   });
 
@@ -98,11 +99,12 @@ it('keeps the feature guide separate from booking, emergency calls and payments'
   expect(topics).toHaveLength(5);
   expect(root.querySelector('#funciones #para-otra-persona')).toBeTruthy();
   expect(root.querySelector('#funciones')?.textContent).not.toContain('2.0.0');
-  expect(root.querySelectorAll('[data-topic] img[data-scene]')).toHaveLength(4);
-  expect(root.querySelectorAll('#para-otra-persona button')).toHaveLength(3);
+  expect(root.querySelectorAll('[data-topic]')).toHaveLength(4);
+  expect(root.querySelectorAll('#seguridad article img')).toHaveLength(3);
+  expect(root.querySelector('#para-otra-persona')?.getAttribute('aria-controls')).toBe('moment');
   expect(root.querySelector('#para-otra-persona :is(form,input)')).toBeNull();
   expect(root.querySelector('#seguridad a[href^="tel:"]')).toBeNull();
-  expect(root.querySelector('#tricicoin a[href="/recargar"]')).toBeTruthy();
+  expect(root.querySelector('#tricicoin button[aria-controls="wallet-story"]')).toBeTruthy();
   expect(root.querySelector('#empresas a[href="/empresas/registro"]')).toBeTruthy();
   expect(root.querySelector('#conductores a[href="/conductores"]')).toBeTruthy();
 });
