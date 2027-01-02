@@ -148,7 +148,7 @@ describe('a person or a car that does not stop', () => {
     'llevo dos cuadras diciéndole que pare y no para', 'el chofer no para, dice que por la lluvia', 'como está lloviendo el chofer no para', 'hay mucha lluvia y el triciclo no para en ninguna parte', 'el carro no para en ningún lugar y llueve', 'el conductor no se quiere detener por la lluvia',
     'el conductor no puede frenar, llueve', 'el conductor no para el triciclo y estoy asustada', 'voy sola, el chofer no para', 'el carro no para el chofer está raro', 'le dije que se detuviera y no se detiene', 'the driver is scary and it is raining and he does not stop',
     'its pouring and the driver just wont stop', 'please help, the car is not stopping', 'the driver does not want to stop for me to get out', 'o motorista não quer parar por causa da chuva', 'por causa da chuva o motorista não para', 'ele continua sem parar e chove',
-    'o triciclo não para e está chovendo', 'quiero bajarme pero el conductor dice que no va a parar', 'el conductor no va a parar hasta que deje de llover',
+    'o triciclo não para e está chovendo', 'quiero bajarme pero el conductor dice que no va a parar', 'el conductor no va a parar hasta que deje de llover', 'mi conductor no para en la parada que puse',
   ];
   // The rain, an app or a phone that does not stop, "no para" that is "not for", and where a car stops.
   const SOMETHING_ELSE = [
