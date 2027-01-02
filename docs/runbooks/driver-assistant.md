@@ -122,10 +122,11 @@ Eduardo approves the amount each time; the whole evaluation has a ceiling of 5 U
 5. **App.** It goes with 2.0.0.
 6. **Privacy.** Done on 2026-12-28: the paragraph of `docs/privacy/driver-assistant.md`, and Scaleway among the
    providers.
-7. **Evaluation.** Done on 2027-01-02 (above), and it changed the function: that version has to be reviewed and published
-   before `test`, and its four new sentences approved by Eduardo. Both sets are asked again, with an amount that he
-   approves, after any change of `prompt.ts`, of the model, or of `engine.ts` that changes what the model is told. Before
-   choosing another model, read its licence: one that excludes users in Cuba is out.
+7. **Evaluation.** Done on 2027-01-02 (above), and it changed the function. Before `test`, and not only before `on`: that
+   version is reviewed and published, Eduardo approves its four new sentences, and **a person reads the answers**, which
+   only Claude has read. Both sets are asked again, with an amount that Eduardo approves, after any change of `prompt.ts`,
+   of the model, or of `engine.ts` that changes what the model is told. Before choosing another model, read its licence:
+   one that excludes users in Cuba is out.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.
    Then `on`. The app offers it when the function says that its key works, up to 10 minutes later: until
    then the panel says so on its page.
