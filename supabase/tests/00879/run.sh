@@ -65,7 +65,8 @@ if [ "$MIG" != none ]; then
   if ! apply "$TMP/crlf.sql"; then note "N1 a CRLF copy applies: $(grep -m1 ERROR "$TMP/err")"
   else
     run_tests || note "N1 tests.sql raised an error after a CRLF copy"
-    [ "$(db -c "SELECT count(*) FROM rehearsal._t_fail" | tr -d '\r')" = 0 ] || note "N1 a CRLF copy does not pass the tests"
+    n="$(db -c "SELECT count(*) FROM rehearsal._t_fail")" || { echo "could not read the checks of the CRLF copy" >&2; exit 2; }
+    [ "${n%$'\r'}" = 0 ] || note "N1 a CRLF copy does not pass the tests"
   fi
 
   bodies="SELECT string_agg(md5(prosrc), ' ' ORDER BY oid::regprocedure::text) FROM pg_proc WHERE proname IN ('_business_parcel_tell_team', '_admin_money_claim', 'check_sms_login_flow')"
@@ -75,7 +76,9 @@ if [ "$MIG" != none ]; then
     was="$(db -c "$bodies")" || { echo "could not read the bodies" >&2; exit 2; }
     if apply "$MIG"; then note "N2 an unknown body of $one is patched"
     elif ! grep -q "00879: $one has a body this migration does not know" "$TMP/err"; then note "N2 $one stops it for another reason: $(grep -m1 ERROR "$TMP/err")"
-    elif [ "$(db -c "$bodies")" != "$was" ]; then note "N2 with an unknown body of $one it leaves something changed"; fi
+    fi
+    now="$(db -c "$bodies")" || { echo "could not read the bodies" >&2; exit 2; }
+    [ "$now" = "$was" ] || note "N2 with an unknown body of $one it leaves something changed"
   done
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
   DB="$MAIN"
