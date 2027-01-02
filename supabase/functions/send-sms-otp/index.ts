@@ -119,7 +119,7 @@ async function latestActiveCode(supabase: ServiceClient, phone: string): Promise
 // Writes down which provider accepted the code, next to the code (TG-152): the next resend goes
 // through another one. Not read from sms_deliveries, where a notice or a campaign to the same number
 // looks the same as a code once D7's receipt replaced its raw_dlr. The SMS already went out: a write
-// that fails or is slow is logged, and the resend goes in the table's order.
+// that fails or is slow is logged, and the next resend goes by what was written before, if anything.
 async function rememberProvider(supabase: ServiceClient, codeId: string, provider: string): Promise<void> {
   try {
     const { error } = await supabase
