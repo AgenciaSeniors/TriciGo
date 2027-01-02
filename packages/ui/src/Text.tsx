@@ -1,5 +1,5 @@
-import React from 'react';
-import { PixelRatio, Platform, Text as RNText, StyleSheet, type TextProps as RNTextProps } from 'react-native';
+import React, { useSyncExternalStore } from 'react';
+import { Dimensions, PixelRatio, Platform, Text as RNText, StyleSheet, type TextProps as RNTextProps } from 'react-native';
 
 export interface TextProps extends RNTextProps {
   variant?:
@@ -62,6 +62,18 @@ const variantLineHeight: Partial<Record<NonNullable<TextProps['variant']>, numbe
 /** Cap of the person's font size setting, see maxFontSizeMultiplier below. */
 const MAX_FONT_SCALE = 2.0;
 
+const onSizeChange = (changed: () => void) => {
+  const listener = Dimensions.addEventListener('change', changed);
+  return () => listener.remove();
+};
+/**
+ * The person's text size on an iPhone, where a text on screen has to be drawn from
+ * scratch when it changes. React Native measures them again (SurfaceHandler), but only
+ * in its own copy: the next render of the screen brought back the old boxes, with the
+ * letters cut in half until the app was opened again (Mis viajes, 100 % to 194 %).
+ */
+const useIosTextSize = () => useSyncExternalStore(onSizeChange, () => (Platform.OS === 'ios' ? PixelRatio.getFontScale() : 1), () => 1);
+
 const colorClasses = {
   primary: 'text-neutral-950 dark:text-neutral-50',
   secondary: 'text-neutral-600 dark:text-neutral-400',
@@ -91,6 +103,7 @@ export function Text({
   children,
   ...props
 }: TextProps & { className?: string }) {
+  const textSize = useIosTextSize();
   // iOS clips glyphs taller than the line box (Android lets them overflow),
   // so an inline fontSize that outgrows the variant's Tailwind line-height —
   // e.g. style={{ fontSize: 28 }} over the default body's 24px box — renders
@@ -123,6 +136,7 @@ export function Text({
 
   return (
     <RNText
+      key={textSize}
       className={`
         ${variantClasses[variant]}
         ${colorClasses[color]}
