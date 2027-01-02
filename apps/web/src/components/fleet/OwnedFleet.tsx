@@ -147,6 +147,7 @@ function Drivers({ owned: { fleet, account, members }, sends, readAgain, changeD
             {members.map((member) => (
               <DriverRow
                 key={member.id}
+                fleet={fleet}
                 member={member}
                 sends={sends}
                 account={account}

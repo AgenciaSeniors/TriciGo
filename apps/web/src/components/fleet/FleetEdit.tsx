@@ -8,6 +8,7 @@ import {
   fleetEditErrorTexts,
   fleetEditFormFromFleet,
   parseFleetEditForm,
+  rebaseFleetEditForm,
   type FleetEditFormErrors,
   type FleetEditFormValues,
 } from '@tricigo/utils/fleet/fleetEditForm';
@@ -27,7 +28,8 @@ const FIELDS: [keyof FleetEditFormErrors, string][] = [
 
 /**
  * Corrects the data of the fleet. The fields start from it once: a later read
- * never writes over what the owner typed.
+ * never writes over what the owner typed. Only when it was changed from
+ * somewhere else, what they did not touch follows it before they try again.
  */
 export function FleetEdit({ fleet, onCancel, onFailed, onSaved }: {
   fleet: DriverFleet;
@@ -37,13 +39,20 @@ export function FleetEdit({ fleet, onCancel, onFailed, onSaved }: {
   onSaved: () => Promise<void>;
 }) {
   const { t } = useTranslation('web');
-  // What the owner is correcting: what changed after it is not written over without saying so.
-  const [shown] = useState(fleet);
+  // What the owner is correcting: what changed after it is not written over.
+  const [shown, setShown] = useState(fleet);
+  const [behind, setBehind] = useState(false);
   const [form, setForm] = useState<FleetEditFormValues>(() => fleetEditFormFromFleet(shown));
   const [errors, setErrors] = useState<FleetEditFormErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const oneAtATime = useOneAtATime();
+
+  if (behind && fleet.last_change !== shown.last_change) {
+    setBehind(false);
+    setShown(fleet);
+    setForm(rebaseFleetEditForm(form, shown, fleet));
+  }
 
   const change = (part: Partial<FleetEditFormValues>) => {
     setForm((now) => ({ ...now, ...part }));
@@ -70,7 +79,9 @@ export function FleetEdit({ fleet, onCancel, onFailed, onSaved }: {
         await onSaved();
       } catch (err) {
         console.error('Fleet not saved:', err);
-        setFailure(t(fleetFailure(err, 'fleet.edit_failed').textKey));
+        const { kind, textKey } = fleetFailure(err, 'fleet.edit_failed');
+        setFailure(t(textKey));
+        setBehind(kind === 'changed');
         onFailed();
       } finally {
         setSaving(false);

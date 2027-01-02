@@ -48,10 +48,17 @@
 --     anything until TriciGo approves it (00676).
 --
 -- The direct writes of the installed apps stay as they are: their policies do not change.
+-- A company registered with its fleet gets its row in corporate_request_details (00796), which the three calls
+-- of before did not write. 00812 treats it as a fleet all the same: its contact stays.
 -- The licence photo goes up afterwards, as before (storage-upload).
 -- ORDER: before the site and the apps that call it. Without it they save nothing and say so.
 -- LOCKS: the column rewrites driver_fleets (13 rows on 2027-01-02) and the triggers stop writes to it and
 --   to fleet_members for an instant. It gives up after 500 ms instead of making the apps wait.
+--   Afterwards a direct write of an installed app locks the driver and then the fleet, and change_fleet the
+--   fleet and then the driver. Both at once on one driver of one owner can end in 40P01: nothing is half
+--   written, and the service asks again.
+-- APPLY with LF line ends: the md5 of leave_fleet is checked at the end. change_fleet has a DELETE in its body,
+--   so MCP can wait for an approval.
 -- IDEMPOTENT: IF NOT EXISTS, CREATE OR REPLACE, REVOKE and GRANT.
 -- ROLLBACK: drop the three triggers, the three functions and the column, and put back leave_fleet of 00676.
 --   The receipts stay.
@@ -247,6 +254,12 @@ BEGIN
   END IF;
   -- This same change, whose answer was lost: nothing was written after it.
   IF v_fleet.last_change = p_change THEN
+    -- Except an invitation that was refused (below). It is not there, and it is refused again.
+    IF p_kind = 'invite' AND NOT EXISTS (
+      SELECT 1 FROM public.fleet_members m WHERE m.id = p_member_id AND m.fleet_id = p_fleet_id
+         AND public._normalize_cuban_phone(m.driver_phone) = public._normalize_cuban_phone(p_data ->> 'driver_phone')) THEN
+      RETURN pg_catalog.jsonb_build_object('error', 'exists');
+    END IF;
     RETURN pg_catalog.jsonb_build_object('success', true, 'id', p_member_id);
   END IF;
   -- A change made on what the fleet was before: a copy that arrives late, or a page that is behind.
@@ -301,6 +314,9 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.fleet_members m
                 WHERE m.fleet_id = p_fleet_id AND m.id <> p_member_id AND m.status NOT IN ('rejected', 'inactive')
                   AND public._normalize_cuban_phone(m.driver_phone) = v_new.driver_phone) THEN
+      -- It was answered, so it is over: a copy that arrives after TriciGo turned that driver down must not
+      -- take their place. The other refusals cannot become possible later.
+      UPDATE public.driver_fleets df SET last_change = p_change WHERE df.id = p_fleet_id;
       RETURN pg_catalog.jsonb_build_object('error', 'exists');
     END IF;
     -- What TriciGo reviewed cannot be edited (00600): a new invitation takes its place.
@@ -353,11 +369,11 @@ $function$;
 COMMENT ON FUNCTION public.change_fleet(uuid, uuid, uuid[], text, uuid, jsonb) IS
   '00885: a change of the owner of a fleet: details, invite, license or remove. p_change is the id of the change and p_seen the versions (driver_fleets.last_change) it may be written on. Answers success and id, or error: changed (with last_change), exists, reviewed, gone, forbidden, invalid.';
 
--- The driver's side: the body of 00676 with the three lines marked 00885.
+-- The driver's side: the body of 00676 with the block marked 00885.
 DO $guard$
 DECLARE v_md5 text := (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = 'public.leave_fleet(uuid)'::regprocedure);
 BEGIN
-  IF v_md5 NOT IN ('8753c20568f64cf919fb5e3286c2c8a1', '2ed1b9cc11916c3279604c4c2e6c71d3') THEN
+  IF v_md5 NOT IN ('8753c20568f64cf919fb5e3286c2c8a1', '4c23e499ef8874a145e5ea32413426b7') THEN
     RAISE EXCEPTION '00885: unexpected body of leave_fleet (%). Start from the live one.', v_md5;
   END IF;
 END
@@ -390,9 +406,12 @@ BEGIN
     RETURN jsonb_build_object('error', 'forbidden');
   END IF;
   -- 00885: already left. Leaving again, or a copy of that request that arrives late, does not take the
-  -- driver out of a membership that came after it.
+  -- driver out of a membership that came after it, and does not say that they left that one either.
   IF v_status = 'inactive' THEN
-    RETURN jsonb_build_object('success', true);
+    RETURN CASE WHEN EXISTS (
+      SELECT 1 FROM public.fleet_members fm
+      WHERE fm.fleet_id = v_fleet AND fm.driver_id = v_me AND fm.status IN ('active', 'approved', 'pending_signup')
+    ) THEN jsonb_build_object('error', 'not_active') ELSE jsonb_build_object('success', true) END;
   END IF;
   IF v_status NOT IN ('active', 'approved', 'pending_signup') THEN
     RETURN jsonb_build_object('error', 'not_active');
@@ -432,7 +451,7 @@ BEGIN
       RAISE EXCEPTION '00885: % has the wrong security', v_fn;
     END IF;
   END LOOP;
-  IF (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = 'public.leave_fleet(uuid)'::regprocedure) <> '2ed1b9cc11916c3279604c4c2e6c71d3'
+  IF (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = 'public.leave_fleet(uuid)'::regprocedure) <> '4c23e499ef8874a145e5ea32413426b7'
      OR pg_catalog.has_function_privilege('anon', 'public.leave_fleet(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION '00885: leave_fleet did not arrive as written';
   END IF;

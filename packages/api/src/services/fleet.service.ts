@@ -65,12 +65,13 @@ export type FleetRequestAnswer = { status: 'sent' | 'sent_before'; account_id: s
 
 /**
  * Calls one of the functions that know what they are asked by its id (00885). With no answer, nobody
- * knows whether it was done, and asking again tells: what arrived is not done twice.
+ * knows whether it was done, and asking again tells: what arrived is not done twice. 40P01 is the
+ * database undoing it because an installed app wrote the same driver at that moment (00885).
  */
 async function askUntilAnswered<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const ask = () => getSupabaseClient().rpc(fn, args);
   const unanswered = ({ error, status }: Awaited<ReturnType<typeof ask>>) =>
-    !!error && (isPostgrestTransportError(error) || isServerUnavailable(error, status));
+    !!error && (error.code === '40P01' || isPostgrestTransportError(error) || isServerUnavailable(error, status));
   let answer = await ask();
   if (unanswered(answer)) answer = await ask();
   if (isPostgrestTransportError(answer.error)) throw new NetworkError();
@@ -80,6 +81,9 @@ async function askUntilAnswered<T>(fn: string, args: Record<string, unknown>): P
 
 type FleetChange = 'details' | 'invite' | 'license' | 'remove';
 type FleetChangeAnswer = { success?: true; error?: 'changed' | 'exists' | 'reviewed' | 'gone' | 'forbidden' | 'invalid'; last_change?: string };
+
+/** The fleet a screen is showing. Without the version, what is sent does not depend on what it shows. */
+type ShownFleet = { id: string; last_change?: string };
 
 /**
  * The versions of each fleet on which this app can still write: the one it read, and every change it
@@ -97,12 +101,11 @@ function readFleetVersion({ id, last_change: version }: Pick<DriverFleet, 'id' |
  * One change of the owner of a fleet (change_fleet, 00885). It goes with an id of its own and the
  * versions of the fleet it was made on, and the server writes it only on one of them. So a copy that
  * arrives late never undoes what was done after it, and a page that is behind writes over nothing.
- * `shown` is the version behind what the person is changing, where that matters.
  *
- * Throws AppError FLEET_CHANGED when the fleet was changed from somewhere else. The next try is made on
- * the version there is now, because the person was told.
+ * Throws AppError FLEET_CHANGED when the fleet was changed from somewhere else. What depends on what the
+ * screen shows is refused until the screen shows the fleet as it is.
  */
-function changeFleet(fleetId: string, kind: FleetChange, memberId: string | null, data: object, shown?: string): Promise<FleetChangeAnswer['error']> {
+function changeFleet({ id: fleetId, last_change: shown }: ShownFleet, kind: FleetChange, memberId: string | null, data: object): Promise<FleetChangeAnswer['error']> {
   const turn = lastChange.then(async () => {
     if (!versions.has(fleetId)) {
       // A screen opened by its address: nothing of the fleet was read before.
@@ -120,9 +123,11 @@ function changeFleet(fleetId: string, kind: FleetChange, memberId: string | null
       p_fleet_id: fleetId, p_change: change, p_seen: seen, p_kind: kind, p_member_id: memberId, p_data: data,
     });
     if (answer.error === 'changed') {
-      versions.set(fleetId, [...(shown === undefined ? [] : [shown]), answer.last_change!]);
+      versions.set(fleetId, [answer.last_change!]);
       throw new AppError('Tu flota cambió desde otro lugar. Mira cómo quedó y vuelve a intentarlo.', 'FLEET_CHANGED', 409);
     }
+    // A form sends all the data it shows, so one opened on the data of before must not put it back.
+    if (kind === 'details' && !answer.error) versions.set(fleetId, [change]);
     return answer.error;
   });
   lastChange = turn.catch(() => {});
@@ -153,7 +158,7 @@ function memberLicensePath(p: { corporate_account_id: string; fleet_member_id: s
  * between the upload and the save.
  */
 async function saveMemberLicense(
-  member: { fleet_id: string; fleet_member_id: string },
+  member: { fleet: ShownFleet; fleet_member_id: string },
   path: string,
   upload: () => Promise<void>,
 ): Promise<{ storage_path: string }> {
@@ -164,7 +169,7 @@ async function saveMemberLicense(
     if (message === 'member_reviewed') throw memberReviewed();
     if (!/^upload_failed\b.*already exists/i.test(message)) throw err;
   }
-  const error = await changeFleet(member.fleet_id, 'license', member.fleet_member_id, { license_doc_path: path });
+  const error = await changeFleet(member.fleet, 'license', member.fleet_member_id, { license_doc_path: path });
   if (error === 'reviewed') throw memberReviewed();
   if (error) throw new AppError('No se pudo guardar la licencia. Inténtalo de nuevo.', 'FLEET_LICENSE_NOT_SAVED', 400, { reason: error });
   return { storage_path: path };
@@ -240,7 +245,7 @@ export const fleetService = {
    * meanwhile with FLEET_MEMBER_REVIEWED.
    */
   async addMember(fleetId: string, member: FleetMemberInput, invitationId: string = newCorporateRequestId()): Promise<{ id: string }> {
-    const error = await changeFleet(fleetId, 'invite', invitationId, driverFields(member));
+    const error = await changeFleet({ id: fleetId }, 'invite', invitationId, driverFields(member));
     if (error === 'exists') throw new AppError('Ese teléfono ya está en tu flota.', 'FLEET_MEMBER_EXISTS');
     if (error === 'reviewed') throw memberReviewed();
     if (error) throw new AppError('No se pudo agregar al conductor.', 'FLEET_MEMBER_NOT_ADDED', 400, { reason: error });
@@ -252,8 +257,8 @@ export const fleetService = {
    * that this person cannot take out, is AppError FLEET_MEMBER_NOT_REMOVED, never
    * a silent success.
    */
-  async removeMember(member: Pick<FleetMember, 'id' | 'fleet_id'>): Promise<void> {
-    const error = await changeFleet(member.fleet_id, 'remove', member.id, {});
+  async removeMember(fleet: ShownFleet, memberId: string): Promise<void> {
+    const error = await changeFleet(fleet, 'remove', memberId, {});
     if (error) {
       throw new AppError('No se pudo quitar al conductor. Actualiza la lista e inténtalo de nuevo.', 'FLEET_MEMBER_NOT_REMOVED', 400, { reason: error });
     }
@@ -275,14 +280,14 @@ export const fleetService = {
 
   /**
    * Edit the details of the fleet, and the name of its company with its own
-   * (change_fleet, 00885): both or none. `fleet` is the one the person was
-   * shown when they started to write, so a form that stayed open writes nothing
-   * over what changed since (AppError FLEET_CHANGED). The id and the account of
+   * (change_fleet, 00885): both or none. `fleet` is the one the form shows, so
+   * one that stayed open writes nothing over what changed since (AppError
+   * FLEET_CHANGED; rebaseFleetEditForm brings the form up to date). The id and the account of
    * the fleet are never written (00609 freezes them). What the server did not
    * save is AppError FLEET_NOT_UPDATED, never a silent success.
    */
-  async updateFleet(fleet: Pick<DriverFleet, 'id' | 'last_change'>, patch: FleetDetailsPatch): Promise<void> {
-    const error = await changeFleet(fleet.id, 'details', null, patch, fleet.last_change);
+  async updateFleet(fleet: ShownFleet, patch: FleetDetailsPatch): Promise<void> {
+    const error = await changeFleet(fleet, 'details', null, patch);
     if (error) {
       throw new AppError('No se pudieron guardar los cambios de la flota. Actualiza e inténtalo de nuevo.', 'FLEET_NOT_UPDATED', 400, { reason: error });
     }
@@ -575,7 +580,7 @@ export const fleetService = {
    * invite again. The errors are those of saveMemberLicense.
    */
   async uploadMemberLicense(params: {
-    fleet_id: string;
+    fleet: ShownFleet;
     fleet_member_id: string;
     corporate_account_id: string;
     file: Blob | File;
@@ -601,7 +606,7 @@ export const fleetService = {
    * URI), through the same storage-upload Edge Function and the same path rules.
    */
   async uploadMemberLicenseFromUri(params: {
-    fleet_id: string;
+    fleet: ShownFleet;
     fleet_member_id: string;
     corporate_account_id: string;
     uri: string;

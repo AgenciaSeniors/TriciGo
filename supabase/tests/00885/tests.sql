@@ -60,7 +60,7 @@ SELECT rehearsal.ok('S0 ' || f.name || ' is the one of production', (SELECT md5(
   FROM (VALUES ('submit_corporate_client_request', '19ee56e33878da1507a5fbc819f10fc4'), ('_normalize_cuban_phone', '9f5227a3c108fa42f6aacdf01fb0ad86'),
                ('tg_corporate_accounts_protect_insert', '16d3e41267fd99172c562f62e4e968fd'), ('tg_driver_fleets_protect', '8ba548f4638ca9c1f8fcb8899a942890'),
                ('tg_fleet_members_protect', '9604aabd771340db647705c0cba33d58'), ('tg_fleet_members_set_driver_on_approval', 'e04640ae43a47d6de37a2095cce1dbc5')) AS f(name, md5);
--- leave_fleet has the body of 00676 before 00885, which compares it (scaffold.sql).
+-- leave_fleet is the one of 00676 before 00885, which compares it with the md5 read from production.
 
 -- ── Who can call them ────────────────────────────────────────
 DO $t$
@@ -173,7 +173,7 @@ DECLARE
   m1 constant uuid := '22222222-2222-4222-8222-000000000001';
   m2 constant uuid := '22222222-2222-4222-8222-000000000002';
   m3 constant uuid := '22222222-2222-4222-8222-000000000003';
-  v_fleet uuid; v_other uuid; a jsonb;
+  v_fleet uuid; v_other uuid; a jsonb; v_change uuid; v_seen uuid;
 BEGIN
   SELECT df.id INTO v_fleet FROM public.driver_fleets df JOIN public.corporate_accounts ca ON ca.id = df.corporate_account_id WHERE ca.created_by = ana AND df.city = 'Matanzas';
   SELECT df.id INTO v_other FROM public.driver_fleets df JOIN public.corporate_accounts ca ON ca.id = df.corporate_account_id WHERE ca.created_by = beto;
@@ -196,6 +196,14 @@ BEGIN
   PERFORM rehearsal.invite(ana, v_fleet, m1, rehearsal.driver('Luis Gómez Díaz', '51112223'));
   a := rehearsal.invite(ana, v_fleet, m2, rehearsal.driver('Otro', '5111 2223'));
   PERFORM rehearsal.ok('I3 a number that has a place is not invited twice', a = '{"error": "exists"}' AND rehearsal.list(v_fleet) = '1 Luis Gómez Díaz +5351112223 pending_review', a::text);
+  -- Refused, it is over: the copy that arrives when TriciGo already turned that driver down does not take their place.
+  v_change := gen_random_uuid(); v_seen := rehearsal.version(v_fleet);
+  a := rehearsal.change(ana, v_fleet, v_change, ARRAY[v_seen], 'invite', m2, rehearsal.driver('Otro', '5111 2223'));
+  UPDATE public.fleet_members SET status = 'rejected', rejected_reason = 'x' WHERE id = m1;
+  PERFORM rehearsal.ok('I3 nor later, by a copy of that one', a = '{"error": "exists"}'
+    AND rehearsal.change(ana, v_fleet, v_change, ARRAY[v_seen], 'invite', m2, rehearsal.driver('Otro', '5111 2223')) = '{"error": "exists"}'
+    AND rehearsal.list(v_fleet) = '1 Luis Gómez Díaz +5351112223 rejected', a::text || ' · ' || rehearsal.list(v_fleet));
+  UPDATE public.fleet_members SET status = 'pending_review', rejected_reason = NULL WHERE id = m1;
   PERFORM rehearsal.invite(ana, v_fleet, m2, rehearsal.driver('Marta Ruiz', '63334444'));
   a := rehearsal.invite(ana, v_fleet, m2, rehearsal.driver('Marta Ruiz', '51112223'));
   PERFORM rehearsal.ok('I4 nor does a correction take the number of another driver', a = '{"error": "exists"}'
@@ -290,12 +298,15 @@ BEGIN
   END LOOP;
   a := rehearsal.change(ana, v_fleet, gen_random_uuid(), ARRAY[v], 'details', NULL, jsonb_build_object('name', 'Otra', 'city', repeat('x', 121)));
   PERFORM rehearsal.ok('V6 what cannot be saved leaves the company with the name it had', a ->> 'sqlstate' = '23514' AND rehearsal.state(v_fleet) = v_before, a::text);
+
+  UPDATE public.fleet_members SET status = 'active', driver_id = beto, rejected_reason = NULL WHERE id = m1;
+  a := rehearsal.change(ana, v_fleet, gen_random_uuid(), ARRAY[v], 'remove', m1, '{}');
+  PERFORM rehearsal.ok('V7 a driver who was already in is taken out too', a ->> 'success' = 'true' AND NOT EXISTS (SELECT 1 FROM public.fleet_members WHERE id = m1), a::text);
 END $t$;
 
 -- ── A driver who leaves ──────────────────────────────────────
 DO $t$
 DECLARE
-  ana  constant uuid := 'a8850000-0000-4000-8000-000000000001';
   beto constant uuid := 'a8850000-0000-4000-8000-000000000002';
   eva  constant uuid := 'a8850000-0000-4000-8000-000000000005';
   m1   constant uuid := '55555555-5555-4555-8555-000000000001';
@@ -303,10 +314,10 @@ DECLARE
   m3   constant uuid := '55555555-5555-4555-8555-000000000003';
   v_fleet uuid; a jsonb; v_try integer;
 BEGIN
-  SELECT df.id INTO v_fleet FROM public.driver_fleets df JOIN public.corporate_accounts co ON co.id = df.corporate_account_id WHERE co.created_by = ana;
-  PERFORM rehearsal.ok('E0 there is a fleet', v_fleet IS NOT NULL);
-  IF v_fleet IS NULL THEN RETURN; END IF;
-  DELETE FROM public.fleet_members WHERE fleet_id = v_fleet;
+  -- Written directly, so that it is there without the migration too: the function of 00676 must fail E3.
+  WITH company AS (
+    INSERT INTO public.corporate_accounts (name, contact_phone, status, created_by) VALUES ('Flota de Carla', '+5351234567', 'approved', 'a8850000-0000-4000-8000-000000000003') RETURNING id)
+  INSERT INTO public.driver_fleets (corporate_account_id, name) SELECT id, 'Flota de Carla' FROM company RETURNING id INTO v_fleet;
   INSERT INTO public.fleet_members (id, fleet_id, driver_id, driver_name, driver_phone, status) VALUES
     (m1, v_fleet, eva, 'Eva', '+5351112222', 'active'), (m3, v_fleet, eva, 'Eva', '+5351110000', 'rejected');
   a := rehearsal.as_user(beto, format('SELECT public.leave_fleet(%L)', m1));
@@ -318,7 +329,7 @@ BEGIN
   -- The owner invited her again with another number, and TriciGo approved it.
   INSERT INTO public.fleet_members (id, fleet_id, driver_id, driver_name, driver_phone, status) VALUES (m2, v_fleet, eva, 'Eva', '+5353334444', 'active');
   a := rehearsal.as_user(eva, format('SELECT public.leave_fleet(%L)', m1));
-  PERFORM rehearsal.ok('E3 a late copy of the first one does not take her out of the new one', a = '{"success": true}' AND (SELECT status FROM public.fleet_members WHERE id = m2) = 'active', a::text);
+  PERFORM rehearsal.ok('E3 a late copy of the first one does not take her out of the new one, nor says that she left it', a = '{"error": "not_active"}' AND (SELECT status FROM public.fleet_members WHERE id = m2) = 'active', a::text);
   a := rehearsal.as_user(eva, format('SELECT public.leave_fleet(%L)', m2));
   PERFORM rehearsal.ok('E4 which she can leave too', a = '{"success": true}' AND (SELECT status FROM public.fleet_members WHERE id = m2) = 'inactive', a::text);
   a := rehearsal.as_user(eva, format('SELECT public.leave_fleet(%L)', m3));

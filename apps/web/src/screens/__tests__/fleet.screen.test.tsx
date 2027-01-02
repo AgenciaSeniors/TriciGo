@@ -1166,7 +1166,7 @@ describe('/profile/fleet, a change that arrives late', () => {
     expect([accounts, fleets, drivers]).toEqual(now);
   });
 
-  it('a form that stayed open does not write over what the phone changed without saying so', async () => {
+  it('a form that stayed open takes what the phone changed, and keeps what was typed', async () => {
     owns();
     await open(text('members_empty'));
     await press(getButton(text('edit_fleet')));
@@ -1174,13 +1174,48 @@ describe('/profile/fleet, a change that arrives late', () => {
     // Reading it again is not showing it in the form.
     await tabComesBack();
     await flush();
+    expect(field('fleet-edit-city').value).toBe('La Habana');
     await save('fleet-edit-name', 'TaxiHabana Este');
     await says(text('error_changed'));
     expect(fleets[0]).toMatchObject({ name: 'TaxiHabana', city: 'Matanzas' });
-    // Told of it, the owner saves theirs.
+    // Now the owner sees it.
+    await waitFor(() => expect([field('fleet-edit-name').value, field('fleet-edit-city').value]).toEqual(['TaxiHabana Este', 'Matanzas']));
     await press(getButton(text('edit_save')));
     await says(text('edit_done'));
-    expect(fleets[0]).toMatchObject({ name: 'TaxiHabana Este', city: 'La Habana' });
+    expect(fleets[0]).toMatchObject({ name: 'TaxiHabana Este', city: 'Matanzas' });
+  });
+
+  it('and while the page cannot read it, pressing again writes nothing', async () => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('edit_fleet')));
+    fleets = [fleetRow({ city: 'Matanzas' })];
+    instead['GET driver_fleets'] = failed;
+    await save('fleet-edit-name', 'TaxiHabana Este');
+    for (const times of [1, 2]) {
+      await waitFor(() => expect(changes('details')).toHaveLength(times));
+      await says(text('error_changed'));
+      if (times === 1) await press(getButton(text('edit_save')));
+    }
+    expect(fleets[0]).toMatchObject({ name: 'TaxiHabana', city: 'Matanzas' });
+  });
+
+  it('data that were saved are not put back by a form opened on what the page had before', async () => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('edit_fleet')));
+    instead['GET driver_fleets'] = failed;
+    await save('fleet-edit-city', 'Cienfuegos');
+    await says(text('edit_done'));
+    await press(getButton(text('edit_fleet')));
+    expect(field('fleet-edit-city').value).toBe('La Habana');
+    delete instead['GET driver_fleets'];
+    await save('fleet-edit-name', 'TaxiHabana Este');
+    await says(text('error_changed'));
+    await waitFor(() => expect(field('fleet-edit-city').value).toBe('Cienfuegos'));
+    await press(getButton(text('edit_save')));
+    await says(text('edit_done'));
+    expect(fleets[0]).toMatchObject({ name: 'TaxiHabana Este', city: 'Cienfuegos' });
   });
 
   it('a driver the phone changed is not taken out before the owner sees the list as it is', async () => {

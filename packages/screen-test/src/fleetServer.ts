@@ -61,7 +61,10 @@ export function changeFleet(tables: FleetTables, owner: string, body: unknown): 
   const fleet = tables.fleets.find((f) => f.id === fleetId);
   const company = tables.companies.find((c) => c.id === fleet?.corporate_account_id && c.created_by === owner);
   if (!fleet || !company) return { error: 'forbidden' };
-  if (fleet.last_change === change) return { success: true, id };
+  if (fleet.last_change === change) {
+    const refused = kind === 'invite' && !tables.drivers.some((d) => d.id === id && d.driver_phone === data.driver_phone);
+    return refused ? { error: 'exists' } : { success: true, id };
+  }
   if (!seen.includes(fleet.last_change)) return { error: 'changed', last_change: fleet.last_change };
   const done = (details: object = {}) => {
     tables.fleets = tables.fleets.map((f) => (f.id === fleetId ? { ...f, ...details, last_change: change } : f));
@@ -82,7 +85,10 @@ export function changeFleet(tables: FleetTables, owner: string, body: unknown): 
   const samePerson = now?.driver_name === driver.driver_name && now.driver_phone === driver.driver_phone;
   if (now && now.status !== 'pending_review') return samePerson && !['rejected', 'inactive'].includes(now.status) ? { success: true, id } : { error: 'reviewed' };
   const same = tables.drivers.filter((d) => d.fleet_id === fleetId && d.id !== id && d.driver_phone === driver.driver_phone);
-  if (same.some((d) => !['rejected', 'inactive'].includes(d.status))) return { error: 'exists' };
+  if (same.some((d) => !['rejected', 'inactive'].includes(d.status))) {
+    done();
+    return { error: 'exists' };
+  }
   const saved = { ...inReview, ...now, ...driver, ...(samePerson ? {} : { license_doc_path: null }), id, fleet_id: fleetId };
   tables.drivers = [...tables.drivers.filter((d) => d.id !== id && !same.includes(d)), saved];
   return done();

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import type { FleetInviteSend, FleetMember, FleetWithMembers } from '@tricigo/types';
+import type { DriverFleet, FleetInviteSend, FleetMember, FleetWithMembers } from '@tricigo/types';
 import { formatPhoneForDisplay } from '@tricigo/utils';
 import { fleetMemberActions, type FleetActionFailure, type FleetMemberAction } from '@tricigo/utils/fleet/fleetMemberActions';
 import type { ConfirmOptions } from '@/components/ConfirmDialog';
@@ -24,7 +24,8 @@ const OLD_LIST: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', '
 export interface Said { tone: 'success' | 'error'; text: string }
 
 /** One driver of the owner's fleet, with what can be done while it is in that state. */
-export function DriverRow({ member, sends, account, confirm, onLicense, onGone, onSaid, readAgain }: {
+export function DriverRow({ fleet, member, sends, account, confirm, onLicense, onGone, onSaid, readAgain }: {
+  fleet: DriverFleet;
   member: FleetMember;
   sends: FleetInviteSend[] | null;
   account: FleetWithMembers['account'];
@@ -71,7 +72,7 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
     });
     if (!sure) return;
     await run('remove', async () => {
-      await fleetService.removeMember(member);
+      await fleetService.removeMember(fleet, member.id);
       onGone();
       onSaid({ tone: 'success', text: t('fleet.removed_done') });
     });
@@ -96,7 +97,7 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
       setSaid({ tone: 'error', text: t('account.photo_unreadable') });
       return;
     }
-    const { storage_path } = await fleetService.uploadMemberLicense({ fleet_id: member.fleet_id, fleet_member_id: member.id, corporate_account_id: account.id, ...photo });
+    const { storage_path } = await fleetService.uploadMemberLicense({ fleet, fleet_member_id: member.id, corporate_account_id: account.id, ...photo });
     onLicense(storage_path);
     setSaid({ tone: 'success', text: t('fleet.license_done') });
   }, 'fleet.error_license_failed');

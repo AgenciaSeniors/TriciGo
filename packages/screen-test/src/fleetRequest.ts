@@ -294,7 +294,7 @@ export function fleetRequestCases(
       expect([server.companies[0]!.name, server.fleets[0]!.name]).toEqual(['TaxiHabana', 'TaxiHabana']);
     });
 
-    it('a form that stayed open does not write over what was changed from somewhere else without saying so', async () => {
+    it('a form that stayed open takes what was changed from somewhere else, and keeps what was typed', async () => {
       await renderScreen(EditFleet);
       await waitFor(() => getField(fleet('request_fleet_name')));
       server.fleets = server.fleets.map((f) => ({ ...f, city: 'Matanzas', last_change: crypto.randomUUID() }));
@@ -302,10 +302,11 @@ export function fleetRequestCases(
       await press(getButton(fleet('edit_save')));
       await waitFor(() => expect(screenText()).toContain(fleet('error_changed')));
       expect(server.fleets[0]).toMatchObject({ name: 'TaxiHabana', city: 'Matanzas' });
-      // Told of it, the owner saves theirs.
+      // Now the owner sees it.
+      await waitFor(() => expect((getField(fleet('request_city')) as HTMLInputElement).value).toBe('Matanzas'));
       await press(getButton(fleet('edit_save')));
       await waitFor(() => expect(router.back).toHaveBeenCalled());
-      expect(server.fleets[0]).toMatchObject({ name: 'TaxiHabana Este', city: 'La Habana' });
+      expect(server.fleets[0]).toMatchObject({ name: 'TaxiHabana Este', city: 'Matanzas' });
     });
 
     it('inviting a rejected one again changes nothing when it fails, and then it can be done', async () => {

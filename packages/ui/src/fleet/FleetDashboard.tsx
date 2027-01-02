@@ -358,7 +358,7 @@ export function FleetDashboard({
                 members={ownerFleet.members}
                 sends={sends}
                 fleetStatus={ownerFleet.account.status}
-                corporateAccountId={ownerFleet.fleet.corporate_account_id}
+                fleet={ownerFleet.fleet}
                 onPickLicense={onPickLicense}
                 onNotify={onNotify}
                 onChanged={reload}

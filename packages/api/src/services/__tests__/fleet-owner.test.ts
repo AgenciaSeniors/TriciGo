@@ -621,7 +621,8 @@ describe('a change of the owner of a fleet (change_fleet, 00885)', () => {
   const done = says({ success: true, id: ID });
   /** A fleet of its own: what the service knows of one lasts as long as the app. */
   let shown: DriverFleet;
-  const remove = () => fleetService.removeMember({ id: 'm1', fleet_id: shown.id });
+  /** From a screen that says nothing of its version. */
+  const remove = () => fleetService.removeMember({ id: shown.id }, 'm1');
   /** Another device changed it. */
   const changedTo = (version: string) => { db.driver_fleets = [{ ...shown, last_change: version }]; };
 
@@ -639,9 +640,9 @@ describe('a change of the owner of a fleet (change_fleet, 00885)', () => {
       { p_kind: 'invite', p_member_id: ID, p_data: { driver_name: 'Ana Díaz', driver_phone: '+5352345678', driver_email: 'ana@example.com', driver_license_number: null, driver_id_number: null } }],
     ['a rejected driver invited again, as a new invitation', (id) => fleetService.reinviteMember(member({ id: 'm1', fleet_id: id, status: 'rejected', driver_email: 'yoel@example.com', driver_license_number: 'L-1', driver_id_number: '90010112345' })),
       { p_kind: 'invite', p_member_id: expect.not.stringMatching(/^m1$/), p_data: { driver_name: 'Yoel Pérez', driver_phone: '+5351234567', driver_email: 'yoel@example.com', driver_license_number: 'L-1', driver_id_number: '90010112345' } }],
-    ['a driver taken out', (id) => fleetService.removeMember({ id: 'm1', fleet_id: id }), { p_kind: 'remove', p_member_id: 'm1', p_data: {} }],
+    ['a driver taken out', () => fleetService.removeMember(shown, 'm1'), { p_kind: 'remove', p_member_id: 'm1', p_data: {} }],
     ['the data of the fleet', () => fleetService.updateFleet(shown, { name: 'Otra', city: 'Santiago' }), { p_kind: 'details', p_member_id: null, p_data: { name: 'Otra', city: 'Santiago' } }],
-    ['the photo of a licence', (id) => fleetService.uploadMemberLicenseFromUri({ ...license, fleet_id: id, fleet_member_id: 'm1' }),
+    ['the photo of a licence', () => fleetService.uploadMemberLicenseFromUri({ ...license, fleet: shown, fleet_member_id: 'm1' }),
       { p_kind: 'license', p_member_id: 'm1', p_data: { license_doc_path: expect.stringMatching(new RegExp(`^fleet-docs/${ACCOUNT_A}/m1/`)) } }],
   ])('%s goes in one call, on the version that was read, and writes no table', async (_what, act, asked) => {
     await read();
@@ -651,7 +652,7 @@ describe('a change of the owner of a fleet (change_fleet, 00885)', () => {
     expect(db.fleet_members).toEqual([]);
   });
 
-  it.each([['no answer', NO_ANSWER], ['a gateway that gave up', GATEWAY_TIMEOUT]])(
+  it.each([['no answer', NO_ANSWER], ['a gateway that gave up', GATEWAY_TIMEOUT], ['a deadlock with an installed app', { data: null, error: queryError('40P01', 'deadlock detected'), status: 500 }]])(
     'with %s the same change is asked again, and the next one says that it may have arrived', async (_what, lost) => {
       await read();
       rpcResults.change_fleet = [lost, NO_ANSWER, done];
@@ -721,14 +722,43 @@ describe('a change of the owner of a fleet (change_fleet, 00885)', () => {
     expect(sent()[1]!.p_seen).toEqual(['another device']);
   });
 
-  it('the data of a form is saved on the version the form shows, until the person is told that there is another', async () => {
+  it.each<[string, () => Promise<unknown>]>([
+    ['the data of a form', () => fleetService.updateFleet(shown, { city: 'Santiago' })],
+    ['a driver taken out of a list', () => fleetService.removeMember(shown, 'm1')],
+    ['a photo for a driver of a list', () => fleetService.uploadMemberLicenseFromUri({ ...license, fleet: shown, fleet_member_id: 'm1' })],
+  ])('%s is for the fleet the screen shows, however many times it is tried, until it shows the one there is', async (_what, act) => {
     await read();
+    const old = shown.last_change;
     changedTo('another device');
     await read();
-    rpcResults.change_fleet = [says({ error: 'changed', last_change: 'another device' }), done];
-    await expect(fleetService.updateFleet(shown, { city: 'Santiago' })).rejects.toMatchObject({ code: 'FLEET_CHANGED' });
-    await fleetService.updateFleet(shown, { city: 'Santiago' });
-    expect(sent().map((c) => c.p_seen)).toEqual([[shown.last_change], [shown.last_change, 'another device']]);
+    rpcResults.change_fleet = [says({ error: 'changed', last_change: 'another device' }), says({ error: 'changed', last_change: 'another device' }), done];
+    await expect(act()).rejects.toMatchObject({ code: 'FLEET_CHANGED' });
+    await expect(act()).rejects.toMatchObject({ code: 'FLEET_CHANGED' });
+    shown = { ...shown, last_change: 'another device' };
+    await act();
+    expect(sent().map((c) => c.p_seen[0])).toEqual([old, old, 'another device']);
+  });
+
+  // The review of our side after the fifth round.
+  it('a form opened on the data of before, when they were already saved again, is refused', async () => {
+    await read();
+    await fleetService.updateFleet(shown, { city: 'Cienfuegos' });
+    const saved = sent()[0]!.p_change;
+    // The page could not read the fleet again, and its form starts from the old city.
+    rpcResults.change_fleet = [says({ error: 'changed', last_change: saved }), done];
+    await expect(fleetService.updateFleet(shown, { city: 'Matanzas', name: 'Otra' })).rejects.toMatchObject({ code: 'FLEET_CHANGED' });
+    expect(sent()[1]!.p_seen).toEqual([shown.last_change]);
+    // What does not depend on what the page shows goes on.
+    await fleetService.addMember(shown.id, newDriver, ID);
+    expect(sent()[2]!.p_seen).toEqual([saved]);
+  });
+
+  it('a form whose save had no answer can still be saved', async () => {
+    await read();
+    rpcResults.change_fleet = [NO_ANSWER, NO_ANSWER, done];
+    await expect(fleetService.updateFleet(shown, { city: 'Cienfuegos' })).rejects.toMatchObject({ name: 'NetworkError' });
+    await fleetService.updateFleet(shown, { city: 'Holguín' });
+    expect(sent()[2]!.p_seen).toEqual([shown.last_change, sent()[0]!.p_change]);
   });
 
   it.each<[string, string, () => Promise<unknown>]>([
@@ -739,8 +769,8 @@ describe('a change of the owner of a fleet (change_fleet, 00885)', () => {
     ['gone', 'FLEET_MEMBER_NOT_REMOVED', () => remove()],
     ['forbidden', 'FLEET_MEMBER_NOT_REMOVED', () => remove()],
     ['forbidden', 'FLEET_NOT_UPDATED', () => fleetService.updateFleet(shown, { city: 'Santiago' })],
-    ['reviewed', 'FLEET_MEMBER_REVIEWED', () => fleetService.uploadMemberLicenseFromUri({ ...license, fleet_id: shown.id, fleet_member_id: 'm1' })],
-    ['gone', 'FLEET_LICENSE_NOT_SAVED', () => fleetService.uploadMemberLicenseFromUri({ ...license, fleet_id: shown.id, fleet_member_id: 'm1' })],
+    ['reviewed', 'FLEET_MEMBER_REVIEWED', () => fleetService.uploadMemberLicenseFromUri({ ...license, fleet: shown, fleet_member_id: 'm1' })],
+    ['gone', 'FLEET_LICENSE_NOT_SAVED', () => fleetService.uploadMemberLicenseFromUri({ ...license, fleet: shown, fleet_member_id: 'm1' })],
   ])('turns %s into %s', async (error, code, act) => {
     rpcResults.change_fleet = says({ error });
     await expect(act()).rejects.toMatchObject({ code });
@@ -985,7 +1015,7 @@ describe('corporateService.getRequestStatus', () => {
 
 describe('fleetService.uploadMemberLicenseFromUri', () => {
   const params = {
-    fleet_id: FLEET_A,
+    fleet: { id: FLEET_A },
     fleet_member_id: 'm1',
     corporate_account_id: ACCOUNT_A,
     uri: 'file:///cache/licencia.jpg',

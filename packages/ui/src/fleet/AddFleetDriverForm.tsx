@@ -131,7 +131,7 @@ export function AddFleetDriverForm({
     if (license) {
       try {
         await fleetService.uploadMemberLicenseFromUri({
-          fleet_id: fleetId,
+          fleet: { id: fleetId },
           fleet_member_id: saved.id,
           corporate_account_id: corporateAccountId,
           uri: license.uri,

@@ -22,7 +22,7 @@ const FLEET = '00000000-0000-4000-8000-0000000001a1';
 
 function upload() {
   return fleetService.uploadMemberLicense({
-    fleet_id: FLEET,
+    fleet: { id: FLEET },
     fleet_member_id: MEMBER,
     corporate_account_id: CORP,
     file: new Blob(['licence scan'], { type: 'image/jpeg' }),
@@ -73,7 +73,7 @@ describe('fleetService.uploadMemberLicense', () => {
 
   it("cleans the picker's name in the key (TG-25: storage-upload refuses a key the URL rewrites)", async () => {
     const { storage_path } = await fleetService.uploadMemberLicense({
-      fleet_id: FLEET,
+      fleet: { id: FLEET },
       fleet_member_id: MEMBER,
       corporate_account_id: CORP,
       file: new Blob(['licence scan'], { type: 'image/jpeg' }),

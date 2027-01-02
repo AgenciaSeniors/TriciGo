@@ -69,10 +69,15 @@ answered as done.
 
 - `fleetService` keeps the versions per fleet and sends one change at a time.
   It learns a version only from a read that ended with its drivers.
-- A change made from another device is `FLEET_CHANGED`. The screen says so and
-  reads again, and the next press is saved on what there is now.
-- A form of the data keeps the version it was opened with, also if the page
-  reads again below it.
+- What depends on what the screen shows (the data, a driver taken out, a
+  photo) carries the version on the screen. A change made from another device
+  is `FLEET_CHANGED`: the screen says so and reads again, and nothing is
+  written until it shows the fleet as it is.
+- The form of the data then follows the fleet in every field the owner did not
+  touch, and keeps what they typed (`rebaseFleetEditForm`).
+- After its data are saved, a form opened on the ones of before is refused too.
+- An invitation refused because its number has a place is over: a copy of it
+  does not come in when that driver is turned down.
 - What is written without `change_fleet` (the installed apps, the panel) moves
   the version too. A review does not, and it has its own rule (00600).
 

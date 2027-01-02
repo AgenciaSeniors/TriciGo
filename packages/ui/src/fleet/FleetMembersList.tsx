@@ -12,7 +12,7 @@ import React, { useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import type { CorporateAccountStatus, FleetInviteSend, FleetMember } from '@tricigo/types';
+import type { CorporateAccountStatus, DriverFleet, FleetInviteSend, FleetMember } from '@tricigo/types';
 import {
   fleetActionFailure,
   fleetMemberActions,
@@ -44,8 +44,8 @@ interface Props {
   /** The invitation SMS sent for this fleet; null when the read failed. */
   sends: FleetInviteSend[] | null;
   fleetStatus: CorporateAccountStatus;
-  /** Where licence files are stored: the company of the fleet. */
-  corporateAccountId: string;
+  /** The fleet as the list shows it: nothing is taken out of, or added to, another version of it. */
+  fleet: DriverFleet;
   onPickLicense: FleetLicensePicker;
   onNotify: FleetNotify;
   /** Something changed on the server (or the list turned out to be stale): read it again. */
@@ -114,7 +114,7 @@ export function FleetMembersList({
   members,
   sends,
   fleetStatus,
-  corporateAccountId,
+  fleet,
   onPickLicense,
   onNotify,
   onChanged,
@@ -205,7 +205,7 @@ export function FleetMembersList({
           style: 'destructive',
           onPress: () => {
             void run(member, async () => {
-              await fleetService.removeMember(member);
+              await fleetService.removeMember(fleet, member.id);
               return t('fleet.removed_done', { defaultValue: 'Conductor quitado' });
             });
           },
@@ -241,9 +241,9 @@ export function FleetMembersList({
             const picked = await onPickLicense();
             if (!picked) return null;
             await fleetService.uploadMemberLicenseFromUri({
-              fleet_id: member.fleet_id,
+              fleet,
               fleet_member_id: member.id,
-              corporate_account_id: corporateAccountId,
+              corporate_account_id: fleet.corporate_account_id,
               uri: picked.uri,
               file_name: picked.file_name,
               mime_type: picked.mime_type,
