@@ -545,6 +545,31 @@ describe('another filter (TG-223)', { timeout: 30_000 }, () => {
     expect(marked).toBe(true);
   });
 
+  it('and a late answer does not empty «Todas», opened meanwhile', async () => {
+    let marked = false;
+    let answerMark = () => undefined as void;
+    answerCount = () => unreadCountResponse(marked ? 0 : 1, marked ? [] : ['n1']);
+    answerList = ({ req, filter }) => {
+      if (req.method === 'PATCH') {
+        return new Promise<Response>((resolve) => { answerMark = () => { marked = true; resolve(new Response(null, { status: 204 })); }; });
+      }
+      return json(filter === 'unread' ? (marked ? [] : [UNREAD]) : [{ ...UNREAD, read: marked }, READ]);
+    };
+    await openInbox();
+    await waitFor(() => expect(screenText()).toContain(READ.body));
+    await press(getByText('No leídas'));
+    await waitFor(() => expect(screenText()).not.toContain(READ.body));
+    await press(getByText('Marcar todo leído'));
+    await press(getByText('Todas'));
+    await waitFor(() => expect(screenText()).toContain(READ.body));
+    const before = reads.length;
+    await act(async () => { answerMark(); });
+    await flush();
+    expect(screenText()).toContain(READ.body);
+    expect(useNotificationStore.getState().listView).toBe(`${A}:all`);
+    expect(reads.slice(before).filter((read) => read.filter === 'unread')).toEqual([]);
+  });
+
   it('a failed «No leídas» shows the error, not the rows of «Todas», which come back with «Todas»', async () => {
     let unreadFails = true;
     let allFails = false;

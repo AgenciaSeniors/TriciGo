@@ -220,6 +220,13 @@ export default function NotificationsScreen() {
 
   const handleRefresh = () => { void fetchNotifications(true, true); };
 
+  // «No leídas» reads again once everything is marked. The tab may have changed while the server answered, and a
+  // read of the tab of the tap would land under the one on screen and empty it (cross review, R1).
+  const readUnreadAgain = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    readUnreadAgain.current = () => { if (filter === 'unread') void fetchNotifications(true); };
+  }, [filter, fetchNotifications]);
+
   const handleMarkAllRead = async () => {
     if (!user?.id) return;
     const inbox = startInboxRequest(user.id);
@@ -227,7 +234,7 @@ export default function NotificationsScreen() {
       await notificationService.markAllAsRead(user.id);
       markAllRead(inbox);
       // "No leídas" kept the rows it had just marked until the next refresh.
-      if (filter === 'unread' && inboxRequestCurrent(inbox)) void fetchNotifications(true);
+      if (inboxRequestCurrent(inbox)) readUnreadAgain.current();
     } catch (err) {
       console.error('Error marking all as read:', err);
     }
