@@ -1,7 +1,7 @@
 ---
 {
   "title": "Corrigir uma pergunta da Ajuda do motorista",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "audience": "panel/operador",
   "features": [
     "panel-driver-faqs"
@@ -15,6 +15,8 @@
 O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 Em **Contenido**, abra **Preguntas de Ayuda**. São as perguntas que o motorista lê na Ajuda do app dele, e o assistente automático responde com essas mesmas frases. Ao salvar, o texto chega a todos os motoristas na hora.
+
+No topo você escolhe de qual app elas são: **Conductores** (motoristas) ou **Pasajeros** (passageiros). O que segue vale igual para os dois.
 
 1. Escolha uma pergunta ou clique em **Nueva pregunta**. A **Clave** de uma pergunta nova não pode ser mudada depois.
 2. Escreva a pergunta e a resposta em espanhol, inglês e português. Confira cada regra e cada valor antes de escrever: o assistente os repete como estão.

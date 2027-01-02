@@ -1,10 +1,11 @@
 ---
 {
   "title": "Follow what drivers ask the assistant",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "audience": "panel/operador",
   "features": [
-    "driver-assistant"
+    "driver-assistant",
+    "rider-assistant"
   ],
   "screens": [
     "apps/admin/src/app/assistant/page.tsx"
@@ -13,6 +14,8 @@
 ---
 
 The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
+At the top you choose the app: **Conductores** (drivers) or **Pasajeros** (passengers). Each one has its own assistant, with its conversations, its numbers and its spending cap; what follows applies to both.
 
 1. In **Asistente**, choose the period. At the top you see how many questions there were, how many actions the drivers confirmed, how many answers did not help and how many times it did not answer. The bar shows this month's spending and its cap.
 2. Filter by **No sirvió**, **No supo contestar** or **No contestó**, or search by driver or by a word. Open a conversation: it looks the way the driver saw it, with the data of their account at that moment.

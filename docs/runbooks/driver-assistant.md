@@ -117,7 +117,7 @@ Eduardo approves the amount each time; the whole evaluation has a ceiling of 5 U
    since 2026-12-28 (`SELECT * FROM assistant_provider`).
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
 4. **Function.** `npx supabase@2.122.0 functions deploy driver-assistant --project-ref lqaufszburqvlslpcuac --use-api`
-   from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the nine of the folder,
+   from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the ones of the folder and of `rider/`,
    `_shared/service-key.ts` and `_shared/cuba-time.ts`.
 5. **App.** It goes with 2.0.0.
 6. **Privacy.** Done on 2026-12-28: the paragraph of `docs/privacy/driver-assistant.md`, and Scaleway among the
@@ -152,7 +152,7 @@ When a question no longer fits in the cap, the team gets one mail that month (`b
 | Nobody sees it, or it closed in the middle of a conversation | `driver_assistant_mode`; the provider (below); less than 0.15 USD left of the month; the driver is not a driver or is blocked |
 | The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission), `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list) or `refused` (the key works, but a question was turned away: an account without a card answers 423; out of money, 402). While the doors are closed, every check also asks for one word, which is paid from the cap, and they open when it is answered. `refusals` counts them: a check that began before the last one writes nothing. Empty `problem` and an old `ready_at`: their server does not answer |
 | "No pude contestarte" to everybody | logs of `driver-assistant`; status of Scaleway |
-| "No pude contestarte" to some, when many ask at once | `provider_http` with a 429: Scaleway limits the tokens per minute of the whole account, and a question takes some 5,000. The function waits two seconds and asks once more. The limit is in their Console, under Rate limits |
+| "No pude contestarte" to some, when many ask at once | `provider_http` with a 429: Scaleway limits the tokens per minute of the whole account. A question takes some 5,000, so 200,000 a minute (account with a card) are about 40 questions a minute, drivers and passengers together. Verifying the identity of the account raises it (2,000,000 in their quota page, 2026-12-25; the real one is in their Console, under Rate limits). The function waits two seconds and asks once more |
 | A question of Help says something wrong | Preguntas de Ayuda → Ver textos anteriores: who wrote it and when, and "Volver a este texto" |
 | Many "No supo contestar" | panel, that filter: a question without official text. Write it in Preguntas de Ayuda |
 | It says something wrong about a rule | the official text is wrong: fix it in the panel, it works at once. If it is a guide, fix `docs/help/conductor/`, run `scripts/assistant/guides.mjs` and deploy the function |
@@ -169,17 +169,48 @@ SELECT month, micro_usd / 1e6 AS usd FROM assistant_spend ORDER BY month DESC LI
 SELECT ready_at, problem, refusals, reserve_micro_usd FROM assistant_provider;
 ```
 
+## The passengers' assistant
+
+The same function answers the passenger app when the request says `audience: 'rider'`
+([what it does](../features/rider-assistant.md)). Everything above applies, with these differences:
+
+| | Drivers | Passengers |
+| --- | --- | --- |
+| Migration | `00801_driver_assistant.sql` | `00886_rider_assistant.sql`, after 00801 |
+| Switch, limits | `driver_assistant_mode`, `_daily_limit`, `_monthly_usd` | `rider_assistant_mode`, `_daily_limit`, `_monthly_usd` |
+| Model | `driver_assistant_model` | the same one |
+| Where | La Piquera, several screens | Perfil → Ayuda: La Parada |
+| Sentences | `phrases.ts`, `facts.ts` | `rider/phrases.ts`, `rider/facts.ts` |
+| Guides | `docs/help/conductor/` | `docs/help/pasajero/`, without what is only on the website |
+| Questions of Help | panel, tab Conductores | panel, tab Pasajeros |
+| Questions to try | `docs/qa/driver-assistant.md` | `docs/qa/rider-assistant.md` |
+
+Each one has its own monthly cap: when the passengers' money ends, the drivers' goes on. The check of the
+provider is one for both, and it is paid from the drivers' cap, or from the passengers' when the drivers'
+has no room.
+
+To turn it on, in this order: the panel; 00886 (after 00872, which is in production); the function
+`driver-assistant`; the app; the paragraph of `docs/privacy/rider-assistant.md` published in the privacy policy, with
+Scaleway named there for passengers too; the questions of `docs/qa/rider-assistant.md` asked to the real model, with an
+amount that Eduardo approves; and then `rider_assistant_mode = test`. The app that was installed before does not have the
+door, so it changes nothing for it.
+
+The panel goes before 00886: one from before it shows the questions of both apps and saves any of them as the
+drivers'. Reload the tabs that were open. 00801 is not run again after 00886: it would undo a part of it, and
+every question would fail until 00886 is run again.
+
 ## Data
 
 The text of a conversation is kept for 90 days (`prune-assistant-conversations`, every night) and is
-deleted with the account. The provider receives the question, the last turns, the published texts
-and the facts of the account that the answer needs: no name, phone, address, plate or document
-photo. Distances go, and where the driver is does not. A rejection reason goes as the team wrote it,
-so personal data does not belong in a reason.
+deleted with the account. The provider receives the question, the last turns, the published texts and
+the facts of the account that the answer needs: no name, phone, plate or document photo, and no address
+except the ones somebody writes, such as the two of a quote. Distances go, and where the driver is does
+not. A rejection reason goes as the team wrote it, so personal data does not belong in a reason.
 
 ## Changing the pictures
 
-The driver's pictures are in `apps/driver/assets/assistant/`. They are plasticine figures made with
-ChatGPT's image model for TriciGo, without real brands or people. A new set needs the same names and
-the same framing: the mouths and the eyes are painted over `*-habla.webp` at the places written in
-`looks.ts`.
+The drivers' pictures are in `apps/driver/assets/assistant/` and the passengers' in
+`apps/client/assets/assistant/`. They are plasticine figures made with ChatGPT's image model for TriciGo,
+without real brands or people. A new set needs the same names and the same framing: the mouths and the eyes
+are painted over `*-habla.webp` at the places written in the `looks.ts` of each app. In the passengers', a
+test compares each place with the size of its picture.

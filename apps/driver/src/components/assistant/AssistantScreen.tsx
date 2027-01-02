@@ -11,6 +11,7 @@ import {
 import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantProposalOutcome, AssistantScreen as Destination, DocumentType } from '@tricigo/types';
 import { assistantService } from '@tricigo/api';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { SHEET_OVER, useCharacter } from '@tricigo/ui/character';
 import { HEADER_TITLE_INSET, ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
 import { Text } from '@tricigo/ui/Text';
@@ -19,13 +20,16 @@ import { MAX_QUESTION, useAssistant, useAssistantCharacter, type Assistant, type
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import { setAssistantOpen } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverRideStore } from '@/stores/ride.store';
 import { pauseDuration } from '@/utils/cancelConsequence';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
+import { isFinishedTripStatus } from '@/utils/rideActionOutcome';
 import { ActionCard, factsOutsideTheCard, type CardStep } from './ActionCard';
-import { CharacterStage, type StageMode } from './CharacterStage';
-import { HEADLINE_KEYS, LOOKS, offeredKey, QUESTION_KEYS, SCREEN_KEYS, SHEET_OVER } from './looks';
-import { BackButton, CharacterFace, Choice, Line, ON_ORANGE, ORANGE, SoftBox, usePalette } from './parts';
+import { CharacterStage } from './CharacterStage';
+import { HEADLINE_KEYS, LOOKS, offeredKey, QUESTION_KEYS, SCREEN_KEYS } from './looks';
+import { BackButton, callPolice, CharacterFace, Choice, Emergency, Line, ON_ORANGE, ORANGE, SoftBox, usePalette, VoiceButton } from './parts';
 import { StreetPicker } from './StreetPicker';
+import { VOICES } from './voices';
 
 /** Where each screen is, for a driver who works and for one who is still registering. */
 const ROUTES: Record<Destination, string> = {
@@ -36,9 +40,6 @@ const REGISTRATION_ROUTES: Partial<Record<Destination, string>> = { documents: '
 const EMERGENCY_GUIDE = 'guia/seguridad/ayuda';
 
 const appLocale = (language: string): AssistantLocale => (language.startsWith('en') ? 'en' : language.startsWith('pt') ? 'pt' : 'es');
-/** How long the mouth moves for a text of this length. */
-const talkingMs = (text: string) => Math.min(Math.max(text.length * 55, 2500), 6200);
-
 /**
  * La Piquera (TG-38). First the street with the four; then the one the driver chose, in their city,
  * with what matters of the account and a place to ask. `registering` is the same screen inside the
@@ -50,6 +51,8 @@ export function AssistantScreen({ registering = false }: { registering?: boolean
   const userId = useAuthStore((state) => state.user?.id);
   const [saved, choose] = useAssistantCharacter(userId);
   const [picking, setPicking] = useState(false);
+  // Somebody was chosen just now: they say hello aloud. Opening it again the day after is not choosing.
+  const [chosen, setChosen] = useState(false);
   const [candidate, setCandidate] = useState<AssistantCharacter>('pancho');
   const { height } = useWindowDimensions();
   const palette = usePalette();
@@ -60,23 +63,24 @@ export function AssistantScreen({ registering = false }: { registering?: boolean
     return (
       <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: palette.bg.elev1 }}>
         <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
-        <StreetPicker selected={candidate} height={Math.min(height * 0.5, 420)} onSelect={setCandidate} onTalk={() => { choose(candidate); setPicking(false); }} />
+        <StreetPicker selected={candidate} height={Math.min(height * 0.5, 420)} onSelect={setCandidate} onTalk={() => { choose(candidate); setChosen(true); setPicking(false); }} />
         <BackButton onStage onPress={close} />
       </SafeAreaView>
     );
   }
   return (
-    <Talk key={saved} character={saved} userId={userId} registering={registering} onChange={() => { setCandidate(saved); setPicking(true); }} />
+    <Talk key={saved} character={saved} userId={userId} registering={registering} chosen={chosen} onChange={() => { setCandidate(saved); setChosen(false); setPicking(true); }} />
   );
 }
 
-function Talk({ character, userId, registering, onChange }: { character: AssistantCharacter; userId: string; registering: boolean; onChange: () => void }) {
+function Talk({ character, userId, registering, chosen, onChange }: { character: AssistantCharacter; userId: string; registering: boolean; chosen: boolean; onChange: () => void }) {
   const { t, i18n } = useTranslation('driver');
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
   const assistant = useAssistant(character, appLocale(i18n.language));
   const { access, exchange, mine } = assistant;
+  const closed = access === 'closed';
   useEffect(() => { if (access === 'open' || access === 'closed') setAssistantOpen(userId, access === 'open'); }, [access, userId]);
   const { name, place } = ASSISTANT_CHARACTERS.find((one) => one.id === character)!;
   const look = LOOKS[character];
@@ -108,23 +112,6 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
 
   const headline = useMemo(() => (mine ? assistantHeadline(mine) : access === 'loading' ? null : assistantHeadline({})), [mine, access]);
 
-  // The character -------------------------------------------------------------------------------
-  const [arrived, setArrived] = useState(false);
-  const [talkingUntil, setTalkingUntil] = useState(0);
-  const [, wake] = useState(0);
-  const spoken = exchange ? exchange.answer?.text ?? (exchange.status === 'waiting' ? '' : exchange.id) : headline ? headline.kind : '';
-  useEffect(() => {
-    if (!spoken || !arrived) return;
-    const ms = talkingMs(exchange?.answer?.text ?? '');
-    setTalkingUntil(Date.now() + ms);
-    const id = setTimeout(() => wake((n) => n + 1), ms + 20);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each thing said
-  }, [spoken, arrived]);
-  const mood = exchange ? (exchange.answer?.mood ?? (exchange.status === 'answered' ? 'normal' : 'serious')) : headline?.mood ?? 'normal';
-  const talking = Date.now() < talkingUntil;
-  const mode: StageMode = !arrived ? 'arrive' : exchange?.status === 'waiting' ? 'think' : mood === 'serious' ? 'serious' : talking ? (mood === 'glad' ? 'glad' : 'talk') : 'idle';
-
   // The field -----------------------------------------------------------------------------------
   const [draft, setDraft] = useState('');
   const [typing, setTyping] = useState(false);
@@ -133,10 +120,20 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
     const hide = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
+
+  // The character -------------------------------------------------------------------------------
+  const said = exchange ? exchange.answer?.text ?? (exchange.status === 'waiting' ? '' : exchange.id) : headline ? headline.kind : '';
+  const mood = exchange ? (exchange.answer?.mood ?? (exchange.status === 'answered' ? 'normal' : 'serious')) : headline?.mood ?? 'normal';
+  // Nobody is heard over a trip that needs the driver.
+  const onRoad = useDriverRideStore((state) => state.incomingRequests.length > 0 || (!!state.activeTrip && !isFinishedTripStatus(state.activeTrip.status)));
+  const { mode, voice, canSpeak, toggle, onArrived } = useCharacter({
+    id: character, recordings: VOICES, chosen, ready: !!headline, said, text: exchange?.answer?.text ?? '', mood, waiting: exchange?.status === 'waiting',
+    quiet: !mine || closed || !!exchange || typing || onRoad || appLocale(i18n.language) !== 'es',
+  });
+
   const scroll = useRef<ScrollView>(null);
   const waiting = exchange?.status === 'waiting';
   const limited = exchange?.status === 'limit' || assistant.remaining === 0;
-  const closed = access === 'closed';
   const send = (question: string, again = false) => {
     if (!question.trim() || waiting || closed || (limited && !again)) return;
     Keyboard.dismiss();
@@ -167,7 +164,7 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
       <KeyboardAwareView>
         {/* Hidden and not removed: the character does not arrive again when the keyboard closes. */}
         <View style={typing ? { height: 0, overflow: 'hidden' } : null}>
-          <CharacterStage character={character} mode={mode} height={stage} onArrived={() => setArrived(true)} label={t('assistant.picture_label', { name, vehicle: t(look.vehicleKey), place })} />
+          <CharacterStage character={character} mode={mode} height={stage} onArrived={onArrived} voice={voice} hidden={typing} label={t('assistant.picture_label', { name, vehicle: t(look.vehicleKey), place })} />
         </View>
         <ScrollView
           ref={scroll}
@@ -232,6 +229,7 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
         )}
       </KeyboardAwareView>
       <BackButton onStage={!typing} onPress={() => (exchange && !waiting ? assistant.reset() : router.back())} />
+      {canSpeak ? <VoiceButton name={name} speaking={!!voice} onPress={toggle} /> : null}
     </SafeAreaView>
   );
 }
@@ -294,23 +292,9 @@ function Greeting({ headline, firstName, helloKey, unreachable, registering, can
   );
 }
 
-const callPolice = () => { Linking.openURL('tel:106').catch(() => {}); };
 /** Whoever says they are in danger does not wait for an answer, or for a network, to have the police one
  *  tap away. The function sees the same words (danger.ts); an answer can also see what they do not say. */
 const inDanger = ({ question, answer }: Exchange) => soundsLikeDanger(question) || answer?.source?.id === EMERGENCY_GUIDE;
-/** No list of words has them all: the number is always on the screen, in small letters. */
-function Emergency() {
-  const { t } = useTranslation('driver');
-  const palette = usePalette();
-  return (
-    <Pressable onPress={callPolice} accessibilityRole="button" testID="assistant-emergency">
-      <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Ionicons name="call-outline" size={20} color={palette.ink.secondary} />
-        <Text variant="bodySmall" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1 }}>{t('assistant.emergency')}</Text>
-      </View>
-    </Pressable>
-  );
-}
 
 const openTicket = (ticketId: string) => router.push(`/profile/ticket-detail?ticketId=${ticketId}` as never);
 
@@ -333,6 +317,7 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
   const [card, setCard] = useState<'open' | 'confirmed' | 'refused'>('open');
   const [cardEnded, setCardEnded] = useState(false);
   // The ticket offered to one that it did not help: once it was sent or left aside, its question is answered.
+  // Left aside, the way to a person stays.
   const [personEnded, setPersonEnded] = useState<'sent' | 'cancelled' | null>(null);
   // An answer that did not help ends in a ticket, unless something of the driver's is on its way.
   const toPerson = helped === false && card !== 'confirmed';
@@ -396,7 +381,6 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
     };
     return <ActionCard action={offered} facts={answer.facts} message={message} onMessage={setMessage} userId={userId} onStep={step} onSeeTicket={registering ? undefined : openTicket} />;
   };
-  const thanks = <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.secondary }}>{t('assistant.helped_thanks')}</Text>;
   return (
     <>
       {asked}
@@ -427,13 +411,18 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Choice title={t('assistant.helped')} onPress={() => rate(true)} testID="assistant-helped" /></View>
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Choice title={t('assistant.not_helped')} onPress={() => rate(false)} testID="assistant-not-helped" /></View>
         </View>
-      ) : toPerson ? (
+      ) : toPerson && personEnded !== 'cancelled' ? (
         <>
           {/* The question goes with its buttons: without them nobody could answer it. */}
-          {personEnded === null ? <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text> : personEnded === 'cancelled' ? thanks : null}
+          {personEnded === null ? <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text> : null}
           {offer({ type: 'ticket' })}
         </>
-      ) : thanks}
+      ) : (
+        <>
+          <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.secondary }}>{t('assistant.helped_thanks')}</Text>
+          {toPerson ? <Choice title={t('assistant.go_ticket')} onPress={() => setPersonEnded(null)} testID="assistant-person" /> : null}
+        </>
+      )}
     </>
   );
 }

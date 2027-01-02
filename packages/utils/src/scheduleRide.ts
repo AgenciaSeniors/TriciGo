@@ -107,21 +107,25 @@ export function scheduleWithDay(at: Date, picked: Date): Date | null {
   );
 }
 
-/** "vie, 11 dic, 8:30 p. m." on Cuba's clock, in the app's language. */
-export function formatScheduledAt(at: Date | string, locale = 'es'): string {
+const DAY: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' };
+// hourCycle, not hour12: see formatArrivalTime.
+const HOUR: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit', hourCycle: 'h12' };
+
+function onCubaClock(at: Date | string, locale: string, parts: Intl.DateTimeFormatOptions): string {
   const instant = typeof at === 'string' ? new Date(at) : at;
   if (!Number.isFinite(instant.getTime())) return '';
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: cubaTimeZone(instant),
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-    // hourCycle, not hour12: see formatArrivalTime.
-    hourCycle: 'h12',
-  }).format(instant);
+  return new Intl.DateTimeFormat(locale, { timeZone: cubaTimeZone(instant), ...parts }).format(instant);
 }
+
+/**
+ * "vie, 11 dic, 8:30 p. m." on Cuba's clock, in the app's language. What goes between the day and the
+ * hour depends on the phone ("Tue, Jan 5 at 8:00 PM" on an iPhone): for one of the two, ask for it below.
+ */
+export const formatScheduledAt = (at: Date | string, locale = 'es'): string => onCubaClock(at, locale, { ...DAY, ...HOUR });
+/** Only its day: "vie, 11 dic". */
+export const formatScheduledDay = (at: Date | string, locale = 'es'): string => onCubaClock(at, locale, DAY);
+/** Only its hour: "8:30 p. m.". */
+export const formatScheduledHour = (at: Date | string, locale = 'es'): string => onCubaClock(at, locale, HOUR);
 
 /** The fields that say whether a scheduled ride still waits for its time. */
 export interface ScheduledRideLike {

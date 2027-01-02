@@ -101,6 +101,10 @@ function nearbySavedPlaces(rows: AddressSearchResult[], here: GeoPoint, askedFro
   }).sort((a, b) => a.distance - b.distance).map(({ row }) => row);
 }
 
+/** The saved position and the one of the GPS, some metres apart, find the same places. */
+const SAME_POSITION_M = 500;
+const isSamePosition = (a: GeoPoint | null, b: GeoPoint | null) => (a && b ? haversineDistance(a, b) < SAME_POSITION_M : a === b);
+
 /** "hotel" and "hoteles": two category searches that ask for the same kind of place. */
 function sameCategory(a: string | undefined, b: string): boolean {
   const before = categoryQueryCategories(a);
@@ -156,6 +160,8 @@ interface AddressSearchInputProps {
   /** Focus the field and open the keyboard when it mounts. For a search the
    *  rider just opened on purpose: they came to type (QA R3-03). */
   autoFocus?: boolean;
+  /** Words the rider already said on another screen: they are searched when it opens. */
+  initialQuery?: string;
   /** Offer the fixed Casa / Trabajo slots at the top of the idle panel (an
    *  empty slot links to the saved-places screen). Off inside that screen. */
   showFixedPlaces?: boolean;
@@ -173,6 +179,7 @@ function AddressSearchInputInner({
   onPickOnMap,
   autoExpand = false,
   autoFocus = false,
+  initialQuery,
   showFixedPlaces = true,
 }: AddressSearchInputProps) {
   const near = useMemo(() => searchOriginInCuba(rawNear), [rawNear]);
@@ -694,6 +701,21 @@ function AddressSearchInputInner({
     }, SEARCH_DEBOUNCE_MS);
   }, [userLocation, failedSearch]);
 
+  // Searched once, and once more if a position arrives while they are still what the box says: near places go first.
+  // `handleTextChange` is also a new one after each failure: without the position, a server that does not answer was
+  // asked again and again on its own.
+  const broughtRef = useRef(initialQuery);
+  const broughtNearRef = useRef<{ position: GeoPoint | null } | null>(null);
+  useEffect(() => {
+    const words = broughtRef.current;
+    if (!words) return;
+    const before = broughtNearRef.current;
+    if (before && lastQueryRef.current !== words) broughtRef.current = undefined;
+    if (before && (!broughtRef.current || isSamePosition(before.position, userLocation))) return;
+    broughtNearRef.current = { position: userLocation };
+    handleTextChange(words);
+  }, [handleTextChange, userLocation]);
+
   // A search that got no answer runs again when the connection comes back.
   const online = useOnlineStatus();
   const retryFailedSearch = useRef(() => {});
@@ -779,6 +801,7 @@ function AddressSearchInputInner({
 
   /** The search under way, if any, is over: the rider picked a place or cleared the box. */
   const endSearch = () => {
+    broughtRef.current = undefined;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     abortRef.current?.abort();
     lastQueryRef.current = '';

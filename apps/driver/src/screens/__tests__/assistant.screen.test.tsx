@@ -22,12 +22,13 @@ import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { BODY_RATIO, SHEET_OVER } from '@tricigo/ui/character';
 import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
-import { BODY_RATIO, LOOKS, SHEET_OVER } from '@/components/assistant/looks';
+import { LOOKS } from '@/components/assistant/looks';
 import { refreshAssistantOpen, setAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -558,7 +559,7 @@ describe('somebody in danger', () => {
     await see('assistant-problem');
     expect(byId('assistant-police')).toBeNull();
   });
-  it('and whoever says it in words that nobody foresaw has the number on the screen too: greeted, answered, failed or closed', async () => {
+  it('and whoever says it in words that nobody foresaw has the number on the screen too: choosing, greeted, answered, failed or closed', async () => {
     const call = async () => {
       const link = await see('assistant-emergency');
       expect(link.textContent).toContain('106');
@@ -566,6 +567,10 @@ describe('somebody in danger', () => {
       await press(link);
       expect(Linking.openURL).toHaveBeenCalledWith('tel:106');
     };
+    const street = await open({ character: null });
+    await see('assistant-talk');
+    await call();
+    await street.unmount();
     const screen = await open();
     await call();
     await ask('¿Me alcanza?');
@@ -774,6 +779,18 @@ describe('the cards', () => {
       expect(screenText()).toContain(tr('assistant.not_helped_person'));
       expect(byId('assistant-card')!.textContent).toContain(tr('assistant.card_ticket'));
     });
+  });
+  it('a person that was left aside is still one tap away, with what the driver had already written', async () => {
+    await answered({ type: 'navigate', screen: 'recharge' });
+    await press(byId('assistant-not-helped')!);
+    await fill({ type: 'ticket' }, 'Fueron 450 el martes');
+    await press(byId('assistant-card-cancel')!);
+    expect(cards()).toHaveLength(0);
+    expect(screenText()).toContain(tr('assistant.helped_thanks'));
+    expect(screenText()).not.toContain(tr('assistant.not_helped_person'));
+    await press(getButton(tr('assistant.go_ticket')));
+    expect(getField(tr('assistant.card_message')).value).toBe('Fueron 450 el martes');
+    expect(byId('assistant-person')).toBeNull();
   });
   it('a ticket that was open goes down with what the driver had already written', async () => {
     await answered({ type: 'ticket' });

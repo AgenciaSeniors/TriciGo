@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleDayToCalendar, scheduleFromField, scheduleFromPicker, scheduleLimits,
+  defaultScheduleAt, formatScheduledAt, formatScheduledDay, formatScheduledHour, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleDayToCalendar, scheduleFromField, scheduleFromPicker, scheduleLimits,
   scheduleProblem, scheduleToField, scheduleToPicker, scheduleWithDay, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
   waitStartsAt,
 } from '../scheduleRide';
@@ -57,6 +57,18 @@ describe("the hour is Cuba's, whatever the zone of the device", () => {
     expect([picker.getUTCDate(), picker.getUTCHours(), picker.getUTCMinutes()]).toEqual([10, 20, 30]);
     expect(scheduleFromPicker(picker)!.toISOString()).toBe(instant);
     expect(formatScheduledAt(instant)).toMatch(/jue.*10.*dic.*8:30\sp\.\sm\./);
+  });
+
+  // What joins the two depends on the phone: each is asked for, and none is cut out of the other (TG-38).
+  it.each([
+    ['es', 'jue, 10 dic', '8:30 p. m.'],
+    ['en', 'Thu, Dec 10', '8:30 PM'],
+    ['pt', 'qui., 10 de dez.', '8:30 PM'],
+  ])('the day and the hour, each on its own (%s)', (language, day, hour) => {
+    process.env.TZ = 'Europe/Madrid';
+    const instant = '2026-12-11T00:30:00.000Z';
+    expect(formatScheduledDay(instant, language)).toBe(day);
+    expect(formatScheduledHour(new Date(instant), language).replace(/\s/g, ' ')).toBe(hour);
   });
 
   it.each(['Pacific/Honolulu', 'Pacific/Auckland'])("keeps a New Year pickup when the phone calendar changes year (%s)", (zone) => {
@@ -115,7 +127,7 @@ describe("the hour is Cuba's, whatever the zone of the device", () => {
   it('an empty or impossible date is no date', () => {
     expect(scheduleFromField('')).toBeNull();
     expect(scheduleFromField('2026-02-30T10:00')).toBeNull();
-    expect(formatScheduledAt('nope')).toBe('');
+    for (const format of [formatScheduledAt, formatScheduledDay, formatScheduledHour]) expect(format('nope')).toBe('');
   });
 });
 

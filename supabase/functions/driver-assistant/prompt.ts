@@ -1,8 +1,8 @@
 // What the model is told, in Spanish, the language of the product. It understands the question, reads
 // the account and chooses: the sentences are ours and go in the driver's language.
-import type { Guide } from './guides.ts';
+import type { PromptInput } from './pack.ts';
 import { leadsNowhere, numbered, OPENINGS, phrasesFor, reachable, shown } from './phrases.ts';
-import type { Character, Locale, PastTurn, PublishedQuestion } from './types.ts';
+import type { Character, Locale, PublishedQuestion } from './types.ts';
 
 /** The sentences of a published question that this driver can follow, each with the id that the model answers with. */
 export const answerOf = (faq: PublishedQuestion, approved: boolean, locale: Locale) =>
@@ -14,15 +14,9 @@ export function published(faq: PublishedQuestion, approved: boolean, locale: Loc
   return lines.length ? [others ? `${faq.question} (también: ${others})` : faq.question, ...lines.map(shown)].join('\n') : '';
 }
 
-export function systemPrompt(input: {
-  character: Character;
-  locale: Locale;
-  approved: boolean;
-  faqs: readonly PublishedQuestion[];
-  guides: readonly Guide[];
-  history: readonly PastTurn[];
-}): string {
-  const { character, locale, approved, faqs, guides, history } = input;
+export function systemPrompt(input: PromptInput): string {
+  const { locale, approved, faqs, guides, history } = input;
+  const character = input.character as Character;
   const phrases = phrasesFor(approved, locale);
   // A deployment can have a guide but no dedicated sentence, or neither for this account.
   const source = (id: string, guide: string) => phrases.some(([key]) => key === id) ? id

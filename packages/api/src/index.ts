@@ -130,6 +130,8 @@ export {
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
 export { registerAllOfflineMutations, sendCardTicketOrQueue, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
+export { MAX_ASSISTANT_QUESTION, useAssistantChat } from './hooks/useAssistantChat';
+export type { AssistantChat, AssistantExchange } from './hooks/useAssistantChat';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';
@@ -262,6 +264,7 @@ export type {
 } from './services/onboarding.service';
 export { caseOpsService, CASES_UNAVAILABLE } from './services/case-ops.service';
 export { assistantService, ASSISTANT_UNAVAILABLE } from './services/assistant.service';
+export { riderAssistantService } from './services/rider-assistant.service';
 export type { ReviewRequestRefusal } from './services/assistant.service';
 export { supportFaqService, SUPPORT_FAQS_UNAVAILABLE } from './services/support-faq.service';
 export type { DisputeEscalation, IncidentDecision, RefundResolution, NoRefundResolution } from './services/case-ops.service';

@@ -1,6 +1,6 @@
 // The driver assistant, La Piquera (TG-38): the four characters, and what each one opens with.
 // The greeting is made here from the account, without asking the model anything.
-import type { AssistantCharacter, AssistantFacts, AssistantMood, AssistantScreen } from '@tricigo/types';
+import type { AssistantCharacter, AssistantFacts, AssistantMood, AssistantScreen, RiderAssistantCharacter } from '@tricigo/types';
 
 /** In the order they stand in the street. Names and places are proper names: they are not translated. */
 export const ASSISTANT_CHARACTERS: ReadonlyArray<{ id: AssistantCharacter; name: string; place: string }> = [
@@ -11,6 +11,16 @@ export const ASSISTANT_CHARACTERS: ReadonlyArray<{ id: AssistantCharacter; name:
 ];
 export const isAssistantCharacter = (value: unknown): value is AssistantCharacter =>
   ASSISTANT_CHARACTERS.some((character) => character.id === value);
+
+/** The passenger assistant: the four who wait in La Parada, in the order they stand. */
+export const RIDER_CHARACTERS: ReadonlyArray<{ id: RiderAssistantCharacter; name: string; place: string }> = [
+  { id: 'nena', name: 'Nena', place: 'Matanzas' },
+  { id: 'yoel', name: 'Yoel', place: 'Holguín' },
+  { id: 'keyla', name: 'Keyla', place: 'Cienfuegos' },
+  { id: 'chago', name: 'Chago', place: 'Viñales' },
+];
+export const isRiderCharacter = (value: unknown): value is RiderAssistantCharacter =>
+  RIDER_CHARACTERS.some((character) => character.id === value);
 
 export type AssistantHeadlineKind =
   | 'suspended' | 'rejected' | 'not_sent' | 'not_sent_ready' | 'document_rejected' | 'document_missing' | 'under_review'

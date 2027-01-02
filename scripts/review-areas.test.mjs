@@ -159,6 +159,17 @@ describe('helpers', () => {
     assert.deepEqual(bad, []);
   });
 
+  // Who calls it would be read as calling a file that does not exist, and would be in no area.
+  test('no service is hidden in the file of another one', () => {
+    const files = execFileSync('git', ['ls-files', 'packages/api/src/services'], { cwd: ROOT, encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => /^packages\/api\/src\/services\/[^/]+\.ts$/.test(f));
+    const hidden = files.flatMap((f) => [...readFileSync(join(ROOT, f), 'utf8').matchAll(/^export const ([a-z]\w*Service)\b/gm)]
+      .map((match) => match[1]).filter((id) => servicePathFor(id) !== f).map((id) => `${id} in ${f}`));
+    // Of the launch campaign: its file is in notSensitive.
+    assert.deepEqual(hidden, ['driverOutreachService in packages/api/src/services/launch-pulse.service.ts']);
+  });
+
   test('a toy map: paths, words, ignore, sorting and unique files', () => {
     const toy = compileAreas({
       ignore: ['\\.md$'],

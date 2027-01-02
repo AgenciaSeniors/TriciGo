@@ -17,7 +17,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { onQueuedWorkSent, rideService, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
-import { logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl, readErrorKey } from '@tricigo/utils';
+import { logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl, readErrorKey } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -26,6 +26,8 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
 import { ticketAsksForRide, ticketRideLabel, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
 import { helpTicketPreset } from '@/lib/helpTicketPreset';
+import { AssistantEntry } from '@/components/assistant/AssistantEntry';
+import { HelpFaqs } from '@/components/HelpFaqs';
 
 // Same e-mail support.tsx links to. The WhatsApp numbers: the operator on shift
 // (useSupportPhone, 00683) first, then platform_config's list (useSupportPhones, 00682).
@@ -33,11 +35,6 @@ const SUPPORT_EMAIL = 'soporte@tricigo.com';
 
 // Each contact row is a 44 dp touch area, with 4 dp between neighbours (TG-336).
 const CONTACT_TOUCH = { minHeight: 44, justifyContent: 'center', marginBottom: 4 } as const;
-
-const FAQ_KEYS = [
-  'faq_q1', 'faq_q2', 'faq_q3', 'faq_q4', 'faq_q5',
-  'faq_q6', 'faq_q7', 'faq_q8', 'faq_q9', 'faq_q10',
-] as const;
 
 const CATEGORY_KEYS: { value: TicketCategory; key: string }[] = [
   { value: 'ride_issue', key: 'profile.help_category_ride_issue' },
@@ -75,25 +72,6 @@ export default function HelpScreen() {
   const configPhones = useSupportPhones();
   const supportPhones = orderSupportPhones(contactPhone, configPhones);
   const primaryPhoneLabel = formatPhoneForDisplay(primarySupportPhone(supportPhones));
-  // The open question, by its FAQ key: an index into the filtered list points at another question
-  // once a pending search narrows it (R1 of #1789).
-  const [expandedKey, setExpandedKey] = useState<(typeof FAQ_KEYS)[number] | null>(null);
-  const [faqSearch, setFaqSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  // Bugfix: `NodeJS.Timeout` isn't available in React-Native's global
-  // type surface, which made tsc fail here. `setTimeout`'s return type
-  // portably covers both RN and Node, and `clearTimeout` needs an arg
-  // when called — passing `undefined` is a no-op under the spec and the
-  // real runtime, so wrap the call so the ref's first-render `null`
-  // doesn't throw in strict mode.
-  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleSearchChange = (text: string) => {
-    setFaqSearch(text);
-    setExpandedKey(null);
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-    searchTimeoutRef.current = setTimeout(() => setDebouncedSearch(text), 300);
-  };
 
   // Tickets state
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -269,69 +247,9 @@ export default function HelpScreen() {
           }
           ListHeaderComponent={
             <View>
-              {/* FAQ Section */}
-              <Text variant="h4" className="mb-3">{t('profile.help_faq_title')}</Text>
+              <AssistantEntry style={{ marginBottom: 24, ...CARD_SHADOW }} />
 
-              {/* FAQ Search */}
-              <Input
-                placeholder={t('profile.help_search_faqs')}
-                value={faqSearch}
-                onChangeText={handleSearchChange}
-                className="mb-3"
-              />
-
-              {(() => {
-                // Fold accents and case on each side separately (TG-266), like the web Help page.
-                const fold = (value: string) => stripAccents(value).toLowerCase();
-                const query = fold(debouncedSearch.trim());
-                const filtered = FAQ_KEYS.filter((key) => {
-                  if (!query) return true;
-                  const question = fold(t(`profile.${key}`));
-                  const answerKey = key.replace('_q', '_a');
-                  const answer = fold(t(`profile.${answerKey}`, { phone: primaryPhoneLabel }));
-                  return question.includes(query) || answer.includes(query);
-                });
-
-                if (filtered.length === 0) {
-                  return (
-                    <View className="py-4 items-center">
-                      <Text variant="bodySmall" color="tertiary">{t('profile.help_no_faq_results')}</Text>
-                    </View>
-                  );
-                }
-
-                return filtered.map((key) => {
-                  const answerKey = key.replace('_q', '_a');
-                  const isExpanded = expandedKey === key;
-                  // TG-336: the whole card toggles, not only its 21 dp question row.
-                  // A plain style object: a style function can lose the box on the phone.
-                  return (
-                    <Pressable
-                      key={key}
-                      onPress={() => setExpandedKey(isExpanded ? null : key)}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: isExpanded }}
-                      style={{ backgroundColor: tokens.bg.elev1, borderRadius: 14, padding: 14, marginBottom: 12, minHeight: 44, justifyContent: 'center', ...CARD_SHADOW }}
-                    >
-                      <View className="flex-row items-center justify-between">
-                        <Text variant="body" className="flex-1 mr-2" style={{ color: tokens.ink.primary }}>
-                          {t(`profile.${key}`)}
-                        </Text>
-                        <Ionicons
-                          name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                          size={20}
-                          color={tokens.ink.subtle}
-                        />
-                      </View>
-                      {isExpanded && (
-                        <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginTop: 8 }}>
-                          {t(`profile.${answerKey}`, { phone: primaryPhoneLabel })}
-                        </Text>
-                      )}
-                    </Pressable>
-                  );
-                });
-              })()}
+              <HelpFaqs phone={primaryPhoneLabel} shadow={CARD_SHADOW} />
 
               {/* Contact info */}
               <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, padding: 16, marginTop: 4, marginBottom: 24, ...CARD_SHADOW }}>

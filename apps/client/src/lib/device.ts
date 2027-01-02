@@ -18,7 +18,7 @@ function uuidv4(): string {
   });
 }
 
-function newUuid(): string {
+export function newUuid(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   return c?.randomUUID ? c.randomUUID() : uuidv4();
 }

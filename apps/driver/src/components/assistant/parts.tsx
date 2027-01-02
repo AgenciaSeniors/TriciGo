@@ -1,20 +1,16 @@
 // The small pieces that every state of La Piquera shares.
 import React from 'react';
-import { Image, Pressable, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Image, Linking, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { HEADER_BACK_SIZE } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
+import { ON_ORANGE, ORANGE, StageButton } from '@tricigo/ui/character';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanDark, cubanLight, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { cubanDark, cubanLight } from '@tricigo/theme';
 import type { AssistantCharacter } from '@tricigo/types';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { LOOKS } from './looks';
 
-/** Almost black on the brand orange: 5.9:1. White is 3.3:1. */
-export const ON_ORANGE = '#1A1414';
-export const ORANGE = '#FF4D00';
+export { ON_ORANGE, ORANGE };
 
 /** The outline of what can be tapped: 3:1 on the card, to be seen in the sun. The theme's `line` is 1.2:1. */
 const EDGE = { light: 'rgba(26, 20, 20, 0.48)', dark: 'rgba(244, 240, 234, 0.42)' } as const;
@@ -22,12 +18,6 @@ const EDGE = { light: 'rgba(26, 20, 20, 0.48)', dark: 'rgba(244, 240, 234, 0.42)
 export function usePalette() {
   const scheme = usePageScheme();
   return { ...(scheme === 'dark' ? cubanDark : cubanLight), edge: EDGE[scheme] };
-}
-
-/** The phone's clock and battery are read over roofs and trees: the sky gets lighter behind them. */
-export function SkyFade() {
-  const { top } = useSafeAreaInsets();
-  return <LinearGradient pointerEvents="none" colors={['rgba(255, 251, 245, 0.86)', 'rgba(255, 251, 245, 0.62)', 'rgba(255, 251, 245, 0)']} locations={[0, 0.55, 1]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 22 }} />;
 }
 
 export function CharacterFace({ character, size, round }: { character: AssistantCharacter; size: number; round?: boolean }) {
@@ -78,15 +68,30 @@ export function Choice({ title, onPress, primary, arrow, icon, disabled, selecte
   );
 }
 
-/** The back button of the shared header (TG-104), with its shape and in its place, over the pictures that go up to the edge. */
+/** The back button, over the pictures that go up to the edge. While they write there is no picture under it. */
 export function BackButton({ onPress, onStage }: { onPress: () => void; onStage?: boolean }) {
   const { t } = useTranslation('common');
   const palette = usePalette();
-  const { top } = useSafeAreaInsets();
+  return <StageButton icon="arrow-back" label={t('back')} colors={{ face: onStage ? palette.bg.paper : palette.bg.elev2, ink: palette.ink.primary }} onPress={onPress} />;
+}
+
+/** To hear the greeting again, or to stop it. */
+export function VoiceButton({ name, speaking, onPress }: { name: string; speaking: boolean; onPress: () => void }) {
+  const { t } = useTranslation('driver');
+  const palette = usePalette();
+  return <StageButton side="right" icon={speaking ? 'stop' : 'volume-high'} label={speaking ? t('assistant.voice_stop') : t('assistant.voice_play', { name })} colors={{ face: palette.bg.paper, ink: palette.ink.primary }} onPress={onPress} />;
+}
+
+export const callPolice = () => { Linking.openURL('tel:106').catch(() => {}); };
+/** No list of words has them all: the number is always on the screen, in small letters. */
+export function Emergency() {
+  const { t } = useTranslation('driver');
+  const palette = usePalette();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t('back')} hitSlop={6} style={{ position: 'absolute', top: top + SCREEN_HEADER_TOP, left: SCREEN_GUTTER }}>
-      <View style={{ width: HEADER_BACK_SIZE, height: HEADER_BACK_SIZE, borderRadius: HEADER_BACK_SIZE / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: onStage ? palette.bg.paper : palette.bg.elev2 }}>
-        <Ionicons name="arrow-back" size={20} color={palette.ink.primary} />
+    <Pressable onPress={callPolice} accessibilityRole="button" testID="assistant-emergency">
+      <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Ionicons name="call-outline" size={20} color={palette.ink.secondary} />
+        <Text variant="bodySmall" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1 }}>{t('assistant.emergency')}</Text>
       </View>
     </Pressable>
   );

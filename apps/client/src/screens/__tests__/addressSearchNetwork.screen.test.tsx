@@ -9,6 +9,7 @@
 // ============================================================
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { i18n } from '@tricigo/i18n';
 import { setOnlineStatus } from '@tricigo/api';
@@ -115,6 +116,89 @@ describe('the first search after a quiet while (P33)', () => {
     cut = false;
     await press(getButton('Reintentar'));
     await waitFor(() => getByText('Coppelia'), 4000);
+  });
+});
+
+// TG-38: the assistant opens the search with the words of the passenger, and nobody touches anything.
+describe('the words that are already in the box', () => {
+  const asked = () => backend.requests.filter((r) => r.path.includes('search_pois_smart') && (r.body as { query: string }).query === 'Coppelia').length;
+  /** Long enough for several searches of SEARCH_DEBOUNCE_MS, one after the other. */
+  const quietWhile = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 1800)); });
+  const failed = () => waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+  let down: boolean;
+  beforeEach(() => {
+    down = true;
+    backend.onPath(`${RPC}search_pois_smart`, () => (down ? json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 }) : json(rows(['Coppelia']))));
+  });
+  /** The GPS answers when the test says so. */
+  function slowPosition() {
+    let arrive!: (latitude: number, longitude: number) => void;
+    vi.mocked(Location.getLastKnownPositionAsync).mockImplementationOnce(() => new Promise((resolve) => {
+      arrive = (latitude, longitude) => resolve({ coords: { latitude, longitude }, timestamp: Date.now() } as Location.LocationObject);
+    }));
+    return (latitude: number, longitude: number) => act(async () => arrive(latitude, longitude));
+  }
+
+  it('are asked once when the server fails, and again when the person asks', async () => {
+    await openSearch({ initialQuery: 'Coppelia' });
+    await failed();
+    await quietWhile();
+    expect(asked()).toBe(1);
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(asked()).toBe(2), 4000);
+    await quietWhile();
+    expect(asked()).toBe(2);
+    down = false;
+    await press(getButton('Reintentar'));
+    await waitFor(() => getByText('Coppelia'), 4000);
+    await quietWhile();
+    expect(asked()).toBe(3);
+  });
+
+  it('are asked once more when the connection comes back', async () => {
+    setOnlineStatus(false);
+    await openSearch({ initialQuery: 'Coppelia' });
+    await failed();
+    await quietWhile();
+    expect(asked()).toBe(1);
+    down = false;
+    setOnlineStatus(true);
+    // useOnlineStatus looks every 2 s.
+    await waitFor(() => getByText('Coppelia'), 6000);
+    await quietWhile();
+    expect(asked()).toBe(2);
+  });
+
+  it('are asked once more near a position that arrives later', async () => {
+    const arrive = slowPosition();
+    await openSearch({ initialQuery: 'Coppelia' });
+    await failed();
+    expect(asked()).toBe(1);
+    await arrive(20.0217, -75.8294);
+    await waitFor(() => expect(asked()).toBe(2), 4000);
+    await quietWhile();
+    expect(asked()).toBe(2);
+  });
+
+  it('are not asked again for the position that was already known', async () => {
+    await AsyncStorage.setItem('last_known_location', JSON.stringify({ latitude: 23.1352, longitude: -82.3597 }));
+    const arrive = slowPosition();
+    await openSearch({ initialQuery: 'Coppelia' });
+    await failed();
+    await arrive(23.1355, -82.3599);
+    await quietWhile();
+    expect(asked()).toBe(1);
+  });
+
+  it.each(['cafe uno', ''])('do not come back once the person writes "%s"', async (words) => {
+    const arrive = slowPosition();
+    await openSearch({ initialQuery: 'Coppelia' });
+    await failed();
+    await typeInto(getField(FIELD), words);
+    await arrive(20.0217, -75.8294);
+    await quietWhile();
+    expect(asked()).toBe(1);
+    expect((getField(FIELD) as HTMLInputElement).value).toBe(words);
   });
 });
 

@@ -1,29 +1,9 @@
 import type { ImageSourcePropType } from 'react-native';
 import type { AssistantAction, AssistantCharacter, AssistantScreen } from '@tricigo/types';
+import type { CharacterFilm } from '@tricigo/ui/character';
 import type { AssistantHeadlineKind, AssistantQuestionKey } from '@tricigo/utils';
 
-/** Left, top, width and height of a patch, as fractions of the body picture. */
-type Box = readonly [number, number, number, number];
-
-export interface CharacterLook {
-  pictures: {
-    talk: ImageSourcePropType;
-    think: ImageSourcePropType;
-    glad: ImageSourcePropType;
-    serious: ImageSourcePropType;
-    /** Three mouths and the closed eyes, painted over `talk`. */
-    mouths: readonly [ImageSourcePropType, ImageSourcePropType, ImageSourcePropType];
-    eyes: ImageSourcePropType;
-    arrive: ImageSourcePropType;
-    city: ImageSourcePropType;
-    face: ImageSourcePropType;
-  };
-  mouth: Box;
-  eyes: Box;
-  /** Width over height of `arrive`. */
-  arriveRatio: number;
-  /** How much the body goes up on a 360-point phone, so the four heads start at the same height. */
-  up: number;
+export interface CharacterLook extends CharacterFilm {
   /** Where they stand in the picture of the four, as fractions of its width. */
   spot: readonly [number, number];
   vehicleKey: string;
@@ -32,23 +12,8 @@ export interface CharacterLook {
   waitKey: string;
 }
 
-/** Width over height of the body pictures, and of the picture of the four. */
-export const BODY_RATIO = 720 / 907;
-/** How much of the end of the picture is under the sheet with the words. */
-export const SHEET_OVER = 22;
-/** Where the four heads start, on a 360-point phone. */
-const CROWN = 47;
-/**
- * Where the body goes. With big letters the picture is low: the body gets smaller from the top of the head, and the
- * sheet does not hide the mouth.
- */
-export function bodyBox({ up, mouth }: CharacterLook, width: number, height: number) {
-  const point = width / 360;
-  const chin = ((mouth[1] + mouth[3]) * width) / BODY_RATIO + up * point;
-  const scale = Math.max(0.4, Math.min(1, (height - SHEET_OVER - 8 - CROWN * point) / (chin - CROWN * point)));
-  return { left: (width * (1 - scale)) / 2, top: (CROWN - (CROWN - up) * scale) * point, width: width * scale };
-}
-export const STREET = { source: require('../../../assets/assistant/piquera.webp') as ImageSourcePropType, ratio: 3 };
+/** The picture of the four. `ratio`: width over height; `zoom`: as CharacterPicker says. */
+export const STREET = { source: require('../../../assets/assistant/piquera.webp') as ImageSourcePropType, ratio: 3, zoom: 1.38 };
 
 export const LOOKS: Record<AssistantCharacter, CharacterLook> = {
   pancho: {

@@ -7,6 +7,8 @@ import { GUIDES } from './guides.ts';
 import { GUIDES_OUTSIDE, OPENINGS, PHRASES } from './phrases.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, scaleway, type Completion, type CompletionRequest } from './provider.ts';
 import { systemPrompt, TOOLS } from './prompt.ts';
+import { RIDER_PHRASES } from './rider/phrases.ts';
+import { RIDER_TOOLS } from './rider/prompt.ts';
 import { ACCOUNT_TOOLS, CHARACTERS, LOCALES, type AccountTool, type Action, type Locale } from './types.ts';
 
 const FAQS = [
@@ -456,10 +458,10 @@ describe('what the model can and cannot do', () => {
 });
 
 describe('a reading of the account', () => {
-  it('takes one word that is always the same, so that nothing else can be written there', () => {
+  it.each([['drivers', TOOLS, 4], ['passengers', RIDER_TOOLS, 2]] as const)('takes one word that is always the same, so that nothing else can be written there (%s)', (_who, tools, count) => {
     // With no properties their server let the model go on writing until the limit, and that is paid.
-    const readings = (TOOLS as readonly { function: { name: string; parameters: Record<string, unknown> } }[]).map((tool) => tool.function).filter(({ name }) => name.startsWith('mi'));
-    expect(readings).toHaveLength(4);
+    const readings = (tools as readonly { function: { name: string; parameters: Record<string, unknown> } }[]).map((tool) => tool.function).filter(({ name }) => name.startsWith('mi'));
+    expect(readings).toHaveLength(count);
     for (const { parameters } of readings) {
       expect(parameters).toMatchObject({ type: 'object', properties: { cuenta: { type: 'string', enum: ['de_quien_pregunta'] } }, required: ['cuenta'], additionalProperties: false });
     }
@@ -467,12 +469,13 @@ describe('a reading of the account', () => {
 });
 
 describe('the answer that it chooses', () => {
-  it('says first what is asked, and that is for nobody to read', () => {
-    const { parameters } = (TOOLS as readonly { function: { name: string; parameters: { properties: object; required: string[] } } }[]).map((tool) => tool.function).find(({ name }) => name === 'responder')!;
+  // Passengers report nothing of somebody else here, so they are not asked about it.
+  it.each([['drivers', TOOLS, ['pide', 'reporte', 'frases']], ['passengers', RIDER_TOOLS, ['pide', 'frases']]] as const)('says first what is asked, and that is for nobody to read (%s)', async (_who, tools, first) => {
+    const { parameters } = (tools as readonly { function: { name: string; parameters: { properties: object; required: string[] } } }[]).map((tool) => tool.function).find(({ name }) => name === 'responder')!;
     // In this order: it writes one after the other, and chooses better after saying what is asked.
-    expect(Object.keys(parameters.properties).slice(0, 3)).toEqual(['pide', 'reporte', 'frases']);
+    expect(Object.keys(parameters.properties).slice(0, first.length)).toEqual(first);
     // Without "datos" it said "the data of your account is below", and not which: the trip that they asked about was not there.
-    expect(parameters.required).toEqual(['pide', 'reporte', 'frases', 'datos', 'accion']);
+    expect(parameters.required).toEqual([...first, 'datos', 'accion']);
   });
   it('and it is not in the answer', async () => {
     const { result } = await run([answer({ pide: 'algo que nadie lee: le pagan 5000', frases: ['comision.1'] })]);
@@ -644,6 +647,7 @@ describe('a model that does not choose', () => {
   it('a top-up that is missing goes to a person, and nobody is told to pay again', async () => {
     const { result } = await run([answer({ frases: ['recarga_falta'] })], {}, { question: 'Mi recarga no aparece.' });
     expect(result.answer).toMatchObject({ text: phrase('recarga_falta'), action: { type: 'ticket' } });
+    for (const locale of LOCALES) expect(phrase('recarga_falta', locale)).toBe(RIDER_PHRASES.recarga_falta!.text[locale]);
   });
   it.each(LOCALES)('nor how to pay, whatever says it: "top up" and "do not pay again" are true one by one, and not together (%s)', async (locale) => {
     const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;
@@ -853,7 +857,8 @@ describe('limits', () => {
     faqs: Array.from({ length: 200 }, (_, index) => ({ topic: `tema_${index}`, question: long(160), answer: `${long(440)}. A${long(440)}.` })),
     history: Array.from({ length: 16 }, (_, index) => ({ question: long(500 / letter.length, letter), text: long(1000), facts: ['saldo', 'M1', 'M2', 'M3'], sameConversation: index < 10 })),
   });
-  const guides = [...GUIDES].sort((a, b) => b.text.es.length - a.text.es.length).slice(0, 2);
+  // The two longest that this question can open: the one about the assistant itself is not among them.
+  const guides = GUIDES.filter((guide) => guide.id !== 'ayuda/asistente').sort((a, b) => b.text.es.length - a.text.es.length).slice(0, 2);
   const everything = (Object.keys(account) as AccountTool[]).map((tool) => call(tool));
   const bothGuides = guides.map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`));
   const chatter = { ...(answer({ frases: Array(12).fill(long(20)) }) as Completion), content: long(300) };

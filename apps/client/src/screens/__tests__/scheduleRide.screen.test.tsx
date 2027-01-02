@@ -19,12 +19,13 @@ import { Alert, Dimensions, Platform } from 'react-native';
 import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { asScreenText, getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { calendarDays, dialogOpenings, dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { scheduleFromField, scheduleToField } from '@tricigo/utils';
+import { i18n } from '@tricigo/i18n';
+import { formatScheduledAt, scheduleFromField, scheduleToField } from '@tricigo/utils';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -434,6 +435,34 @@ it.each([[360, 1, 'row'], [320, 2, 'column']] as const)('rider app, the day and 
   } finally {
     sized.mockRestore();
   }
+});
+
+// Seen on an iPhone 17 on 2027-01-02: the day said "Tue" and the hour "Jan 5 at 8:00 PM". In English an
+// iPhone writes "at" between the two, where this machine puts a comma.
+describe('rider app, the day and the hour in each language', () => {
+  const format = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format')!;
+  beforeEach(() => {
+    Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', {
+      ...format,
+      get(this: Intl.DateTimeFormat) {
+        const write = format.get!.call(this) as (at?: Date | number) => string;
+        return this.resolvedOptions().locale.startsWith('en') ? (at?: Date | number) => write(at).replace(/, (?=\d{1,2}:\d{2})/, ' at ') : write;
+      },
+    });
+  });
+  afterEach(async () => {
+    Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', format);
+    await act(async () => { await i18n.changeLanguage('es'); });
+  });
+
+  it.each([['es', 'mar, 5 ene', '8:00 p. m.'], ['en', 'Tue, Jan 5', '8:00 PM'], ['pt', 'ter., 5 de jan.', '8:00 PM']])('%s', async (language, day, hour) => {
+    const value = scheduleFromField('2027-01-05T20:00')!;
+    await i18n.changeLanguage(language);
+    if (language === 'en') expect(asScreenText(formatScheduledAt(value, language))).toBe('Tue, Jan 5 at 8:00 PM');
+    await renderScreen(ScheduleRideRow, { value, onChange: vi.fn() });
+    getButton(`${i18n.t('common:schedule.day')}: ${day}`);
+    getButton(`${i18n.t('common:schedule.hour')}: ${hour}`);
+  });
 });
 
 describe('rider app, the detail of a scheduled ride', () => {

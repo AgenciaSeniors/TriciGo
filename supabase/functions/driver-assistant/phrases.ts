@@ -4,10 +4,10 @@
 // list of forbidden phrases stopped 43 of 420 that somebody else wrote, and there is always another way.
 //
 // A sentence here is a text of the company: it is approved before it is deployed, in the three languages.
-import type { Character, Locale } from './types.ts';
+import type { Character, Locale, Voice } from './types.ts';
 
-type Text = Record<Locale, string>;
-const text = (es: string, en: string, pt: string): Text => ({ es, en, pt });
+export type Text = Record<Locale, string>;
+export const text = (es: string, en: string, pt: string): Text => ({ es, en, pt });
 
 /** How each one opens an answer. The first two are an answer by themselves. */
 export const OPENINGS: Record<string, Record<Character, Text>> = {
@@ -57,19 +57,28 @@ export const LIGHT: readonly string[] = ['hola', 'mira', 'animo'];
 export interface Needs {
   /** It talks about the button under the answer: it goes only with an action. */
   button?: true;
+  /** It announces the card with a price: it goes only with one. */
+  quote?: true;
   /** It talks about the data under the answer: only when the account was read. */
   data?: true;
   /** It sends the driver to a person: there is always a button to reach one. */
   person?: true;
   /** It says that the account could not be read: only when it could not. */
   unread?: true;
+  /** It only says that the data are below: one is enough. */
+  points?: true;
+  /** It calls a trip the last one: not when the answer names another. */
+  newest?: true;
   /** Only for who is registering, or suspended. */
   registering?: true;
   /** Only for who can open the whole app. */
   approved?: true;
 }
+export type Phrase = { text: Text; outside?: Text } & Needs;
+/** How each voice opens an answer. */
+export type Openings = Record<string, Partial<Record<Voice, Text>>>;
 /** `outside` is how it is said to who has no profile to open yet: registering, or suspended. */
-export const PHRASES: Record<string, { text: Text; outside?: Text } & Needs> = {
+export const PHRASES: Record<string, Phrase> = {
   automatico: { text: text('Soy un asistente automático de TriciGo, no una persona.', "I'm an automatic assistant of TriciGo, not a person.", 'Sou um assistente automático do TriciGo, não uma pessoa.') },
   no_se: { text: text('Eso no lo sé, y prefiero no darte un dato equivocado.', "I don't know that, and I'd rather not give you wrong information.", 'Isso eu não sei, e prefiro não dar uma informação errada.') },
   no_veo: { text: text('Ahora no puedo leer ese dato de tu cuenta.', "I can't read that part of your account right now.", 'Agora não consigo ler esse dado da sua conta.'), unread: true },
@@ -125,12 +134,12 @@ export const PHRASES: Record<string, { text: Text; outside?: Text } & Needs> = {
   sonido: { text: text('Si un aviso llega sin sonido, revisa en el teléfono el volumen, el modo silencio y el sonido de los avisos de TriciGo Conductor.', 'If a notification arrives without sound, check the volume, the silent mode and the sound of the TriciGo Conductor notifications on your phone.', 'Se um aviso chegar sem som, confira no telefone o volume, o modo silencioso e o som dos avisos do TriciGo Conductor.') },
   bateria: { text: text('El ahorro de batería puede retrasar o cortar los avisos: quítale las restricciones a TriciGo Conductor en los ajustes del teléfono.', 'Battery saving can delay or stop the notifications: remove the restrictions of TriciGo Conductor in the phone settings.', 'A economia de bateria pode atrasar ou cortar os avisos: remova as restrições do TriciGo Conductor nos ajustes do telefone.') },
   permiso_avisos: { text: text('En los ajustes del teléfono, en TriciGo Conductor, se ve si permitiste los avisos. Sin ese permiso no llegan ni suenan.', 'In the phone settings, under TriciGo Conductor, you can see whether you allowed notifications. Without that permission they do not arrive or sound.', 'Nos ajustes do telefone, em TriciGo Conductor, dá para ver se você permitiu os avisos. Sem essa permissão eles não chegam nem tocam.') },
-  abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true },
+  abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true, points: true },
 };
 
-/** What can be said to this driver, in their language. */
-export const phrasesFor = (approved: boolean, locale: Locale): Array<[id: string, text: string, needs: Needs]> =>
-  Object.entries(PHRASES).filter(([, phrase]) => !(approved ? phrase.registering : phrase.approved))
+/** What can be said to this person, in their language. */
+export const phrasesFor = (approved: boolean, locale: Locale, phrases: Record<string, Phrase> = PHRASES): Array<[id: string, text: string, needs: Needs]> =>
+  Object.entries(phrases).filter(([, phrase]) => !(approved ? phrase.registering : phrase.approved))
     .map(([id, { text, outside, ...needs }]) => [id, ((!approved && outside) || text)[locale], needs]);
 
 /** The two that say what to do in danger come from the safety guide, which sends the driver to their

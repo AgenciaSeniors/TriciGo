@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatService } from '@tricigo/api';
-import { getButton, getByText, getField, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase,
@@ -27,6 +27,7 @@ import TabLayout from '../../../app/(tabs)/_layout';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import ChatScreen from '../../../app/chat/[rideId]';
 import NotificationsScreen from '../../../app/notifications/index';
+import AssistantScreen from '../../../app/profile/assistant';
 import RecurringRidesScreen from '../../../app/profile/recurring-rides';
 import RidePreferencesScreen from '../../../app/profile/ride-preferences';
 import RideDetailScreen from '../../../app/ride/[id]';
@@ -237,6 +238,36 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
     const see = await painted();
     see.text(phone, elev2, colors.neutral[100]);
     see.text(getByText('Código'), colors.primary[500], colors.primary[500]);
+  });
+
+  // TG-38: the sheet had the color of what rests on it, and a box was only its line of 8 %.
+  it('La Parada: the sheet is a page, and a box is apart from it', async () => {
+    const byId = (testID: string) => waitFor(() => {
+      const el = document.querySelector(`[data-testid="${testID}"]`);
+      expect(el, testID).not.toBeNull();
+      return el!;
+    });
+    backend.onPath('/rest/v1/rpc/get_my_rider_assistant', () => json({ available: true, reason: null, limit: 20, remaining: 18, firstName: 'Marta', conversation: null }));
+    backend.onFunction('driver-assistant', () => json({
+      status: 'ok', turnId: 't-1', conversationId: 'c-1', remaining: 17,
+      answer: { text: 'Tienes 0 TriciCoin.', mood: 'normal', source: null, action: null, facts: [{ id: 'saldo', label: 'Tu saldo', value: '0 TriciCoin' }] },
+    }));
+    await renderScreen(AssistantScreen);
+    const talk = await byId('assistant-talk');
+    (await painted()).surface(talk.parentElement!, paper, cubanLight.bg.paper);
+    await press(talk as HTMLElement);
+    await byId('assistant-greeting');
+    const field = getField(tr('assistant.field', rider));
+    await typeInto(field, '¿Cuánto tengo?');
+    await press(getButton(tr('assistant.send', rider)));
+    const box = await byId('assistant-facts');
+    const see = await painted();
+    see.surface(box, elev1, cubanLight.bg.elev1);
+    see.surface(box.parentElement!, paper, cubanLight.bg.paper);
+    see.text(getByText('Tu saldo'), elev1, cubanLight.bg.elev1);
+    see.text(await byId('assistant-answer'), paper, cubanLight.bg.paper);
+    // The bar where they write is of the sheet too.
+    see.surface(getButton(tr('assistant.send', rider)).parentElement!, paper, cubanLight.bg.paper);
   });
 
   it('support: the line between two questions', async () => {

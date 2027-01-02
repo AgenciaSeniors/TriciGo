@@ -1,8 +1,15 @@
-// The driver assistant (TG-38): what the app, the panel and the Edge Function driver-assistant share.
+// The assistants of the driver app (La Piquera) and of the passenger app (TG-38): what the apps, the
+// panel and the Edge Function driver-assistant share.
 // The function keeps its own copy (supabase/functions/driver-assistant/types.ts): Deno does not import
 // this package.
 
+/** Which app asks. */
+export type AssistantAudience = 'driver' | 'rider';
 export type AssistantCharacter = 'pancho' | 'yani' | 'rafa' | 'mariela';
+/** The four of the passenger app, in La Parada. */
+export type RiderAssistantCharacter = 'nena' | 'yoel' | 'keyla' | 'chago';
+/** Who answers in a conversation. `tricigo` is the passenger app itself, for who chose nobody. */
+export type AssistantVoice = AssistantCharacter | RiderAssistantCharacter | 'tricigo';
 export type AssistantLocale = 'es' | 'en' | 'pt';
 export type AssistantMood = 'normal' | 'glad' | 'serious';
 export type AssistantScreen = 'recharge' | 'documents' | 'vehicles' | 'connect';
@@ -12,6 +19,8 @@ export interface AssistantFact {
   id: string;
   label: string;
   value: string;
+  /** The trip it is, for the passenger app to open it. */
+  rideId?: string;
 }
 
 /** The official text behind an answer. */
@@ -28,23 +37,34 @@ export type AssistantAction =
   | { type: 'review' }
   | { type: 'incident'; rideId: string };
 
-export interface AssistantAnswer {
+export type RiderAssistantScreen = 'wallet' | 'recharge' | 'trips' | 'book';
+/** The same, in the passenger app. */
+export type RiderAssistantAction =
+  | { type: 'navigate'; screen: RiderAssistantScreen }
+  | { type: 'ride'; rideId: string }
+  /** The price of a trip: places in the passenger's own words, and an hour of Cuba ("2026-12-29T05:00").
+   *  `unclear`: they said it and it cannot be used, so the app asks instead of taking "here" and "now". */
+  | { type: 'quote'; from: string | null; to: string | null; when: string | null; unclear: ('from' | 'to' | 'when')[] }
+  | { type: 'ticket'; rideId?: string };
+
+export interface AssistantAnswer<Action = AssistantAction> {
   text: string;
-  /** The same without what it says about the button below, for when there is none: the card was sent or left aside,
+  /** The same without what it says about the button or the price below, for when there is none: the card was sent or left aside,
    *  or the answer is an old one. Empty when it said nothing else; absent when it does not talk about a button. */
   withoutButton?: string;
   mood: AssistantMood;
   facts: AssistantFact[];
   source: AssistantSource | null;
-  action: AssistantAction | null;
+  action: Action | null;
 }
+export type RiderAssistantAnswer = AssistantAnswer<RiderAssistantAction>;
 
 export type AssistantProposalOutcome = 'confirmed' | 'cancelled';
 
-export interface AssistantTurn {
+export interface AssistantTurn<Action = AssistantAction> {
   id: string;
   question: string;
-  answer: AssistantAnswer;
+  answer: AssistantAnswer<Action>;
   helped: boolean | null;
   proposalOutcome: AssistantProposalOutcome | null;
   at: string;
@@ -116,16 +136,24 @@ export type MyAssistant =
   | { available: false; reason: 'off' | 'not_driver' | 'month_cap' | 'provider' }
   | ({ available: true; reason: null; limit: number; remaining: number } & Partial<AssistantFacts> & { conversation?: AssistantConversation | null });
 
+/** get_my_rider_assistant() (00886). */
+export type MyRiderAssistant =
+  | { available: false; reason: 'off' | 'not_rider' | 'month_cap' | 'provider' }
+  | {
+      available: true; reason: null; limit: number; remaining: number; firstName?: string | null;
+      conversation?: { id: string; character: RiderAssistantCharacter | 'tricigo'; turns: AssistantTurn<RiderAssistantAction>[] } | null;
+    };
+
 /** What driver-assistant answers. */
-export type AssistantReply =
+export type AssistantReply<Action = AssistantAction> =
   /** `closed`: it is the last answer. The provider turned the key away, and somebody in danger is answered all the same. */
-  | { status: 'ok'; turnId: string; conversationId: string; remaining: number | null; answer: AssistantAnswer; closed?: true }
+  | { status: 'ok'; turnId: string; conversationId: string; remaining: number | null; answer: AssistantAnswer<Action>; closed?: true }
   | { status: 'daily_limit'; limit: number }
   | { status: 'busy' }
   | { status: 'off' }
   | { status: 'unavailable' };
 
-/** One question of the driver's Help, in one language. */
+/** One question of Help, in one language. */
 export interface SupportFaq {
   topic: string;
   question: string;
@@ -148,7 +176,7 @@ export interface SupportFaqDraft {
   before_approval: boolean;
 }
 export interface PanelSupportFaq extends SupportFaqDraft {
-  audience: 'driver';
+  audience: AssistantAudience;
   topic: string;
   revision: number;
   updated_at: string;
@@ -166,8 +194,10 @@ export interface PanelAssistantConversation {
   conversation_id: string;
   driver_profile_id: string | null;
   driver_name: string | null;
+  /** From 00886 on. */
+  user_id?: string;
   is_test: boolean;
-  character: AssistantCharacter;
+  character: AssistantVoice;
   locale: AssistantLocale;
   turns: number;
   not_helped: number;
@@ -183,7 +213,7 @@ export interface PanelAssistantTurn {
   started_at: string;
   state: 'open' | 'answered' | 'failed' | 'abandoned';
   question: string;
-  answer: AssistantAnswer | null;
+  answer: AssistantAnswer<AssistantAction | RiderAssistantAction> | null;
   outcome: string | null;
   used_tools: string[];
   helped: boolean | null;

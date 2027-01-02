@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { rideService, type SignupPromotion } from '@tricigo/api';
 import { signupPromoPrefill } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -40,4 +40,21 @@ export function useSignupPromotion(): void {
     });
     return () => { cancelled = true; };
   }, [userId]);
+}
+
+/**
+ * Whether the account has that promotion, for a screen that only says so next to a price. It writes nothing:
+ * the booking that may be half made behind it keeps its code and its own answer.
+ */
+export function useHasSignupPromotion(): boolean {
+  const userId = useAuthStore((s) => s.user?.id);
+  const [has, setHas] = useState(false);
+  useEffect(() => {
+    setHas(false);
+    if (!userId) return;
+    let current = true;
+    void rideService.getMySignupPromotion().then((promo) => { if (current) setHas(promo !== null); });
+    return () => { current = false; };
+  }, [userId]);
+  return has;
 }

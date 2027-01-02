@@ -49,6 +49,7 @@ const NATIVE_STUBS = {
   'expo-image-manipulator': here('./stubs/expo-image-manipulator.ts'),
   'expo-notifications': here('./stubs/expo-notifications.ts'),
   'expo-location': here('./stubs/expo-location.ts'),
+  'expo-audio': here('./stubs/expo-audio.ts'),
   'expo-clipboard': here('./stubs/expo-clipboard.ts'),
   'expo-print': here('./stubs/expo-print.ts'),
   'expo-sharing': here('./stubs/expo-sharing.ts'),

@@ -254,6 +254,8 @@ export {
   scheduleWithDay,
   SCHEDULE_PICKER_TIME_ZONE,
   formatScheduledAt,
+  formatScheduledDay,
+  formatScheduledHour,
   isWaitingForItsTime,
   isScheduledRideLive,
   scheduledRideMayMove,
@@ -368,8 +370,9 @@ export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
 export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
 export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';
-export { ASSISTANT_CHARACTERS, assistantHeadline, isAssistantCharacter } from './assistant';
-export { soundsLikeDanger } from './danger';
+export { ASSISTANT_CHARACTERS, assistantHeadline, isAssistantCharacter, isRiderCharacter, RIDER_CHARACTERS } from './assistant';
+export { soundsLikeDanger, soundsLikeRiderDanger } from './danger';
+export { fixedPlaceNamed, quoteMoment } from './quoteRequest';
 export type { AssistantHeadline, AssistantHeadlineKind, AssistantQuestionKey } from './assistant';
 export * from './rideDetailRoute';
 

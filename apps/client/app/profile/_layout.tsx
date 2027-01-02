@@ -11,6 +11,7 @@ export default function ProfileLayout() {
       <Stack.Screen name="recurring-rides" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="help" />
+      <Stack.Screen name="assistant" />
       <Stack.Screen name="ticket-detail" />
       <Stack.Screen name="referral" />
       <Stack.Screen name="about" />

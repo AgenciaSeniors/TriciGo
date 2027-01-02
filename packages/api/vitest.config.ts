@@ -116,7 +116,7 @@ export default defineConfig({
       '../../supabase/functions/generate-driver-contract/*.test.ts',
       // driver-assistant (TG-38, 00801): facts, answer check, engine and provider are plain TypeScript;
       // the handler has supabase-js and the model's API (fetch) replaced, and Deno stubbed.
-      '../../supabase/functions/driver-assistant/*.test.ts',
+      '../../supabase/functions/driver-assistant/**/*.test.ts',
     ],
   },
 });

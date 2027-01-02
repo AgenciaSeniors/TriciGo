@@ -213,11 +213,15 @@ function migrationsSince(since: number): string[] {
     .sort();
 }
 
+/** The words of a recording are written as they are said (TG-38): «ven acá» is how Mariela, of Santiago de
+ *  Cuba, starts a sentence. */
+const RECORDED = ['Ven acá, cuéntame. ¿Qué te hace falta?'];
+
 function offenders(): string[] {
   const out: string[] = [];
   const report = (file: string, texts: string[]) => {
     const where = relative(REPO, file).replace(/\\/g, '/');
-    for (const text of texts) for (const form of findVoseo(text)) out.push(`${where}: ${form}`);
+    for (const text of texts) if (!RECORDED.includes(text)) for (const form of findVoseo(text)) out.push(`${where}: ${form}`);
   };
 
   const localeDir = join(REPO, 'packages/i18n/src/locales/es');

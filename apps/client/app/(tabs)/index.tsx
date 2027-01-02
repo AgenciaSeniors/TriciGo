@@ -22,6 +22,7 @@ import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
 import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M, tooFarToRide } from '@/lib/bookingCta';
+import { canBookBeside } from '@/lib/bookingRoom';
 import { lastRideReturnTarget, type LastRidePlaces } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
@@ -2650,6 +2651,25 @@ function NativeHomeScreen() {
     sheetSizes.current = {};
     pricedSelection.current = null;
   }, [flowStep]);
+  // Another screen can open its trip over a booking that was half made (startBooking). Nothing of that one is
+  // left: neither the room of its price, nor its map. What it had priced goes by its own number (shownBefore).
+  const openedTrip = useRideStore((s) => s.openedTrip);
+  const shownTrip = useRef(openedTrip);
+  if (shownTrip.current !== openedTrip) {
+    shownTrip.current = openedTrip;
+    sheetSizes.current = {};
+  }
+  useEffect(() => { setPicker(null); }, [openedTrip]);
+
+  // 00537: a trip that another screen brought (startBooking) with a street or a zone nobody has
+  // looked at yet. Its pin is asked for here, as after a search, one end at a time.
+  const unconfirmed = draft.pickup?.unconfirmed ? 'pickup' : draft.dropoff?.unconfirmed ? 'dropoff' : null;
+  const clearUnconfirmed = useRideStore((s) => s.clearUnconfirmed);
+  useEffect(() => {
+    if (flowStep !== 'selecting' || picker || !unconfirmed) return;
+    setPicker({ target: unconfirmed, confirm: true, keepAddress: true, zoneHint: draft[unconfirmed]?.unconfirmed === 'zone' });
+    clearUnconfirmed(unconfirmed);
+  }, [flowStep, picker, unconfirmed, draft, clearUnconfirmed]);
 
   // BUG-253 (Capa 3.5): if the flow transitions away from 'idle'/'selecting'
   // while a picker overlay is open, force-close it. Without this, the
@@ -2745,7 +2765,7 @@ function NativeHomeScreen() {
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} companies={companies} homePromoCode={homePromoCode} keptSizes={sheetSizes.current} pricedSelection={pricedSelection} />;
+    return <SelectingView key={openedTrip} openPicker={setPicker} companies={companies} homePromoCode={homePromoCode} keptSizes={sheetSizes.current} pricedSelection={pricedSelection} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -6828,8 +6848,7 @@ function rideChoicesOf(state: ReturnType<typeof useRideStore.getState>, userId: 
   }
   return {
     rides: [...rides, ...reviews],
-    canBook: !booking && (!!bookingStep || (rides.length < 2 && (guestRidesEnabled
-      || rides.every((ride) => ride.requester_rides_along === false)))),
+    canBook: !booking && (!!bookingStep || canBookBeside(rides, guestRidesEnabled)),
   };
 }
 
