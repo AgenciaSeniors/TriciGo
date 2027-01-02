@@ -52,6 +52,10 @@ REVOKE ALL ON FUNCTION public._admin_money_claim(uuid, text, jsonb) FROM PUBLIC,
 :f
 REVOKE ALL ON FUNCTION public._business_parcel_tell_team(uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._business_parcel_tell_team(uuid, text) TO service_role;
+CREATE TABLE public.ride_dispute_escalations (id uuid, dispute_id uuid, status text, reason text NOT NULL CHECK (char_length(reason) BETWEEN 5 AND 1000));
+CREATE TABLE public.business_corrections (request_key uuid, ride_id uuid, amount_cup integer, reason text NOT NULL, dispute_id uuid);
+CREATE TABLE public.admin_actions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), admin_id uuid, action text NOT NULL, target_type text NOT NULL, target_id text NOT NULL,
+  reason text, old_values jsonb, new_values jsonb, created_at timestamptz NOT NULL DEFAULT now());
 -- The claim of 00875. Who may follow a shipment (00872) is a stand-in: everybody, as an admin of the business.
 CREATE FUNCTION public._business_access(p_ride_id uuid) RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'admin'::text $$;
 CREATE FUNCTION public._business_shipment_refused() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;

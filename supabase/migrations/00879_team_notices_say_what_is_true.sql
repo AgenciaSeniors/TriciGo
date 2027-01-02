@@ -30,6 +30,8 @@
 --   4. get_platform_earnings(), get_admin_dashboard_metrics() and _team_digest_totals() take away what each shipment gave back,
 --      added up per shipment: one with two corrections is still one row.
 --   5. anonymize_old_rides() clears the two texts of a claim that was resolved or rejected, of a ride of more than 730 days.
+--      And the notes of the team where they are written again: the reason of a correction, which copies the resolution notes
+--      of its dispute, the one of a proposal of a refund, and the one that admin_actions keeps of the three.
 --      Open ones, people, states and money stay (docs/qa/tg128-retention-sweep.md).
 --
 --   When each notice goes out, and to whom, is as before. Each body is patched from the live one with its md5.
@@ -198,13 +200,16 @@ $n$]),
      ARRAY[$n$sum(s.commission_amount - COALESCE(x.amount_cup - x.paid_cup + x.forgiven_cup, 0)
         - COALESCE((SELECT sum(b.refunded_cup) FROM public.business_corrections b WHERE b.ride_id = s.ride_id), 0))  -- 00879
       , 0) FROM$n$]),
-    ('public.anonymize_old_rides()', '568c179a10bc1c28e29508c5a0e48980', '73170fcb2ce9725b62a9d3cd559f1937', 1,
+    ('public.anonymize_old_rides()', '568c179a10bc1c28e29508c5a0e48980', 'a52e62709639cca65556d68afb3745c2', 1,
      ARRAY[$o$  v_disputes bigint;
 $o$, $o$  WITH x AS (
     UPDATE public.lost_items l SET$o$, $o$    'lost_items_cleared', v_lost,
 $o$],
      ARRAY[$n$  v_disputes bigint;
   v_claims bigint;  -- 00879
+  v_corrections bigint;
+  v_escalations bigint;
+  v_team_notes bigint;
 $n$, $n$  -- 00879: the claims of a business that were answered. The answer stays NOT NULL in a closed one (00875).
   WITH x AS (
     UPDATE public.business_claims b SET description = 'ANONYMIZED', answer = 'ANONYMIZED'
@@ -213,8 +218,38 @@ $n$, $n$  -- 00879: the claims of a business that were answered. The answer stay
     RETURNING b.id
   ) SELECT COUNT(*) INTO v_claims FROM x;
 
+  -- 00879: the same notes of the team, where they are written again. A correction that comes from a dispute has its
+  -- resolution notes (00875); a proposal of a refund becomes them (00673); and the trail of the team copies them all.
+  WITH x AS (
+    UPDATE public.business_corrections c SET reason = 'ANONYMIZED'
+    WHERE c.ride_id = ANY (v_old) AND c.reason <> 'ANONYMIZED'
+    RETURNING c.request_key
+  ) SELECT COUNT(*) INTO v_corrections FROM x;
+
+  WITH x AS (
+    UPDATE public.ride_dispute_escalations e SET reason = 'ANONYMIZED'
+    FROM public.ride_disputes d
+    WHERE d.id = e.dispute_id AND d.ride_id = ANY (v_old) AND d.status IN ('resolved_rider', 'resolved_driver', 'closed')
+      AND e.status <> 'pending' AND e.reason <> 'ANONYMIZED'
+    RETURNING e.id
+  ) SELECT COUNT(*) INTO v_escalations FROM x;
+
+  WITH x AS (
+    UPDATE public.admin_actions a SET reason = NULL
+    WHERE a.reason IS NOT NULL
+      AND ((a.target_type = 'ride' AND a.action = 'business_correction' AND a.target_id IN (SELECT o.id::text FROM unnest(v_old) o(id)))
+        OR (a.target_type = 'business_claim' AND a.target_id IN (SELECT b.id::text FROM public.business_claims b
+              WHERE b.ride_id = ANY (v_old) AND b.status IN ('resolved', 'rejected')))
+        OR (a.target_type = 'ride_dispute' AND a.target_id IN (SELECT d.id::text FROM public.ride_disputes d
+              WHERE d.ride_id = ANY (v_old) AND d.status IN ('resolved_rider', 'resolved_driver', 'closed'))))
+    RETURNING a.id
+  ) SELECT COUNT(*) INTO v_team_notes FROM x;
+
   WITH x AS (
     UPDATE public.lost_items l SET$n$, $n$    'claims_cleared', v_claims,
+    'corrections_cleared', v_corrections,
+    'escalations_cleared', v_escalations,
+    'team_notes_cleared', v_team_notes,
     'lost_items_cleared', v_lost,
 $n$])
   ) AS t(fn, before_md5, after_md5, times, old_texts, new_texts)

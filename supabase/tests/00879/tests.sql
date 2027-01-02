@@ -79,6 +79,48 @@ BEGIN
 END
 $t$;
 
+-- ── The notes of the team, written again ──
+-- Shipments of before: 1 old, 5 recent, 6 old and still going. Each one has a correction, a dispute that was resolved with its
+-- proposal, and a dispute that is still open. What 00792 does with the dispute itself is checked there.
+DO $t$
+DECLARE
+  c_note CONSTANT text := 'Ana dice que no había nadie en Calle 10 #5';
+  v_was  text;
+  v_is   text;
+  v_runs text;
+BEGIN
+  INSERT INTO public.ride_disputes (id, ride_id, status, description)
+  SELECT ('f' || k || '000000-0000-4000-8000-00000000000' || n)::uuid, ('d0000000-0000-4000-8000-00000000000' || n)::uuid, CASE k WHEN 1 THEN 'resolved_rider' ELSE 'escalated' END, 'x'
+  FROM unnest(ARRAY[1, 5, 6]) n, generate_series(1, 2) k;
+  INSERT INTO public.ride_dispute_escalations (id, dispute_id, status, reason)
+  SELECT d.id, d.id, CASE d.status WHEN 'escalated' THEN 'pending' ELSE 'refunded' END, c_note FROM public.ride_disputes d WHERE d.id::text LIKE 'f%';
+  INSERT INTO public.business_corrections (request_key, ride_id, amount_cup, reason, dispute_id)
+  SELECT d.id, d.ride_id, 200, c_note, d.id FROM public.ride_disputes d WHERE d.id::text LIKE 'f1%';
+  INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, reason, new_values)
+  SELECT 'a0000000-0000-4000-8000-000000000004', a.action, a.type, a.id, c_note, '{"amount": 200}' FROM (
+    SELECT 'business_correction' AS action, 'ride' AS type, r.id::text AS id FROM public.rides r WHERE r.id::text ~ '^d0.*[156]$'
+    UNION ALL SELECT 'business_claim', 'business_claim', c.id::text FROM public.business_claims c WHERE c.id::text LIKE 'e0%'
+    UNION ALL SELECT x, 'ride_dispute', d.id::text FROM public.ride_disputes d, unnest(ARRAY['dispute_escalated', 'dispute_escalation_refunded']) x WHERE d.id::text LIKE 'f%'
+    UNION ALL SELECT 'support_release_ride', 'ride', 'd0000000-0000-4000-8000-000000000001') a;
+  CREATE VIEW pg_temp.notes AS
+    SELECT 'correction ' || c.ride_id AS what, c.reason, to_jsonb(c) - 'reason' AS rest FROM public.business_corrections c
+    UNION ALL SELECT 'proposal ' || e.id, e.reason, to_jsonb(e) - 'reason' FROM public.ride_dispute_escalations e
+    UNION ALL SELECT a.action || ' ' || a.target_id, a.reason, to_jsonb(a) - 'reason' FROM public.admin_actions a;
+  SELECT string_agg(rest::text, E'\n' ORDER BY what) INTO v_was FROM pg_temp.notes;
+  SELECT string_agg(concat_ws('/', r ->> 'corrections_cleared', r ->> 'escalations_cleared', r ->> 'team_notes_cleared'), ' ') INTO v_runs
+    FROM (SELECT public.anonymize_old_rides() AS r FROM generate_series(1, 2)) x;
+  -- 1 correction; 1 proposal; and of the trail the correction, the claims 1 and 2, and the two rows of the closed dispute.
+  PERFORM pg_temp.is_so('R4 how many, and the second time none', v_runs = '1/1/5 0/0/0', v_runs);
+  SELECT string_agg(what, ', ' ORDER BY what COLLATE "C") INTO v_is FROM pg_temp.notes WHERE reason IS DISTINCT FROM c_note;
+  PERFORM pg_temp.is_so('R5 only the ones of what is old and closed', v_is = concat_ws(', ', 'business_claim e0000000-0000-4000-8000-000000000001', 'business_claim e0000000-0000-4000-8000-000000000002',
+    'business_correction d0000000-0000-4000-8000-000000000001', 'correction d0000000-0000-4000-8000-000000000001', 'dispute_escalated f1000000-0000-4000-8000-000000000001',
+    'dispute_escalation_refunded f1000000-0000-4000-8000-000000000001', 'proposal f1000000-0000-4000-8000-000000000001'), v_is);
+  PERFORM pg_temp.is_so('R6 no trace of the text in them', NOT EXISTS (SELECT 1 FROM pg_temp.notes n WHERE n.reason NOT IN (c_note, 'ANONYMIZED')) AND v_runs <> '');
+  SELECT string_agg(rest::text, E'\n' ORDER BY what) INTO v_is FROM pg_temp.notes;
+  PERFORM pg_temp.is_so('R7 who, when, what and how much stay', v_is = v_was);
+END
+$t$;
+
 -- ── The money operation sent twice ──
 DO $t$
 DECLARE
