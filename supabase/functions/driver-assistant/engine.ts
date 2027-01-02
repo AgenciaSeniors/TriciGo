@@ -337,20 +337,24 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
    *  also when it was the model who saw it, and named only one of them, or the last. */
   function compose(args: Record<string, unknown>, last: boolean): Answer | null {
     const names = list(args.frases);
-    // It also names data among the sentences ("V1"): that is what it wants to show.
-    const known = [...readings.values()].flatMap((reading) => reading?.facts ?? []).map(({ id }) => id.toUpperCase());
-    const figures = names.filter((name) => known.includes(name.toUpperCase()));
-    const below = [...list(args.datos), ...figures];
-    // "Your last trip is below", and the data that it names is of another one: that one is shown, and nothing calls it the last.
-    const isTrip = (id: string): boolean => /^V\d+$/i.test(id);
-    const about = below.filter(isTrip).map((id) => id.toUpperCase());
-    const ofAnother = ({ account, facts = [] }: Sentence): boolean => account === true && about.length > 0 && facts.length > 0 && facts.every((id) => isTrip(id) && !about.includes(id));
-    const picked = [...new Set(find(names).flatMap((sentence) => (ofAnother(sentence) ? find(['abajo']) : [sentence])))];
     // What the driver wants about a report is said by the model, in "reporte": it read the question, in their language. No
     // list of words knows every way to ask for one, to refuse it or to say whose trip it was. What is kept here does not
     // depend on them: danger, the trip that was chosen, and that it exists.
     const report = typeof args.reporte === 'string' ? args.reporte.trim().toLowerCase() : '';
     const incident = args.accion === 'problema_viaje';
+    // They want to report a trip, and it forgot the button.
+    const forgotten = args.accion === 'ninguna' && report === 'quiere';
+    const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
+    // It also names data among the sentences ("V1"): that is what it wants to show.
+    const known = [...readings.values()].flatMap((reading) => reading?.facts ?? []).map(({ id }) => id.toUpperCase());
+    const figures = names.filter((name) => known.includes(name.toUpperCase()));
+    const reported = incident || forgotten ? list(args.viaje).filter((id) => rides[id.toUpperCase()]) : [];
+    const below = [...list(args.datos), ...figures, ...reported];
+    // "Your last trip is below", and what it names or reports is another one: that one is shown, and nothing calls it the last.
+    const isTrip = (id: string): boolean => /^V\d+$/i.test(id);
+    const about = below.filter(isTrip).map((id) => id.toUpperCase());
+    const ofAnother = ({ account, facts = [] }: Sentence): boolean => account === true && about.length > 0 && facts.length > 0 && facts.every((id) => isTrip(id) && !about.includes(id));
+    const picked = [...new Set(find(names).flatMap((sentence) => (ofAnother(sentence) ? find(['abajo']) : [sentence])))];
     // What happened to somebody else is not seen here: who wants to report it is told so, and who can look, and nothing of
     // this account goes with it. Also when the model says so and points at a trip: it contradicts itself, a ticket reaches
     // the team all the same, and the report of the wrong trip accuses the passenger of that one.
@@ -381,12 +385,9 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     // (it also fills it in empty), the first of the answer that exists, and the last trip if the answer names none.
     const shown = [...picked.flatMap((sentence) => sentence.facts ?? []), ...below].filter(isTrip);
     const omitted = args.viaje == null || (typeof args.viaje === 'string' && !args.viaje.trim());
-    const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
     const trip = omitted ? shown.find((id) => rides[id.toUpperCase()]) ?? shown[0] : args.viaje;
-    // They want to report the trip of the answer, and it forgot the button.
-    const forgotten = args.accion === 'ninguna' && report === 'quiere' && trip !== undefined;
     const asked = noTrip ? null
-      : incident || forgotten ? action('problema_viaje', trip === undefined ? 'V1' : trip)
+      : incident || (forgotten && trip !== undefined) ? action('problema_viaje', trip === undefined ? 'V1' : trip)
       : action(args.accion, undefined);
     const inDanger = named.some(isSafety);
     // In danger, a person: not a form about a ride, which may not even be this one.

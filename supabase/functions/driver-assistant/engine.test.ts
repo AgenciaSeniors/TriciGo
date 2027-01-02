@@ -416,7 +416,8 @@ describe('what the model can and cannot do', () => {
     expect(result.answer!.facts.map((fact) => fact.id)).toEqual(['saldo', 'M1', 'V1', 'estrellas', 'faltan']);
     const { result: report } = await run([reads, answer({ frases: ['C1', ...below], accion: 'problema_viaje', viaje: 'V2' })], account);
     expect(report.answer).toMatchObject({ action: { type: 'incident', rideId: 'r2' } });
-    expect(report.answer!.facts.map((fact) => fact.id)).toEqual(['V2', 'saldo', 'M1', 'V1', 'estrellas', 'faltan']);
+    // And nothing says that the last trip is, when another one is reported.
+    expect(report.answer!.facts.map((fact) => fact.id)).toEqual(['V2', 'saldo', 'M1', 'estrellas', 'faltan']);
     // With room for more, everything the sentence talks about, in its order.
     const { result: alone } = await run([reads, answer({ frases: ['C1', below[0]], datos: ['estrellas'] })], account);
     expect(alone.answer!.facts.map((fact) => fact.id)).toEqual(['saldo', 'comision_minima', 'falta', 'M1']);
@@ -1152,6 +1153,22 @@ describe('report selection for the current turn', () => {
     for (const args of [{ datos: ['V2'] }, { datos: ['v2'] }, { frases: ['C1', 'abajo'], datos: ['V2'] }]) expect(await shown(args), JSON.stringify(args)).toEqual([phrase('abajo'), 'V2']);
     // The one that is reported too, when it did not say which.
     expect(await proposal({ frases: ['C1'], datos: ['V2'], accion: incident })).toEqual({ type: 'incident', rideId: 'r2' });
+  });
+  it.each(LOCALES)('and to the one that it reports (%s)', async (locale) => {
+    const last = { es: 'Abajo está tu último viaje.', en: 'Your last trip is below.', pt: 'Abaixo está a sua última viagem.' }[locale];
+    const shown = async (viaje: string, accion = incident, reporte = 'quiere') => {
+      const { text, facts, action } = await told({ frases: ['C1'], datos: [], viaje, accion, reporte }, { locale });
+      return [text, facts.map((fact) => fact.id), action];
+    };
+    for (const accion of [incident, 'ninguna']) for (const viaje of ['V2', ' v2 ']) {
+      expect(await shown(viaje, accion), `${accion} ${viaje}`).toEqual([phrase('abajo', locale), ['V2'], { type: 'incident', rideId: 'r2' }]);
+    }
+    // Who refuses talks about that one too, without the button. The last one is the last, and one that does not exist is nobody's.
+    expect(await shown('V2', incident, 'rechaza')).toEqual([phrase('abajo', locale), ['V2'], null]);
+    expect(await shown('V1')).toEqual([last, ['V1'], { type: 'incident', rideId: 'r1' }]);
+    expect(await shown('V99')).toEqual([last, ['V1'], { type: 'ticket' }]);
+    // It also fills it in when there is nothing to report: then it is not what they asked.
+    expect(await shown('V2', 'ninguna', 'no')).toEqual([last, ['V1'], null]);
   });
   it('shows the data that it named as if it were a sentence', async () => {
     for (const [frases, text] of [[['V2'], phrase('abajo')], [['v2', 'ganancias'], phrase('abajo')], [['entiendo', 'V2', 'viajes/ganancias'], `${OPENINGS.entiendo!.pancho.es} ${phrase('abajo')}`], [['comision.1', 'V2'], FAQS[0]!.answer.split('. ')[0] + '.']] as const) {
