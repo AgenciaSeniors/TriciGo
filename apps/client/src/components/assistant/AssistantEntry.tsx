@@ -20,8 +20,11 @@ export function AssistantEntry({ style }: { style?: ViewStyle }) {
       accessibilityLabel={`${t('assistant.entry_title')}. ${t('assistant.entry_body')}`}
       style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, overflow: 'hidden', borderWidth: 1.5, borderColor: tokens.accent.orange, ...style }}
     >
-      {/* The whole width: they stand from one end to the other. */}
-      <Image testID="assistant-street" source={CAST.street.source} fadeDuration={0} accessible={false} style={{ width: '100%', aspectRatio: CAST.street.ratio, backgroundColor: '#E9D5B7' }} />
+      {/* The whole width: they stand from one end to the other. The box gives the size: without a height, React
+          Native draws a picture of the app as tall as its file, and only one of the four is in sight. */}
+      <View style={{ width: '100%', aspectRatio: CAST.street.ratio, backgroundColor: '#E9D5B7' }}>
+        <Image testID="assistant-street" source={CAST.street.source} fadeDuration={0} accessible={false} style={{ width: '100%', height: '100%' }} />
+      </View>
       <View style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 }}>
         <View style={{ flex: 1 }}>
           <Text variant="body" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{t('assistant.entry_title')}</Text>
