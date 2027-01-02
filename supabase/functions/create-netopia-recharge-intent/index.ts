@@ -22,7 +22,7 @@ import { sanitizePayerName } from '../_shared/sanitize.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
-import { type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry, typedPhone } from '../_shared/netopia-billing.ts';
+import { type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry, typedPhone, withoutPhone } from '../_shared/netopia-billing.ts';
 import { rechargeRecipient, RECIPIENT_UNAVAILABLE_DETAIL } from '../_shared/recharge-recipient.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -296,15 +296,16 @@ Deno.serve(async (req) => {
         billing,
       });
     } catch (netopiaErr) {
+      const msg = withoutPhone(String(netopiaErr), billing.phone);
       await supabase.from('payment_intents')
-        .update({ status: 'failed', error_message: String(netopiaErr), updated_at: new Date().toISOString() })
+        .update({ status: 'failed', error_message: msg, updated_at: new Date().toISOString() })
         .eq('id', intent.id);
-      return J(502, { ok: false, error: 'netopia_error', detail: String(netopiaErr) });
+      return J(502, { ok: false, error: 'netopia_error', detail: msg });
     }
 
     const paymentURL = netopiaResp.payment?.paymentURL;
     if (!paymentURL) {
-      const msg = netopiaRefusal(netopiaResp.error);
+      const msg = withoutPhone(netopiaRefusal(netopiaResp.error), billing.phone);
       await supabase.from('payment_intents')
         .update({ status: 'failed', error_message: `netopia: ${msg}`, updated_at: new Date().toISOString() })
         .eq('id', intent.id);

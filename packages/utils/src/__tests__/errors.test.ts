@@ -34,7 +34,7 @@ describe('getErrorMessage', () => {
 
   it.each([
     ['RECHARGE_TIMEOUT', 'recharge_timeout'], ['RECHARGE_LIMIT', 'recharge_limit'], ['RECHARGE_RATE_UNAVAILABLE', 'recharge_rate_unavailable'],
-    ['RECHARGE_NOT_STARTED', 'recharge_not_started'], ['region_unsupported', 'card_region'],
+    ['RECHARGE_COMPANY_NOT_ALLOWED', 'recharge_company_not_allowed'], ['RECHARGE_NOT_STARTED', 'recharge_not_started'], ['region_unsupported', 'card_region'],
   ])('a card payment that did not start (%s) is said in the language of the app', (code, key) => {
     const err = Object.assign(new Error('x'), { code });
     for (const lng of ['es', 'en', 'pt']) {

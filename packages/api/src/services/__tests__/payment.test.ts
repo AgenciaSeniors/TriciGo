@@ -130,6 +130,7 @@ describe('paymentService', () => {
       [503, { ok: false, error: 'netopia_disabled', detail: 'NETOPIA payments are currently disabled' }, 'RECHARGE_NOT_STARTED', undefined],
       [400, { ok: false, error: 'amount_too_high', max_usd: 500 }, 'RECHARGE_NOT_STARTED', undefined],
       [500, {}, 'RECHARGE_NOT_STARTED', undefined],
+      [403, { ok: false, error: 'corporate_account_not_allowed', reason: 'forbidden' }, 'RECHARGE_COMPANY_NOT_ALLOWED', undefined],
       [401, { error: 'Invalid or expired token' }, 'RECHARGE_NOT_STARTED', 401],
       [429, { error: 'Too many requests. Try again later.', retryAfterSec: 30 }, 'RECHARGE_NOT_STARTED', 429],
       [429, { ok: false, error: 'velocity_limit', detail: 'You have reached the recharge limit. Please try again later.' }, 'RECHARGE_LIMIT', undefined],
@@ -140,7 +141,8 @@ describe('paymentService', () => {
       expect(isCardRegionRefusal(err)).toBe(false);
       expect(err.code).toBe(code);
       expect(err.status).toBe(said);
-      expect(err.message).toMatch(/Inténtalo/);
+      // Trying again does not help who cannot recharge that company.
+      expect(err.message.includes('Inténtalo')).toBe(code !== 'RECHARGE_COMPANY_NOT_ALLOWED');
       expect(err.message).not.toMatch(/netopia|amount_|requests|token|limit\b|USD|html/i);
     });
 

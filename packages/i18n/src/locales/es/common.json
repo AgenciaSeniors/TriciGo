@@ -858,6 +858,7 @@
     "recharge_timeout": "La conexión tardó demasiado. Verifica tu red e intenta de nuevo.",
     "recharge_limit": "Pasaste el límite de recargas. Inténtalo más tarde.",
     "recharge_rate_unavailable": "Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.",
+    "recharge_company_not_allowed": "No puedes recargar esta empresa. Habla con quien la administra o escribe a soporte.",
     "recharge_not_started": "No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.",
     "card_region": "No se puede pagar con tarjeta desde tu país. Pídele a alguien fuera de Cuba que haga el pago.",
     "service_type_inactive": "Este servicio no está disponible en este momento. Elige otro.",

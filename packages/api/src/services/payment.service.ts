@@ -52,6 +52,7 @@ const RECHARGE_REFUSALS = {
   RECHARGE_TIMEOUT: 'La conexión tardó demasiado. Verifica tu red e intenta de nuevo.',
   RECHARGE_LIMIT: 'Pasaste el límite de recargas. Inténtalo más tarde.',
   RECHARGE_RATE_UNAVAILABLE: 'Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.',
+  RECHARGE_COMPANY_NOT_ALLOWED: 'No puedes recargar esta empresa. Habla con quien la administra o escribe a soporte.',
   RECHARGE_NOT_STARTED: 'No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.',
 } as const;
 type RechargeRefusal = keyof typeof RECHARGE_REFUSALS;
@@ -63,6 +64,7 @@ function rechargeRefused(code: RechargeRefusal): Error {
 const REFUSAL_OF: Record<string, RechargeRefusal> = {
   velocity_limit: 'RECHARGE_LIMIT',
   fx_unavailable: 'RECHARGE_RATE_UNAVAILABLE',
+  corporate_account_not_allowed: 'RECHARGE_COMPANY_NOT_ALLOWED',
 };
 
 /**

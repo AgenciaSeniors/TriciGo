@@ -588,7 +588,8 @@ describe('/recargar', { timeout: 30_000 }, () => {
   it('asks for the phone of who pays, with the code of the country, and does not pay without it', async () => {
     await fill();
     await selectOption(country(), 'US');
-    for (const wrong of ['', '305 555 0123', '+1 305']) {
+    // The third is a mobile of Panama, which would become a Cuban one; the last has more digits than NETOPIA takes.
+    for (const wrong of ['', '305 555 0123', '6612 3456', '+1 305', '+1 305 555 0123 4567']) {
       await typeInto(getField('Tu teléfono'), wrong);
       await press(getButton('Realizar pago'));
       expect(screenText()).toContain('Escribe tu número con el + y el código de tu país');

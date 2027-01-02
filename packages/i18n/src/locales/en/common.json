@@ -858,6 +858,7 @@
     "recharge_timeout": "The connection took too long. Check your network and try again.",
     "recharge_limit": "You have reached the top-up limit. Try again later.",
     "recharge_rate_unavailable": "We don't have an up-to-date dollar rate right now. Try again later.",
+    "recharge_company_not_allowed": "You can't top up this company. Talk to whoever manages it or write to support.",
     "recharge_not_started": "We couldn't open the payment. Try again in a few minutes.",
     "card_region": "You can't pay by card from your country. Ask someone outside Cuba to make the payment.",
     "service_type_inactive": "This service is not available right now. Choose another one.",

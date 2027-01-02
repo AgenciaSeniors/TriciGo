@@ -98,6 +98,8 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
         return t ? t('common:errors.recharge_limit') : 'Pasaste el límite de recargas. Inténtalo más tarde.';
       case 'RECHARGE_RATE_UNAVAILABLE':
         return t ? t('common:errors.recharge_rate_unavailable') : 'Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.';
+      case 'RECHARGE_COMPANY_NOT_ALLOWED':
+        return t ? t('common:errors.recharge_company_not_allowed') : 'No puedes recargar esta empresa. Habla con quien la administra o escribe a soporte.';
       case 'region_unsupported':
         return t ? t('common:errors.card_region') : 'No se puede pagar con tarjeta desde tu país. Pídele a alguien fuera de Cuba que haga el pago.';
     }

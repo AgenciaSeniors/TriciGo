@@ -77,10 +77,16 @@ export function confirmedPhone(user: { phone?: string | null; phone_confirmed_at
 /**
  * The phone that whoever pays on /recargar wrote, in E.164, or null. NETOPIA's page asks the person for a phone
  * when none comes (seen in the sandbox, 2027-01-02), so one that is not valid goes empty and the payment goes on.
+ * With the plus, 15 characters at most: that page takes no more.
  */
 export function typedPhone(raw: unknown): string | null {
   const phone = typeof raw === 'string' ? raw.replace(/[\s().-]/g, '') : '';
-  return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : null;
+  return /^\+[1-9]\d{7,13}$/.test(phone) ? phone : null;
+}
+
+/** What NETOPIA answered, without that phone: the text goes to the row of the payment, which the recipient reads. */
+export function withoutPhone(text: string, phone: string): string {
+  return phone ? text.split(phone).join('***').split(phone.slice(1)).join('***') : text;
 }
 
 export function netopiaBilling(payer: {
