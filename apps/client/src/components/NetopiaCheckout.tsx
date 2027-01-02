@@ -47,6 +47,7 @@ import {
   Modal,
   Platform,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -99,6 +100,16 @@ const PALETTE = {
   errorSoft: 'rgba(239,68,68,0.14)',
 };
 
+/**
+ * Android gives a window the clock icons the app has the moment it opens, and never asks again (React Native's
+ * ReactModalHostView): over these dark windows they have to be white before. An iPhone changes them at any time.
+ */
+const CLOCK_FIRST_MS = Platform.OS === 'android' ? 50 : 0;
+const WhiteClock = () => <StatusBar barStyle="light-content" />;
+
+/** The header and the footer grow up to 200 %. At the 310 % of an iPhone they left 36 points for the error between them. */
+const BAR_TEXT = { maxFontSizeMultiplier: 2 } as const;
+
 function iosMajorVersion(): number {
   if (Platform.OS !== 'ios') return 0;
   return parseInt(String(Platform.Version).split('.')[0] ?? '0', 10) || 0;
@@ -131,6 +142,8 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // service" so the error card gives the user the right next step.
   const [errorKind, setErrorKind] = useState<'offline' | 'connect'>('connect');
   const [progress, setProgress] = useState(0);
+  /** From before the window opens until it closes. */
+  const [whiteClock, setWhiteClock] = useState(false);
   const webRef = useRef<WebView>(null);
   const insets = useSafeAreaInsets();
   const resolverRef = useRef<((o: Outcome) => void) | null>(null);
@@ -157,6 +170,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     settledRef.current = true;
     WebViewProxy.clearProxyOverride().catch(() => {});
     setActive(null);
+    setWhiteClock(false);
     const r = resolverRef.current;
     resolverRef.current = null;
     r?.(o);
@@ -223,6 +237,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     const attempt = attemptRef.current;
     const args = argsRef.current;
     setActive(null);  // before the wait: after it, the page can be the one of another attempt
+    setWhiteClock(false);
     await WebViewProxy.clearProxyOverride().catch(() => {});
     let outcome: Outcome = args && isStill(args.account) && attemptRef.current === attempt ? 'closed' : 'abandoned';
     if (args && outcome === 'closed') {
@@ -325,6 +340,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
       if (!isMine()) return 'abandoned';
 
       if (!setup.ok) {
+        setWhiteClock(false);  // of an attempt that another account left half way
         onOpen?.();
         return openBrowser(attempt, args);
       }
@@ -335,19 +351,30 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
       // no creds API, so the WebView answers the proxy 407 via the
       // basicAuthCredential prop below (device-verified to work, 2026-06-27).
       // If the tunnel still fails, onError on the WebView recovers to the browser.
+      setWhiteClock(true);
       try {
         await WebViewProxy.setProxyOverride(setup.host, setup.port, setup.user, setup.pass);
       } catch {
         // Could not set the proxy → don't load un-proxied (a flagged IP would
         // 403); fall back to the system browser instead.
+        if (attemptRef.current === attempt) setWhiteClock(false);
         if (!isMine()) return 'abandoned';
         onOpen?.();
         return openBrowser(attempt, args);
       }
-      if (!isMine()) {
+      const isGone = () => {
+        if (isMine()) return false;
         // With another attempt after this one, the proxy is the one of that attempt.
-        if (attemptRef.current === attempt) WebViewProxy.clearProxyOverride().catch(() => {});
-        return 'abandoned';
+        if (attemptRef.current === attempt) {
+          WebViewProxy.clearProxyOverride().catch(() => {});
+          setWhiteClock(false);
+        }
+        return true;
+      };
+      if (isGone()) return 'abandoned';
+      if (CLOCK_FIRST_MS) {
+        await new Promise((done) => setTimeout(done, CLOCK_FIRST_MS));
+        if (isGone()) return 'abandoned';
       }
 
       returnBaseRef.current = returnUrlBase;
@@ -442,7 +469,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     }
   }, [loading, error, settle, t]);
 
-  const checkoutElement = active && active.account === account ? (
+  const payment = active && active.account === account ? (
     <Modal
       visible
       animationType="slide"
@@ -457,10 +484,10 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
               <Ionicons name="shield-checkmark" size={20} color={PALETTE.orange} />
             </View>
             <View style={styles.headerText}>
-              <Text style={styles.title}>{t('checkout.secure_title', { defaultValue: 'Pago seguro' })}</Text>
+              <Text {...BAR_TEXT} style={styles.title}>{t('checkout.secure_title', { defaultValue: 'Pago seguro' })}</Text>
               <View style={styles.subtitleRow}>
                 <Ionicons name="lock-closed" size={11} color={PALETTE.textSecondary} />
-                <Text style={styles.subtitle}>
+                <Text {...BAR_TEXT} style={styles.subtitle}>
                   {t('checkout.protected_by', { defaultValue: 'Protegido por NETOPIA · 3-D Secure' })}
                 </Text>
               </View>
@@ -478,13 +505,16 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
           <View style={styles.trustStrip}>
             <View style={styles.trustItem}>
               <Ionicons name="lock-closed" size={12} color={PALETTE.success} />
-              <Text style={styles.trustText}>{t('checkout.encrypted', { defaultValue: 'Conexión cifrada' })}</Text>
+              <Text {...BAR_TEXT} style={styles.trustText}>{t('checkout.encrypted', { defaultValue: 'Conexión cifrada' })}</Text>
             </View>
             {typeof active.amountUsd === 'number' && active.amountUsd > 0 ? (
               <View style={styles.amountChip}>
                 <Ionicons name="card" size={12} color={PALETTE.orange} />
-                <Text style={styles.amountChipLabel}>{t('checkout.amount_label', { defaultValue: 'Recarga' })}</Text>
-                <Text style={styles.amountChipValue}>{formatAmount(active.amountUsd)}</Text>
+                {/* One text: as two that could wrap, rounding put them on two lines with room to spare. The amount never breaks. */}
+                <Text {...BAR_TEXT} style={styles.amountChipText}>
+                  {`${t('checkout.amount_label', { defaultValue: 'Recarga' })} `}
+                  <Text style={styles.amountChipValue}>{formatAmount(active.amountUsd).replace(/ /g, '\u00A0')}</Text>
+                </Text>
               </View>
             ) : null}
           </View>
@@ -613,12 +643,18 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
         {/* Footer trust line */}
         <View style={[styles.footer, { paddingBottom: insets.bottom + 10 }]}>
           <Ionicons name="shield-checkmark-outline" size={12} color={PALETTE.textMuted} />
-          <Text style={styles.footerText}>
+          <Text {...BAR_TEXT} style={styles.footerText}>
             {t('checkout.card_data_footer', { defaultValue: 'Tus datos de tarjeta nunca pasan por TriciGo' })}
           </Text>
         </View>
       </View>
     </Modal>
+  ) : null;
+  const checkoutElement = whiteClock || payment ? (
+    <>
+      <WhiteClock />
+      {payment}
+    </>
   ) : null;
 
   return { present, prewarm, checkoutElement };
@@ -676,12 +712,21 @@ export function PaymentLoadingOverlay({
   const subtitle =
     subtitleProp ??
     t('checkout.connecting_hint', { defaultValue: 'Esto puede tardar unos segundos. No cierres esta pantalla.' });
+  const [clockIsWhite, setClockIsWhite] = useState(!CLOCK_FIRST_MS);
+  useEffect(() => {
+    if (!visible || !CLOCK_FIRST_MS) return;
+    const timer = setTimeout(() => setClockIsWhite(true), CLOCK_FIRST_MS);
+    return () => { clearTimeout(timer); setClockIsWhite(false); };
+  }, [visible]);
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
-      <View style={styles.overlay} accessible accessibilityLabel={title}>
-        <PaymentLoadingCard title={title} subtitle={subtitle} />
-      </View>
-    </Modal>
+    <>
+      {visible ? <WhiteClock /> : null}
+      <Modal visible={visible && clockIsWhite} transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
+        <View style={styles.overlay} accessible accessibilityLabel={title}>
+          <PaymentLoadingCard title={title} subtitle={subtitle} />
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -729,7 +774,6 @@ const styles = StyleSheet.create({
   trustText: { color: PALETTE.textSecondary, fontSize: 12, fontWeight: '500' },
   amountChip: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     maxWidth: '100%',
     alignItems: 'center',
     gap: 6,
@@ -740,7 +784,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
   },
-  amountChipLabel: { color: PALETTE.textSecondary, fontSize: 11, fontWeight: '500' },
+  amountChipText: { flexShrink: 1, color: PALETTE.textSecondary, fontSize: 11, fontWeight: '500' },
   amountChipValue: { color: PALETTE.orange, fontSize: 13, fontWeight: '800' },
   progressTrack: { height: 2.5, backgroundColor: PALETTE.borderSubtle },
   progressFill: { height: 2.5, backgroundColor: PALETTE.orange },
@@ -798,7 +842,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 52,
   },
-  primaryBtnText: { color: colors.neutral[950], fontSize: 15, fontWeight: '700' },
+  primaryBtnText: { color: colors.neutral[950], fontSize: 15, fontWeight: '700', textAlign: 'center' },
   secondaryBtn: {
     paddingVertical: 12,
     paddingHorizontal: 20,
@@ -808,7 +852,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 44,
   },
-  secondaryBtnText: { color: PALETTE.textSecondary, fontSize: 14, fontWeight: '600' },
+  secondaryBtnText: { color: PALETTE.textSecondary, fontSize: 14, fontWeight: '600', textAlign: 'center' },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

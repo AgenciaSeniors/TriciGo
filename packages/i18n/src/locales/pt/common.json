@@ -330,6 +330,7 @@
     "recharge_failed": "O pagamento não foi concluído",
     "recharge_pending": "Verificando seu pagamento…",
     "recharge_pending_hint": "Vamos avisar por notificação quando terminar.",
+    "before_paying_again": "Antes de pagar de novo, veja se o saldo já chegou.",
     "filter_all": "Todos",
     "filter_recharge": "Recargas",
     "filter_rides": "Viagens",
@@ -854,6 +855,11 @@
     "ride_too_far": "A viagem tem mais de {{km}} km, o máximo que fazemos. Mude o embarque ou o destino.",
     "ride_too_far_stops": "Com as paradas, a viagem tem mais de {{km}} km, o máximo que fazemos. Remova uma parada ou escolha outra mais próxima.",
     "stops_price_unavailable": "Não conseguimos calcular quanto custa a parada. Tente de novo.",
+    "recharge_timeout": "A conexão demorou demais. Verifique sua rede e tente de novo.",
+    "recharge_limit": "Você chegou ao limite de recargas. Tente mais tarde.",
+    "recharge_rate_unavailable": "Agora não temos a cotação do dólar em dia. Tente mais tarde.",
+    "recharge_not_started": "Não conseguimos abrir o pagamento. Tente de novo em alguns minutos.",
+    "card_region": "Não é possível pagar com cartão no seu país. Peça a alguém fora de Cuba que faça o pagamento.",
     "service_type_inactive": "Este serviço não está disponível no momento. Escolha outro.",
     "upload_failed": "Não conseguimos enviar o arquivo. Verifique sua conexão e tente de novo.",
     "upload_too_large": "O arquivo tem mais de {{mb}} MB. Escolha um menor ou tire uma foto nova.",
@@ -1420,6 +1426,19 @@
     "open_browser_a11y": "Abrir o pagamento no navegador",
     "open_browser": "Abrir no navegador",
     "card_data_footer": "Os dados do seu cartão nunca passam pela TriciGo"
+  },
+  "payment_refused": {
+    "cvv": "O código de segurança (CVV) não está correto.",
+    "funds": "O cartão não tem saldo suficiente.",
+    "bank": "Seu banco recusou o pagamento.",
+    "expired": "O cartão está vencido.",
+    "card_number": "O número do cartão não é válido.",
+    "bank_check": "Seu banco não conseguiu confirmar que é você.",
+    "bank_check_late": "Acabou o tempo para confirmar o pagamento com seu banco.",
+    "restricted": "Seu cartão não permite este pagamento.",
+    "card_limit": "O pagamento passa do limite do seu cartão.",
+    "name": "O nome não confere com o do cartão.",
+    "other": "O pagamento não foi aprovado."
   },
   "ui": {
     "avatar": {

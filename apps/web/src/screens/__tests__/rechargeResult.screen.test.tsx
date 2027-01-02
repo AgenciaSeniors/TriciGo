@@ -581,7 +581,7 @@ describe('/wallet', () => {
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('Pago no completado'));
     expect(screenText()).toContain('Intentar de nuevo');
-    await waitFor(() => expect(screenText()).toMatch(/CVV/));
+    await waitFor(() => expect(screenText()).toContain('El código de seguridad (CVV) no es correcto.'));
     onResult(() => json('credited'));
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));

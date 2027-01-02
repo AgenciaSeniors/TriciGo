@@ -1319,7 +1319,6 @@
     "transactions": "Transactions",
     "no_transactions_title": "No transactions",
     "no_transactions": "You don't have any transactions yet. Complete trips to start earning.",
-    "invalid_amount": "Amount out of range",
     "recharge_no_url": "The payment processor didn't return a payment link",
     "processing_recharge": "Checking your payment…",
     "recharge_success": "Top-up successful!",

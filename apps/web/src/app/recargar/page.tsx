@@ -27,17 +27,25 @@ const LIMITS = RECHARGE_LIMITS.customer;
  *  leaves the user a real heads-up window rather than a surprise failure. */
 const RATE_STALE_WARN_H = 12;
 
+/** Why a payment did not start, in words of this page. Any other reason is `recharge.error`. */
+const REFUSALS: Record<string, string> = {
+  region_unsupported: 'recharge.error_region',
+  recipient_not_found: 'recharge.recipient_not_found',
+  recipient_unavailable: 'recharge.error_recipient_unavailable',
+  recipient_wallet_frozen: 'recharge.error_recipient_frozen',
+  fx_unavailable: 'common:errors.recharge_rate_unavailable',
+  billing_country_required: 'common:wallet.card_country_required',
+  invalid_billing_country: 'common:wallet.card_country_required',
+};
+
 type EfErrorBody = { ok?: boolean; error?: string; detail?: string; redirectUrl?: string };
 
 /**
- * Pull the server's own message out of a failed functions.invoke().
+ * Pull the server's answer out of a failed functions.invoke(), for its code: with it the page says what
+ * happened (the dollar rate is out of date, the wallet is suspended) and not only that it did not work.
  *
- * supabase-js wraps a non-2xx in a FunctionsHttpError whose `context` is the raw
- * Response — the JSON body (and therefore the EF's `detail`) is NOT on the error
- * object itself. Without this the page discarded a precise, already-translated
- * message (e.g. "Tipo de cambio USD→CUP no disponible o desactualizado") and
- * showed a generic "no se pudo procesar", which is what made the FX outage
- * undiagnosable from the UI.
+ * supabase-js wraps a non-2xx in a FunctionsHttpError whose `context` is the raw Response: the JSON body is
+ * NOT on the error object itself.
  */
 async function efErrorBody(err: unknown): Promise<EfErrorBody | null> {
   const ctx = (err as { context?: unknown })?.context;
@@ -222,15 +230,12 @@ export default function RechargePage() {
       // body behind efErr.context; on a 200-with-ok:false it is already in data.
       const body: EfErrorBody | null = efErr ? await efErrorBody(efErr) : (data as EfErrorBody);
       if (efErr || !body?.ok || !body.redirectUrl) {
-        // What this page can say in the language of who pays. The rest of the details
-        // go through as they come: they are user-facing Spanish.
-        const msg = body?.error === 'region_unsupported'
-          ? t('recharge.error_region')
-          : body?.error === 'recipient_unavailable'
-          ? t('recharge.error_recipient_unavailable')
-          : body?.error === 'amount_too_low' || body?.error === 'amount_too_high'
-            ? t(`recharge.error_${body.error}`, { ...LIMITS })
-            : (body?.detail ?? t('recharge.error'));
+        // In the language of who pays. What the server says stays out: it is Spanish, or what NETOPIA or the
+        // database answered, in English.
+        if (body?.detail) console.error('Recharge not started:', body.error, body.detail);
+        const msg = body?.error === 'amount_too_low' || body?.error === 'amount_too_high'
+          ? t(`recharge.error_${body.error}`, { ...LIMITS })
+          : t(REFUSALS[body?.error ?? ''] ?? 'recharge.error');
         setError(msg);
         setSubmitting(false);
         return;

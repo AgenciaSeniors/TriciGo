@@ -330,6 +330,7 @@
     "recharge_failed": "The payment didn't go through",
     "recharge_pending": "Checking your payment…",
     "recharge_pending_hint": "We'll send you a notification when it's done.",
+    "before_paying_again": "Before you pay again, check whether the balance has arrived.",
     "filter_all": "All",
     "filter_recharge": "Top-ups",
     "filter_rides": "Rides",
@@ -854,6 +855,11 @@
     "ride_too_far": "This trip is over {{km}} km, the longest we do. Change the pickup or the destination.",
     "ride_too_far_stops": "With its stops, this trip is over {{km}} km, the longest we do. Remove a stop or choose a closer one.",
     "stops_price_unavailable": "We could not work out what the stop costs. Try again.",
+    "recharge_timeout": "The connection took too long. Check your network and try again.",
+    "recharge_limit": "You have reached the top-up limit. Try again later.",
+    "recharge_rate_unavailable": "We don't have an up-to-date dollar rate right now. Try again later.",
+    "recharge_not_started": "We couldn't open the payment. Try again in a few minutes.",
+    "card_region": "You can't pay by card from your country. Ask someone outside Cuba to make the payment.",
     "service_type_inactive": "This service is not available right now. Choose another one.",
     "upload_failed": "We couldn't upload the file. Check your connection and try again.",
     "upload_too_large": "The file is larger than {{mb}} MB. Choose a smaller one or take a new photo.",
@@ -1420,6 +1426,19 @@
     "open_browser_a11y": "Open the payment in the browser",
     "open_browser": "Open in browser",
     "card_data_footer": "Your card details never go through TriciGo"
+  },
+  "payment_refused": {
+    "cvv": "The security code (CVV) is not correct.",
+    "funds": "The card does not have enough funds.",
+    "bank": "Your bank declined the payment.",
+    "expired": "The card has expired.",
+    "card_number": "The card number is not valid.",
+    "bank_check": "Your bank could not confirm that it is you.",
+    "bank_check_late": "The time to confirm the payment with your bank ran out.",
+    "restricted": "Your card does not allow this payment.",
+    "card_limit": "The payment is over your card's limit.",
+    "name": "The name does not match the one on the card.",
+    "other": "The payment was not approved."
   },
   "ui": {
     "avatar": {

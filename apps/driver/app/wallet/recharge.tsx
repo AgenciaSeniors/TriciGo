@@ -156,10 +156,13 @@ export default function RechargeScreen() {
   //
   // Collapsing invalid input to 0 fixes all of it at once: the guards return,
   // the button disables, and the fee breakdown hides. What counts as an amount is the
-  // same as in the rider app and the web: "20,50" is 20.50, and "20abc" is not one.
-  const typedAmount = checkRechargeAmount(amount, RECHARGE_LIMITS.customer);
-  const selectedAmount = typedAmount.problem === 'too_low' || typedAmount.problem === 'too_high'
-    ? Number(amount.replace(',', '.')) : typedAmount.amountUsd ?? 0;
+  // same as in the rider app and the web: "20,50" is 20.50, and "20abc" is not one. One that
+  // cannot be paid has no charge: the field says why.
+  const { amountUsd, problem: amountProblem } = checkRechargeAmount(amount, RECHARGE_LIMITS.customer);
+  const selectedAmount = amountUsd ?? 0;
+  const amountError = amountProblem === 'too_low' ? t('common:wallet.recharge_min_warning', { min: MIN_RECHARGE_USD })
+    : amountProblem === 'too_high' ? t('common:wallet.recharge_max_warning', { max: MAX_RECHARGE_USD })
+      : amountProblem === 'invalid' ? t('common:wallet.invalid_amount') : undefined;
 
   // TG-111: the CUP of TriciCoin each amount gives, with the rate and rounding
   // the server uses (src/lib/rechargeCredit.ts). An estimate: the server reads
@@ -168,8 +171,7 @@ export default function RechargeScreen() {
   const rechargeRate = useRechargeRate();
   const averageCommission = useRecentCommission();
   const creditRate = rechargeRate.status === 'ready' ? rechargeRate.rate : null;
-  const selectedInRange = selectedAmount >= MIN_RECHARGE_USD && selectedAmount <= MAX_RECHARGE_USD;
-  const selectedCreditCup = selectedInRange ? rechargeCreditCup(selectedAmount, creditRate) : null;
+  const selectedCreditCup = selectedAmount > 0 ? rechargeCreditCup(selectedAmount, creditRate) : null;
   const customTripsCovered = PRESET_AMOUNTS_USD.some((preset) => amount === String(preset))
     ? null
     : coveredTrips(selectedCreditCup, averageCommission);
@@ -207,14 +209,6 @@ export default function RechargeScreen() {
 
   const handleRecharge = useCallback(async () => {
     if (!user?.id || selectedAmount <= 0) return;
-    if (selectedAmount < MIN_RECHARGE_USD || selectedAmount > MAX_RECHARGE_USD) {
-      Toast.show({
-        type: 'error',
-        text1: t('wallet.invalid_amount', { defaultValue: 'Monto fuera de rango' }),
-        text2: `${MIN_RECHARGE_USD}-${MAX_RECHARGE_USD} USD`,
-      });
-      return;
-    }
     if (!cardCountryPayment) {
       askForCountry();
       return;
@@ -332,13 +326,10 @@ export default function RechargeScreen() {
         })();
       } else if (final.status === 'failed') {
         void clearPendingRecharge();
-        // Translate NETOPIA's English raw message (e.g. "Invalid CVV")
-        // into Spanish copy that always tells the user their card was
-        // NOT charged. See packages/utils/src/netopia-errors.ts.
         Toast.show({
           type: 'error',
           text1: t('wallet.recharge_failed', { defaultValue: 'El pago no se completó' }),
-          text2: translateNetopiaError(final.error_message),
+          text2: `${translateNetopiaError(final.error_message, t)} ${t('common:wallet.before_paying_again')}`,
         });
       } else {
         // status='pending' / 'created' / 'processing' — webhook still in
@@ -370,7 +361,7 @@ export default function RechargeScreen() {
         Alert.alert(t('wallet.recharge_failed'), relativesCanTry
           ? t('common:wallet.recharge_error_region_driver') : t('common:wallet.recharge_error_region_support'));
       } else {
-        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+        Toast.show({ type: 'error', text1: getErrorMessage(err, t) });
       }
     } finally {
       setPreparingFor(done);
@@ -401,7 +392,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'error',
           text1: t('wallet.recharge_failed', { defaultValue: 'El pago no se completó' }),
-          text2: translateNetopiaError(intent.error_message),
+          text2: `${translateNetopiaError(intent.error_message, t)} ${t('common:wallet.before_paying_again')}`,
         });
       } else if (intent?.status === 'refunded') {
         await clearPendingRecharge();
@@ -667,6 +658,7 @@ export default function RechargeScreen() {
           placeholder="0"
           value={amount}
           onChangeText={setAmount}
+          error={amountError}
           keyboardType="numeric"
           variant="dark"
         />

@@ -95,7 +95,10 @@ function holdTheAnswer() {
   });
   return (refusedWith: string | null) => act(async () => { give(refusedWith); await new Promise((resolve) => setTimeout(resolve, 30)); });
 }
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await i18n.changeLanguage('es');
+});
 
 describe('/wallet', { timeout: 30_000 }, () => {
   async function open(phone: string | null, phoneConfirmed = true) {
@@ -596,6 +599,27 @@ describe('/recargar', { timeout: 30_000 }, () => {
     expect(chosen()).toBe('Estados Unidos');
     await act(async () => answer());
     await waitFor(() => expect(country().disabled).toBe(false));
+  });
+
+  // The server answers in Spanish, in English or with what NETOPIA said: none of that reaches who pays (TG-491).
+  it.each([
+    ['netopia_error', 502, '{"code":"51","message":"Invalid merchant"}', 'web:recharge.error'],
+    ['not_configured', 503, 'NETOPIA live credentials not set', 'web:recharge.error'],
+    ['fx_unavailable', 503, 'Tipo de cambio no disponible', 'common:errors.recharge_rate_unavailable'],
+    ['recipient_not_found', 404, 'Este número no es usuario de TriciGo.', 'web:recharge.recipient_not_found'],
+    ['recipient_wallet_frozen', 409, 'La billetera del destinatario está suspendida.', 'web:recharge.error_recipient_frozen'],
+  ])('says why the payment did not start in the language of who pays: %s', async (error, status, detail, key) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    backend.onFunction('create-netopia-recharge-intent', () => json({ ok: false, error, detail }, { status }));
+    await fill();
+    await selectOption(country(), 'US');
+    await press(getButton('Realizar pago'));
+    await waitFor(() => expect(screenText()).toContain(i18n.t(key)));
+    await act(async () => { await i18n.changeLanguage('en'); });
+    await press(getButton(i18n.t('web:recharge.pay')));
+    await waitFor(() => expect(screenText()).toContain(i18n.t(key)));
+    expect(i18n.t(key)).not.toBe(i18n.t(key, { lng: 'es' }));
+    expect(screenText()).not.toContain(detail);
   });
 
   it('offers the common countries first and then all of them, by name', async () => {

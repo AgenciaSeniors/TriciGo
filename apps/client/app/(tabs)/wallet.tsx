@@ -393,7 +393,7 @@ function WebWalletScreen() {
         Toast.show({
           type: 'error',
           text1: t('wallet.recharge_failed', { defaultValue: 'El pago no se completó' }),
-          text2: translateNetopiaError(intent.error_message),
+          text2: `${translateNetopiaError(intent.error_message, t)} ${t('wallet.before_paying_again')}`,
         });
       } else if (intent?.status === 'refunded') {
         await clearPendingRecharge();
@@ -1366,13 +1366,10 @@ function NativeWalletScreen() {
         })();
       } else if (final.status === 'failed') {
         void clearPendingRecharge();
-        // Translate NETOPIA's English raw message (e.g. "Invalid CVV")
-        // into Spanish copy that always tells the user their card was
-        // NOT charged. See packages/utils/src/netopia-errors.ts.
         Toast.show({
           type: 'error',
           text1: t('wallet.recharge_failed', { defaultValue: 'El pago no se completó' }),
-          text2: translateNetopiaError(final.error_message),
+          text2: `${translateNetopiaError(final.error_message, t)} ${t('wallet.before_paying_again')}`,
         });
       } else {
         // status='pending' / 'created' / 'processing' — webhook still in
@@ -1415,7 +1412,7 @@ function NativeWalletScreen() {
       if (isCardRegionRefusal(err)) {
         Alert.alert(t('wallet.recharge_failed'), t('wallet.recharge_error_region'));
       } else {
-        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+        Toast.show({ type: 'error', text1: getErrorMessage(err, t) });
       }
     } finally {
       if (!theirs()) {
@@ -2082,7 +2079,8 @@ function NativeWalletScreen() {
               <Pressable
                 key={amount}
                 onPress={() => setRechargeAmount(String(amount))}
-                style={{ flexGrow: 1, minWidth: '20%' }}
+                // Four in a row; with large text two, or "$100" broke between its digits.
+                style={{ flexGrow: 1, minWidth: fontScale > 1.3 ? '45%' : '20%' }}
                 className={`px-2 py-2 rounded-full items-center ${
                   rechargeAmount === String(amount)
                     ? 'bg-primary-500'
@@ -2090,6 +2088,8 @@ function NativeWalletScreen() {
                 }`}
               >
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
                   className={rechargeAmount === String(amount) ? 'font-semibold' : 'text-neutral-700 dark:text-neutral-300'}
                   style={rechargeAmount === String(amount) && { color: ON_ORANGE }}
                 >

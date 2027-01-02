@@ -1319,7 +1319,6 @@
     "transactions": "Transacciones",
     "no_transactions_title": "Sin transacciones",
     "no_transactions": "Aún no tienes transacciones. Completa viajes para empezar a ganar.",
-    "invalid_amount": "Monto fuera de rango",
     "recharge_no_url": "El procesador no devolvió URL de pago",
     "processing_recharge": "Verificando tu pago…",
     "recharge_success": "¡Recarga exitosa!",

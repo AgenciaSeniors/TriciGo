@@ -4,9 +4,10 @@
 // when those numbers, at the exchange rate of the payment, were on screen.
 // ============================================================
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
-import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
@@ -323,6 +324,19 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
       expect(screenText()).not.toMatch(/Pagas \$|te llegan/);
       expect(isDisabled(getButton('Pagar con tarjeta'))).toBe(true);
     });
+
+  // At 200 % "$100" and "$200" broke between their digits with four in a row.
+  it.each([[1, '20%'], [1.3, '20%'], [2, '45%']])('with the text at %f the amounts take %s of the row each, and none breaks', async (fontScale, minWidth) => {
+    const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale });
+    try {
+      await open();
+      for (const amount of ['$20', '$50', '$100', '$200']) {
+        const text = getByText(amount);
+        expect(getComputedStyle(text.parentElement!).minWidth, amount).toBe(minWidth);
+        expect(getComputedStyle(text).whiteSpace, amount).toBe('nowrap');
+      }
+    } finally { dimensions.mockRestore(); }
+  });
 
   it('says nothing when nothing is owed', async () => {
     await open();
