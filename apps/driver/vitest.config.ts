@@ -23,7 +23,9 @@ export default defineConfig({
         test: {
           name: 'unit',
           globals: true,
-          include: ['src/**/*.test.ts'],
+          // plugins/ too: the config plugins only run during prebuild, so a bug there shows
+          // up as a broken APK instead of a failing test.
+          include: ['src/**/*.test.ts', 'plugins/**/*.test.ts'],
           // Every test file starts from the empty environment CI has (tools/vitest/isolate-env.ts).
           setupFiles: [fileURLToPath(new URL('../../tools/vitest/isolate-env.setup.ts', import.meta.url))],
         },

@@ -67,6 +67,14 @@ before it reaches the stores. If Sentry itself is down on release day, a product
 variable `SENTRY_ALLOW_FAILURE=true` lets the build finish without the maps; delete it right
 after, because the maps of that build are lost (EAS does not keep them).
 
+An Android store build also runs R8, which renames the classes. Its crashes can only be read with
+the `mapping.txt` of that same build, so the build sends it to Sentry too (`experimental_android`
+in the Sentry plugin of each `app.json`), with the same token. Google Play needs nothing: it takes
+the file from the app bundle.
+`SENTRY_ALLOW_FAILURE` does not cover this upload. With Sentry down,
+`SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD=true` skips it: keep the `.aab`, because the file can be taken
+out of it and uploaded later.
+
 Preview builds (`eas.json`, profile `preview`) and the QA APK of `android-apk.yml` set
 `SENTRY_DISABLE_AUTO_UPLOAD=true`: they have no token and their maps are not wanted. Debug
 builds (dev clients) never upload.
@@ -131,4 +139,5 @@ binary: this repository and its logs are public.
   upload in `scripts/release/google-play.mjs` moves to the resumable protocol.
 - How Play Console shows a `draft` production release next to the live one.
 - That the build log of each app and platform shows the Sentry upload (`sentry-cli` lines in the
-  JS bundle step), and that a test error from the store build shows the code in `tricigo-mobile`.
+  JS bundle step, and the upload of the ProGuard mapping on Android), and that a test error from
+  the store build shows the code in `tricigo-mobile`.
