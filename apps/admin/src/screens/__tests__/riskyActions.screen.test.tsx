@@ -231,6 +231,22 @@ describe('row actions follow the state', () => {
     expect(rowButtons('Para revertida')).toEqual(['Congelar emisor']);
   });
 
+  it('gifts: one that cannot be taken back says why, in the words of the server (TG-498)', async () => {
+    const why = 'Ese regalo pagó una deuda y no se puede revertir. Ajusta las dos billeteras a mano.';
+    table('/rest/v1/wallet_transfers', [{
+      id: 'g-1', from_user_id: 's-1', to_user_id: 'r-1', amount: 100, transaction_id: 't', note: null, kind: 'gift',
+      reversed_at: null, reversed_by: null, reversal_of: null, created_at: '2026-12-01T00:00:00Z',
+      from_user: { id: 's-1', full_name: 'De Ana', phone: null }, to_user: { id: 'r-1', full_name: 'Para Luis', phone: null },
+    }]);
+    table('/rest/v1/wallet_accounts', []);
+    backend.onPath('/rest/v1/rpc/admin_reverse_gift', () => json({ code: 'P0001', message: why, details: 'gift_paid_debt', hint: null }, { status: 400 }));
+    await open(GiftsPage);
+    const row = Array.from(document.querySelectorAll('tbody tr')).find((r) => r.textContent!.includes('Para Luis'))!;
+    await press(Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Revertir')!);
+    await press(Array.from(dialog()!.querySelectorAll('button')).at(-1)!);
+    await waitFor(() => expect(document.body.textContent).toContain(why));
+  });
+
   it('referrals: "Premiar" and "Invalidar" only while pending', async () => {
     const ref = (code: string, status: string) => ({
       id: code, code, status, referrer_id: 'aaaaaaaa-1', referee_id: 'bbbbbbbb-1', bonus_amount: 500,
