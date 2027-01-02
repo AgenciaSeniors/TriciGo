@@ -566,6 +566,7 @@ describe('/recargar', { timeout: 30_000 }, () => {
     await typeInto(getField('Monto a recargar (USD)'), '50');
     await typeInto(getField('Tu nombre'), 'Ana Díaz');
     await typeInto(getField('Tu email (para el comprobante)'), 'ana@example.com');
+    await typeInto(getField('Tu teléfono'), '+1 305 555 0123');
   }
 
   it('starts with none, and does not pay until the payer chooses it', async () => {
@@ -580,7 +581,28 @@ describe('/recargar', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(MISSING);
     await press(getButton('Realizar pago'));
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]!.body).toMatchObject({ phone: '+5355550100', payer_name: 'Ana Díaz', billing_country: 'US' });
+    expect(sent()[0]!.body).toMatchObject({ phone: '+5355550100', payer_name: 'Ana Díaz', payer_phone: '+13055550123', billing_country: 'US' });
+  });
+
+  // Without it, NETOPIA's page stops to ask for it, in Romanian.
+  it('asks for the phone of who pays, with the code of the country, and does not pay without it', async () => {
+    await fill();
+    await selectOption(country(), 'US');
+    for (const wrong of ['', '305 555 0123', '+1 305']) {
+      await typeInto(getField('Tu teléfono'), wrong);
+      await press(getButton('Realizar pago'));
+      expect(screenText()).toContain('Escribe tu número con el + y el código de tu país');
+      expect(document.activeElement).toBe(getField('Tu teléfono'));
+    }
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('does not ask for it when Stripe takes the payment', async () => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: 'stripe' }]));
+    backend.onFunction('create-stripe-recharge-intent', () => json({ ok: false, error: 'stripe_error' }, { status: 502 }));
+    await renderScreen(RechargePage);
+    await waitFor(() => expect(screenText()).toContain('Stripe'));
+    expect(document.getElementById('rec-tel')).toBeNull();
   });
 
   it('does not let the country change while the payment is being opened', async () => {

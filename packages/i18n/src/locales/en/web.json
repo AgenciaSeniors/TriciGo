@@ -61,6 +61,9 @@
     "total": "Total to pay",
     "payer_name": "Your name",
     "payer_email": "Your email (for the receipt)",
+    "payer_phone": "Your phone",
+    "payer_phone_placeholder": "E.g.: +1 305 555 0123",
+    "payer_phone_hint": "NETOPIA asks for it to take the payment. Write it with the + and your country code.",
     "pay": "Pay now",
     "success": "The top-up was credited. The receipt is on its way to your email.",
     "another": "Make another top-up",
@@ -101,6 +104,7 @@
     "error_phone_check": "We couldn't check the number. Check your connection and try again.",
     "error_name": "Enter your name, with 2 letters or more.",
     "error_email": "Enter a complete email, for example name@mail.com.",
+    "error_payer_phone": "Enter your number with the + and your country code, for example +1 305 555 0123.",
     "paid_with_netopia": "You pay on the secure page of NETOPIA Payments, with a Visa or Mastercard credit or debit card.",
     "paid_with_stripe": "You pay on the secure page of Stripe, with a Visa or Mastercard credit or debit card."
   },

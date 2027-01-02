@@ -44,8 +44,8 @@ export type PayerCountry =
  * the country of now (or null), the screen shows it and the person decides. An installed app that does
  * not ask sends neither.
  *
- * `phone` is only ever the PAYER's: /recargar passes null, because the only
- * number it has is of the person who receives.
+ * `phone` is only ever one the payer's account confirmed: /recargar passes null. The
+ * payer writes one there, but nobody checked it, and the country is always chosen.
  */
 export function payerCountry(chosen: unknown, phone: string | null, shown?: unknown): PayerCountry {
   if (chosen !== undefined && chosen !== null) {
@@ -72,6 +72,15 @@ export function payerCountry(chosen: unknown, phone: string | null, shown?: unkn
 export function confirmedPhone(user: { phone?: string | null; phone_confirmed_at?: string | null }): string | null {
   const digits = (user.phone ?? '').replace(/\D/g, '');
   return digits && user.phone_confirmed_at ? `+${digits}` : null;
+}
+
+/**
+ * The phone that whoever pays on /recargar wrote, in E.164, or null. NETOPIA's page asks the person for a phone
+ * when none comes (seen in the sandbox, 2027-01-02), so one that is not valid goes empty and the payment goes on.
+ */
+export function typedPhone(raw: unknown): string | null {
+  const phone = typeof raw === 'string' ? raw.replace(/[\s().-]/g, '') : '';
+  return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : null;
 }
 
 export function netopiaBilling(payer: {

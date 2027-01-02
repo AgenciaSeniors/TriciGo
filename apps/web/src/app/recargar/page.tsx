@@ -10,6 +10,8 @@ import {
   RECHARGE_FEE_MIN_USD,
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
+  isValidContactPhone,
+  normalizeContactPhone,
 } from '@tricigo/utils';
 import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
@@ -18,7 +20,7 @@ import { useRechargeResult } from '@/hooks/useRechargeResult';
 
 type Recipient = { found: boolean; fullName?: string };
 type ReturnStatus = 'ok' | 'cancel' | 'processing' | null;
-type Field = 'phone' | 'amount' | 'name' | 'email' | 'country';
+type Field = 'phone' | 'amount' | 'name' | 'email' | 'tel' | 'country';
 type Provider = 'netopia' | 'stripe';
 
 const LIMITS = RECHARGE_LIMITS.customer;
@@ -68,7 +70,9 @@ export default function RechargePage() {
   const [amount, setAmount] = useState('');
   const [payerName, setPayerName] = useState('');
   const [email, setEmail] = useState('');
-  // The payer's, which nothing on this page says: the phone is of the person who receives (TG-491).
+  // The payer's. With none, NETOPIA's own page stops to ask for it, in Romanian (sandbox, 2027-01-02).
+  const [payerPhone, setPayerPhone] = useState('');
+  // The payer's too: `phone` is of the person who receives (TG-491).
   const [cardCountry, setCardCountry] = useState<string | null>(null);
   // The rate, whose it is and its age: always the three of the same answer.
   const [quote, setQuote] = useState<{ rate: number; fromElToque: boolean; ageH: number | null } | null>(null);
@@ -193,6 +197,7 @@ export default function RechargePage() {
     : t('recharge.rate_ago_days', { count: Math.round(rateAgeH / 24) });
   const rateStale = rateAgeH !== null && rateAgeH >= RATE_STALE_WARN_H;
 
+  const asksPhone = provider === 'netopia';
   const problems: Record<Field, string | null> = {
     phone: phone.replace(/\D/g, '').length < 8 ? t('recharge.error_phone')
       : lookupFailed ? t('recharge.error_phone_check')
@@ -201,6 +206,7 @@ export default function RechargePage() {
     amount: amountProblem ? t(`recharge.error_amount_${amountProblem}`, { ...LIMITS }) : null,
     name: payerName.trim().length >= 2 ? null : t('recharge.error_name'),
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? null : t('recharge.error_email'),
+    tel: asksPhone && !isValidContactPhone(payerPhone) ? t('recharge.error_payer_phone') : null,
     country: cardCountry ? null : t('common:wallet.card_country_required'),
   };
   // Leaving an empty field says nothing; trying to pay says everything.
@@ -214,9 +220,9 @@ export default function RechargePage() {
 
   async function handlePay() {
     setError(null);
-    const firstWrong = (['phone', 'amount', 'name', 'email', 'country'] as const).find((f) => problems[f]);
+    const firstWrong = (['phone', 'amount', 'name', 'email', 'tel', 'country'] as const).find((f) => problems[f]);
     if (firstWrong || amountUsd === null || !recipient?.found) {
-      setTouched({ phone: true, amount: true, name: true, email: true, country: true });
+      setTouched({ phone: true, amount: true, name: true, email: true, tel: true, country: true });
       if (lookupFailed) resolve(phone);
       if (firstWrong) document.getElementById(`rec-${firstWrong}`)?.focus();
       return;
@@ -224,7 +230,10 @@ export default function RechargePage() {
     setSubmitting(true);
     try {
       const { data, error: efErr } = await getSupabaseClient().functions.invoke(`create-${provider}-recharge-intent`, {
-        body: { phone: canonicalPhone(phone), amount_usd: amountUsd, payer_email: email, payer_name: payerName.trim(), billing_country: cardCountry },
+        body: {
+          phone: canonicalPhone(phone), amount_usd: amountUsd, payer_email: email, payer_name: payerName.trim(), billing_country: cardCountry,
+          ...(asksPhone && { payer_phone: normalizeContactPhone(payerPhone) }),
+        },
       });
       // Prefer the server's own message. On a non-2xx it lives in the Response
       // body behind efErr.context; on a 200-with-ok:false it is already in data.
@@ -508,7 +517,24 @@ export default function RechargePage() {
           <FieldError id="rec-email-error" text={shown('email')} />
         </div>
 
-        {/* 6 — the country of the payer's card */}
+        {/* 6 — payer phone, only for NETOPIA */}
+        {asksPhone && (
+          <div style={{ marginBottom: '1.4rem' }}>
+            <label htmlFor="rec-tel" style={label}>{t('recharge.payer_phone')}</label>
+            <div style={fieldWrap('tel', !!shown('tel'))}>
+              <input
+                id="rec-tel" value={payerPhone} onChange={(e) => setPayerPhone(e.target.value)}
+                onFocus={() => setFocused('tel')} onBlur={() => leave('tel', payerPhone)}
+                type="tel" inputMode="tel" autoComplete="tel" maxLength={24} placeholder={t('recharge.payer_phone_placeholder')}
+                aria-label={t('recharge.payer_phone')} aria-invalid={!!shown('tel')} aria-describedby="rec-tel-hint rec-tel-error" style={inputBare}
+              />
+            </div>
+            <p id="rec-tel-hint" style={{ ...helper, lineHeight: 1.45 }}>{t('recharge.payer_phone_hint')}</p>
+            <FieldError id="rec-tel-error" text={shown('tel')} />
+          </div>
+        )}
+
+        {/* 7 — the country of the payer's card */}
         <div style={{ marginBottom: '1.4rem' }}>
           <label htmlFor="rec-country" style={label}>{t('common:wallet.card_country')}</label>
           <div style={fieldWrap('country', !!shown('country'))}>
@@ -528,7 +554,7 @@ export default function RechargePage() {
           </p>
         )}
 
-        {/* 7 — pay */}
+        {/* 8 — pay */}
         <button
           onClick={handlePay} disabled={submitting || resolving}
           onMouseEnter={() => setBtnHover(true)} onMouseLeave={() => setBtnHover(false)}
@@ -547,7 +573,7 @@ export default function RechargePage() {
           {submitting ? `${t('recharge.pay')}…` : t('recharge.pay')}
         </button>
 
-        {/* 8 — who takes the payment and with which cards */}
+        {/* 9 — who takes the payment and with which cards */}
         <p style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: 'var(--text-tertiary)', fontSize: '0.78rem', margin: '1rem 0 0' }}>
           <span style={{ flexShrink: 0, display: 'flex' }}><IconLock /></span> {t(`recharge.paid_with_${provider}`)}
         </p>

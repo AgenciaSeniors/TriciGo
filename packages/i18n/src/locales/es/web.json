@@ -61,6 +61,9 @@
     "total": "Total a pagar",
     "payer_name": "Tu nombre",
     "payer_email": "Tu email (para el comprobante)",
+    "payer_phone": "Tu teléfono",
+    "payer_phone_placeholder": "Ej.: +1 305 555 0123",
+    "payer_phone_hint": "Lo pide NETOPIA para hacer el pago. Escríbelo con el + y el código de tu país.",
     "pay": "Realizar pago",
     "success": "La recarga se acreditó. El comprobante llega a tu email.",
     "another": "Hacer otra recarga",
@@ -101,6 +104,7 @@
     "error_phone_check": "No pudimos comprobar el número. Revisa tu conexión e inténtalo de nuevo.",
     "error_name": "Escribe tu nombre, con 2 letras o más.",
     "error_email": "Escribe un email completo, por ejemplo nombre@correo.com.",
+    "error_payer_phone": "Escribe tu número con el + y el código de tu país, por ejemplo +1 305 555 0123.",
     "paid_with_netopia": "Pagas en la página segura de NETOPIA Payments, con tarjeta de crédito o débito Visa o Mastercard.",
     "paid_with_stripe": "Pagas en la página segura de Stripe, con tarjeta de crédito o débito Visa o Mastercard."
   },

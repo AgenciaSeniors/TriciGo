@@ -164,6 +164,22 @@ describe('create-netopia-recharge-intent handler', () => {
     expect(String(init.body)).not.toContain('5355550101');
   });
 
+  // NETOPIA's page stops to ask for a phone when none comes (sandbox, 2027-01-02).
+  it('sends the phone the payer wrote to NETOPIA, and keeps it nowhere else', async () => {
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect((await call({ payer_phone: '+1 (305) 555-0123' })).status).toBe(200);
+    const { order } = JSON.parse(String(net.mock.calls[0][1]!.body));
+    expect(order.billing.phone).toBe('+13055550123');
+    expect(order.shipping).toEqual(order.billing);
+    // The recipient can read the row of the payment.
+    expect(JSON.stringify(db.queries)).not.toContain('3055550123');
+    expect(JSON.stringify(logs.mock.calls)).not.toContain('3055550123');
+    logs.mockRestore();
+  });
+  it.each([undefined, null, '', '3055550123', '+1305', 'abc', 13055550123, ['+13055550123']])('goes on without a phone when the payer sent %j', async payer_phone => {
+    expect((await call({ payer_phone })).status).toBe(200);
+    expect(JSON.parse(String(net.mock.calls[0][1]!.body)).order.billing.phone).toBe('');
+  });
   // TG-491: the number on the form is of the person who receives.
   it('never takes the country from the recipient\'s phone', async () => {
     await rejected(422, 'billing_country_required', { billing_country: undefined });
