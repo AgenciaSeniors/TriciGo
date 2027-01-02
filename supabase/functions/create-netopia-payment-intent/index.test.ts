@@ -364,6 +364,28 @@ describe('create-netopia-payment-intent handler', () => {
       log.mockRestore();
     }
   });
+  // The row is of the account an admin funds, and its owner reads it. Cut first, a piece over the limit stayed there.
+  it.each([
+    ['is not JSON', 500, (text: string) => text],
+    ['is an HTTP error with no refusal', 403, (text: string) => JSON.stringify({ note: text })],
+  ])('stores no piece of the phone or the email of who pays wherever the cut falls, when the answer %s', async (_what, status, answer) => {
+    db.tables.users[0].role = 'admin';
+    for (let before = 460; before <= 500; before++) {
+      db.tables.payment_intents.length = 0;
+      net.mockResolvedValueOnce(new Response(answer(`${'x'.repeat(before)}+5355550101 ana@example.com is not valid`), { status }));
+      const res = await call({ user_id: 'other-user' });
+      expect(res.status).toBe(502);
+      expect(`${await res.text()} ${JSON.stringify(db.tables.payment_intents[0]!.error_message)}`, `${before} before`).not.toMatch(/\+|\d{4}|ana|@/);
+    }
+  });
+  it('a refusal that repeats the phone is stored and logged without it', async () => {
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {});
+    net.mockResolvedValueOnce(Response.json({ error: { code: '99', message: 'Invalid phone +5355550101' } }, { status: 400 }));
+    expect((await call()).status).toBe(502);
+    expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: 'netopia: Invalid phone ***' });
+    expect(JSON.stringify(logs.mock.calls)).not.toContain('55550101');
+    logs.mockRestore();
+  });
   it('keeps which fields NETOPIA refused', async () => {
     net.mockResolvedValueOnce(Response.json({ error: { code: '99', message: 'Validation error', details: [{ field: 'order.billing.city' }] } }, { status: 400 }));
     const res = await call();

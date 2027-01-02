@@ -22,7 +22,7 @@ import { sanitizePayerName } from '../_shared/sanitize.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
-import { type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry, typedPhone, withoutPhone } from '../_shared/netopia-billing.ts';
+import { keptAnswer, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry, typedPhone } from '../_shared/netopia-billing.ts';
 import { rechargeRecipient, RECIPIENT_UNAVAILABLE_DETAIL } from '../_shared/recharge-recipient.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -115,16 +115,14 @@ async function callNetopiaCardStart(args: {
   }
 
   const text = await resp.text();
-  // What is said of the answer is kept in the row. The phone goes out before the cut, or the cut leaves a piece of it.
-  const said = () => withoutPhone(text, args.billing.phone).slice(0, 500);
   let parsed: NetopiaStartResponse = {};
   try {
     parsed = text ? JSON.parse(text) as NetopiaStartResponse : {};
   } catch (_err) {
-    throw new Error(`netopia returned non-JSON response (HTTP ${resp.status}): ${said()}`);
+    throw new Error(`netopia returned non-JSON response (HTTP ${resp.status}): ${keptAnswer(text, args.billing)}`);
   }
   if (!resp.ok && !parsed.error && !parsed.payment) {
-    throw new Error(`netopia HTTP ${resp.status}: ${said()}`);
+    throw new Error(`netopia HTTP ${resp.status}: ${keptAnswer(text, args.billing)}`);
   }
   return parsed;
 }
@@ -307,7 +305,7 @@ Deno.serve(async (req) => {
 
     const paymentURL = netopiaResp.payment?.paymentURL;
     if (!paymentURL) {
-      const msg = withoutPhone(netopiaRefusal(netopiaResp.error), billing.phone);
+      const msg = netopiaRefusal(netopiaResp.error, billing);
       await supabase.from('payment_intents')
         .update({ status: 'failed', error_message: `netopia: ${msg}`, updated_at: new Date().toISOString() })
         .eq('id', intent.id);

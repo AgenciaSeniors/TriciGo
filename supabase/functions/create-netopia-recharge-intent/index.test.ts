@@ -196,13 +196,13 @@ describe('create-netopia-recharge-intent handler', () => {
   it.each([
     ['is not JSON', 500, (text: string) => text],
     ['is an HTTP error with no refusal', 403, (text: string) => JSON.stringify({ note: text })],
-  ])('stores no piece of the phone wherever the cut falls, when the answer %s', async (_what, status, answer) => {
-    for (let before = 470; before <= 500; before++) {
+  ])('stores no piece of the phone or the email wherever the cut falls, when the answer %s', async (_what, status, answer) => {
+    for (let before = 460; before <= 500; before++) {
       db.tables.payment_intents.length = 0;
-      net.mockResolvedValueOnce(new Response(answer(`${'x'.repeat(before)}+13055550123 is not valid`), { status }));
+      net.mockResolvedValueOnce(new Response(answer(`${'x'.repeat(before)}+13055550123 payer@example.com is not valid`), { status }));
       const res = await call({ payer_phone: '+13055550123' });
       expect(res.status).toBe(502);
-      expect(`${await res.text()} ${JSON.stringify(db.tables.payment_intents[0]!.error_message)}`, `${before} before`).not.toMatch(/\+|\d{4}/);
+      expect(`${await res.text()} ${JSON.stringify(db.tables.payment_intents[0]!.error_message)}`, `${before} before`).not.toMatch(/\+|\d{4}|payer|@/);
     }
   });
   // TG-491: the number on the form is of the person who receives.
