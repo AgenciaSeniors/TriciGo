@@ -700,6 +700,17 @@ describe('a share that the browser answers after "Dejar de compartir"', () => {
     expect(screenText()).not.toContain(COPY_BY_HAND);
   });
 
+  // What /rides/[id] did not do (cross-review P2): this page reads the ride again on its own and on coming back.
+  it('the link and the code of a delivery, revoked from another device: its button leaves', async () => {
+    rideRow = activeRide({ ride_mode: 'cargo' });
+    await openTrack();
+    await waitFor(() => getButton(SHARE_LINK_AND_CODE));
+    rideRow = { ...rideRow, share_token: null };
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(queryAllButtons(SHARE_LINK_AND_CODE)).toHaveLength(0));
+    expect(shareSpy).not.toHaveBeenCalled();
+  });
+
   it('revoked from another device later: the address on screen leaves', async () => {
     clipboardSpy.mockImplementation(() => Promise.reject(new Error('denied')));
     await openTrack();

@@ -13,17 +13,27 @@ import { useShareAction, wasShared } from '@/lib/useShareAction';
 interface Props {
   shareToken: string;
   otp: string;
+  /**
+   * The link the ride has now, asked at each tap: for a page that does not read the ride all the time.
+   * It can have been revoked or replaced since, and a link that nobody can confirm is not sent.
+   */
+  currentLink?: () => Promise<string | null>;
   /** The message carries the tracking link, so the ride counts as shared (as in the app). */
   onShared: (token: string) => void;
 }
 
-export function DeliveryShareButton({ shareToken, otp, onShared }: Props) {
+export function DeliveryShareButton({ shareToken, otp, currentLink, onShared }: Props) {
   const { t } = useTranslation('web');
   const { busy, outcome, share } = useShareAction(`${shareToken}/${otp}`);
 
   const handleShare = async () => {
-    const text = t('track.delivery_share_message', { url: buildShareUrl(shareToken), otp });
-    if (wasShared(await share(() => shareOrCopy({ title: 'TriciGo', text })))) onShared(shareToken);
+    let link: string | null = shareToken;
+    const sent = await share(async () => {
+      if (currentLink) link = await currentLink();
+      if (!link) return 'failed';
+      return shareOrCopy({ title: 'TriciGo', text: t('track.delivery_share_message', { url: buildShareUrl(link), otp }) });
+    });
+    if (link && wasShared(sent)) onShared(link);
   };
 
   return (

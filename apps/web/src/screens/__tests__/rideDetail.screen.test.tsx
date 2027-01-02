@@ -105,6 +105,57 @@ describe('web /rides/[id]', () => {
     expect(wasRideSharedByRider(RIDE_ID)).toBe(true);
   });
 
+  // The link of an open page can be revoked or replaced in another tab or on another device (cross-review P2).
+  describe('the link of a delivery that changed after the page opened', () => {
+    const OLD = 'a1b2c3d4e5f6a1b2c3d4e5f6';
+    const NEW = 'ffffffffffffffffffffffff';
+    const share = vi.fn(async (_data: ShareData) => undefined);
+    const buttons = () => queryAllButtons(web('track.delivery_share_link_and_code'));
+    const comesBack = (target: EventTarget, name: string) => act(async () => { target.dispatchEvent(new Event(name)); });
+    beforeEach(async () => {
+      localStorage.clear(); // a test before this one shared this same ride
+      share.mockClear();
+      vi.stubGlobal('navigator', { share });
+      Object.assign(ride, { status: 'in_progress', completed_at: null, ride_mode: 'cargo', share_token: OLD });
+      backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () => json([{ ride_id: RIDE_ID, recipient_name: 'Ana Pérez', delivery_otp: '4821' }]));
+      await open();
+      await waitFor(() => expect(buttons()).toHaveLength(1));
+    });
+
+    it.each([['the tab', document, 'visibilitychange'], ['the connection', window, 'online']] as const)('revoked: back on %s, its button is gone', async (_what, target, name) => {
+      ride.share_token = null;
+      await comesBack(target, name);
+      await waitFor(() => expect(buttons()).toHaveLength(0));
+      expect(screenText()).toContain('4821');
+    });
+
+    it('revoked and nothing read since: the tap sends nothing, and says what is left to do', async () => {
+      ride.share_token = null;
+      await press(buttons()[0]!);
+      await waitFor(() => expect(screenText()).toContain(web('track.delivery_share_failed')));
+      expect(share).not.toHaveBeenCalled();
+      expect(wasRideSharedByRider(RIDE_ID)).toBe(false);
+    });
+
+    it('replaced: the tap sends the one the ride has now', async () => {
+      ride.share_token = NEW;
+      await press(buttons()[0]!);
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+      expect(share.mock.calls[0]![0].text).toMatch(new RegExp(`track/share/${NEW}[^]*4821`));
+      expect(share.mock.calls[0]![0].text).not.toContain(OLD);
+    });
+
+    it('nobody can say whether it still opens: the tap sends nothing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      read = async () => 'down' as const;
+      await comesBack(document, 'visibilitychange');
+      expect(buttons()).toHaveLength(1);
+      await press(buttons()[0]!);
+      await waitFor(() => expect(screenText()).toContain(web('track.delivery_share_failed')));
+      expect(share).not.toHaveBeenCalled();
+    });
+  });
+
   // The server sends the two apart to whoever receives a shipment of a business (00844).
   it.each([['a shipment of a business', () => json(true), 0], ['a delivery of any company', () => json(false), 1],
     ['a delivery nobody could ask about', () => json({ message: 'down' }, { status: 503 }), 0]])('%s: its code shows, and the button only when the two may go together', async (_what, answer, buttons) => {

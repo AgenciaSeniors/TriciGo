@@ -187,9 +187,11 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
       .catch(() => { /* the next read */ });
   }, [rideId]);
 
-  // Who drove is a read of its own. When it fails, the rating and the driver's
-  // card are missing: read it again when the connection or the tab comes back.
-  useReadAgain(refreshRide, ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id);
+  // Read it again when the connection or the tab comes back: a ride that is still on changed meanwhile (its
+  // link can be revoked too), and of one that ended who drove is a read of its own. When that one fails,
+  // the rating and the driver's card are missing.
+  useReadAgain(refreshRide, !loading && !!ride && (!STATUS_TONES[ride.status]
+    || (ride.status === 'completed' && !!ride.driver_id && !ride.driver_user_id)));
 
   // Fetch delivery details for cargo rides (parity con el bloque cargo del detalle móvil).
   useEffect(() => {
@@ -444,7 +446,12 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                   </dl>
                   {/* While it is on its way, as in the app: for whoever receives it. */}
                   {cargo.delivery_otp && ride.share_token && linkWithCode && !STATUS_TONES[ride.status] && (
-                    <DeliveryShareButton shareToken={ride.share_token} otp={cargo.delivery_otp} onShared={() => rememberRideShared(ride.id)} />
+                    <DeliveryShareButton
+                      shareToken={ride.share_token}
+                      otp={cargo.delivery_otp}
+                      currentLink={() => rideService.getShareTokenForRide(ride.id)}
+                      onShared={() => rememberRideShared(ride.id)}
+                    />
                   )}
                   {(cargo.pickup_photo_url || cargo.delivery_photo_url) && (
                     <div className="track-photos">
