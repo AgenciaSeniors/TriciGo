@@ -16,7 +16,7 @@ import { Card } from '@/components/ui/Group';
 import { StateMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { useSearchingRide } from '@/hooks/useSearchingRide';
-import { useRead } from '@/lib/useRead';
+import { useRead, useReadEvery } from '@/lib/useRead';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { ShipmentParcel, hasNews } from './ShipmentParcel';
 import { codeOf } from './shipmentErrors';
@@ -60,16 +60,14 @@ export function ShipmentStatus({ rideId, justBooked, managed, onEnded, onOpen, o
   const { reload: reloadParcel } = parcel;
   // Of one that ended, whether its parcel is on its way back is known with the parcel.
   const over = gone || (ride !== undefined && state?.over === true && (!pickedUp || parcel.data !== undefined || parcel.failed) && parcel.data?.state !== 'return_authorized' && !isOld(ride.status, parcel.data));
-  const { reload, busy } = read;
+  const { reload } = read;
   const ends = useRef(onEnded);
   ends.current = onEnded;
   useEffect(() => { if (over) ends.current(rideId); }, [over, rideId]);
-  // From its last answer: a slow one is not dropped for the next.
-  useEffect(() => {
-    if (over || busy) return;
-    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') { void reload(); if (pickedUp) void reloadParcel(); } }, READ_MS);
-    return () => clearInterval(timer);
-  }, [over, busy, pickedUp, reload, reloadParcel]);
+  useReadEvery(read, over ? null : READ_MS);
+  // Not known, or from before: it is asked until it is known, also with the ride over.
+  const unread = parcel.failed || parcel.stale;
+  useReadEvery(parcel, pickedUp && (!over || unread) ? READ_MS : null);
   useSearchingRide(rideId, ride?.status === 'searching');
 
   const title = useRef<HTMLHeadingElement>(null);
@@ -116,6 +114,7 @@ export function ShipmentStatus({ rideId, justBooked, managed, onEnded, onOpen, o
         ) : !state.over && <ButtonLink look={news ? 'secondary' : 'primary'} wide href={`/track/${rideId}`}>{t('business_shipment.follow')}</ButtonLink>}
       </div>
     </Card>
+    {pickedUp && unread && <div className={styles.after}><WebErrorState compact title={t(news ? 'business_parcel.stale' : 'business_parcel.failed')} onRetry={reloadParcel} retrying={parcel.busy} /></div>}
     {news && <ShipmentParcel parcel={news} manages={managed.includes(ride.corporate_account_id ?? '')} reload={async () => { void reload(); return reloadParcel(); }} onOpen={onOpen} />}
     </>
   );

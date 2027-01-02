@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { act, type AnchorHTMLAttributes } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanupScreens, flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
@@ -468,6 +468,79 @@ describe('another business, another person', { timeout: 30_000 }, () => {
     expect(select('pickup_place').value).toBe('');
     expect(field('recipient').value).toBe(ROSA.name);
     expect(bookings()).toEqual([]);
+  });
+});
+
+/** Every answer of `fn` takes `ms` of the clock of the page. Says how many were on their way at once, at most. */
+function slowly(path: string, ms: number, answer: (req: FakeRequest) => Response) {
+  const seen = { now: 0, most: 0 };
+  backend.onPath(path, async (req) => {
+    seen.now += 1;
+    seen.most = Math.max(seen.most, seen.now);
+    await new Promise<void>((go) => { const timer = setInterval(() => { clearInterval(timer); go(); }, ms); });
+    seen.now -= 1;
+    return answer(req);
+  });
+  return seen;
+}
+const pass = async (seconds: number) => {
+  for (let n = 0; n < seconds; n += 1) { await act(async () => { vi.advanceTimersByTime(1_000); }); await flush(); }
+};
+
+describe('the parcel of a shipment that is on the page', { timeout: 30_000 }, () => {
+  const p = (key: string, options?: Record<string, unknown>) => tr(`business_parcel.${key}`, { ns: 'web', ...options });
+  const PARCEL = '/rest/v1/rpc/get_business_parcel';
+  const problem = (change: Record<string, unknown> = {}) => ({
+    ride_id: uuid(7_001), kind: 'delivery', outbound_ride_id: null, state: 'waiting', reason: 'nobody_there', note: null, instructions: null,
+    reported_at: '2026-12-30T15:00:00Z', state_since: '2026-12-30T15:00:00Z', wait_left_s: 1_265, failed_contacts: 2, return: null, ...change,
+  });
+  const broken = () => json({ code: 'XX000', message: 'x' }, { status: 500 });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    rides = [{
+      id: uuid(7_001), customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'in_progress', estimated_fare_cup: 1_700, final_fare_cup: null,
+      pickup_address: 'Capitolio', dropoff_address: 'Calle 23 #100, Vedado', created_at: '2026-12-30T14:11:00Z',
+    }];
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([11_000, 16_000])('with answers of %i ms the shop still sees that it was not delivered', async (ms) => {
+    const seen = slowly(PARCEL, ms, () => json(problem()));
+    await open(t('your_shipment'));
+    await pass(40);
+    expect(screenText()).toContain(p('reason_nobody_there'));
+    expect(seen.most).toBe(1);
+  });
+
+  it('a parcel that could not be read says so, can be tried again, and is asked for until it is known', async () => {
+    backend.onPath(PARCEL, broken);
+    await open(p('failed'));
+    rides[0]!.status = 'completed';
+    await pass(11);
+    await waitFor(() => expect(screenText()).toContain(p('finished')), 8_000);
+    expect(screenText()).toContain(p('failed'));
+    const before = sent(PARCEL).length;
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(sent(PARCEL).length).toBeGreaterThan(before), 8_000);
+    await waitFor(() => expect(screenText()).toContain(p('failed')), 8_000);
+    // By itself, with the ride over.
+    backend.onPath(PARCEL, () => json(problem({ state: 'returned', wait_left_s: null })));
+    await pass(11);
+    await waitFor(() => expect(screenText()).toContain(p('returned_text')), 8_000);
+    expect(screenText()).not.toContain(p('failed'));
+  });
+
+  it('what was known stays, and says that it is from before', async () => {
+    backend.onPath(PARCEL, () => json(problem()));
+    await open(p('reason_nobody_there'));
+    backend.onPath(PARCEL, broken);
+    await pass(11);
+    await waitFor(() => expect(screenText()).toContain(p('stale')), 8_000);
+    expect(screenText()).toContain(p('reason_nobody_there'));
+    backend.onPath(PARCEL, () => json(problem({ state: 'support', wait_left_s: null })));
+    await pass(11);
+    await waitFor(() => expect(screenText()).toContain(p('support_text')), 8_000);
+    expect(screenText()).not.toContain(p('stale'));
   });
 });
 

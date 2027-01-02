@@ -27,6 +27,7 @@ import { usePanelCan } from '@/lib/usePanelCan';
 import { RideDetailReadOnly } from '@/components/panel/RideDetailReadOnly';
 import { rideTypeLabel } from '@/lib/rideType';
 import { PageTitle } from '@/components/panel/PageTitle';
+import { RideParcel } from '@/components/parcels/RideParcel';
 
 // States from which an admin may cancel a ride (matches valid_transitions
 // rows granting admin/super_admin → canceled, incl. in_progress from mig 00485).
@@ -173,7 +174,8 @@ function AdminRideDetailPage() {
               ? t('rides.cancel_self_ride', { defaultValue: 'No puedes cancelar como soporte un viaje en el que eres el pasajero o el conductor' })
               : t('rides.cancel_error', { defaultValue: 'No se pudo cancelar el viaje' });
       showToast('error', msg);
-      if (code === 'ride_already_closed') {
+      // With the parcel on board, what to do instead is on the page once it is read again.
+      if (code === 'ride_already_closed' || code === 'parcel_on_board') {
         setCancelOpen(false);
         refetch().catch(() => {});
       }
@@ -400,6 +402,11 @@ function AdminRideDetailPage() {
           </dl>
         </div>
       </div>
+
+      {/* Of a business, and with the driver: nobody can cancel it, and the team decides what happens with it. */}
+      {isCargo && ride.corporate_account_id && (ride.status === 'in_progress' || ride.status === 'arrived_at_destination') && (
+        <RideParcel rideId={ride.id} status={ride.status} onChanged={() => { refetch().catch(() => {}); }} />
+      )}
 
       {/* Shipment (cargo) */}
       {isCargo && (

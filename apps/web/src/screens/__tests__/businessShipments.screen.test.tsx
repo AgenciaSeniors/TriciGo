@@ -8,10 +8,10 @@
 // ============================================================
 
 import { act, type AnchorHTMLAttributes } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18next from 'i18next';
 import { cleanupScreens, flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { formatTRC } from '@tricigo/utils';
 
@@ -813,6 +813,79 @@ describe('a parcel that could not be delivered', { timeout: 30_000 }, () => {
     expect(screenText()).toContain('7733');
     await press(getButton(p('see_outbound')));
     await waitFor(() => expect(screenText()).toContain('7733'), 8_000);
+  });
+});
+
+/** Every answer of `fn` takes `ms` of the clock of the page. Says how many were on their way at once, at most. */
+function slowly(path: string, ms: number, answer: (req: FakeRequest) => Response) {
+  const seen = { now: 0, most: 0 };
+  backend.onPath(path, async (req) => {
+    seen.now += 1;
+    seen.most = Math.max(seen.most, seen.now);
+    await new Promise<void>((go) => { const timer = setInterval(() => { clearInterval(timer); go(); }, ms); });
+    seen.now -= 1;
+    return answer(req);
+  });
+  return seen;
+}
+const pass = async (seconds: number) => {
+  for (let n = 0; n < seconds; n += 1) { await act(async () => { vi.advanceTimersByTime(1_000); }); await flush(); }
+};
+
+describe('a line slower than the page', { timeout: 30_000 }, () => {
+  const broken = () => json({ code: 'XX000', message: 'x' }, { status: 500 });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([11_000, 16_000])('with answers of %i ms, the one that is open still says what happened', async (ms) => {
+    all = [withDriver(1)];
+    await openList();
+    const seen = slowly('/rest/v1/rpc/get_business_parcel', ms, () => json(parcelOf(1)));
+    // The list goes on behind it, with its own question.
+    backend.onPath('/rest/v1/rpc/get_business_parcel_states', () => json([]));
+    await openOne('Cliente 1');
+    await pass(50);
+    expect(screenText()).toContain(p('reason_nobody_there'));
+    expect(seen.most).toBe(1);
+  });
+
+  it('a parcel that could not be read is asked for until it is known, also with the ride over', async () => {
+    await openList();
+    backend.onPath('/rest/v1/rpc/get_business_parcel', broken);
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain(p('failed')), 8_000);
+    backend.onPath('/rest/v1/rpc/get_business_parcel', () => json(parcelOf(1, { state: 'returned', wait_left_s: null, return: moved() })));
+    await pass(16);
+    await waitFor(() => expect(screenText()).toContain(p('returned_text')), 8_000);
+    expect(screenText()).not.toContain(p('failed'));
+  });
+
+  it('the list says that it does not know of them, and learns it by itself', async () => {
+    const states = (answer: () => Response) => backend.onPath('/rest/v1/rpc/get_business_parcel_states', answer);
+    states(broken);
+    await openList();
+    expect(screenText()).toContain(p('list_failed'));
+    states(() => json([]));
+    await pass(31);
+    await waitFor(() => expect(rowsShown()[0]!.textContent).toContain(one('delivered')), 8_000);
+    expect(screenText()).not.toContain(p('list_failed'));
+  });
+
+  it('the code of a return that could not be read is asked for until it comes', async () => {
+    all = [shipment(1), withDriver(2, { pickup_id: null as never })];
+    parcels = new Map([[uuid(7_002), parcelOf(2, { kind: 'return', state: 'on_board', reason: null, wait_left_s: null, outbound_ride_id: uuid(7_001) })]]);
+    let known = false;
+    backend.onPath('/rest/v1/rpc/get_business_parcel', (req) => {
+      if ((req.body as { p_ride_id: string }).p_ride_id === uuid(7_002)) return json(parcels.get(uuid(7_002)));
+      return known ? json(parcelOf(1, { state: 'return_authorized', return: moved() })) : broken();
+    });
+    await openList();
+    await openOne('Cliente 2');
+    await waitFor(() => expect(screenText()).toContain(p('code_failed')), 8_000);
+    known = true;
+    await pass(16);
+    await waitFor(() => expect(screenText()).toContain('7733'), 8_000);
+    expect(screenText()).not.toContain(p('code_failed'));
   });
 });
 

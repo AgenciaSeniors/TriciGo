@@ -26,11 +26,14 @@ export function parcelActions(parcel: OpenParcel): ParcelAction[] {
   }
 }
 
+/** One of the list, or one on its way that nobody reported in the app. */
+type DecidedParcel = Pick<OpenParcel, 'ride_id' | 'reason' | 'instructions'> & { state: OpenParcel['state'] | 'on_board'; business_name?: string };
+
 /** The shop still has its half hour, or not: the server knows. Here, whether that rule is about this parcel. */
-const shopDecidesFirst = (parcel: OpenParcel) => parcel.reason === 'nobody_there' || parcel.reason === 'refused';
+const shopDecidesFirst = (parcel: DecidedParcel) => parcel.reason === 'nobody_there' || parcel.reason === 'refused';
 
 export function ParcelDialog({ parcel, action, onClose, onChanged }: {
-  parcel: OpenParcel;
+  parcel: DecidedParcel;
   action: ParcelAction;
   onClose: () => void;
   onChanged: () => void;
@@ -101,7 +104,7 @@ export function ParcelDialog({ parcel, action, onClose, onChanged }: {
       open
       title={t(`parcels.${action}`)}
       eyebrow={parcel.business_name}
-      description={t(`parcels.${action}_text`)}
+      description={t(parcel.state === 'on_board' ? 'parcels.support_on_board_text' : `parcels.${action}_text`)}
       onClose={onClose}
       busy={busy}
       size="lg"

@@ -2063,6 +2063,9 @@
   "business_parcel": {
     "title": "O que acontece com o pacote",
     "failed": "Não conseguimos verificar se foi entregue",
+    "stale": "Não foi possível atualizar o que acontece com o pacote. Isto é o último que soubemos",
+    "list_failed": "Não foi possível verificar quais pacotes foram entregues",
+    "code_failed": "Não foi possível carregar o código para receber o pacote",
     "finished": "Terminado",
     "at_door": "Ninguém atende",
     "waiting": "Não foi entregue",

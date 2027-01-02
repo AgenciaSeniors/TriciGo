@@ -14,7 +14,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card, Group } from '@/components/ui/Group';
 import styles from '@/components/ui/ui.module.css';
 import { useOneAtATime } from '@/lib/useOneAtATime';
-import { useRead, type ReadOutcome } from '@/lib/useRead';
+import { useRead, useReadEvery, type ReadOutcome } from '@/lib/useRead';
 import { shipmentErrorKey } from './shipmentErrors';
 import { readParcel } from './shopParcel';
 
@@ -22,6 +22,8 @@ import { readParcel } from './shopParcel';
 export const hasNews = (parcel: ShopParcel | null | undefined): parcel is ShopParcel =>
   !!parcel && parcel.state !== 'delivered' && parcel.state !== 'canceled'
   && (parcel.kind === 'return' || parcel.return !== null || (parcel.state !== 'to_pickup' && parcel.state !== 'on_board'));
+
+const READ_MS = 15_000;
 
 export function ShipmentParcel({ parcel, manages, reload, onOpen }: {
   parcel: ShopParcel;
@@ -43,6 +45,8 @@ export function ShipmentParcel({ parcel, manages, reload, onOpen }: {
   const bringing = kind === 'return' && state !== 'returned' && state !== 'in_custody' && state !== 'held' && state !== 'to_pickup';
   const outbound = useRead(bringing ? parcel.outbound_ride_id : null, readParcel, { refresh: true });
   const code = bringing ? outbound.data?.return?.code : state === 'return_authorized' && back?.code;
+  // The shop needs it at its door: it is asked until it comes.
+  useReadEvery(outbound, bringing && !code ? READ_MS : null);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const once = useOneAtATime();
@@ -97,6 +101,7 @@ export function ShipmentParcel({ parcel, manages, reload, onOpen }: {
               <p className={styles.text}>{t('business_parcel.code_text')}</p>
             </>
           )}
+          {bringing && !code && (outbound.failed || outbound.stale) && <WebErrorState compact title={t('business_parcel.code_failed')} onRetry={outbound.reload} retrying={outbound.busy} />}
           {(coming || state === 'returned') && back && back.fare_cup !== null && (
             <dl className={styles.route}>
               <div><dt>{t('business_parcel.price')}</dt><dd>{formatTRC(back.fare_cup)}</dd></div>

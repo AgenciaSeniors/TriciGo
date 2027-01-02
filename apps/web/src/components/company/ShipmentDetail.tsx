@@ -19,7 +19,7 @@ import { Card, Group } from '@/components/ui/Group';
 import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate } from '@/lib/profileDate';
 import { useOneAtATime } from '@/lib/useOneAtATime';
-import { useRead } from '@/lib/useRead';
+import { useRead, useReadEvery } from '@/lib/useRead';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { codeOf, shipmentErrorKey } from './shipmentErrors';
 import { shipmentReference } from './shipmentsCsv';
@@ -83,13 +83,12 @@ export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, on
   const ends = useRef(onEnded);
   ends.current = onEnded;
   useEffect(() => { if (ended) ends.current(rideId); }, [ended, rideId]);
-  const { reload, busy: reading } = read;
-  // From its last answer: a slow one is not dropped for the next.
-  useEffect(() => {
-    if (!(active || comingBack) || reading) return;
-    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') { void reload(); void reloadParcel(); } }, READ_MS);
-    return () => clearInterval(timer);
-  }, [active, comingBack, reading, reload, reloadParcel]);
+  const { reload } = read;
+  const moving = active || comingBack;
+  useReadEvery(read, moving ? READ_MS : null);
+  // Not known, or from before: it is asked until it is known, also with the ride over.
+  const unread = parcel.failed || parcel.stale;
+  useReadEvery(parcel, moving || unread ? READ_MS : null);
 
   const title = useRef<HTMLHeadingElement>(null);
   const here = shipment !== undefined;
@@ -241,13 +240,12 @@ export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, on
           </div>
         </Card>
       </div>
-      {news ? (
+      {unread && <div className={styles.after}><WebErrorState compact title={t(news ? 'business_parcel.stale' : 'business_parcel.failed')} onRetry={parcel.reload} retrying={parcel.busy} /></div>}
+      {news && (
         <>
           <ShipmentParcel parcel={news} manages={manages} reload={async () => { void reload(); return reloadParcel(); }} onOpen={onOpen} />
           <Group title={t('business_shipments.details')}><Card padded><div className={styles.fields}>{details}</div></Card></Group>
         </>
-      ) : parcel.failed && (
-        <div className={styles.after}><WebErrorState compact title={t('business_parcel.failed')} onRetry={parcel.reload} retrying={parcel.busy} /></div>
       )}
       {/* The recipient of a return is the shop. */}
       {active && driver && !isReturn && (

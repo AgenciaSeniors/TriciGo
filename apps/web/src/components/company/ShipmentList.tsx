@@ -18,12 +18,12 @@ import { StateMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate } from '@/lib/profileDate';
 import { useOneAtATime } from '@/lib/useOneAtATime';
-import { useRead } from '@/lib/useRead';
+import { useRead, useReadEvery } from '@/lib/useRead';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { ShipmentDetail } from './ShipmentDetail';
 import { codeOf, NO_LONGER_ALLOWED } from './shipmentErrors';
 import { saveFile, shipmentsCsv } from './shipmentsCsv';
-import { inList, readParcelStates, shipmentBadge } from './shopParcel';
+import { inList, isOld, readParcelStates, shipmentBadge } from './shopParcel';
 
 const PAGE = 50;
 /** The most the server gives at once. */
@@ -91,14 +91,14 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
   }, { refresh: true });
   const change = (next: Partial<Written>) => { before.current = null; wanted.current = PAGE; setWritten((now) => ({ ...now, ...next })); };
 
-  const { reload, busy } = list;
-  const moving = list.data?.rows.some((row) => row.state === 'active') === true;
-  // From its last answer: a slow one is not dropped for the next.
-  useEffect(() => {
-    if (!moving || busy) return;
-    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void reload(); }, READ_MS);
-    return () => clearInterval(timer);
-  }, [moving, busy, reload]);
+  const { reload } = list;
+  const unread = list.data !== undefined && list.data.rows.length > 0 && !list.data.parcels;
+  // One whose parcel is not known, or is about to go back to the shop, is not over either.
+  const moving = unread || list.data?.rows.some((row) => {
+    const parcel = inList(list.data?.parcels, row.ride_id);
+    return row.state === 'active' || parcel?.state === 'return_authorized' || isOld(row.status, parcel);
+  }) === true;
+  useReadEvery(list, moving ? READ_MS : null);
 
   const [open, setOpen] = useState<string | null>(null);
   const [from, setFrom] = useState<string | null>(null);
@@ -205,6 +205,7 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
         >
           {notSaved && <FormMessage tone="error">{t('business_shipments.not_saved')}</FormMessage>}
           {list.stale && <FormMessage tone="error">{t('business_shipments.stale')}</FormMessage>}
+          {unread && <WebErrorState compact title={t('business_parcel.list_failed')} onRetry={reload} retrying={list.busy} />}
           {list.failed ? (
             <WebErrorState compact title={t('business_shipments.failed')} onRetry={reload} retrying={list.busy} />
           ) : !list.data ? (

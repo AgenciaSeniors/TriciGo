@@ -2063,6 +2063,9 @@
   "business_parcel": {
     "title": "What is happening with the parcel",
     "failed": "We could not check whether it was delivered",
+    "stale": "We could not update what is happening with the parcel. This is the last we knew",
+    "list_failed": "We could not check which parcels were delivered",
+    "code_failed": "We could not load the code to receive the parcel",
     "finished": "Finished",
     "at_door": "Nobody answers",
     "waiting": "Not delivered",
