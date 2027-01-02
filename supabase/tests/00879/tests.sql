@@ -53,6 +53,32 @@ BEGIN
 END
 $t$;
 
+-- ── The texts of an old claim ──
+DO $t$
+DECLARE
+  v_old  text;
+  v_runs text;
+BEGIN
+  INSERT INTO public.rides (id, customer_id, status, created_at)
+  SELECT ('d0000000-0000-4000-8000-00000000000' || n)::uuid, 'a0000000-0000-4000-8000-000000000001', CASE n WHEN 6 THEN 'in_progress' ELSE 'completed' END,
+         now() - CASE WHEN n = 5 THEN interval '729 days' ELSE interval '731 days' END FROM generate_series(1, 6) n;
+  INSERT INTO public.business_claims (id, ride_id, corporate_account_id, kind, description, status, opened_by, handled_by, answer, closed_at)
+  SELECT ('e0000000-0000-4000-8000-00000000000' || n)::uuid, ('d0000000-0000-4000-8000-00000000000' || n)::uuid, 'aaaaaaaa-0000-4000-8000-00000000000a', 'lost',
+         'Ana, de Calle 10 #5, no lo recibió', st, 'a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000004',
+         CASE WHEN st IN ('resolved', 'rejected') THEN 'Hablamos con Ana' END, CASE WHEN st IN ('resolved', 'rejected') THEN now() - interval '700 days' END
+  FROM unnest(ARRAY['resolved', 'rejected', 'open', 'reviewing', 'resolved', 'resolved']) WITH ORDINALITY AS x(st, n);
+  SELECT string_agg(to_jsonb(c)::text, E'\n' ORDER BY c.id) INTO v_old FROM public.business_claims c WHERE c.id::text LIKE 'e0%';
+  v_runs := concat_ws('/', public.anonymize_old_rides() ->> 'claims_cleared', public.anonymize_old_rides() ->> 'claims_cleared');
+  PERFORM pg_temp.is_so('R1 the two texts of a closed claim of an old shipment', (SELECT bool_and(c.description = 'ANONYMIZED' AND c.answer = 'ANONYMIZED')
+    FROM public.business_claims c WHERE c.id::text ~ '^e0.*[12]$'), (SELECT string_agg(c.description || '/' || c.answer, ', ') FROM public.business_claims c WHERE c.id::text ~ '^e0.*[12]$'));
+  PERFORM pg_temp.is_so('R2 nothing else of it, and nothing of the open ones, a recent one or a ride still going',
+    (SELECT string_agg(to_jsonb(c)::text, E'\n' ORDER BY c.id) FROM public.business_claims c WHERE c.id::text LIKE 'e0%')
+      = (SELECT string_agg(CASE WHEN l.n <= 2 THEN replace(replace(l.was, 'Ana, de Calle 10 #5, no lo recibió', 'ANONYMIZED'), 'Hablamos con Ana', 'ANONYMIZED') ELSE l.was END, E'\n' ORDER BY l.n)
+           FROM string_to_table(v_old, E'\n') WITH ORDINALITY AS l(was, n)) AND v_runs IS NOT NULL);
+  PERFORM pg_temp.is_so('R3 it says how many, and the second time none', v_runs = '2/0', v_runs);
+END
+$t$;
+
 -- ── The money operation sent twice ──
 DO $t$
 DECLARE

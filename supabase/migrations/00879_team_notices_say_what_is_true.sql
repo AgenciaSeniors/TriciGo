@@ -1,5 +1,5 @@
 -- ============================================================
--- 00879 — the notices of the server to the team say what is true
+-- 00879 — the notices and the reports of the server say what is true, and an old claim loses its texts
 --
 -- Goes after 00875 (TG-447), and stops without it.
 --
@@ -13,6 +13,10 @@
 --      receipts, and that without its balance nobody can sign in. Since 2026-12-25 the codes go out through Digits Cloud
 --      first, and which one goes first is a row that changes without a deploy: platform_config.sms_routes.
 --
+--   4. What goes back to a business (business_corrections.refunded_cup, 00875) comes out of the commissions of TriciGo, and the
+--      three reports of 00875 still count it as earned: 178 for a shipment that left -22 (review of 00875, R1).
+--   5. The texts of a claim stay for ever: anonymize_old_rides() does not know them (review of 00875, R2).
+--
 -- WHAT
 --   1. _business_parcel_tell_team() and open_business_claim() put «[Prueba] » first when who asked for the shipment is a
 --      test account. The three callers of 00873 (the report of the driver, the half hour of the shop, a return that was
@@ -23,7 +27,12 @@
 --      check_sms_delivery_rate() already names who sent the failures (00869), and check_sms_digits_logins() is about the
 --      +536, where what it says of D7 is true. The emails of the two balances are Edge Functions: same change, in this PR.
 --
---   Only texts: when each notice goes out, and to whom, is as before. Each body is patched from the live one with its md5.
+--   4. get_platform_earnings(), get_admin_dashboard_metrics() and _team_digest_totals() take away what each shipment gave back,
+--      added up per shipment: one with two corrections is still one row.
+--   5. anonymize_old_rides() clears the two texts of a claim that was resolved or rejected, of a ride of more than 730 days.
+--      Open ones, people, states and money stay (docs/qa/tg128-retention-sweep.md).
+--
+--   When each notice goes out, and to whom, is as before. Each body is patched from the live one with its md5.
 --
 -- Rehearsal: supabase/tests/00879/run.sh
 -- ============================================================
@@ -86,20 +95,20 @@ BEGIN
   END IF;
 
   FOR r IN SELECT * FROM (VALUES
-    ('public._business_parcel_tell_team(uuid,text)', '595cb6f32523a243a347a05df8585eda', 'a7a8a20e49dcaa1438a9199ff31721d9',
+    ('public._business_parcel_tell_team(uuid,text)', '595cb6f32523a243a347a05df8585eda', 'a7a8a20e49dcaa1438a9199ff31721d9', 1,
      ARRAY[$o$    'Paquete sin entregar · ' || left($o$, $o$  FROM public.rides r WHERE r.id = p_ride_id;$o$],
      ARRAY[$n$    CASE WHEN c.is_test THEN '[Prueba] ' ELSE '' END ||  -- 00879
     'Paquete sin entregar · ' || left($n$, $n$  FROM public.rides r LEFT JOIN public.users c ON c.id = r.customer_id WHERE r.id = p_ride_id;$n$]),
-    ('public.open_business_claim(uuid,text,text,uuid)', '9fbd25abd9a9fe583515edddcefd0b55', 'af7b9f76743c6ffbaa5b3ac7670af25c',
+    ('public.open_business_claim(uuid,text,text,uuid)', '9fbd25abd9a9fe583515edddcefd0b55', 'af7b9f76743c6ffbaa5b3ac7670af25c', 1,
      ARRAY[$o$      'Reclamo de un negocio', CASE p_kind$o$],
      ARRAY[$n$      CASE WHEN (SELECT u.is_test FROM public.users u WHERE u.id = v_ride.customer_id) THEN '[Prueba] ' ELSE '' END ||  -- 00879
       'Reclamo de un negocio', CASE p_kind$n$]),
-    ('public._admin_money_claim(uuid,text,jsonb)', '547e7440b66159ba5ca33c778428dc48', '97a030d65f201f0c1e8fd01d19a02f93',
+    ('public._admin_money_claim(uuid,text,jsonb)', '547e7440b66159ba5ca33c778428dc48', '97a030d65f201f0c1e8fd01d19a02f93', 1,
      ARRAY[$o$          || ' CUP',
 $o$],
      ARRAY[$n$          || ' TriciCoin',  -- 00879
 $n$]),
-    ('public.check_sms_login_flow()', '9c4f124253be31679508106a9b83ff3c', '7a567abd38ca07e1aee23aa873f410cf',
+    ('public.check_sms_login_flow()', '9c4f124253be31679508106a9b83ff3c', '7a567abd38ca07e1aee23aa873f410cf', 1,
      ARRAY[$o$  v_dlr        text;
   v_balance    text;
 $o$, $o$      SELECT string_agg(status || ': ' || n::text, ' · ' ORDER BY n DESC) INTO v_dlr
@@ -126,7 +135,7 @@ $n$, $n$        || '<li><b>El saldo</b>: ' || v_portals || '. Un proveedor sin s
 $n$, $n$        || 'cambió o se cortó. Eso lo arregla el soporte del proveedor que mandó esos mensajes.</li>'
         || '<li><b>verify-otp</b>: si los acuses dicen <code>sent</code> y ningún proveedor da errores, mira los logs de la función.</li>'
 $n$]),
-    ('public.check_sms_delivery_health()', 'bf6f70fa0eccf6204f901585a6231ff3', '5c84fa84b71e9773476d4c49c521bc74',
+    ('public.check_sms_delivery_health()', 'bf6f70fa0eccf6204f901585a6231ff3', '5c84fa84b71e9773476d4c49c521bc74', 1,
      ARRAY[$o$  v_sent           int := 0;
 BEGIN
 $o$, $o$      IF v_status = 'down' THEN
@@ -155,7 +164,7 @@ $n$, $n$          || '<li><b>El saldo</b>, que es prepago: ' || v_portals || '.<
           || '<li><b>Logs de la Edge Function</b> <code>send-sms-otp</code>: las líneas ' || v_logs || ' y <code>[sms]</code> traen '
           || 'lo que respondió cada proveedor.</li>'
 $n$]),
-    ('public.alert_sms_insufficient_credit(text,numeric)', 'ff4d0ef846e4d798e1cca57a1cbfc1ce', 'd3e42de8ececc048334f8bafb734ee81',
+    ('public.alert_sms_insufficient_credit(text,numeric)', 'ff4d0ef846e4d798e1cca57a1cbfc1ce', 'd3e42de8ececc048334f8bafb734ee81', 1,
      ARRAY[$o$  v_sent       int := 0;
 BEGIN
 $o$, $o$  v_subject := '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan';
@@ -174,8 +183,41 @@ $n$, $n$    || 'no los entrega porque la cuenta no tiene saldo. '
          || 'sesión por teléfono</b>, y tampoco salen el <b>SOS</b> ni el link de viaje a contactos de confianza.</p>'
        ELSE 'Los SMS salen primero por <b>' || v_others || '</b>, así que los demás siguen llegando. Pero el que pasa a D7 '
          || '<b>se pierde</b>, sea un código, un <b>SOS</b> o el link de viaje a un contacto de confianza.</p>' END
+$n$]),
+    ('public.get_platform_earnings()', '96e9b62a4aa48bb6f09c82d9fa878621', '7003cbba063952ff7500b40dc940e752', 3,
+     ARRAY[$o$SUM(rps.commission_amount - COALESCE(x.amount_cup - x.paid_cup + x.forgiven_cup, 0))$o$],
+     ARRAY[$n$SUM(rps.commission_amount - COALESCE(x.amount_cup - x.paid_cup + x.forgiven_cup, 0)
+        - COALESCE((SELECT sum(b.refunded_cup) FROM public.business_corrections b WHERE b.ride_id = rps.ride_id), 0))  -- 00879$n$]),
+    ('public.get_admin_dashboard_metrics()', '1f1a9ca6e1ebaa54f6cb4e77f3a80d1a', 'f9d30843d2a640f0fc870136ad230602', 1,
+     ARRAY[$o$COALESCE(SUM(rps.commission_amount - COALESCE(x.amount_cup - x.paid_cup + x.forgiven_cup, 0)), 0)::bigint INTO v_commission$o$],
+     ARRAY[$n$COALESCE(SUM(rps.commission_amount - COALESCE(x.amount_cup - x.paid_cup + x.forgiven_cup, 0)
+        - COALESCE((SELECT sum(b.refunded_cup) FROM public.business_corrections b WHERE b.ride_id = rps.ride_id), 0))  -- 00879
+      , 0)::bigint INTO v_commission$n$]),
+    ('public._team_digest_totals(date)', 'c45d987e10f00e48c63f0e8be29b3f4e', '83b470754c9a686df58e031edb33484d', 1,
+     ARRAY[$o$sum(s.commission_amount - COALESCE(x.amount_cup - x.paid_cup + x.forgiven_cup, 0)), 0) FROM$o$],
+     ARRAY[$n$sum(s.commission_amount - COALESCE(x.amount_cup - x.paid_cup + x.forgiven_cup, 0)
+        - COALESCE((SELECT sum(b.refunded_cup) FROM public.business_corrections b WHERE b.ride_id = s.ride_id), 0))  -- 00879
+      , 0) FROM$n$]),
+    ('public.anonymize_old_rides()', '568c179a10bc1c28e29508c5a0e48980', '73170fcb2ce9725b62a9d3cd559f1937', 1,
+     ARRAY[$o$  v_disputes bigint;
+$o$, $o$  WITH x AS (
+    UPDATE public.lost_items l SET$o$, $o$    'lost_items_cleared', v_lost,
+$o$],
+     ARRAY[$n$  v_disputes bigint;
+  v_claims bigint;  -- 00879
+$n$, $n$  -- 00879: the claims of a business that were answered. The answer stays NOT NULL in a closed one (00875).
+  WITH x AS (
+    UPDATE public.business_claims b SET description = 'ANONYMIZED', answer = 'ANONYMIZED'
+    WHERE b.ride_id = ANY (v_old) AND b.status IN ('resolved', 'rejected')
+      AND (b.description <> 'ANONYMIZED' OR b.answer IS DISTINCT FROM 'ANONYMIZED')
+    RETURNING b.id
+  ) SELECT COUNT(*) INTO v_claims FROM x;
+
+  WITH x AS (
+    UPDATE public.lost_items l SET$n$, $n$    'claims_cleared', v_claims,
+    'lost_items_cleared', v_lost,
 $n$])
-  ) AS t(fn, before_md5, after_md5, old_texts, new_texts)
+  ) AS t(fn, before_md5, after_md5, times, old_texts, new_texts)
   LOOP
     IF to_regprocedure(r.fn) IS NULL THEN
       RAISE EXCEPTION '00879: % does not exist: apply the migration that makes it first', r.fn;
@@ -187,8 +229,8 @@ $n$])
     END IF;
     FOR i IN 1 .. cardinality(r.old_texts) LOOP
       v_old := replace(r.old_texts[i], chr(13), '');
-      IF (length(v_def) - length(replace(v_def, v_old, ''))) <> length(v_old) THEN
-        RAISE EXCEPTION '00879: text % of % is not there exactly once', i, r.fn;
+      IF (length(v_def) - length(replace(v_def, v_old, ''))) <> length(v_old) * r.times THEN
+        RAISE EXCEPTION '00879: text % of % is not there % time(s)', i, r.fn, r.times;
       END IF;
       v_def := replace(v_def, v_old, replace(r.new_texts[i], chr(13), ''));
     END LOOP;
