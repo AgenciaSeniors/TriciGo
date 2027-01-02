@@ -214,9 +214,12 @@ describe('a login code that D7 could not deliver', () => {
   });
 
   describe('and whose receipt came before the SMS was written down', () => {
-    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); db.stored = 'created'; });
-    afterEach(() => { vi.useRealTimers(); });
     const unknown = { claimed: false, reason: 'not_a_failed_code' };
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      db.stored = 'created'; db.notice = { claimed: false, reason: 'not_written_yet' };
+    });
+    afterEach(() => { vi.useRealTimers(); });
 
     it('goes out once, as soon as its row says which code it carried', async () => {
       db.claim = [unknown, unknown, db.claim];
@@ -234,17 +237,17 @@ describe('a login code that D7 could not deliver', () => {
       expect(sentTo()).toEqual([]);
     });
 
-    it('is given up after a few tries: it was not a code', async () => {
+    it('is given up after a few tries', async () => {
       db.claim = unknown;
       await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
       expect(calls('claim_login_code_rescue')).toHaveLength(4);
-      expect(logs.join('\n')).not.toContain('rescue of its code');
     });
 
-    it('an SMS that had its row is looked for once', async () => {
-      db.stored = 'advanced'; db.claim = unknown;
+    it('an SMS that is neither a code nor one of the notices is looked for once', async () => {
+      db.claim = unknown; db.notice = { claimed: false, reason: 'not_one_of_these' };
       await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
       expect(calls('claim_login_code_rescue')).toHaveLength(1);
+      expect(logs.join('\n')).not.toContain('rescue');
     });
   });
 
@@ -365,12 +368,13 @@ describe('a notice that its provider could not deliver', () => {
       expect(written()).toEqual([]);
     });
 
-  it('whose receipt came before send-sms wrote it down goes out as soon as it is there', async () => {
+  // The row of its SMS can be there already ('advanced') or not ('created'): its message comes after it.
+  it.each(['advanced', 'created'])('whose receipt came before send-sms wrote it down goes out as soon as it is there (%s)', async (stored) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       db.config.sms_routes = { default: ['d7', 'digits'] };
-      db.stored = 'created';
-      db.notice = [{ claimed: false, reason: 'not_one_of_these' }, { ...(db.notice as object), provider: 'd7' }];
+      db.stored = stored;
+      db.notice = [{ claimed: false, reason: 'not_written_yet' }, { ...(db.notice as object), provider: 'd7' }];
       fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ success: true, data: { id: 'digits-1' } }), { status: 200 }));
       expect(await d7Receipt('un_delivered')).toBe(200);
       await vi.advanceTimersByTimeAsync(60_000); await settled();

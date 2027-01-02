@@ -307,6 +307,7 @@ El 2026-11-25 un pico de altas (unas 500 cuentas, hasta 450 SMS por hora) vació
   ```
 - **El SOS, los avisos a contactos de confianza y los de quien recibe un envío también salen otra vez por el otro proveedor (00888, TG-152).** Es la misma pieza de los códigos: `_shared/sms-rescue.ts` mira primero si el SMS que falló llevaba un código y después si era uno de estos avisos (`_shared/notice-rescue.ts`).
   - **Lo decide la base** (`claim_notice_rescue`), por `sms_log.event_type`: `sos_alert`, `emergency_broadcast`, `trusted_contact_share`, `trip_completed_safe`, `delivery_recipient_notify`, `business_recipient_link` y `business_recipient_code`. Una vez por mensaje y dentro de la hora. **Un tipo nuevo de aviso no se rescata hasta sumarlo ahí.**
+  - **El fallo puede llegar antes que el mensaje:** `send-sms` lo escribe en `sms_log` después de mandar el SMS (0,1 s, y 4 s como mucho), y D7 llega a contestar a los 1,5 s. La base contesta entonces `not_written_yet` y el webhook vuelve a mirar a los 2, 7 y 17 segundos.
   - **El límite de una hora no es un detalle:** de los últimos 16 avisos que D7 no entregó, 7 los dio por perdidos dos días después, con el teléfono apagado.
   - Los que sirven para seguir un viaje o recibir un paquete piden que el viaje siga en marcha. Si a ese teléfono ya le salió otro igual, de la misma persona y el mismo viaje, no sale el viejo.
   - Tope: 10 rescates al día por número, y otros 10 aparte para el SOS, para que los demás avisos no se los gasten. `sms_otp_paused` no los frena: tampoco frena el primer envío.

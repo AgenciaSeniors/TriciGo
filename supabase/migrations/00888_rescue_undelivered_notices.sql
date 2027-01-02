@@ -54,9 +54,10 @@ CREATE OR REPLACE FUNCTION public.claim_notice_rescue(p_request_id text)
 AS $function$
 DECLARE
   v_provider text;
+  v_sent_at  timestamptz;
   v_sms      record;
 BEGIN
-  SELECT d.provider INTO v_provider
+  SELECT d.provider, d.sent_at INTO v_provider, v_sent_at
     FROM public.sms_deliveries d
    WHERE d.request_id = p_request_id AND d.code_ref IS NULL
      AND public._d7_receipt_rank(d.status) = public._d7_receipt_rank('failed');
@@ -70,7 +71,11 @@ BEGIN
        FOR UPDATE;
   END IF;
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('claimed', false, 'reason', 'not_one_of_these');
+    -- send-sms writes the message after its SMS went out, and a failure can come in between: the webhook then
+    -- looks again. A campaign never has its message there.
+    RETURN jsonb_build_object('claimed', false, 'reason',
+      CASE WHEN v_sent_at > now() - interval '10 seconds' AND NOT EXISTS (SELECT 1 FROM public.sms_log l WHERE l.twilio_sid = p_request_id)
+           THEN 'not_written_yet' ELSE 'not_one_of_these' END);
   END IF;
 
   IF v_sms.rescue IS NOT NULL THEN

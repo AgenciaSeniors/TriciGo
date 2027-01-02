@@ -84,7 +84,7 @@ BEGIN
     v_got := public.claim_notice_rescue('b2-' || v_event);
     IF v_got ->> 'reason' IS DISTINCT FROM 'not_one_of_these' THEN PERFORM pg_temp.fail('B2 it does not go out again', v_event || ' ' || v_got::text); END IF;
   END LOOP;
-  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at) VALUES ('b3', '+5355510003', 'd7', 'un_delivered', now());
+  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at) VALUES ('b3', '+5355510003', 'd7', 'un_delivered', now() - interval '11 seconds');
   IF public.claim_notice_rescue('b3') ->> 'reason' IS DISTINCT FROM 'not_one_of_these' OR (public.claim_notice_rescue('nobody') ->> 'claimed')::boolean THEN
     PERFORM pg_temp.fail('B3 an SMS of a campaign, or one that is not there, does not go out again');
   END IF;
@@ -93,6 +93,20 @@ BEGIN
   UPDATE public.sms_deliveries SET code_ref = '{"id": "7d4b64a3-d00e-4d06-98cc-08df63d3b0d2"}' WHERE request_id = 'b4';
   PERFORM rehearsal.failed('b4');
   IF (public.claim_notice_rescue('b4') ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B4 a login code is not a notice'); END IF;
+
+  -- The failure comes before send-sms wrote the message: with the row of its SMS there (b5), and without it, so
+  -- that the receipt makes it (b6). Once it is written, it goes.
+  PERFORM rehearsal.noticed('b5', 'sos_alert', '+5355510010', 'd7', '', '2 seconds');
+  PERFORM rehearsal.noticed('b6', 'sos_alert', '+5355510011', 'd7', '', '2 seconds');
+  DELETE FROM public.sms_deliveries WHERE request_id = 'b6';
+  FOR v_row IN SELECT * FROM public.sms_log WHERE twilio_sid IN ('b5', 'b6') ORDER BY twilio_sid LOOP
+    DELETE FROM public.sms_log WHERE id = v_row.id;
+    PERFORM public.apply_d7_sms_receipt(v_row.twilio_sid, 'un_delivered', '{"status": "un_delivered"}');
+    v_got := public.claim_notice_rescue(v_row.twilio_sid);
+    IF v_got ->> 'reason' IS DISTINCT FROM 'not_written_yet' THEN PERFORM pg_temp.fail('B5 its message is still to come', v_row.twilio_sid || ' ' || v_got::text); END IF;
+    INSERT INTO public.sms_log (phone, message_body, event_type, twilio_sid, status) VALUES (v_row.phone, v_row.message_body, v_row.event_type, v_row.twilio_sid, 'sent');
+    IF NOT (public.claim_notice_rescue(v_row.twilio_sid) ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B6 and then it goes out again', v_row.twilio_sid); END IF;
+  END LOOP;
 
   -- Late: D7 gives a phone that is off for lost after two days.
   FOR v_case IN SELECT * FROM (VALUES ('59 minutes'::interval, true), ('61 minutes', false), ('48 hours', false)) AS c(ago, goes) LOOP
