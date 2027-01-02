@@ -1,6 +1,6 @@
 // ============================================================
 // TriciGo — the assistants (TG-38): La Piquera, of the drivers (00801), and the one of the
-// passengers (00874). Their side: whether it is there, ask, say if it helped, write to the team.
+// passengers (00886). Their side: whether it is there, ask, say if it helped, write to the team.
 // The panel's side: read the conversations.
 // ============================================================
 
@@ -132,7 +132,7 @@ export const assistantService = {
 
   // The panel -----------------------------------------------------------------------------------
 
-  /** Without an app, the drivers: they are read with the functions of 00801, also before 00874. */
+  /** Without an app, the drivers: they are read with the functions of 00801, also before 00886. */
   async listConversations(params: { audience?: AssistantAudience; filter: AssistantConversationFilter; search: string; page: number; pageSize: number }): Promise<{
     rows: PanelAssistantConversation[];
     total: number;
@@ -154,7 +154,7 @@ export const assistantService = {
   },
 };
 
-/** The one of the passenger app (00874): its own switch, limit and money. */
+/** The one of the passenger app (00886): its own switch, limit and money. */
 export const riderAssistantService = {
   /** With facts, also the first name and the conversation of the last hours. It asks nothing of the model. */
   getMine: (withFacts = false) => mine<MyRiderAssistant>('get_my_rider_assistant', withFacts),

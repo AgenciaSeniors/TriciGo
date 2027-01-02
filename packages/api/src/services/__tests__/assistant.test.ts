@@ -153,7 +153,7 @@ describe('riderAssistantService', () => {
 });
 
 describe('the panel, by app', () => {
-  it('reads the passengers with the functions of 00874; the drivers do not wait for it', async () => {
+  it('reads the passengers with the functions of 00886; the drivers do not wait for it', async () => {
     rpc.mockResolvedValue(ok([]));
     await assistantService.listConversations({ audience: 'rider', filter: 'all', search: '', page: 1, pageSize: 20 });
     expect(rpc).toHaveBeenLastCalledWith('admin_assistant_conversations_of', { p_audience: 'rider', p_filter: 'all', p_search: null, p_limit: 20, p_offset: 20 });

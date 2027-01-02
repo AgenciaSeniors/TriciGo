@@ -1,6 +1,6 @@
 'use client';
 
-// The questions of Help, of each app (support_faqs, 00800 and 00874; TG-32, TG-38). Its assistant answers
+// The questions of Help, of each app (support_faqs, 00800 and 00886; TG-32, TG-38). Its assistant answers
 // with them too, so a change reaches both at once, without a new version of the app. The whole team of the
 // panel writes them (help.write): each text keeps who wrote it and can be brought back (EarlierTexts).
 //
@@ -15,6 +15,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { AssistantAudience, PanelSupportFaq, SupportFaqDraft, SupportFaqVersion } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
+import { PageTitle } from '@/components/panel/PageTitle';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useToast } from '@/components/ui/AdminToast';
 import { AppTabs } from '@/components/ui/AppTabs';
@@ -62,14 +63,14 @@ const stored = (draft: Draft): Draft => ({
 });
 const missingTexts = (faq: SupportFaqDraft) => TEXTS.filter((field) => !faq[field].trim());
 
-const label = 'text-[12.5px] font-medium text-ink';
-const input = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13.5px] leading-relaxed text-ink focus:border-primary-500 focus:outline-none';
-const primary = 'rounded-lg bg-primary-700 px-3.5 py-2 text-[13px] font-medium text-white hover:bg-primary-800 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle';
+const label = 'text-12.5 font-medium text-ink';
+const input = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-13.5 leading-relaxed text-ink focus:border-primary-500 focus:outline-none';
+const primary = 'rounded-lg bg-primary-700 px-3.5 py-2 text-13 font-medium text-white hover:bg-primary-800 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle';
 
 /** Under a field that both changed: what is saved now. */
 function Theirs({ text }: { text: string }) {
   const { t } = useTranslation('admin');
-  return <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] leading-relaxed text-ink"><b>{t('driver_faqs.theirs')}</b> {text}</span>;
+  return <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-12.5 leading-relaxed text-ink"><b>{t('driver_faqs.theirs')}</b> {text}</span>;
 }
 
 export default function HelpFaqsPage() {
@@ -193,7 +194,10 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
     <div className="flex flex-col gap-5">
       {tabs}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-3xl text-[13.5px] leading-relaxed text-ink-muted">{t(audience === 'rider' ? 'driver_faqs.rider_intro' : 'driver_faqs.intro')}</p>
+        <div className="max-w-3xl">
+          <PageTitle eyebrow={t('driver_faqs.eyebrow')}>{t('sidebar.driver_faqs')}</PageTitle>
+          <p className="mt-2 text-13.5 leading-relaxed text-ink-muted">{t(audience === 'rider' ? 'driver_faqs.rider_intro' : 'driver_faqs.intro')}</p>
+        </div>
         {canWrite ? (
           <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={!faqs || saving} onClick={() => go({ base: null, draft: blank(faqs ?? []) })}>
             <Plus className="h-4 w-4" aria-hidden="true" />{t('driver_faqs.new')}
@@ -215,8 +219,8 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
                 return (
                   <li key={faq.topic}>
                     <button type="button" aria-current={current || undefined} disabled={saving && !current} onClick={() => { if (!current) go({ base: faq, draft: toDraft(faq) }); }} className={`flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors ${current ? 'bg-surface-sunken' : 'hover:bg-surface-sunken/60'}`}>
-                      <span className="text-[13.5px] font-medium leading-snug text-ink">{faq.question_es || faq.topic}</span>
-                      <span className="flex flex-wrap gap-1.5 text-[11.5px] font-medium">
+                      <span className="text-13.5 font-medium leading-snug text-ink">{faq.question_es || faq.topic}</span>
+                      <span className="flex flex-wrap gap-1.5 text-11.5 font-medium">
                         <span className={`rounded-full px-2 py-0.5 ${faq.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-surface-sunken text-ink-muted'}`}>{t(faq.is_active ? 'driver_faqs.published' : 'driver_faqs.withdrawn')}</span>
                         {missing ? <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-800 dark:text-amber-400">{t('driver_faqs.missing', { count: missing })}</span> : null}
                       </span>
@@ -237,7 +241,7 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="font-display text-title-lg font-semibold text-ink">{editing.base.question_es || editing.base.topic}</h2>
-                    <p className="mt-0.5 text-[12.5px] text-ink-muted">
+                    <p className="mt-0.5 text-12.5 text-ink-muted">
                       {t('driver_faqs.last_edit', { editor: writer(editing.base), date: formatAdminDate(editing.base.updated_at) })}
                     </p>
                   </div>
@@ -247,7 +251,7 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
                 </div>
                 {historyOpen ? <EarlierTexts key={editing.base.topic} base={editing.base} onBringBack={(back) => go({ base: editing.base, draft: { ...toDraft(editing.base!), ...textsOf(back) }, back })} /> : null}
                 {editing.back ? (
-                  <p role="status" className="rounded-xl bg-sky-500/10 px-4 py-3 text-[13px] leading-relaxed text-ink">
+                  <p role="status" className="rounded-xl bg-sky-500/10 px-4 py-3 text-13 leading-relaxed text-ink">
                     {t(audience === 'rider' ? 'driver_faqs.rider_history_restored' : 'driver_faqs.history_restored', { editor: writer(editing.back), date: formatAdminDate(editing.back.saved_at) })}
                   </p>
                 ) : null}
@@ -256,13 +260,13 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
               <label className="flex max-w-md flex-col gap-1.5">
                 <span className={label}>{t('driver_faqs.topic')}</span>
                 <input className={`${input} font-mono`} value={editing.draft.topic} maxLength={40} readOnly={saving} placeholder="recargas" onChange={(event) => change({ topic: event.target.value.trim().toLowerCase() })} />
-                <span className="text-[12px] text-ink-muted">{t('driver_faqs.topic_help')}</span>
+                <span className="text-12 text-ink-muted">{t('driver_faqs.topic_help')}</span>
               </label>
             )}
 
             {theirs ? (
               <div ref={conflict} role="alert" className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
-                <p className="text-[13.5px] font-medium text-ink">{t('driver_faqs.conflict', { editor: theirs.editor ?? t('driver_faqs.somebody') })}</p>
+                <p className="text-13.5 font-medium text-ink">{t('driver_faqs.conflict', { editor: theirs.editor ?? t('driver_faqs.somebody') })}</p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={secondary} disabled={saving} onClick={() => show({ base: theirs, draft: toDraft(theirs) })}>{t('driver_faqs.keep_theirs')}</button>
                   <button type="button" className={secondary} disabled={saving} onClick={() => void save(theirs)}>{t('driver_faqs.save_mine')}</button>
@@ -270,18 +274,18 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
               </div>
             ) : null}
 
-            <div className="grid gap-5 xl:grid-cols-3">
+            <div className="grid gap-5 xl:grid-cols-[repeat(auto-fit,minmax(min(100%,max(11rem,30%)),1fr))]">
               {LANGUAGES.map((language) => (
                 <fieldset key={language} className="flex min-w-0 flex-col gap-4">
-                  <legend className="mb-3 text-[14px] font-semibold text-ink">{t(`driver_faqs.language_${language}`)}</legend>
+                  <legend className="mb-3 text-14 font-semibold text-ink">{t(`driver_faqs.language_${language}`)}</legend>
                   {(['question', 'answer'] as const).map((part) => {
                     const field: TextField = `${part}_${language}`;
                     const value = editing.draft[field];
                     return (
                       <label key={field} className="flex flex-col gap-1.5">
-                        <span className="flex justify-between gap-2">
+                        <span className="flex flex-wrap justify-between gap-x-2">
                           <span className={label}>{t(`driver_faqs.${part}`)}</span>
-                          <span className="font-mono text-[11.5px] text-ink-muted">{value.length}/{MAX[part]}</span>
+                          <span className="font-mono text-11.5 text-ink-muted">{value.length}/{MAX[part]}</span>
                         </span>
                         <textarea className={input} lang={language} rows={part === 'question' ? 2 : 9} maxLength={MAX[part]} readOnly={locked} value={value} onChange={(event) => change({ [field]: event.target.value })} />
                         {theirs && theirs[field] !== value ? <Theirs text={theirs[field]} /> : null}
@@ -296,7 +300,7 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
               <label className="flex flex-col gap-1.5">
                 <span className={label}>{t('driver_faqs.alternates')}</span>
                 <textarea className={input} lang="es" rows={3} readOnly={locked} value={editing.draft.alternates.join('\n')} onChange={(event) => change({ alternates: event.target.value.split('\n').slice(0, MAX.alternates) })} />
-                <span className="text-[12px] text-ink-muted">{t('driver_faqs.alternates_help', { max: MAX.alternates })}</span>
+                <span className="text-12 text-ink-muted">{t('driver_faqs.alternates_help', { max: MAX.alternates })}</span>
                 {theirs && !same(theirs.alternates, editing.draft.alternates) ? <Theirs text={theirs.alternates.join(' · ') || '—'} /> : null}
               </label>
               <label className="flex flex-col gap-1.5">
@@ -312,12 +316,12 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
                 <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary-600" disabled={locked} checked={editing.draft[field]} onChange={(event) => change({ [field]: event.target.checked })} />
                 <span className="flex flex-col">
                   <span className={label}>{t(`driver_faqs.${key}`)}</span>
-                  <span className="text-[12px] text-ink-muted">{t(`driver_faqs.${key}_help`)}</span>
+                  <span className="text-12 text-ink-muted">{t(`driver_faqs.${key}_help`)}</span>
                 </span>
               </label>
             ))}
 
-            {problem ? <p role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-[13px] font-medium text-red-700 dark:text-red-400">{problem}</p> : null}
+            {problem ? <p role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-13 font-medium text-red-700 dark:text-red-400">{problem}</p> : null}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className={secondary} disabled={saving} onClick={() => go(null)}>{t('driver_faqs.close')}</button>
               {canWrite ? (
@@ -326,7 +330,7 @@ function Questions({ audience, onAudience }: { audience: AssistantAudience; onAu
                 </button>
               ) : null}
             </div>
-            {editing.draft.is_active && missingTexts(editing.draft).length > 0 ? <p className="text-right text-[12.5px] text-ink-muted">{t('driver_faqs.error_faq_incomplete')}</p> : null}
+            {editing.draft.is_active && missingTexts(editing.draft).length > 0 ? <p className="text-right text-12.5 text-ink-muted">{t('driver_faqs.error_faq_incomplete')}</p> : null}
           </form>
         )}
       </div>

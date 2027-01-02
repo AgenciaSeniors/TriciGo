@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { notificationService, PushBatchError } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
+import { getErrorMessage, parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 // PostgREST returns the jsonb value as-is, including objects, lists and null.
 type ConfigEntry = { key: string; value: unknown };
@@ -55,7 +56,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
     helpKey: 'platform_config.driver_assistant_model_help',
     options: ['mistral-small-3.2-24b-instruct-2506', 'gemma-4-26b-a4b-it', 'qwen3.6-35b-a3b', 'deepseek-v4.1-flash-1214'].map((value) => ({ label: value, value })),
   },
-  // The passengers' one (00874) has its own switch, limit and money. The model is the same for both.
+  // The passengers' one (00886) has its own switch, limit and money. The model is the same for both.
   rider_assistant_mode: { type: 'select', helpKey: 'platform_config.rider_assistant_mode_help', options: ['off', 'test', 'on'].map((value) => ({ label: value, value })) },
   rider_assistant_daily_limit: { type: 'number', helpKey: 'platform_config.rider_assistant_daily_limit_help' },
   rider_assistant_monthly_usd: { type: 'number', helpKey: 'platform_config.rider_assistant_monthly_usd_help' },
@@ -125,7 +126,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   sms_digits_login_watch_min_phones: { type: 'number', helpKey: 'platform_config.sms_digits_login_watch_min_phones_help' },
   sms_digits_login_watch_window_hours: { type: 'number', helpKey: 'platform_config.sms_digits_login_watch_window_hours_help' },
   // ── Operations notifications ──
-  business_notification_email: { type: 'text', helpKey: 'platform_config.business_notification_email_help' },
+  business_notification_email: { type: 'text', helpKey: 'panel_texts.business_notification_email_help' },
   // ── Platform config ──
   // Removed in TG-138 part B (00790 deletes the rows): cash_enabled, wallet_enabled,
   // default_per_km_rate_cup, max_driver_rate_multiplier and the four netopia_* recharge
@@ -133,14 +134,13 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   commission_rate: { type: 'number', helpKey: 'platform_config.commission_rate_help' },
   exchange_rate_fallback_cup: { type: 'number', helpKey: 'platform_config.exchange_rate_fallback_cup_help' },
   openweather_api_key: { type: 'text', helpKey: 'platform_config.openweather_api_key_help' },
+  area_driver_bands: { type: 'text', helpKey: 'platform_config.area_driver_bands_help' },
   weather_surge_enabled: { type: 'text', helpKey: 'platform_config.weather_surge_enabled_help' },
   weather_surge_multiplier: { type: 'number', helpKey: 'platform_config.weather_surge_multiplier_help' },
   // 00775 (TG-168): what the "Está lloviendo" button charges.
   weather_manual_surge_multiplier: { type: 'number', helpKey: 'platform_config.weather_manual_surge_multiplier_help' },
   weather_cold_threshold_c: { type: 'number', helpKey: 'platform_config.weather_cold_threshold_c_help' },
   weather_cold_multiplier: { type: 'number', helpKey: 'platform_config.weather_cold_multiplier_help' },
-  // 00872: from this chance of rain on, the forecast raises the price of a scheduled ride.
-  weather_forecast_min_rain_chance_pct: { type: 'number', helpKey: 'platform_config.weather_forecast_min_rain_chance_pct_help' },
   // ── Stuck-ride watchdog (00538, Paso 4 incidente b428022b) ──
   stuck_ride_watchdog_enabled: { type: 'text', helpKey: 'platform_config.stuck_ride_watchdog_enabled_help' },
   stuck_ride_alert_email: { type: 'text', helpKey: 'platform_config.stuck_ride_alert_email_help' },
@@ -210,13 +210,15 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   dispatch_heartbeat_window_s: { type: 'number', helpKey: 'platform_config.dispatch_heartbeat_window_s_help' },
   reoffer_cooldown_s: { type: 'number', helpKey: 'platform_config.reoffer_cooldown_s_help' },
   searching_abandon_seconds: { type: 'number', helpKey: 'platform_config.searching_abandon_seconds_help' },
+  business_search_minutes: { type: 'number', helpKey: 'platform_config.business_search_minutes_help' },
   reactivation_push_after_s: { type: 'number', helpKey: 'platform_config.reactivation_push_after_s_help' },
   reactivation_push_cooldown_s: { type: 'number', helpKey: 'platform_config.reactivation_push_cooldown_s_help' },
-  reactivation_push_enabled: { type: 'text', helpKey: 'platform_config.reactivation_push_enabled_help' },
+  reactivation_push_radius_km: { type: 'number', helpKey: 'platform_config.reactivation_push_radius_km_help' },  // 00877
+  reactivation_push_enabled: { type: 'text', helpKey: 'panel_texts.reactivation_push_enabled_help' },
 
   // ── Auto-offline por inactividad (00527) ──
   driver_offline_after_minutes: { type: 'number', helpKey: 'platform_config.driver_offline_after_minutes_help' },
-  driver_offline_notice_enabled: { type: 'text', helpKey: 'platform_config.driver_offline_notice_enabled_help' },
+  driver_offline_notice_enabled: { type: 'text', helpKey: 'panel_texts.driver_offline_notice_enabled_help' },
 
   // ── Comunidad de conductores (grupo de WhatsApp) ──
   // Invite link (https://chat.whatsapp.com/<code>). Empty = the join UI
@@ -231,16 +233,11 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   [SUPPORT_PHONES_CONFIG_KEY]: { type: 'text', helpKey: 'platform_config.support_whatsapp_phones_help' },
 
   // ── Soporte: viajes sin conductor (00628) ──
-  support_alert_enabled: { type: 'select', helpKey: 'platform_config.support_alert_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  support_alert_enabled: { type: 'select', helpKey: 'panel_texts.support_alert_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   missed_ride_auto_apology_enabled: { type: 'select', helpKey: 'platform_config.missed_ride_auto_apology_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   missed_ride_auto_apology_since: { type: 'text', helpKey: 'platform_config.missed_ride_auto_apology_since_help' },
+  scheduled_reprice_notice_pct: { type: 'number', helpKey: 'platform_config.scheduled_reprice_notice_pct_help' },
   scheduled_search_lead_min: { type: 'number', helpKey: 'platform_config.scheduled_search_lead_min_help' },
-  // 00873: the price of a scheduled ride follows the forecast.
-  scheduled_weather_reprice_enabled: {
-    type: 'select',
-    helpKey: 'platform_config.scheduled_weather_reprice_enabled_help',
-    options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }],
-  },
   scheduled_support_early_min: { type: 'number', helpKey: 'platform_config.scheduled_support_early_min_help' },
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },
@@ -274,6 +271,8 @@ export default function PlatformConfigPage() {
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
   const [configs, setConfigs] = useState<ConfigEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  // The settings were not read: nothing on the page may say what they are, or that there are none.
+  const [readError, setReadError] = useState<string | null>(null);
   const [editValues, setEditValues] = useState<Record<string, string>>({});
   const [replacingSecrets, setReplacingSecrets] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -288,28 +287,25 @@ export default function PlatformConfigPage() {
   const whatsappGroupUrl = typeof whatsappValue === 'string'
     ? whatsappValue.replace(/^"|"$/g, '').trim() : '';
 
-  useEffect(() => {
-    let cancelled = false;
-    async function fetch() {
-      try {
-        const data = (await adminService.getPlatformConfig()).filter(row => !retiredKeys.has(row.key));
-        if (!cancelled) {
-          setConfigs(data);
-          const vals: Record<string, string> = {};
-          data.forEach((c: ConfigEntry) => {
-            if (isEditableValue(c.value) && !isSecretKey(c.key)) vals[c.key] = inputValue(c.value);
-          });
-          setEditValues(vals);
-        }
-      } catch (err) {
-        // Error handled by UI
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const load = useCallback(async () => {
+    setLoading(true);
+    setReadError(null);
+    try {
+      const data = (await adminService.getPlatformConfig()).filter(row => !retiredKeys.has(row.key));
+      setConfigs(data);
+      const vals: Record<string, string> = {};
+      data.forEach((c: ConfigEntry) => {
+        if (isEditableValue(c.value) && !isSecretKey(c.key)) vals[c.key] = inputValue(c.value);
+      });
+      setEditValues(vals);
+    } catch (err) {
+      setReadError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
     }
-    fetch();
-    return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   async function handleSave(key: string) {
     if (retiredKeys.has(key)) return;
@@ -320,6 +316,12 @@ export default function PlatformConfigPage() {
     // The support numbers are stored as "+<digits>, +<digits>". A value the apps
     // could not open is refused here instead of silently falling back on every phone.
     // Fare steps are validated here and stored as a jsonb numeric array.
+    const bands = key === 'area_driver_bands' ? raw.split(',').map(v => Number(v.trim())) : undefined;
+    if (bands && (!bands.length || bands.some(v => !Number.isInteger(v) || v < 5 || v > 999999))) {
+      setErrorKey(key);
+      showToast('error', t('platform_config.area_driver_bands_invalid'));
+      return;
+    }
     const steps = key === 'fare_raise_steps_pct' ? parseFareRaiseSteps(raw) : undefined;
     const value = key === SUPPORT_PHONES_CONFIG_KEY
       ? parseSupportPhones(raw)?.join(', ') ?? null
@@ -338,7 +340,7 @@ export default function PlatformConfigPage() {
     setErrorKey(null);
 
     try {
-      const storedValue = steps ?? value;
+      const storedValue = bands ? [...new Set(bands)].sort((a, b) => a - b) : steps ?? value;
       await adminService.updatePlatformConfig(key, storedValue);
       setConfigs((prev) =>
         prev.map((c) => c.key === key ? { ...c, value: storedValue } : c),
@@ -387,10 +389,7 @@ export default function PlatformConfigPage() {
             'Únete al grupo oficial de conductores de TriciGo. Abre la app para entrar.',
         }),
       });
-      showToast('success', t('platform_config.whatsapp_invite_sent', {
-        count: res.sent,
-        defaultValue: `Invitación enviada a ${res.sent} conductor(es).`,
-      }));
+      showToast('success', t('panel_texts.whatsapp_invite_sent', { count: res.sent }));
     } catch (err) {
       showToast('error', err instanceof PushBatchError
         ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
@@ -411,11 +410,7 @@ export default function PlatformConfigPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
-      <h1 className="text-3xl font-bold mb-2">{t('platform_config.title')}</h1>
-      <p className="text-ink-muted mb-6">{t('platform_config.subtitle')}</p>
+      <SettingsHeader title={t('platform_config.title')} description={t('platform_config.subtitle')} />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -426,8 +421,12 @@ export default function PlatformConfigPage() {
         </div>
       )}
 
-      {!loading && (
-        <div className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line mb-6">
+      {readError && (
+        <AdminErrorBanner title={t('common.load_error')} message={readError} onRetry={() => void load()} />
+      )}
+
+      {!loading && !readError && (
+        <div className="admin-card p-6 mb-6">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-700" aria-hidden="true">
               <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22h.01c5.46 0 9.9-4.45 9.9-9.91C21.95 6.45 17.5 2 12.04 2Zm5.8 14.16c-.24.68-1.4 1.3-1.94 1.35-.5.05-1.13.07-1.82-.11a15.6 15.6 0 0 1-1.65-.61c-2.9-1.25-4.8-4.17-4.94-4.36-.15-.19-1.19-1.58-1.19-3.02 0-1.43.75-2.13 1.02-2.42.27-.29.58-.36.78-.36l.56.01c.18.01.42-.07.66.5.24.58.82 2.01.9 2.16.07.15.12.32.02.51-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.76 1.25 1.63 2.02 1.12.99 2.06 1.3 2.35 1.45.29.15.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.66-.15.27.1 1.7.8 1.99.95.29.15.48.22.55.34.07.12.07.68-.17 1.36Z"/></svg>
@@ -487,9 +486,9 @@ export default function PlatformConfigPage() {
       />
 
       {loading ? (
-        <p className="text-ink-subtle">{t('common.loading')}</p>
-      ) : configs.length === 0 ? (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
+        <SettingsSkeleton />
+      ) : readError ? null : configs.length === 0 ? (
+        <div className="admin-card p-8 text-center">
           <p className="text-ink-subtle">{t('platform_config.empty', { defaultValue: 'No hay ajustes para mostrar.' })}</p>
         </div>
       ) : (
@@ -507,7 +506,7 @@ export default function PlatformConfigPage() {
             return (
               <div
                 key={config.key}
-                className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line"
+                className="admin-card p-6"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">

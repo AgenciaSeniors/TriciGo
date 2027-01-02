@@ -44,6 +44,7 @@ beforeEach(() => {
     if (req.path.includes('/get_admin_dashboard_metrics')) return json([{ active_rides: 21, online_with_signal: 9, commission_today: 235, drivers_to_review: 5, total_rides_today: 38 }]);
     if (req.path.includes('/get_driver_utilization')) return json([{ online: 9, busy: 4, idle: 5, offline: 7 }]);
     if (req.path.includes('/get_product_failures')) return json({ placesNotFound: [], pushReach: { ridersReachable: 8, ridersActive: 9, driversReachable: 9, driversActive: 10 }, pushOutcomes: [], appVersions: [], failedPayments: [] });
+    if (req.path.includes('/admin_rides_by_province')) return json({ rides: [], drivers: [] });
     if (req.path.includes('/admin_launch_pulse')) return json({ generated_at: '2026-12-15T15:00:00Z', weeks: [], now: { users: 10, users_with_push: 3, drivers_approved: 4, drivers_approved_with_push: 1 } });
     return json([]);
   });
@@ -190,5 +191,20 @@ describe('coherent reports', () => {
     await waitFor(() => expect(plot('daily')!.querySelectorAll('[data-report-bar]').length).toBe(7));
     expect(screenText()).not.toContain('999999');
     expect(getSelect('Elige el período').value).toBe('7');
+  });
+
+  // TG-470: the section that shows TriciCoin was called «Finanzas / Créditos».
+  it.each([['es', 'Finanzas'], ['en', 'Finance'], ['pt', 'Finanças']])('names the wallet section TriciCoin in %s, with money and with none', async (language, finance) => {
+    await i18n.changeLanguage(language);
+    const heading = () => [...document.querySelectorAll('h2, h3')].find(h => h.textContent!.startsWith(finance))!;
+    const values = () => [...heading().closest('section')!.querySelectorAll('dd')].map(dd => dd.textContent);
+    const view = await renderScreen(ReportsPage);
+    await waitFor(() => expect(values()).toEqual(['90 TriciCoin', '1', '10 TriciCoin']));
+    expect(heading().textContent).toBe(`${finance} / TriciCoin`);
+    await view.unmount();
+    backend.onPath('/rest/v1/rpc/get_admin_wallet_stats', () => json([{ total_in_circulation: 0, pending_redemptions_count: 0, pending_redemptions_amount: 0 }]));
+    await renderScreen(ReportsPage);
+    await waitFor(() => expect(values()).toEqual(['0 TriciCoin', '0', '0 TriciCoin']));
+    expect(heading().closest('section')!.textContent).not.toMatch(/cr[eé]dit/i);
   });
 });

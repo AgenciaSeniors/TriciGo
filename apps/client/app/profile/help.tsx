@@ -59,7 +59,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 };
 
 /**
- * The questions that the team publishes in the panel (support_faqs, 00874), which are also what the
+ * The questions that the team publishes in the panel (support_faqs, 00886), which are also what the
  * assistant answers with. null: they are not there, or cannot be read.
  */
 function usePublishedFaqs(locale: AssistantLocale): SupportFaq[] | null {

@@ -513,3 +513,23 @@ describe('an employee of a pilot business', { timeout: 30_000 }, () => {
     expect(screenText()).toContain(people('me_admin'));
   });
 });
+
+describe('the way to ask for a shipment (TG-446)', { timeout: 30_000 }, () => {
+  const link = () => document.querySelector('a[href="/negocios"]');
+
+  it('is there for somebody of the pilot, with what they may do, and for nobody else', async () => {
+    businesses[0]!.can_book = true;
+    await open(A.name);
+    await waitFor(() => expect(link()?.textContent).toBe(tr('business_shipment.open', { ns: 'web' })), 8_000);
+    await cleanupScreens();
+    businesses[0]!.can_book = false;
+    await open(A.name);
+    await waitFor(() => expect(link()?.textContent).toBe(tr('business_shipments.open', { ns: 'web' })), 8_000);
+    await cleanupScreens();
+    // A company that is not in the pilot.
+    businesses = [];
+    pilot = false;
+    await open(A.name);
+    expect(link()).toBeNull();
+  });
+});

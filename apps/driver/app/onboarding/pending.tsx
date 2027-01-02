@@ -313,7 +313,7 @@ function ApplicationStatus({ userId }: { userId?: string }) {
             {t('onboarding.pending_sla', { defaultValue: 'Tiempo promedio: 24 horas hábiles' })}
           </Text>
         </View>
-        <Text variant="caption" color="inverse" className="mt-4 opacity-30">
+        <Text variant="caption" color="inverse" className="mt-4 opacity-70">
           {t('onboarding.checking_status', { defaultValue: 'Verificando estado automáticamente...' })}
         </Text>
 

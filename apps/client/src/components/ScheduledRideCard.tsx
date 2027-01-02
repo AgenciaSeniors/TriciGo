@@ -8,13 +8,12 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { serverNowMs } from '@tricigo/api';
 import { rideService } from '@tricigo/api/services/ride';
-import {
+import { scheduledRidePriceMessage, formatRideAmount, canCancelScheduledPriceRise, scheduledPriceIsHigher,
   formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, logger, scheduledRideMayMove, trackEvent,
   SCHEDULED_DETAIL_REFRESH_MS,
 } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { ScheduledPriceNotice } from './ScheduledPriceNotice';
 
 /**
  * On the detail of a ride booked for later (TG-86): its hour and the way to cancel it for free, until
@@ -23,6 +22,7 @@ import { ScheduledPriceNotice } from './ScheduledPriceNotice';
  */
 export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: () => void }) {
   const { t, i18n } = useTranslation('common');
+  const price = scheduledRidePriceMessage(ride, (cup) => formatRideAmount(ride, cup));
   const [canceling, setCanceling] = useState(false);
   // The server found a driver on it: true even if the read that follows fails. A later read that
   // shows the ride waiting for its time again (the driver gave it back) clears it.
@@ -118,6 +118,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
               ? t('schedule.cancel_refused', { defaultValue: 'No cancelamos nada: un conductor ya tomó tu viaje. Ábrelo para verlo o cancelarlo.' })
               : t('schedule.live_taken', { defaultValue: 'Un conductor ya tomó tu viaje.' })}
         </Text>
+        {price && <Text variant="bodySmall" className="mb-3">{t(price.key, { ...price })}</Text>}
         <Button title={t('schedule.open_live', { defaultValue: 'Ver viaje' })} fullWidth onPress={() => router.push('/(tabs)')} />
       </Card>
     );
@@ -133,7 +134,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </Text>
-      <ScheduledPriceNotice ride={ride} onAnswered={onRefresh} />
+      {price && <Text variant="bodySmall" className="mb-3">{t(price.key, { ...price })}</Text>}
       {unavailable || freeCancel === false ? (
         <Text variant="bodySmall" color="secondary" accessibilityRole="alert">
           {t('schedule.cancel_unavailable', {
@@ -141,13 +142,16 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           })}
         </Text>
       ) : freeCancel === true ? (
-        <Button
-          title={t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
-          variant="outline"
-          fullWidth
-          loading={canceling}
-          onPress={askToCancel}
-        />
+        <>
+          {canCancelScheduledPriceRise(ride) && <Text variant="bodySmall" style={{ marginBottom: 12 }}>{t(scheduledPriceIsHigher(ride) ? 'schedule.free_price_cancel' : 'schedule.free_cancel')}</Text>}
+          <Button
+            title={t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
+            variant="outline"
+            fullWidth
+            loading={canceling}
+            onPress={askToCancel}
+          />
+        </>
       ) : null}
     </Card>
   );

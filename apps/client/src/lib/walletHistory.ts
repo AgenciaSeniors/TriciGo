@@ -59,7 +59,7 @@ export function sameCursor(a: WalletMovementCursor | null, b: WalletMovementCurs
 export function movementIconView(movement: Pick<WalletMovement, 'kind' | 'net_amount'>): { kind: WalletTxnKind; direction: 'in' | 'out' } {
   const { kind } = movement;
   return {
-    kind: kind === 'gift_reversal' ? 'refund' : kind === 'other' ? 'adjustment' : kind,
+    kind: kind === 'gift_reversal' || kind === 'recharge_recovery' ? 'refund' : kind === 'other' ? 'adjustment' : kind,
     direction: movement.net_amount > 0 ? 'in' : 'out',
   };
 }

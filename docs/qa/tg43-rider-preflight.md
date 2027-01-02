@@ -8,7 +8,7 @@ Run from the repository root with the dependencies installed.
 
 ```sh
 pnpm --filter @tricigo/utils exec vitest run qaRound6 qaRound7 fareSplit chatQuickReplies
-pnpm --filter @tricigo/client exec vitest run autoFocusInput searchRowSelection bookRide.screen qaRound8Copy qaRound8Ui transactionTitle rechargeAmountIssue walletTab.screen helpCancellation settings.screen chatDelivery fareSplit rideActiveRoutes rideWatcher rideComplete.screen tabsRefreshOnFocus deliveryCopy proximityMessage rideStatusEffects qaRound2Copy bookDelivery.screen deliveryCategory.screen rideReportFallback.screen qaRound9 rideDetailOldRide rideHistoryFilters --maxWorkers=3
+pnpm --filter @tricigo/client exec vitest run autoFocusInput searchRowSelection bookRide.screen qaRound8Copy qaRound8Ui transactionTitle rechargeShortfall walletTab.screen helpCancellation settings.screen chatDelivery fareSplit rideActiveRoutes rideWatcher rideComplete.screen tabsRefreshOnFocus deliveryCopy proximityMessage rideStatusEffects qaRound2Copy bookDelivery.screen deliveryCategory.screen rideReportFallback.screen qaRound9 rideDetailOldRide rideHistoryFilters --maxWorkers=3
 ```
 
 | Case | Evidence or related suite | Repeat on a test build with synthetic accounts |
@@ -19,7 +19,7 @@ pnpm --filter @tricigo/client exec vitest run autoFocusInput searchRowSelection 
 | R8-01 | qaRound8Copy, transactionTitle | Walk through wallet, top-up, gift, history and detail in Spanish, English and Portuguese. |
 | R8-02 | qaRound8Ui, walletTab.screen | On a 360 × 800 display, scroll from the first transaction to the last. |
 | R8-03 | rideHistoryFilters.screen checks both option lists and combined requests | Open both menus and check for clipping. Switch from motorcycle to delivery with mixed payment selected. |
-| R8-04 | rechargeAmountIssue, qaRound8Ui | Check the limit at 500 and the inline warning above 500 with the sheet open. Stop before payment. |
+| R8-04 | rechargeShortfall, qaRound8Ui | Check the limit at 500 and the inline warning above 500 with the sheet open. Stop before payment. |
 | R8-05 | helpCancellation.screen opens two answers in each language | Compare both visible answers with the current cancellation policy. |
 | R8-06 | settings.screen checks opening, explicit selection and rollback | Dismiss without changes, select, reopen and verify persistence. Repeat with the network offline. |
 | R8-07 | qaRound8Ui | Inspect the balance glow on Home and Wallet for hard edges. |

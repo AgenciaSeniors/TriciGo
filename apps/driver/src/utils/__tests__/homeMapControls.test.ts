@@ -1,5 +1,6 @@
 // TG-110 m3 round 2 B4: the map's right column fits above the sheet's lowest snap.
 import { describe, expect, it } from 'vitest';
+import { MAP_ORNAMENT_HEIGHT, placeMapOrnaments } from '@tricigo/utils';
 import { HOME_ASSISTANT_H, HOME_MAP_CONTROL_TOPS, homeAssistantBottom, homeMapControlsLayout, homeMapInsets, homeTabBarHeight } from '@/utils/homeSheet';
 
 const all = { popular: true, simple: true, suggest: true, preview: false };
@@ -33,48 +34,59 @@ describe('homeMapControlsLayout', () => {
 });
 
 describe('homeAssistantBottom: the button of the assistant, on the left edge (TG-38)', () => {
+  type Args = Parameters<typeof homeAssistantBottom>[0];
   // A phone of 800 whose tab bar takes 100: the map goes on under the bar, and the home ends where it starts.
-  const phone = { windowH: 800, containerH: 700, recenterBottom: 380, ceiling: 84 };
+  const phone = { covers: { mapHeight: 800, top: 84, bottom: 364 }, containerH: 700, recenterBottom: 380 };
   /** Where it is drawn, from the top of the window. */
-  const drawn = (args: Parameters<typeof homeAssistantBottom>[0]) => {
+  const drawn = (args: Args) => {
     const bottom = homeAssistantBottom(args);
     return bottom === null ? null : { top: args.containerH - bottom - HOME_ASSISTANT_H, end: args.containerH - bottom };
   };
-  it('leaves the row of the logo and the "i" of the map free, at the height of the recenter button', () => {
-    expect(drawn({ ...phone, recenterSide: 'right' })!.end).toBe(800 - 380 - 24 - 8);
+  /** Where the map puts its logo and its "i" (TG-8). */
+  const logo = ({ covers }: Args) => ({ top: covers.mapHeight - placeMapOrnaments(covers) - MAP_ORNAMENT_HEIGHT, end: covers.mapHeight - placeMapOrnaments(covers) });
+
+  it('goes over the logo and the "i" of the map', () => {
+    expect(drawn({ ...phone, recenterSide: 'right' })!.end).toBe(800 - 364 - 8 - 28 - 8);
   });
-  it('goes over the recenter button when that one moved to its side', () => {
+  it('goes over the recenter button when that one moved beside them', () => {
     expect(drawn({ ...phone, recenterSide: 'left' })!.end).toBe(800 - 380 - 44 - 8);
   });
-  it('is not drawn where it would touch what is above: the header, or the banner of the zones with demand', () => {
-    const at = (ceiling: number) => drawn({ windowH: 640, containerH: 576, recenterBottom: 412, recenterSide: 'right', ceiling });
-    expect(at(136)).toEqual({ top: 144, end: 196 });
-    expect(at(137)).toBeNull();
+  it('is not drawn where it would touch what covers the top: the header, or the notice of high demand', () => {
+    const at = (top: number) => drawn({ covers: { mapHeight: 640, top, bottom: 396 }, containerH: 576, recenterBottom: 412, recenterSide: 'right' });
+    expect(at(140)).toEqual({ top: 148, end: 200 });
+    expect(at(141)).toBeNull();
   });
   it('before the window is known it is where it would be with room', () => {
-    expect(homeAssistantBottom({ windowH: 0, containerH: 0, recenterBottom: 80, recenterSide: 'right', ceiling: 60 })).toBe(112);
+    expect(homeAssistantBottom({ covers: { mapHeight: 0, top: 60, bottom: 64 }, containerH: 0, recenterBottom: 80, recenterSide: 'right' })).toBe(64 + 8 + 28 + 8);
   });
-  it('on any window and with the sheet at any height, it is over nothing', () => {
+  it('on any window, and wherever the sheet is while it moves, it is over nothing', () => {
     let seen = 0;
+    let gone = 0;
     for (let windowH = 480; windowH <= 960; windowH += 40) {
       for (const [safeTop, safeBottom] of [[0, 0], [24, 48], [59, 34]] as const) {
         const containerH = windowH - homeTabBarHeight(safeBottom);
         const topInset = safeTop + 60;
-        for (let sheetH = 150; sheetH <= containerH - topInset; sheetH += 15) {
+        for (const sheetH of [150, 240, 330]) {
           for (const columnBottom of [0, safeTop + 168 + 44]) {
-            for (const ceiling of [topInset, safeTop + 64 + 56]) {
-              const { recenterBottom, recenterSide } = homeMapInsets({ windowH, containerH, topInset, sheetH, columnBottom });
-              const pill = drawn({ windowH, containerH, recenterBottom, recenterSide, ceiling });
-              if (!pill) continue;
-              seen += 1;
-              expect(pill.top).toBeGreaterThanOrEqual(ceiling + 8);
-              expect(pill.end + 8).toBeLessThanOrEqual(windowH - recenterBottom - (recenterSide === 'left' ? 44 : 24));
-              expect(pill.end).toBeLessThan(containerH - sheetH);
+            // The recenter button stays where the sheet last rested; the logo goes with it.
+            const { recenterBottom, recenterSide } = homeMapInsets({ windowH, containerH, topInset, sheetH, columnBottom });
+            for (const top of [topInset, safeTop + 64 + 56, topInset + 40]) {
+              for (let sheetTop = top; sheetTop <= containerH; sheetTop += 9) {
+                const args: Args = { covers: { mapHeight: windowH, top, bottom: windowH - sheetTop }, containerH, recenterBottom, recenterSide };
+                const pill = drawn(args);
+                if (!pill) { gone += 1; continue; }
+                seen += 1;
+                expect(pill.top).toBeGreaterThanOrEqual(top + 8);
+                expect(pill.end + 8).toBeLessThanOrEqual(logo(args).top);
+                if (recenterSide === 'left') expect(pill.end + 8).toBeLessThanOrEqual(windowH - recenterBottom - 44);
+                expect(pill.end).toBeLessThan(sheetTop);
+              }
             }
           }
         }
       }
     }
-    expect(seen).toBeGreaterThan(500);
+    expect(seen).toBeGreaterThan(5000);
+    expect(gone).toBeGreaterThan(1000);
   });
 });

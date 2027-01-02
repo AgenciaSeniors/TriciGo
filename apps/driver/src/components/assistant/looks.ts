@@ -1,5 +1,5 @@
 import type { ImageSourcePropType } from 'react-native';
-import type { AssistantCharacter, AssistantScreen } from '@tricigo/types';
+import type { AssistantAction, AssistantCharacter, AssistantScreen } from '@tricigo/types';
 import type { CharacterFilm } from '@tricigo/ui/character';
 import type { AssistantHeadlineKind, AssistantQuestionKey } from '@tricigo/utils';
 
@@ -162,3 +162,10 @@ export const SCREEN_KEYS: Record<AssistantScreen, string> = {
   vehicles: 'assistant.go_vehicles',
   connect: 'assistant.go_connect',
 };
+const CARD_KEYS: Record<Exclude<AssistantAction['type'], 'navigate'>, string> = {
+  ticket: 'assistant.go_ticket',
+  review: 'assistant.go_review',
+  incident: 'common:web.report_problem',
+};
+/** What an answer offered, for when its button is no longer there. */
+export const offeredKey = (action: AssistantAction) => (action.type === 'navigate' ? SCREEN_KEYS[action.screen] : CARD_KEYS[action.type]);

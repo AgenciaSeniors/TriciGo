@@ -410,6 +410,18 @@ describe('driverService', () => {
       expect(result).toEqual(mockVehicle);
     });
 
+    // 00856: "Editar vehículo" from the profile reads it here, and from "Mis vehículos" with getVehicles.
+    it('says why the sport mark was refused, as the list does', async () => {
+      const row = { id: 'v-1', driver_id: 'd-1', is_active: true, review_status: 'approved', sport_status: 'rejected' };
+      const chain = createMockQueryChain();
+      chain.maybeSingle.mockResolvedValue({ data: row, error: null });
+      mockFrom.mockReturnValueOnce(chain).mockReturnValueOnce(createMockQueryChain({
+        data: [{ vehicle_id: 'v-1', review_reason: null, sport_review_reason: 'Es una moto de 125' }], error: null,
+      }));
+
+      await expect(driverService.getVehicle('d-1')).resolves.toEqual({ ...row, sport_reason: 'Es una moto de 125' });
+    });
+
     it('throws on supabase error', async () => {
       const err = { message: 'DB error', code: '42P01' };
       const chain = createMockQueryChain();
@@ -1193,6 +1205,26 @@ describe('driverService', () => {
 
       expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
     });
+
+    it("adds what the server paid for a partner-place discount (TG-109)", async () => {
+      const rides = createMockQueryChain({
+        data: [{
+          id: 'a1090000-0000-4000-8000-000000000003', status: 'completed', final_fare_cup: 2300, discount_amount_cup: 300,
+          shared_ride_discount_cup: 0,
+          ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 345 }],
+        }],
+        error: null,
+      });
+      const ledger = createMockQueryChain({
+        data: [{ idempotency_key: 'promo_subsidy:a1090000-0000-4000-8000-000000000003', ledger_entries: [{ amount: 255 }] }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(rides).mockReturnValueOnce(ledger);
+
+      const result = await driverService.getTripHistoryFiltered({ driverId: 'd-1' });
+
+      expect((result[0] as unknown as { promo_subsidy_cup?: number }).promo_subsidy_cup).toBe(255);
+    });
   });
 
   // ==================== getTripHistoryByDateRange ====================
@@ -1255,6 +1287,42 @@ describe('driverService', () => {
       const columns = String(chain.select.mock.calls[0]?.[0] ?? '').split(',').map((c) => c.trim());
       expect(columns).toContain('tip_amount');
       expect((result[0] as unknown as { tip_amount: number }).tip_amount).toBe(150);
+    });
+
+    it("adds what the server paid for a rider's discount, read from the ledger (TG-109)", async () => {
+      const rides = createMockQueryChain({
+        data: [
+          {
+            id: 'a1090000-0000-4000-8000-000000000001', status: 'completed', final_fare_cup: 1950, discount_amount_cup: 650,
+            shared_ride_discount_cup: 0,
+            ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 293 }],
+          },
+          {
+            id: 'a1090000-0000-4000-8000-000000000002', status: 'completed', final_fare_cup: 2600, discount_amount_cup: 0,
+            shared_ride_discount_cup: 0,
+            ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 390 }],
+          },
+        ],
+        error: null,
+      });
+      const ledger = createMockQueryChain({
+        data: [{ idempotency_key: 'promo_subsidy:a1090000-0000-4000-8000-000000000001', ledger_entries: [{ amount: 553 }] }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(rides).mockReturnValueOnce(ledger);
+
+      const result = await driverService.getTripHistoryByDateRange(
+        'd-1',
+        '2026-12-01T00:00:00.000Z',
+        '2026-12-31T23:59:59.999Z',
+      );
+
+      const columns = String(rides.select.mock.calls[0]?.[0] ?? '').split(',').map((c) => c.trim());
+      expect(columns).toEqual(expect.arrayContaining(['discount_amount_cup', 'shared_ride_discount_cup']));
+      expect(mockFrom).toHaveBeenNthCalledWith(2, 'ledger_transactions');
+      expect(ledger.in).toHaveBeenCalledWith('idempotency_key', ['promo_subsidy:a1090000-0000-4000-8000-000000000001']);
+      const subsidies = result.map((r) => (r as unknown as { promo_subsidy_cup?: number }).promo_subsidy_cup);
+      expect(subsidies).toEqual([553, 0]);
     });
   });
 
@@ -1825,6 +1893,19 @@ describe('driverService: several vehicles (00745)', () => {
       ]);
       expect(mockFrom).toHaveBeenNthCalledWith(2, 'vehicle_review_notes');
       expect(notes.in).toHaveBeenCalledWith('vehicle_id', ['v-2']);
+    });
+
+    // 00856: a moto whose sport mark was rejected gets that reason, and its own review stays as it was.
+    it('adds the sport reason to a moto whose sport mark was rejected', async () => {
+      const rows = [{ id: 'v-3', is_active: true, review_status: 'approved', sport_status: 'rejected' }];
+      const notes = createMockQueryChain({
+        data: [{ vehicle_id: 'v-3', review_reason: null, sport_review_reason: 'Es una moto de 125' }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null })).mockReturnValueOnce(notes);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual([{ ...rows[0], sport_reason: 'Es una moto de 125' }]);
+      expect(notes.select).toHaveBeenCalledWith('vehicle_id, review_reason, sport_review_reason');
     });
 
     it('does not read notes when no vehicle is rejected', async () => {

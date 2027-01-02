@@ -34,6 +34,20 @@ export interface CharacterFilm {
 
 /** Width over height of the body pictures. */
 export const BODY_RATIO = 720 / 907;
+/** How much of the end of the picture is under the sheet with the words. */
+export const SHEET_OVER = 22;
+/** Where the four heads start, on a 360-point phone. */
+const CROWN = 47;
+/**
+ * Where the body goes. With big letters the picture is low: the body gets smaller from the top of the head, and the
+ * sheet does not hide the mouth.
+ */
+export function bodyBox({ up, mouth }: CharacterFilm, width: number, height: number) {
+  const point = width / 360;
+  const chin = ((mouth[1] + mouth[3]) * width) / BODY_RATIO + up * point;
+  const scale = Math.max(0.4, Math.min(1, (height - SHEET_OVER - 8 - CROWN * point) / (chin - CROWN * point)));
+  return { left: (width * (1 - scale)) / 2, top: (CROWN - (CROWN - up) * scale) * point, width: width * scale };
+}
 
 /** The phone's clock and battery are read over roofs and trees: the sky gets lighter behind them. */
 export function SkyFade() {
@@ -134,6 +148,7 @@ export function CharacterStage({ look, mode, height, label, voice, colors, hidde
   const arriving = mode === 'arrive' && !still;
   // On a short phone they stand a little higher, or the words would cover the mouth that says them.
   const lift = Math.min(Math.max((MOUTH_END * width) / 360 - (height - WORDS_ROOM), 0), 16);
+  const body = bodyBox(look, width, height);
   const pose = mode === 'think' || mode === 'serious' ? mode : mode === 'glad' || mode === 'arrive' ? 'glad' : 'talk';
 
   const arrived = useRef(onArrived);
@@ -149,7 +164,7 @@ export function CharacterStage({ look, mode, height, label, voice, colors, hidde
         {arriving ? (
           <Arrival look={look} width={width} height={height} onArrived={onArrived} />
         ) : (
-          <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', left: 0, right: 0, top: (look.up * width) / 360 - lift, aspectRatio: BODY_RATIO }}>
+          <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', ...body, top: body.top - lift, aspectRatio: BODY_RATIO }}>
             {(['talk', 'think', 'glad', 'serious'] as const).map((name) => (
               <Image key={name} source={look.pictures[name]} fadeDuration={0} style={[StyleSheet.absoluteFill, styles.fill, { opacity: name === pose ? 1 : 0 }]} />
             ))}

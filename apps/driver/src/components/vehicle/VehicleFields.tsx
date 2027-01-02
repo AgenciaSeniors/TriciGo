@@ -5,11 +5,13 @@ import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, vehicleNeedsPlate } from '@tricigo/utils';
 import type { VehicleType } from '@tricigo/types';
 import { VEHICLE_CONFIGS, type VehicleConfig } from './vehicleConfigs';
 import { PlateField, plateErrorText } from './PlateField';
+import { SportMotoField } from './SportMotoField';
+import type { VehicleSportStatus } from '@tricigo/types';
 import { canHaveNoPlate, isPlateAcceptable, keepsSavedPlate, type SavedPlate } from '@/lib/vehiclePlate';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
@@ -24,6 +26,8 @@ export interface VehicleFieldsValue {
   plate: string;
   hasPlate: boolean;
   capacity: string;
+  /** 00856: "Es una moto deportiva" (only a moto). */
+  sport: boolean;
 }
 
 export const EMPTY_VEHICLE_FIELDS: VehicleFieldsValue = {
@@ -35,6 +39,7 @@ export const EMPTY_VEHICLE_FIELDS: VehicleFieldsValue = {
   plate: '',
   hasPlate: true,
   capacity: '',
+  sport: false,
 };
 
 /**
@@ -107,6 +112,8 @@ export function vehicleNumbers(value: VehicleFieldsValue): { year: number; capac
 /** The change of fields that choosing a type brings: a moto carries one, an auto needs a plate. */
 export function fieldsForType(value: VehicleFieldsValue, config: VehicleConfig): Partial<VehicleFieldsValue> {
   const patch: Partial<VehicleFieldsValue> = { type: config.vehicleType };
+  // 00856: only a moto can be sport.
+  if (config.vehicleType !== 'moto') patch.sport = false;
   if (config.vehicleType === 'bicicleta') {
     // TG-4: a bicycle is always "Sin chapa" and carries no passengers.
     return { ...patch, hasPlate: false, plate: '', capacity: '0' };
@@ -122,9 +129,10 @@ export function fieldsForType(value: VehicleFieldsValue, config: VehicleConfig):
   return patch;
 }
 
+/** The same red as the error `Input` draws for the plate: this card is white in both themes (TG-100). */
 function FieldError({ message }: { message?: string }) {
   return message ? (
-    <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{message}</Text>
+    <Text variant="caption" style={{ color: colors.error.dark }} className="-mt-2 mb-2">{message}</Text>
   ) : null;
 }
 
@@ -148,6 +156,7 @@ export function VehicleFields({
   errors,
   choices = VEHICLE_CONFIGS,
   typeLocked = false,
+  savedSport,
 }: {
   value: VehicleFieldsValue;
   onChange: (patch: Partial<VehicleFieldsValue>) => void;
@@ -159,6 +168,8 @@ export function VehicleFields({
    * chosen when the save started (TG-4, Codex review of #1551: a switch mid-upload sent hidden ones).
    */
   typeLocked?: boolean;
+  /** 00856: the sport mark the server has for the vehicle being edited, and why it was rejected. */
+  savedSport?: { status: VehicleSportStatus | null; reason: string | null };
 }) {
   const { t } = useTranslation('driver');
   const isBicycle = isBicycleFields(value);
@@ -214,7 +225,7 @@ export function VehicleFields({
           })}
         </View>
         {errors.type ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-2">{errors.type}</Text>
+          <Text variant="caption" style={{ color: colors.error.dark }} className="mt-2">{errors.type}</Text>
         ) : null}
         {isBicycle ? (
           <Text variant="caption" color="primary" className="opacity-60 mt-2">
@@ -304,6 +315,15 @@ export function VehicleFields({
           variant="light"
         />
         <FieldError message={errors.capacity} />
+        {value.type === 'moto' ? (
+          <SportMotoField
+            checked={value.sport}
+            onChange={(sport) => onChange({ sport })}
+            savedStatus={savedSport?.status}
+            savedReason={savedSport?.reason}
+            variant="light"
+          />
+        ) : null}
         </>
         )}
       </Card>

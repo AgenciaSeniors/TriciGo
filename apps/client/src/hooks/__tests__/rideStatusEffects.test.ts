@@ -201,6 +201,11 @@ describe('fireRideStatusEffects — cancellation wording', () => {
     expect(scheduleLocalNotification).toHaveBeenCalledWith(toast?.text1, toast?.text2);
   });
 
+  it.each(['accepted', 'in_progress'] as const)('says it plainly when the rider was the one who canceled (from %s)', (prev) => {
+    fireRideStatusEffects(prev, makeRide({ status: 'canceled', driver_id: 'drv-1', customer_id: 'rider-1', canceled_by: 'rider-1' }));
+    expect(lastToast()).toMatchObject({ type: 'info', text1: 'rider:ride.rider_canceled_title', text2: 'rider:ride.rider_canceled_msg' });
+  });
+
   it('never tells a rider whose ride had no driver that the driver canceled', () => {
     fireRideStatusEffects('searching', makeRide({ status: 'canceled', driver_id: null }));
     const texts = scheduleLocalNotification.mock.calls.flat() as unknown[];
@@ -272,6 +277,16 @@ describe('fireRideStatusEffects — completed', () => {
 
   it('shows what was charged when there is a final fare', () => {
     fireRideStatusEffects('in_progress', makeRide({ status: 'completed', final_fare_cup: 2200 }));
+    expect(lastToast()?.text1).toBe('ride.payment_confirmed_title');
+  });
+
+  // R1-01 (Codex, third round on #1474): of a company's shipment only its price is known. A business of
+  // the pilot is charged what was reserved and the rest waits for its answer (00849).
+  it("shows no payment toast for a company's shipment, and does for its passengers", () => {
+    const paid = { status: 'completed', payment_method: 'corporate', final_fare_cup: 1485 } as const;
+    fireRideStatusEffects('in_progress', makeRide({ ...paid, ride_mode: 'cargo' }));
+    expect(toastShow).not.toHaveBeenCalled();
+    fireRideStatusEffects('in_progress', makeRide({ ...paid, ride_mode: 'passenger' }));
     expect(lastToast()?.text1).toBe('ride.payment_confirmed_title');
   });
 

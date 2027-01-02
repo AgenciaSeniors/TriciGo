@@ -11,6 +11,9 @@
  *  - it stops under the header (topInset), and every height is in pixels of the room below it;
  *  - the camera's bottom padding and the recenter button follow the sheet's real height.
  */
+import { MAP_ORNAMENT_HEIGHT, placeMapOrnaments } from '@tricigo/utils';
+
+import { isLargeText } from '@tricigo/ui/largeText';
 
 /** gorhom's handle. */
 export const HOME_SHEET_HANDLE_H = 24;
@@ -154,7 +157,7 @@ export function homeMapControlsBottom({
  *
  * TG-110 m2 B6: the recenter button shares the right edge with the round buttons of the right
  * column (`columnBottom`, homeMapControlsBottom). When the sheet rises so far that the button
- * would reach them, it moves to the left edge, where nothing else is touchable below the header.
+ * would reach them, it moves to the left, beside the Mapbox logo and its "i" (TG-8).
  */
 export function homeMapInsets({
   windowH,
@@ -173,26 +176,27 @@ export function homeMapInsets({
   return { paddingTop: topInset, paddingBottom, recenterBottom, recenterSide };
 }
 
-/** The assistant's button (AssistantPill), and the row of Mapbox's logo and "i", which goes at the recenter button's height (TG-8). */
+/** The assistant's button (AssistantPill). */
 export const HOME_ASSISTANT_H = 52;
-const ATTRIBUTION_H = 24;
 
 /**
- * Where the assistant's button goes on the left edge (TG-38): over the row of the map's attribution, or over the
- * recenter button when it moved to this side. `ceiling` is the window y where what is above on that edge ends: the
- * header, or the banner of the zones with demand. null: it does not fit between the two and is not drawn, because Help
- * and the wallet have it too.
+ * Where the assistant's button goes on the left edge of the home (TG-38): over the Mapbox logo and its "i", wherever
+ * the sheet leaves them (`covers`: what the map places them with, TG-8), and over the recenter button when that one
+ * moved beside them. null: it does not fit under what covers the top of the map, and it is not drawn, because Help and
+ * the wallet have it too.
  *
  * It is a `bottom` of the home's container, which ends where the tab bar starts. The map and `recenterBottom` go to
  * the end of the window, under that bar.
  */
 export function homeAssistantBottom({
-  windowH, containerH, recenterBottom, recenterSide, ceiling,
-}: { windowH: number; containerH: number; recenterBottom: number; recenterSide: 'right' | 'left'; ceiling: number }): number | null {
-  const fromWindow = recenterBottom + (recenterSide === 'left' ? RECENTER_H : ATTRIBUTION_H) + RECENTER_GAP;
+  covers, containerH, recenterBottom, recenterSide,
+}: { covers: { mapHeight: number; top: number; bottom: number }; containerH: number; recenterBottom: number; recenterSide: 'right' | 'left' }): number | null {
+  const { mapHeight, top } = covers;
+  const logoTop = placeMapOrnaments(covers) + MAP_ORNAMENT_HEIGHT;
+  const fromWindow = Math.max(logoTop, recenterSide === 'left' ? recenterBottom + RECENTER_H : 0) + RECENTER_GAP;
   // While the window's height is not known (0) there is nothing to fit it against.
-  if (windowH > 0 && windowH - fromWindow - HOME_ASSISTANT_H < ceiling + RECENTER_GAP) return null;
-  return fromWindow - Math.max(0, windowH - containerH);
+  if (mapHeight > 0 && mapHeight - fromWindow - HOME_ASSISTANT_H < top + RECENTER_GAP) return null;
+  return fromWindow - Math.max(0, mapHeight - containerH);
 }
 
 /**
@@ -247,17 +251,44 @@ export function homeSummaryHeight(
 /** The line under "Conectarme" when the server is out of reach (TG-113): its gap and line height. */
 export const HOME_CONNECTION_LINE = { gap: 8, line: 20 } as const;
 
+/** A button of the pinned actions, and the gap between two of them. */
+export const HOME_ACTION = { minH: 48, line: 18, padV: 6, gap: 10 } as const;
+/** The window's width and the person's text size (`useWindowDimensions`). */
+export interface HomeTextSize { windowW: number; fontScale: number }
+const NORMAL_TEXT: HomeTextSize = { windowW: 0, fontScale: 1 };
+
+/**
+ * Whether the two pinned actions go one under the other. The answer comes from the window and the
+ * text size, never from how the row wrapped: the sheet needs its height before it is laid out, and
+ * a height that changes while the sheet opens leaves it below the screen (reanimated 4.3.0).
+ *
+ * In a row each button has half the sheet (its 40 of padding and the gap out), less the icon (22)
+ * and 8 on each side. "Desconectar" is 80 pt wide at 14, and "Reanudar trabajo" never fits large.
+ */
+export function homeActionsStacked({ windowW, fontScale }: HomeTextSize, isOnBreak = false): boolean {
+  if (!isLargeText(fontScale)) return false;
+  return isOnBreak || (windowW - 40 - HOME_ACTION.gap) / 2 - 22 - 16 < 80 * fontScale;
+}
+
+/** The two pinned actions: one row of 48, or two buttons whose line grows with the text. */
+function homeActionsHeight(text: HomeTextSize, isOnBreak: boolean): number {
+  if (!homeActionsStacked(text, isOnBreak)) return HOME_ACTION.minH;
+  const button = Math.max(HOME_ACTION.minH, Math.ceil(HOME_ACTION.line * text.fontScale) + 2 * HOME_ACTION.padV);
+  return 2 * button + HOME_ACTION.gap;
+}
+
 /**
  * The pinned footer's height in each state, with DraggableSheet's padding: "Conectarme" (60) and,
  * out of reach, the line under it; "Pausar · Desconectar" (48); on a break "Reanudar trabajo" (56)
- * above "Desconectar completamente" (4 + 44), or both in one row (48) in the compact form.
+ * above "Desconectar completamente" (4 + 44), or both in one row (48) in the compact form. The two
+ * that share a row go one under the other with large text (homeActionsStacked).
  */
 export function homeFooterHeight({
-  isOnline, isOnBreak, reachable, compact,
-}: { isOnline: boolean; isOnBreak: boolean; reachable: boolean; compact: boolean }): number {
+  isOnline, isOnBreak, reachable, compact, text = NORMAL_TEXT,
+}: { isOnline: boolean; isOnBreak: boolean; reachable: boolean; compact: boolean; text?: HomeTextSize }): number {
   if (!isOnline) return FOOTER_PAD + 60 + (reachable ? 0 : HOME_CONNECTION_LINE.gap + HOME_CONNECTION_LINE.line);
-  if (isOnBreak) return FOOTER_PAD + (compact ? 48 : 56 + 4 + 44);
-  return FOOTER_PAD + 48;
+  if (isOnBreak) return FOOTER_PAD + (compact ? homeActionsHeight(text, true) : 56 + 4 + 44);
+  return FOOTER_PAD + homeActionsHeight(text, false);
 }
 
 /**
@@ -268,15 +299,15 @@ export function homeFooterHeight({
  * covered. An unknown window height (0) keeps the full form.
  */
 export function homeSummaryVariant({
-  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide, withComparison = false, unread = null,
+  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide, withComparison = false, unread = null, text,
 }: {
   containerH: number; topInset: number; isOnline: boolean; isOnBreak: boolean; reachable: boolean; withLastRide: boolean;
-  withComparison?: boolean; unread?: HomeUnread;
+  withComparison?: boolean; unread?: HomeUnread; text?: HomeTextSize;
 }): HomeSummaryVariant {
   if (containerH <= 0) return 'full';
   const cap = Math.max(0, containerH - topInset) - HOME_SHEET_MIN_MAP_H;
   const full = HOME_SHEET_CONTENT_TOP + homeSummaryHeight('full', withLastRide, withComparison, unread)
-    + homeFooterHeight({ isOnline, isOnBreak, reachable, compact: false });
+    + homeFooterHeight({ isOnline, isOnBreak, reachable, compact: false, text });
   return full <= cap ? 'full' : 'compact';
 }
 

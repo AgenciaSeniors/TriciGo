@@ -20,6 +20,7 @@ export const RIDER: Pack = {
   tools: RIDER_TOOLS,
   prompt: riderPrompt,
   read: readRiderAccount,
+  trips: 'mis_viajes',
   action({ accion, viaje, ...args }, readings, _approved, said) {
     // Only a trip that was read in this turn: the model knows it by its letter, and never by its id.
     const rideId = typeof viaje === 'string' ? readings.get('mis_viajes')?.rides[viaje.trim().toUpperCase()] : undefined;

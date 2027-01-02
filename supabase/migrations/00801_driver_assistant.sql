@@ -21,7 +21,7 @@
 -- begin and closes once: answered, failed or abandoned. An abandoned one (the function died) has a
 -- lease of 60 seconds and is closed by the next question; a late finish changes nothing.
 --
--- It reads what 00726, 00745, 00778, 00781, 00800 and 00822 left: without one of them it is not applied.
+-- It reads what 00726, 00745, 00778, 00781, 00800, 00822 and 00861 left: without one of them it is not applied.
 
 SET LOCAL lock_timeout = '2s';   -- the foreign keys lock users and driver_profiles for an instant
 
@@ -36,7 +36,8 @@ BEGIN
     ('00778', to_regprocedure('public._wallet_movement_kind(text,text,text)') IS NOT NULL),
     ('00781', EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.ride_offers'::regclass AND a.attname = 'withdrawn_at' AND NOT a.attisdropped)),
     ('00800', to_regclass('public.support_faqs') IS NOT NULL),
-    ('00822', to_regprocedure('public.get_my_driver_rejection_reason()') IS NOT NULL)) AS n(migration, there) WHERE NOT n.there;
+    ('00822', to_regprocedure('public.get_my_driver_rejection_reason()') IS NOT NULL),
+    ('00861', to_regprocedure('public._ride_people(public.rides)') IS NOT NULL)) AS n(migration, there) WHERE NOT n.there;
   IF v_missing IS NOT NULL THEN
     RAISE EXCEPTION '00801 needs %', v_missing;
   END IF;
@@ -401,16 +402,17 @@ BEGIN
     FROM public.ride_offers o WHERE o.driver_profile_id = v_dp.id AND o.offered_at >= now() - interval '7 days'
      AND o.withdrawn_at IS NULL;      -- one that was taken back does not count, as in the acceptance rate (00781)
 
-  -- What people asked for that find_best_drivers would match with this driver, in 24 hours and in the
-  -- driver's own world: test accounts and real ones never see each other. A delivery is only for who
-  -- carries, and a passenger is not for who chose "Solo mensajería" (00781). Only how many, and how
-  -- far the last one was.
+  -- What people asked for that the dispatch would offer to this driver, in 24 hours and in the driver's
+  -- own world: test accounts and real ones never see each other. A delivery is only for who carries,
+  -- and a passenger is not for who chose "Solo mensajería" (00781). The vehicle they work with has to
+  -- take it: seats for everyone, or the parcel (00861). Only how many, and how far the last one was.
   WITH asked AS (
     SELECT r.created_at, r.pickup_location FROM public.rides r JOIN public.users c ON c.id = r.customer_id
      WHERE r.created_at >= now() - interval '24 hours' AND r.service_type <> 'moto_deportiva'
        AND c.is_test = (SELECT u.is_test FROM public.users u WHERE u.id = p_user)
        AND CASE WHEN r.service_type = 'mensajeria' THEN v_type <> 'bicicleta' ELSE v_type = ANY (public._vehicle_types_for_service(r.service_type)) END
-       AND CASE WHEN r.ride_mode = 'cargo' OR r.service_type = 'mensajeria' THEN v_carries ELSE NOT v_dp.cargo_only END)
+       AND CASE WHEN r.ride_mode = 'cargo' OR r.service_type = 'mensajeria' THEN v_carries ELSE NOT v_dp.cargo_only END
+       AND (v_vehicle.is_active IS NOT TRUE OR public._chosen_vehicle_carries(r, v_dp.id)))
   SELECT n.total, l.created_at, l.pickup_location INTO v_last
     FROM (SELECT count(*) AS total FROM asked) n LEFT JOIN LATERAL (SELECT * FROM asked a ORDER BY a.created_at DESC LIMIT 1) l ON true;
   -- Nobody knows yet for which vehicle: that is not zero.

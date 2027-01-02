@@ -89,6 +89,11 @@ export interface Ride {
   driver_id: string | null;
   /** 00713: the vehicle that serves the ride (null without a driver). Absent before 00713. */
   vehicle_id?: string | null;
+  /**
+   * 00856: that vehicle was an approved sport moto when this driver got the ride (the rider of a
+   * regular moto ride is told). It stays when the mark goes away. Absent before 00856.
+   */
+  vehicle_is_sport?: boolean | null;
   service_type: ServiceTypeSlug;
   status: RideStatus;
   payment_method: PaymentMethod;
@@ -126,6 +131,10 @@ export interface Ride {
 
   // Scheduling
   scheduled_at: string | null;
+  /** Server-owned payable prices before/after the scheduled re-quote (00868). */
+  scheduled_quoted_fare_cup?: number | null;
+  scheduled_repriced_fare_cup?: number | null;
+  scheduled_price_rose?: boolean | null;
   is_scheduled: boolean;
   /** The search of a scheduled ride is open: the server looks for a driver. */
   scheduled_notified?: boolean | null;
@@ -426,6 +435,9 @@ export interface CompleteRideResult {
   /** Minutes of that waiting. complete_ride_and_pay does not return them: they are on the ride
    *  row (rides.wait_time_minutes), and the app fills them from it. */
   wait_time_minutes?: number | null;
+  /** 00299: true when the fare is the estimate snapshot's (the agreed price, plus the wait); false
+   *  when the ride had no snapshot and the server charged it from the distance (legacy path). */
+  strict_parity_applied?: boolean | null;
 }
 
 /** Ride with joined rider info for driver display */

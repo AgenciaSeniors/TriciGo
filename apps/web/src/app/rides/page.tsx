@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, useScheduledPriceQuestions } from '@tricigo/api';
+import { rideService } from '@tricigo/api';
 import { formatTRC, formatCUP, formatScheduledAt, getRelativeDay, formatTime, havanaLocalToUtcIso, rideCharge, riderChargedTotalTrc, generateHistoryCSV, rideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -121,7 +121,6 @@ function RideHistory({ userId, authLoading }: { userId: string | null; authLoadi
   // Upcoming scheduled rides (one-off future trips not yet dispatched). They
   // arrive in the same getRideHistoryFiltered payload — separated below.
   const [scheduledRides, setScheduledRides] = useState<Ride[]>([]);
-  const priceQuestions = useScheduledPriceQuestions(scheduledRides);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
@@ -397,7 +396,6 @@ function RideHistory({ userId, authLoading }: { userId: string | null; authLoadi
                     <span className="ride-status-badge ride-status-badge--live">{t('rides.scheduled_badge', { defaultValue: 'Programado' })}</span>
                   </span>
                   <RouteCard plain from={shownAddress(ride.pickup_address)} to={shownAddress(ride.dropoff_address)} />
-                  {priceQuestions.has(ride.id) && <span className="ride-card-price-ask">{t('common:schedule.price_ask_list')}</span>}
                 </Link>
               ))}
             </div>

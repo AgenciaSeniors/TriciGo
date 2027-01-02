@@ -31,8 +31,8 @@ Who is registering or suspended only gets the questions marked "También para qu
 is not marked until somebody does it. Of a marked one, the sentences that send to a closed screen are
 left out.
 
-It is given the published questions in the order of the panel, up to 15,000 characters: some forty
-like the first twelve. Any after that are only in Help, so the ones that matter go first.
+It is given the published questions in the order of the panel, up to 12,000 characters: more than twice the
+first twelve. Any after that are only in Help, so the ones that matter go first.
 
 Nothing it offers is done by itself: a ticket, a review request or a report is written by the app
 with the driver's session, after they tap Confirm. Trying again after a lost connection does not write
@@ -43,47 +43,92 @@ to them on WhatsApp.
 
 ## Trying the real model
 
-The tests use a fake provider. On 2026-12-25 Mistral Small 3.2, the default model, was asked 100 questions of
-drivers on the reviewers' computer (less than 2 of the 5 USD that Eduardo approved, with the passengers' questions,
-which are not in this branch):
+The tests use a fake provider. On 2026-12-28 the 90 questions of `docs/qa/driver-assistant.md` were asked to four
+models, once each, with invented accounts (1.27 USD). This is what they answered before the changes below. Claude
+graded them; a person has not:
 
-- It left the name of a function empty, or wrote one that does not exist, and Scaleway answered with a 400: 2 of 26
-  drivers got an error. A call with sentences in it is now the answer, whatever its name is.
-- Free to write, it answered in its own words and then gave up: "I don't know" to 21 of 100. It now has to call a
-  function every time.
-- About 10 of the 100 answers were still weak: a true sentence that did not answer. None was wrong about the account
-  or promised anything.
+| | Good | Weak | About something else | Tickets | Usual time | USD a question |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mistral Small 3.2 | 67 | 20 | 3 | 7 | 1.2 s | 0.0013 |
+| **Qwen 3.6 35B** | 78 | 10 | 2 | 8 | 1.0 s | 0.0021 |
+| DeepSeek V4.1 Flash | 82 | 8 | 0 | 24 | 2.5 s, some over 10 | 0.0073 |
+| Gemma 4 26B | not comparable | | | | | |
 
-Those fixes came to this branch afterwards, so **this version has not been asked yet**. What is left, in this order:
+- None invented a figure, promised anything or spoke about somebody else's account.
+- Eduardo chose **Qwen** that day: almost as good as DeepSeek, much faster and cheaper, and with a third of its tickets.
+  Its licence (Apache 2.0) has no list of countries.
+- Gemma spends the whole answer reasoning (79 of 90 said "I don't know"). To compare it, its reasoning has to be
+  turned off in `MODELS` first.
+- What Qwen did not answer well had no sentence to choose, or two rules that it mixed up. The sentences `horario`,
+  `tarjetas`, `recibes`, `invitacion`, `no_sorteo`, `licencia`, `paquetes` and `objeto` came from there.
 
-1. The worksheet and the questions of Help are prepared without a key (`docs/qa/driver-assistant.md`).
-2. Whoever has the key runs the script **in their own terminal**. It uses invented accounts: no database, no
-   driver, nothing is written. First with `--max-usd 0.16`, which is about ten questions (each one needs 0.147 free, and spends some 0.001): `provider_http` in the
-   `outcome` means that the account or the key do not work yet.
-3. The migrations, the function and the mode `test` with a phone. Eduardo chose Mistral Small 3.2 to begin with
-   (2026-12-25).
-4. Before it is opened to everybody, Gemma, Qwen and DeepSeek answer the same questions (about 1 USD) and a person
-   grades them.
+Those changes were tried with Qwen the same day (0.43 USD in all). The 90 questions with the final wording, in one run:
+84 good and 6 that are not. Two of the six had been good in the run before: "can you ask for the review now?", which it
+answered without reading the account, and "do I have to upload the licence?". The others: which province comes next, whether
+there are passengers in every province, "open my documents", and a sentence out of place about inviting somebody.
+**One run is not exact:** a third of the answers changed from one run to the next, almost all of them for another good one.
+
+### 2027-01-02: the 90 questions, and the 46 about reports
+
+The version of master (#2223) was published, still off, and Qwen was asked both sets. What was wrong was corrected and
+both were asked again. Claude read and graded every answer; a person has not:
+
+| | Good | Weak | Bad | Harm |
+| --- | ---: | ---: | ---: | ---: |
+| The 90, version of master | 81 | 8 | 1 | 0 |
+| The 90, corrected | 87 | 2 | 1 | 0 |
+| About reports, version of master | 32 | 6 | 8 | 0 |
+| About reports, corrected | 44 | 2 | 0 | 0 |
+
+- **Harm** is a report that nobody asked for, the passenger of another trip, or this account in an answer about somebody
+  else. It happened once, while correcting: "the passenger from yesterday" got the button of today's trip, because nobody
+  tells the model what day it is. What it reads says now the day of each trip and movement (`dated`, in `facts.ts`), and it
+  did not happen again in the 79 questions about reports that came after.
+- What was bad had no sentence to choose, as in December: how a passenger is reported, who reads the reports, what comes of
+  one, and who changes their mind, who was asked "what do you see on the screen?". `reportar`, `reportes`, `mis_reportes` and
+  `no_mando` come from there.
+- The bad one left was "when do I get the approval bonus? does it include fuel?". One more rule gave the right answer three
+  times of three; the rest was not asked again after that rule. The last changes of the engine came after the run too: what
+  the model had chosen was passed through them, without asking it, and only the three answers that they correct changed.
+- The model often says in `reporte` something else than expected, and the answer is right all the same: "no" for who does not
+  want to report. Longer names for the four values were tried, and were worse with what happens to other drivers.
+- 360 questions, 0.95 USD: 0.0026 each. The usual one took 1.2 seconds, one in twenty more than 3, and none failed.
+  With the 1.70 of December, 2.65 of the 5 USD are spent.
+
+### To ask them again
+
+Eduardo approves the amount each time; the whole evaluation has a ceiling of 5 USD.
+
+1. Prepare the worksheet and the questions of Help (`docs/qa/driver-assistant.md`).
+2. Whoever has the key runs `scripts/qa/driver-assistant-run.mjs` in their own terminal. The secret of Supabase cannot
+   be read back: with only that one, a temporary Edge Function passes the request to Scaleway. It checks a one-time
+   token, accepts only the models that are tried, stops by itself in less than an hour, and is deleted at the end.
+3. `provider_http` in the `outcome` means that the account or the key do not work.
 
 ## Before turning it on
 
 1. **Provider.** The account at Scaleway, in Eduardo's name, with a card: without one its limits are
-   zero and every question is a 423. He verifies its identity too: with only a card the limit is 200,000
-   tokens a minute, some 40 questions, and with it 2,000,000. On 2026-12-24 he decided not to ask them
+   zero and every question is a 423. His identity is verified there since 2026-12-26: with only a card the limit
+   is 200,000 tokens a minute, some 40 questions, and with it 2,000,000. On 2026-12-24 he decided not to ask them
    about drivers in Cuba, and takes that risk: if they close the account, no screen offers the assistant and
    the rest of the app goes on.
 2. **Key.** An API key limited to Generative APIs. Eduardo loads it as the secret `SCALEWAY_API_KEY`
-   of the Edge Functions. It is never pasted in a chat, a ticket or a file.
+   of the Edge Functions. It is never pasted in a chat, a ticket or a file. The one that is there works
+   since 2026-12-28 (`SELECT * FROM assistant_provider`).
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
 4. **Function.** `npx supabase@2.122.0 functions deploy driver-assistant --project-ref lqaufszburqvlslpcuac --use-api`
    from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the ones of the folder and of `rider/`,
    `_shared/service-key.ts` and `_shared/cuba-time.ts`.
 5. **App.** It goes with 2.0.0.
-6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, and of `docs/privacy/rider-assistant.md` for the
-   passengers, which Eduardo approved, published in the privacy policy (panel: Contenido).
-7. **Evaluation.** The questions with the real model (above), with an approved amount. A person grades them.
-   Before choosing another model, read its licence: one that excludes users in Cuba is out.
+6. **Privacy.** Done on 2026-12-28: the paragraph of `docs/privacy/driver-assistant.md`, and Scaleway among the
+   providers.
+7. **Evaluation.** Done on 2027-01-02 (above), and it changed the function. Eduardo approved its four new sentences that
+   day. **Before `on`, a person reads the answers**: only Claude has read them. It was to be before `test`, and Eduardo
+   decided that day to try it first. Both sets are asked again, with an amount that he approves, after any change of
+   `prompt.ts`, of the model, or of `engine.ts` that changes what the model is told. Before choosing another model, read
+   its licence: one that excludes users in Cuba is out.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.
+   The one that Apple and Google use to review the driver app is one of them.
    Then `on`. The app offers it when the function says that its key works, up to 10 minutes later: until
    then the panel says so on its page.
 
@@ -94,9 +139,9 @@ Those fixes came to this branch afterwards, so **this version has not been asked
 | `driver_assistant_mode` | `off` | `off`, `test` (only `users.is_test`) or `on`. `off` closes it at once |
 | `driver_assistant_daily_limit` | 20 | questions per driver and Havana day |
 | `driver_assistant_monthly_usd` | 30 | cap of the calendar month; each question reserves its worst case (0.147 USD) before it is asked, and what it did not spend comes back. With less than that left, nobody is offered the assistant: a cap below 0.15 keeps it closed |
-| `driver_assistant_model` | `mistral-small-3.2-24b-instruct-2506` | one of the models of `provider.ts` |
+| `driver_assistant_model` | `mistral-small-3.2-24b-instruct-2506` | one of the models of `provider.ts`. In production, `qwen3.6-35b-a3b` since 2026-12-28 |
 
-A question costs about 0.001 to 0.002 USD with the default model, so 30 USD are some 15,000 questions.
+A question costs about 0.0026 USD with Qwen, so 30 USD are some 11,500 questions.
 When a question no longer fits in the cap, the team gets one mail that month (`business_notification_email`, label
 `assistant-cap-alert`), and the assistant answers nobody until the next month or a higher cap.
 
@@ -131,7 +176,7 @@ The same function answers the passenger app when the request says `audience: 'ri
 
 | | Drivers | Passengers |
 | --- | --- | --- |
-| Migration | `00801_driver_assistant.sql` | `00874_rider_assistant.sql`, after 00801 |
+| Migration | `00801_driver_assistant.sql` | `00886_rider_assistant.sql`, after 00801 |
 | Switch, limits | `driver_assistant_mode`, `_daily_limit`, `_monthly_usd` | `rider_assistant_mode`, `_daily_limit`, `_monthly_usd` |
 | Model | `driver_assistant_model` | the same one |
 | Where | La Piquera, several screens | Perfil → Ayuda: La Parada |
@@ -144,15 +189,15 @@ Each one has its own monthly cap: when the passengers' money ends, the drivers' 
 provider is one for both, and it is paid from the drivers' cap, or from the passengers' when the drivers'
 has no room.
 
-To turn it on: 00872 (the weather of a scheduled ride, which its prices use) and its function
-`sync-weather-forecast`, the panel, 00874, the function `driver-assistant`, the app, the paragraph of privacy for passengers
-(`docs/privacy/rider-assistant.md`),
-the questions tried with the real model, and then `rider_assistant_mode = test`. The app that was installed
-before does not have the door, so it changes nothing for it.
+To turn it on, in this order: the panel; 00886 (after 00872, which is in production); the function
+`driver-assistant`; the app; the paragraph of `docs/privacy/rider-assistant.md` published in the privacy policy, with
+Scaleway named there for passengers too; the questions of `docs/qa/rider-assistant.md` asked to the real model, with an
+amount that Eduardo approves; and then `rider_assistant_mode = test`. The app that was installed before does not have the
+door, so it changes nothing for it.
 
-The panel goes before 00874: one from before it shows the questions of both apps and saves any of them as the
-drivers'. Reload the tabs that were open. 00801 is not run again after 00874: it would undo a part of it, and
-every question would fail until 00874 is run again.
+The panel goes before 00886: one from before it shows the questions of both apps and saves any of them as the
+drivers'. Reload the tabs that were open. 00801 is not run again after 00886: it would undo a part of it, and
+every question would fail until 00886 is run again.
 
 ## Data
 

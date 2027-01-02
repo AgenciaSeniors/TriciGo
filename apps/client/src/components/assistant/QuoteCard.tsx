@@ -24,7 +24,8 @@ import { Box, Quiet } from './parts';
 
 type Quote = Extract<RiderAssistantAction, { type: 'quote' }>;
 type End = 'from' | 'to';
-interface Place extends LocationDraft { name?: string }
+/** `automatic`: where the phone is, and nobody chose it. */
+interface Place extends LocationDraft { name?: string; automatic?: true }
 
 const VEHICLES: readonly ServiceTypeSlug[] = ['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort'];
 
@@ -72,7 +73,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
       ...phonePosition,
       pickupIsPending: () => !hasOrigin.current,
       pendingLocation: () => null,
-      fill: (address, location) => setChosen((now) => (now.from ? now : { ...now, from: { address, location } })),
+      fill: (address, location) => setChosen((now) => (now.from ? now : { ...now, from: { address, location, automatic: true } })),
       setAddress: () => {},
     });
   }, [action.from, unclearOrigin]);
@@ -101,7 +102,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
   const book = (serviceType: ServiceTypeSlug) => {
     if (!from || !to) return;
     onBook();
-    useRideStore.getState().startBooking({ pickup: endpoint(from), dropoff: endpoint(to), scheduledAt: at, serviceType });
+    useRideStore.getState().startBooking({ pickup: endpoint(from), dropoff: endpoint(to), scheduledAt: at, serviceType, pickupChosen: !from.automatic });
     // Back to the tab that is already open: another home would track the location twice.
     router.dismissTo('/(tabs)');
   };
@@ -188,7 +189,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
   );
 }
 
-const endpoint = ({ name: _name, ...place }: Place): LocationDraft => place;
+const endpoint = ({ name: _name, automatic: _automatic, ...place }: Place): LocationDraft => place;
 
 function Price({ estimate, onPress }: { estimate: FareEstimate; onPress?: () => void }) {
   const { t } = useTranslation('rider');

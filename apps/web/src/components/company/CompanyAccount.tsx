@@ -5,12 +5,13 @@
 // failed says so, and never shows as 0, as "sin empleados" or as a request form.
 
 import { useEffect, useRef, useState } from 'react';
-import { AppError, businessService, CORPORATE_RIDES_CHANGED, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
+import { AppError, businessService, CORPORATE_RIDES_CHANGED, corporateService, isBillingCountryNeeded, isCardRegionRefusal, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser } from '@tricigo/types';
 import { checkRechargeAmount, CORPORATE_RIDE_KINDS, corporateAllowedKinds, cubaTimeZone, formatPhoneForDisplay, formatTRC, getErrorMessage, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
-import { FormButton, FormMessage } from '@/components/FormField';
+import { CardCountrySelect, useAccountCardCountry } from '@/components/CardCountrySelect';
+import { FormButton, FormField, FormMessage } from '@/components/FormField';
 import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeleton, WebSkeletonRows } from '@/components/WebSkeleton';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
@@ -71,7 +72,7 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, r
           <Badge tone={status.tone}>{t(status.key)}</Badge>
         </div>
         {/* A credited recharge starts it over: the balance of before is known to be old, and must not stay if the read fails. */}
-        {isAdmin && <Balance key={String(credited)} accountId={account.id} recharged={recharged} canPay={canPay} recharge={recharge} />}
+        {isAdmin && <Balance key={String(credited)} accountId={account.id} userId={userId} recharged={recharged} canPay={canPay} recharge={recharge} />}
         <div className={isAdmin ? styles.after : undefined}>
           <List>
             <Row
@@ -96,13 +97,15 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, r
   );
 }
 
-function Balance({ accountId, recharged, canPay, recharge }: { accountId: string; recharged: boolean; canPay: boolean; recharge: CompanyRecharge }) {
+function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId: string; userId: string; recharged: boolean; canPay: boolean; recharge: CompanyRecharge }) {
   const { t } = useTranslation('web');
   const balance = useRead(accountId, async (id) => (await walletService.getCorporateBalance(id)).available, { refresh: true });
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
-  const [error, setError] = useState<{ field: boolean; text: string } | null>(null);
+  const [error, setError] = useState<{ field: 'amount' | 'country' | null; text: string } | null>(null);
   const sending = recharge.sending === accountId;
+  // The card of the administrator who pays, which can be from another country than their phone (TG-491).
+  const card = useAccountCardCountry(userId, sending);
   /** The payment of another company is being opened. */
   const waiting = recharge.sending !== null && !sending;
 
@@ -114,20 +117,35 @@ function Balance({ accountId, recharged, canPay, recharge }: { accountId: string
     if (!focused || focused === document.body || box.current?.contains(focused)) box.current?.focus();
   };
 
+  // Once it is said: while the payment was being opened, the field could not take the focus.
+  useEffect(() => {
+    if (error?.field === 'country') document.getElementById(`recharge-country-${accountId}`)?.focus();
+  }, [error, accountId]);
+
   const pay = async () => {
     if (recharge.sending !== null || !canPay) return;
     // "10,000" is not read as 10: an amount with a thousands separator is refused, never turned into another one.
     const { amountUsd: usd } = checkRechargeAmount(amount, USD);
     if (usd === null) {
-      setError({ field: true, text: t('corporate_recharge_invalid_range') });
+      setError({ field: 'amount', text: t('corporate_recharge_invalid_range') });
+      return;
+    }
+    if (!card.payment) {
+      setError({ field: 'country', text: t('common:wallet.card_country_required') });
       return;
     }
     setError(null);
     try {
-      await recharge.pay(accountId, usd);
+      await recharge.pay(accountId, usd, card.payment);
     } catch (err) {
+      // The country on the form is not the one of the phone any more: it shows it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        card.refused(err.country);
+        setError({ field: 'country', text: err.country ? t('common:wallet.card_country_changed') : t('common:wallet.card_country_required') });
+        return;
+      }
       console.error('Company recharge not started:', err);
-      setError({ field: false, text: isCardRegionRefusal(err) ? t('wallet.recharge_error_region') : getErrorMessage(err) });
+      setError({ field: null, text: isCardRegionRefusal(err) ? t('wallet.recharge_error_region') : getErrorMessage(err) });
     }
   };
 
@@ -165,8 +183,24 @@ function Balance({ accountId, recharged, canPay, recharge }: { accountId: string
                 value={amount}
                 onChange={(e) => { setAmount(e.target.value); setError(null); }}
                 hint={t('account.company_recharge_hint')}
-                error={error?.field ? error.text : null}
+                error={error?.field === 'amount' ? error.text : null}
               />
+              <FormField
+                id={`recharge-country-${accountId}`}
+                label={t('common:wallet.card_country')}
+                hint={t('common:wallet.card_country_hint')}
+                error={error?.field === 'country' && (!card.country || card.changed) ? error.text : null}
+              >
+                {(control) => (
+                  <CardCountrySelect
+                    {...control}
+                    disabled={sending}
+                    value={card.country}
+                    onChange={(code) => { card.choose(code); setError(null); }}
+                    className={`input-base ${styles.input}`}
+                  />
+                )}
+              </FormField>
               {error && !error.field && <FormMessage tone="error">{error.text}</FormMessage>}
               <FormButton id={`pay-${accountId}`} type="submit" disabled={!canPay || waiting} missing={waiting ? t('account.company_pay_other') : null} busy={sending}>{t('account.company_pay')}</FormButton>
               {/* What is on its way to the server cannot be called back. */}

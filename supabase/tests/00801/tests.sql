@@ -736,7 +736,7 @@ SELECT rehearsal.fail('T9 ' || c.want, rehearsal.blocks(c.sql) = c.want, rehears
   ('UPDATE public.driver_profiles SET cargo_only = true WHERE id = rehearsal.id(201)', '[] [] {"cargoOnly": true, "noLongTrips": false, "maxDistanceKm": null}'),
   ('UPDATE public.driver_profiles SET preferences = ''{"max_distance_km": 3, "accepts_long_trips": false}'' WHERE id = rehearsal.id(201)', '[] [] {"cargoOnly": false, "noLongTrips": true, "maxDistanceKm": 3}'),
   ('UPDATE public.driver_profiles SET preferences = ''{"max_distance_km": null, "accepts_long_trips": true}'' WHERE id = rehearsal.id(201)', '[] []')) c(sql, want);
--- Which requests are for this driver: the same rule as the dispatch (find_best_drivers).
+-- Which requests are for this driver: the same rule as the dispatch (find_best_drivers and dispatch_ride).
 CREATE FUNCTION rehearsal.requests(p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
 DECLARE v text;
 BEGIN
@@ -752,6 +752,13 @@ SELECT rehearsal.fail('T10 ' || c.name, rehearsal.requests(c.sql) = c.want, rehe
   ('it is for who carries', 'UPDATE public.rides SET ride_mode = ''cargo'' WHERE id = rehearsal.id(706); UPDATE public.vehicles SET accepts_cargo = true WHERE id = rehearsal.id(301)', '2'),
   ('with only deliveries on, the passengers do not count', 'UPDATE public.rides SET ride_mode = ''cargo'' WHERE id = rehearsal.id(706);
      UPDATE public.vehicles SET accepts_cargo = true WHERE id = rehearsal.id(301); UPDATE public.driver_profiles SET cargo_only = true WHERE id = rehearsal.id(201)', '1'),
+  ('a group needs seats for everyone', 'UPDATE public.rides SET passenger_count = 5 WHERE id = rehearsal.id(706); UPDATE public.vehicles SET capacity = 4 WHERE id = rehearsal.id(301)', '1'),
+  ('with the seats it is for this vehicle', 'UPDATE public.rides SET passenger_count = 5 WHERE id = rehearsal.id(706); UPDATE public.vehicles SET capacity = 5 WHERE id = rehearsal.id(301)', '2'),
+  ('a vehicle nobody works with yet takes none away', 'UPDATE public.rides SET passenger_count = 5 WHERE id = rehearsal.id(706); UPDATE public.vehicles SET capacity = 4, is_active = false WHERE id = rehearsal.id(301)', '2'),
+  ('a parcel that is too heavy is not for this vehicle', 'UPDATE public.rides SET ride_mode = ''cargo'' WHERE id = rehearsal.id(706); INSERT INTO public.delivery_details (ride_id, estimated_weight_kg) VALUES (rehearsal.id(706), 30);
+     UPDATE public.vehicles SET accepts_cargo = true, max_cargo_weight_kg = 20 WHERE id = rehearsal.id(301)', '1'),
+  ('one that it can carry is', 'UPDATE public.rides SET ride_mode = ''cargo'' WHERE id = rehearsal.id(706); INSERT INTO public.delivery_details (ride_id, estimated_weight_kg) VALUES (rehearsal.id(706), 30);
+     UPDATE public.vehicles SET accepts_cargo = true, max_cargo_weight_kg = 30 WHERE id = rehearsal.id(301)', '2'),
   ('the sports motorcycle is of its pilots', 'UPDATE public.vehicles SET type = ''moto'' WHERE id = rehearsal.id(301); UPDATE public.rides SET service_type = ''moto_deportiva'' WHERE id = rehearsal.id(704)', '0'),
   ('registering without a vehicle yet: those of the type they said', 'DELETE FROM public.vehicles WHERE driver_id = rehearsal.id(201); UPDATE public.driver_profiles SET signup_vehicle_type = ''triciclo'' WHERE id = rehearsal.id(201)', '2'),
   ('nobody knows yet for which vehicle: no number, not zero', 'DELETE FROM public.vehicles WHERE driver_id = rehearsal.id(201)', 'null')) c(name, sql, want);

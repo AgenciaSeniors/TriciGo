@@ -1,467 +1,283 @@
--- Checks of the rehearsal of migration 00873. A check that does not hold inserts a row into
--- rehearsal._t_fail. The numbers: 2463 CUP without surcharge is 4187 with rain (1.7) and 3202 with
--- drizzle (1.3).
-SET client_min_messages = warning;
-UPDATE public.platform_config SET value = '"true"' WHERE key = 'scheduled_weather_reprice_enabled';  -- text, as the panel saves it
+-- Checks of the 00873 rehearsal (../00845/helper.sql has rehearsal.t(), helpers.sql the rest).
+\ir helpers.sql
 
-CREATE FUNCTION rehearsal.eq(p_name text, p_got text, p_want text) RETURNS void LANGUAGE sql AS $f$
-  INSERT INTO rehearsal._t_fail SELECT p_name, COALESCE(p_got, 'NULL') || ' instead of ' || COALESCE(p_want, 'NULL') WHERE p_got IS DISTINCT FROM p_want $f$;
-CREATE FUNCTION rehearsal.id(p_name text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $f$ SELECT md5(p_name)::uuid $f$;
-
--- A ride that waits for its hour, booked with p_mult: the fare of the way and the stops are given without
--- surcharge. p_more overrides any column of rides.
-CREATE FUNCTION rehearsal.ride(p_name text, p_mult numeric, p_more jsonb DEFAULT '{}', p_way integer DEFAULT 2463, p_stops integer DEFAULT NULL, p_in interval DEFAULT '20 hours', p_booked_ago interval DEFAULT '3 days')
-RETURNS void LANGUAGE plpgsql AS $f$
+DO $tests$
 DECLARE
-  v_way   integer := round(p_way * p_mult);
-  v_total integer := v_way + COALESCE(round(p_stops * p_mult), 0);
-  v_ride  public.rides%ROWTYPE;
-  v_base  jsonb;
+  ana  text := 'a0000000-0000-4000-8000-000000000001'; beto text := 'b0000000-0000-4000-8000-000000000002'; cora text := 'c0000000-0000-4000-8000-000000000003';
+  dani text := 'd0000000-0000-4000-8000-000000000004'; eva text := 'e0000000-0000-4000-8000-000000000005'; fede text := 'f0000000-0000-4000-8000-000000000006';
+  gil  text := '10000000-0000-4000-8000-000000000007'; olga text := '20000000-0000-4000-8000-000000000008'; hugo text := '30000000-0000-4000-8000-000000000009';
+  a text := 'aaaaaaaa-0000-4000-8000-00000000000a';
+  s text := ' ;; ';
+  way    text := 'SELECT rehearsal.on_way()' || s;
+  nobody text := way || 'SELECT rehearsal.nobody()' || s;
+  door   text := way || 'AS ' || fede || s || 'SELECT public.driver_start_absence(rehearsal.ride(), 23.14, -82.36)::text' || s;
+  money  text := 'SELECT rehearsal.money()';
+  run    text := 'SELECT rehearsal.run()' || s;
+  yes    text := 'SELECT public.authorize_business_return(rehearsal.ride(), 1185) ->> ''status''';
+  staff  text := 'SELECT public.authorize_business_return(rehearsal.ride(), 1185, ''Nadie contesta'', %s) ->> ''status''';
+  basis  text := 'SELECT basis FROM public.business_returns';
+  state  text := 'SELECT state FROM public.business_parcels WHERE ride_id = rehearsal.ride()';
+  moved  text;
+  home   text;
+  waited text := 'SELECT rehearsal.on_way()' || s || 'UPDATE public.service_type_configs SET per_wait_minute_rate_cup = 100 RETURNING 1' || s ||
+    'UPDATE public.rides SET driver_arrived_at = pickup_at - interval ''30 minutes'' WHERE id = rehearsal.ride() RETURNING 1' || s;  -- 2,000 CUP
+  full_  text := 'SELECT rehearsal.has(10000)' || s;
+  second text := 'SELECT rehearsal.book(2)';
+  sure   text := format('SELECT d.owed_cup || ''/'' || d.committed_cup || ''/'' || d.blocked FROM public._business_pending(%L) d', a);
+  shop   text := 'SELECT rehearsal.at_shop()' || s;
+  gone   text := 'UPDATE public.rides SET status = ''canceled'', canceled_at = now() WHERE id = rehearsal.ride() RETURNING 1' || s;
+  argued text := 'INSERT INTO public.ride_disputes (ride_id, status) VALUES (rehearsal.%s, %L) RETURNING 1' || s;
+  closed text := 'SELECT count(*)::text FROM public.business_order_blocks';
+  failed text := 'SELECT public._business_return_give_back((SELECT id FROM public.business_returns), ''No se pudo'')::text' || s;
+  took   text;
+  year_  text := 'UPDATE public.business_parcels SET state_since = now() - interval ''366 days'' RETURNING 1' || s || 'SELECT public.prune_business_parcel_events()' || s;
+  trail  text := 'SELECT count(DISTINCT ride_id)::text FROM public.business_parcel_events';
+  quote  text := 'SELECT concat_ws(''/'', q ->> ''fare_cup'', q ->> ''uncovered_cup'', q ->> ''owed_cup'', q ->> ''committed_cup'', q ->> ''limit_cup'', q ->> ''missing_cup'') FROM public.get_business_return_quote(rehearsal.ride()) q';
+  pending text := format('SELECT concat_ws(''/'', q ->> ''owed_cup'', q ->> ''committed_cup'', q ->> ''limit_cup'', q ->> ''blocked'', jsonb_array_length(q -> ''lines'')) FROM public.get_business_pending(%L) q', a);
+  pay    text := format('SELECT public.pay_business_pending(%L, %%s, ''55555555-0000-4000-8000-00000000000%%s'') ->> ''owed_cup''', a);
+  limit_ text := format('SELECT public.admin_set_business_pending_limit(%L, %%s, ''Acordado con el negocio'') ->> ''changed''', a);
+  held   text := 'SELECT public.admin_update_business_parcel(rehearsal.ride(), ''support'', ''held'', ''Llévalo al local de TriciGo en Línea'', ''Sin saldo para volver'') ->> ''state''';
 BEGIN
-  v_base := jsonb_build_object('id', rehearsal.id(p_name), 'customer_id', rehearsal.id('rider'), 'status', 'searching', 'service_type', 'moto_standard',
-    'ride_mode', 'passenger', 'payment_method', 'cash', 'pickup_location', 'home', 'dropoff_location', 'work', 'estimated_fare_cup', v_way, 'estimated_fare_trc', v_way,
-    'surge_multiplier', p_mult, 'discount_amount_cup', 0, 'partner_discount_cup', 0, 'shared_ride', false, 'shared_ride_discount_cup', 0, 'insurance_selected', false,
-    'insurance_premium_cup', 0, 'fare_raise_pct', 0, 'fare_raise_cup', 0, 'is_scheduled', true, 'scheduled_notified', false,
-    'scheduled_at', now() + p_in, 'created_at', now() - p_booked_ago, 'updated_at', now()) || p_more;
-  v_ride := jsonb_populate_record(NULL::public.rides, v_base);
-  INSERT INTO public.rides SELECT v_ride.*;
-  INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, surge_multiplier, subtotal, total, commission_amount, pre_waypoints_total)
-  VALUES (v_ride.id, 'estimate', p_mult, v_total, v_total, round(v_total * 0.15), CASE WHEN p_stops IS NOT NULL THEN v_way END);
-  -- As in production: the ride is booked first, with its discounts, and then its stops raise the fare.
-  IF p_stops IS NOT NULL THEN
-    UPDATE public.rides SET estimated_fare_cup = v_total, estimated_fare_trc = v_total WHERE id = v_ride.id;
-  END IF;
+  moved := nobody || 'AS ' || ana || s || yes || s || run;
+  home  := moved || 'SELECT rehearsal.deliver(rehearsal.back())' || s || 'AS ' || s;
+  took  := nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || 'AS ' || olga || s ||
+    'SELECT public.admin_take_business_parcel(rehearsal.ride(), ''support'', ''Lo tiene Marta'')::text' || s || 'AS ' || s;
+
+  -- ── At the door ──
+  PERFORM rehearsal.t('D1 what the driver reads at the door', NULL, NULL, door || 'SELECT (public.get_driver_parcel(rehearsal.ride()) - ''ride_id'')::text',
+    '{"kind": "delivery", "state": "at_door", "wait_left_s": 300, "instructions": null, "contacts_needed": 2, "failed_contacts": 0, "driver_share_cup": 1007}');
+  PERFORM rehearsal.t('D2 far from the door', NULL, NULL, way || 'AS ' || fede || s || 'SELECT public.driver_start_absence(rehearsal.ride(), 23.13, -82.38)::text', 'P0001:parcel_too_far');
+  PERFORM rehearsal.t('D3 without a position', NULL, NULL, way || 'AS ' || fede || s || 'SELECT public.driver_start_absence(rehearsal.ride(), NULL, NULL)::text', 'P0001:parcel_no_position');
+  PERFORM rehearsal.t('D4 without a position, but the trail of this ride went there', NULL, NULL, way ||
+    format('INSERT INTO public.ride_location_events (ride_id, driver_id, location) VALUES (rehearsal.ride(), %L, ST_SetSRID(ST_MakePoint(-82.36, 23.14), 4326)) RETURNING 1', rehearsal.driver(1)) || s ||
+    'AS ' || fede || s || 'SELECT public.driver_start_absence(rehearsal.ride(), NULL, NULL) ->> ''state''', 'at_door');
+  PERFORM rehearsal.t('D5 and the trail of another driver proves nothing', NULL, NULL, way ||
+    format('INSERT INTO public.ride_location_events (ride_id, driver_id, location) VALUES (rehearsal.ride(), %L, ST_SetSRID(ST_MakePoint(-82.36, 23.14), 4326)) RETURNING 1', rehearsal.driver(2)) || s ||
+    'AS ' || fede || s || 'SELECT public.driver_start_absence(rehearsal.ride(), NULL, NULL) ->> ''state''', 'P0001:parcel_no_position');
+  PERFORM rehearsal.t('D6 299 seconds and two calls', NULL, NULL, way || 'SELECT rehearsal.nobody(1, 299, 2)', 'P0001:parcel_wait_not_over');
+  PERFORM rehearsal.t('D7 300 seconds and one call', NULL, NULL, way || 'SELECT rehearsal.nobody(1, 300, 1)', 'P0001:parcel_contacts_missing');
+  PERFORM rehearsal.t('D8 300 seconds and two calls: the shop decides', NULL, NULL, way || 'SELECT rehearsal.nobody(1, 300, 2)', 'waiting');
+  PERFORM rehearsal.t('D9 the same call sent twice is one', NULL, NULL, door || 'SELECT public.driver_log_failed_contact(rehearsal.ride(), ''c1000000-0000-4000-8000-000000000001'')::text' || s ||
+    'SELECT public.driver_log_failed_contact(rehearsal.ride(), ''c1000000-0000-4000-8000-000000000001'') ->> ''failed_contacts''', '1');
+  PERFORM rehearsal.t('D10 a call before being at the door does not count', NULL, NULL, way || 'AS ' || fede || s ||
+    'SELECT public.driver_log_failed_contact(rehearsal.ride(), ''c1000000-0000-4000-8000-000000000001'')::text', 'P0001:parcel_changed');
+  PERFORM rehearsal.t('D11 reported twice: one report', NULL, NULL, nobody || 'SELECT public.driver_report_parcel(rehearsal.ride(), ''nobody_there'', NULL, 23.14, -82.36)::text' || s ||
+    'SELECT count(*)::text FROM public.business_parcel_events WHERE event = ''reported''', '1');
+  PERFORM rehearsal.t('D12 reported from far away', NULL, NULL, door || 'UPDATE public.business_parcels SET at_door_at = now() - interval ''1 hour'' RETURNING 1' || s ||
+    'SELECT public.driver_report_parcel(rehearsal.ride(), ''nobody_there'', NULL, 23.13, -82.38)::text', 'P0001:parcel_too_far');
+  PERFORM rehearsal.t('D13 the recipient says no: nothing to wait for', NULL, NULL, way || 'AS ' || fede || s || 'SELECT public.driver_report_parcel(rehearsal.ride(), ''refused'', NULL, 23.14, -82.36) ->> ''state''', 'waiting');
+  PERFORM rehearsal.t('D14 the driver cannot go on, and says nothing', NULL, NULL, way || 'AS ' || fede || s || 'SELECT public.driver_report_parcel(rehearsal.ride(), ''cannot_continue'', '' '', NULL, NULL)::text', 'P0001:parcel_note_required');
+  PERFORM rehearsal.t('D15 the driver cannot go on: support, from anywhere', NULL, NULL, way || 'AS ' || fede || s || 'SELECT public.driver_report_parcel(rehearsal.ride(), ''cannot_continue'', ''Se rompió la moto'', NULL, NULL) ->> ''state''' || s ||
+    'SELECT string_agg(label || '' '' || COALESCE(body ->> ''user_id'', ''team'') , '','' ORDER BY n) FROM public.http_calls WHERE label = ''support-parcel-alert''', 'support-parcel-alert team');
+  PERFORM rehearsal.t('D16 somebody else''s parcel', NULL, NULL, way || 'AS ' || gil || s || 'SELECT public.driver_start_absence(rehearsal.ride(), 23.14, -82.36)::text', 'P0001:parcel_not_yours');
+  PERFORM rehearsal.t('D17 and nobody else reads it', NULL, NULL, way || 'AS ' || gil || s || 'SELECT COALESCE(public.get_driver_parcel(rehearsal.ride())::text, ''nothing'')', 'nothing');
+  PERFORM rehearsal.t('D18 the recipient appears: it is delivered, and the wait costs nothing', NULL, NULL, nobody || 'SELECT rehearsal.deliver(rehearsal.ride())' || s || 'AS ' || s ||
+    'SELECT rehearsal.money() || '' '' || state FROM public.business_parcels', '98815/9881.50/0 1007/100.70 178 delivered');
+  PERFORM rehearsal.t('D19 before pickup there is no parcel to report', NULL, NULL, 'SELECT rehearsal.book()' || s || 'AS ' || s ||
+    format('UPDATE public.rides SET status = ''accepted'', driver_id = %L WHERE id = rehearsal.ride() RETURNING 1', rehearsal.driver(1)) || s || 'AS ' || fede || s ||
+    'SELECT public.driver_report_parcel(rehearsal.ride(), ''cannot_continue'', ''Se rompió'', NULL, NULL)::text', 'P0001:parcel_changed');
+
+  -- ── Nobody cancels with the parcel on board ──
+  PERFORM rehearsal.t('B1 who asked for it', NULL, NULL, way || 'AS ' || cora || s || 'SELECT public.cancel_ride(rehearsal.ride(), NULL) ->> ''error''', 'parcel_on_board');
+  PERFORM rehearsal.t('B2 support', NULL, NULL, way || 'AS ' || eva || s || 'SELECT public.admin_cancel_ride(rehearsal.ride(), NULL) ->> ''error''', 'parcel_on_board');
+  PERFORM rehearsal.t('B3 any other way', NULL, NULL, way || 'UPDATE public.rides SET status = ''canceled'' WHERE id = rehearsal.ride() RETURNING 1', 'P0001:parcel_on_board');
+  PERFORM rehearsal.t('B4 nor does it go back to the search', NULL, NULL, way || 'UPDATE public.rides SET status = ''searching'', driver_id = NULL WHERE id = rehearsal.ride() RETURNING 1', 'P0001:parcel_on_board');
+  PERFORM rehearsal.t('B5 before pickup it cancels, and the reserve goes back', NULL, NULL, 'SELECT rehearsal.book()' || s || 'AS ' || eva || s || 'SELECT public.admin_cancel_ride(rehearsal.ride(), NULL)::text' || s || money, '100000/10000.00/0 0/0.00 0');
+  PERFORM rehearsal.t('B6 a ride of a company outside the pilot cancels as always', NULL, NULL, 'SELECT rehearsal.owes(1)' || s || 'UPDATE public.business_extras SET paid_cup = 1 RETURNING 1' || s ||
+    'SELECT set_config(''session_replication_role'', ''replica'', true)' || s || 'UPDATE public.rides SET status = ''in_progress'' RETURNING 1' || s || 'SELECT set_config(''session_replication_role'', ''origin'', true)' || s ||
+    'AS ' || eva || s || 'SELECT public.admin_cancel_ride(id, NULL) ->> ''success'' FROM public.rides', 'true');
+
+  -- ── The way back ──
+  PERFORM rehearsal.t('R1 the yes reserves the price of the return, and charges nothing', NULL, NULL, nobody || 'AS ' || ana || s || yes || s || money, '97630/9763.00/2370 0/0.00 0');
+  PERFORM rehearsal.t('R2 the job ends the way out, charged in full', NULL, NULL, moved || money, '97630/9763.00/1185 1007/100.70 178');
+  PERFORM rehearsal.t('R3 and the return is paid apart when it gets there', NULL, NULL, home || money, '97630/9763.00/0 2014/201.40 356');
+  PERFORM rehearsal.t('R4 how the two rides end', NULL, NULL, home || 'SELECT string_agg(r.status || ''/'' || COALESCE(p.state, ''-''), '' '' ORDER BY r.id = rehearsal.back()) FROM public.rides r LEFT JOIN public.business_parcels p ON p.ride_id = r.id', 'completed/returned completed/-');
+  PERFORM rehearsal.t('R5 the return: same driver, same vehicle, the other way round, on its way', NULL, NULL, moved ||
+    'SELECT concat_ws(''/'', b.status, b.driver_id = o.driver_id, b.vehicle_id = o.vehicle_id, ST_Equals(b.pickup_location::geometry, o.dropoff_location::geometry), ST_Equals(b.dropoff_location::geometry, o.pickup_location::geometry), b.dropoff_address, b.dropoff_notes, b.estimated_fare_cup, b.customer_id = o.customer_id) FROM public.rides b, public.rides o WHERE b.id = rehearsal.back() AND o.id = rehearsal.ride()',
+    'in_progress/t/t/t/t/Calle 23 #100, Vedado/Puerta azul/1185/t');
+  PERFORM rehearsal.t('R6 the commission of the pilot, not the one of the platform', NULL, NULL, moved || 'SELECT commission_amount || ''/'' || total FROM public.ride_pricing_snapshots WHERE ride_id = rehearsal.back() AND snapshot_type = ''estimate''', '178/1185');
+  PERFORM rehearsal.t('R7 the shop receives it, with a code of its own', NULL, NULL, moved || 'SELECT concat_ws(''/'', b.recipient_name, b.recipient_phone, b.pickup_photo_url, b.delivery_photo_url, b.delivery_otp_validated_at IS NULL, b.delivery_otp ~ ''^[0-9]{4,8}$'', b.package_description) FROM public.delivery_details b WHERE b.ride_id = rehearsal.back()', 'Tienda/+5350000001/photo/t/t/Caja');
+  PERFORM rehearsal.t('R8 and the code goes to the shop', NULL, NULL, moved || 'SELECT (body ->> ''phone'') || ''/'' || (body ->> ''body'' LIKE ''%'' || (SELECT delivery_otp FROM public.delivery_details WHERE ride_id = rehearsal.back())) FROM public.http_calls WHERE label = ''business-recipient-sms''', '+5350000001/true');
+  PERFORM rehearsal.t('R9 nobody reads that it was delivered', NULL, NULL, moved || 'SELECT rehearsal.told(rehearsal.ride())', 'send-push: Tu envío no se pudo entregar | send-push: Viaje completado | send-sms: TriciGo: Tu envío no se pudo entregar. El conductor lleva el paquete de vuelta al local.');
+  PERFORM rehearsal.t('R10 and at the shop, that it is back', NULL, NULL, home || 'SELECT rehearsal.told(rehearsal.back())',
+    'send-push: Tu paquete llegó al destino | send-push: Paquete devuelto | send-push: Viaje completado | send-sms: TriciGo: Paquete devuelto. El conductor entregó el paquete en el local.');
+  PERFORM rehearsal.t('R11 a shipment that is delivered says so, with its receipt', NULL, NULL, way || 'SELECT rehearsal.deliver(rehearsal.ride())' || s || 'SELECT rehearsal.told(rehearsal.ride())',
+    'send-email: delivery_receipt_customer | send-push: Tu paquete llegó al destino | send-push: Paquete entregado | send-push: Viaje completado | send-sms: TriciGo: Tu paquete fue entregado. ¡Gracias!');
+  PERFORM rehearsal.t('R12 the link of the recipient closes', NULL, NULL, moved || 'SELECT COALESCE(share_token, ''closed'') FROM public.rides WHERE id = rehearsal.ride()', 'closed');
+  PERFORM rehearsal.t('R13 the driver is not free in between', NULL, NULL, moved || 'SELECT count(*)::text FROM public.freed_drivers', '0');
+  PERFORM rehearsal.t('R14 and is at the end', NULL, NULL, home || 'SELECT count(*)::text FROM public.freed_drivers', '1');
+  PERFORM rehearsal.t('R15 said twice: one return, one reserve', NULL, NULL, nobody || 'AS ' || ana || s || yes || s || 'AS ' || beto || s || 'SELECT public.authorize_business_return(rehearsal.ride(), 1185) ->> ''repeated''' || s || money, '97630/9763.00/2370 0/0.00 0');
+  PERFORM rehearsal.t('R16 the job again does nothing', NULL, NULL, moved || 'SELECT rehearsal.run()' || s || money, '97630/9763.00/1185 1007/100.70 178');
+  PERFORM rehearsal.t('R17 another price than the one on the screen', NULL, NULL, nobody || 'AS ' || ana || s || 'SELECT public.authorize_business_return(rehearsal.ride(), 1184)::text', 'P0001:return_price_changed');
+  PERFORM rehearsal.t('R18 it started to rain: the price is the one of now', NULL, NULL, nobody || 'INSERT INTO public.platform_config VALUES (''weather_surge_multiplier'', ''1.7'') RETURNING 1' || s || 'AS ' || ana || s || yes, 'P0001:return_price_changed');
+  PERFORM rehearsal.t('R19 who asked for it does not decide', NULL, NULL, nobody || 'AS ' || cora || s || yes, '42501:parcel_not_allowed');
+  PERFORM rehearsal.t('R20 nor the admin of another business', NULL, NULL, nobody || 'AS ' || dani || s || yes, '42501:parcel_not_allowed');
+  PERFORM rehearsal.t('R21 nothing happened yet: no return', NULL, NULL, way || 'AS ' || ana || s || yes, 'P0001:parcel_changed');
+  PERFORM rehearsal.t('R22 support, and the shop has 29 minutes gone', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(29)' || s || 'AS ' || olga || s || format(staff, 'false'), 'P0001:parcel_shop_has_time');
+  PERFORM rehearsal.t('R23 moving it to support does not skip the shop', NULL, NULL, nobody || 'AS ' || olga || s || 'SELECT public.admin_update_business_parcel(rehearsal.ride(), ''waiting'', ''support'', NULL, ''Lo veo yo'') ->> ''state''' || s || format(staff, 'false'), 'P0001:parcel_shop_has_time');
+  PERFORM rehearsal.t('R24 the shop said yes by phone', NULL, NULL, nobody || 'AS ' || olga || s || format(staff, 'true') || s || basis, 'shop_told_support');
+  PERFORM rehearsal.t('R25 nobody answered in 30 minutes: support decides, and the business pays', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || 'AS ' || olga || s || format(staff, 'false') || s || 'SELECT basis || '' '' || rehearsal.money() FROM public.business_returns', 'no_answer 97630/9763.00/2370 0/0.00 0');
+  PERFORM rehearsal.t('R26 support leaves a trace', NULL, NULL, nobody || 'AS ' || olga || s || format(staff, 'true') || s || 'SELECT count(*)::text FROM public.admin_actions WHERE action = ''business_return_authorize'' AND admin_id = ' || quote_literal(olga), '1');
+  PERFORM rehearsal.t('R27 after the yes the recipient''s code is not taken', NULL, NULL, nobody || 'AS ' || ana || s || yes || s || 'AS ' || fede || s || 'SELECT public.validate_delivery_otp(rehearsal.ride(), (SELECT delivery_otp FROM public.delivery_details WHERE ride_id = rehearsal.ride())) ->> ''error''', 'parcel_changed');
+  PERFORM rehearsal.t('R28 and after the code there is no return', NULL, NULL, nobody || 'SELECT public.validate_delivery_otp(rehearsal.ride(), (SELECT delivery_otp FROM public.delivery_details WHERE ride_id = rehearsal.ride())) ->> ''success''' || s || 'AS ' || ana || s || yes, 'P0001:parcel_changed');
+  PERFORM rehearsal.t('R29 nobody at the shop: support, never a return of the return', NULL, NULL, moved || 'AS ' || fede || s || 'SELECT public.driver_start_absence(rehearsal.back(), 23.13, -82.38)::text' || s ||
+    'SELECT public.driver_report_parcel(rehearsal.back(), ''refused'', NULL, 23.13, -82.38) ->> ''state''' || s || 'AS ' || ana || s || 'SELECT public.authorize_business_return(rehearsal.back(), 1185)::text', 'P0001:parcel_is_return');
+  PERFORM rehearsal.t('R30 what the driver reads of the return', NULL, NULL, moved || 'AS ' || fede || s || 'SELECT concat_ws(''/'', p ->> ''kind'', p ->> ''state'', p ->> ''driver_share_cup'') FROM public.get_driver_parcel(rehearsal.back()) p', 'return/on_board/1007');
+  PERFORM rehearsal.t('R31 the return cannot be made: nothing moves and the reserve goes back', NULL, NULL, nobody || 'AS ' || ana || s || yes || s || 'UPDATE public.service_type_configs SET is_active = false WHERE slug = ''moto_standard'' RETURNING 1' || s || run ||
+    'SELECT rehearsal.money() || '' '' || p.state || '' '' || t.status || '' '' || r.status FROM public.business_parcels p JOIN public.business_returns t ON t.ride_id = p.ride_id JOIN public.rides r ON r.id = p.ride_id', '98815/9881.50/1185 0/0.00 0 support failed in_progress');
+  PERFORM rehearsal.t('R32 and can be authorized again', NULL, NULL, nobody || 'AS ' || ana || s || yes || s || 'UPDATE public.service_type_configs SET is_active = false WHERE slug = ''moto_standard'' RETURNING 1' || s || run ||
+    'UPDATE public.service_type_configs SET is_active = true RETURNING 1' || s || 'AS ' || ana || s || yes || s || run || money, '97630/9763.00/1185 1007/100.70 178');
+  PERFORM rehearsal.t('R33 what the shop reads, with the code', NULL, NULL, moved || 'AS ' || ana || s || 'SELECT concat_ws(''/'', p ->> ''state'', p #>> ''{return,status}'', p #>> ''{return,fare_cup}'', (p #>> ''{return,code}'') = (SELECT delivery_otp FROM public.delivery_details WHERE ride_id = rehearsal.back())) FROM public.get_business_parcel(rehearsal.ride()) p', 'return_authorized/moved/1185/t');
+  PERFORM rehearsal.t('R34 who asked for it reads it without the money', NULL, NULL, moved || 'AS ' || cora || s || 'SELECT concat_ws(''/'', p ->> ''state'', p #>> ''{return,fare_cup}'', (p #>> ''{return,code}'') IS NOT NULL) FROM public.get_business_parcel(rehearsal.ride()) p', 'return_authorized/t');
+  PERFORM rehearsal.t('R35 support reads it without the code', NULL, NULL, moved || 'AS ' || olga || s || 'SELECT concat_ws(''/'', p #>> ''{return,fare_cup}'', (p #>> ''{return,code}'') IS NULL) FROM public.get_business_parcel(rehearsal.ride()) p', '1185/t');
+  PERFORM rehearsal.t('R36 another business reads nothing', NULL, NULL, moved || 'AS ' || dani || s || 'SELECT COALESCE(public.get_business_parcel(rehearsal.ride())::text, ''nothing'')', 'nothing');
+  PERFORM rehearsal.t('R37 every movement adds up to zero', NULL, NULL, 'SELECT rehearsal.on_way()' || s || 'SELECT rehearsal.has(485)' || s || 'SELECT rehearsal.nobody()' || s || 'AS ' || ana || s || yes || s || run || 'SELECT rehearsal.deliver(rehearsal.back())' || s || 'AS ' || s ||
+    'SELECT count(*) || ''/'' || sum(abs(x.total)) FROM (SELECT sum(e.amount) AS total FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.reference_type <> ''business_credit'' GROUP BY t.id) x', '4/0');
+  PERFORM rehearsal.t('R38 in a list: the two rides, once each', NULL, NULL, moved || 'AS ' || ana || s || 'SELECT COALESCE(string_agg(concat_ws(''/'', p.kind, p.state, p.outbound_ride_id = rehearsal.ride(), p.return_ride_id = rehearsal.back()), '' '' ORDER BY p.kind), ''nothing'') FROM public.get_business_parcel_states(ARRAY[rehearsal.ride(), rehearsal.back(), rehearsal.ride(), gen_random_uuid()]) p', 'delivery/return_authorized/t return/on_board/t');
+  PERFORM rehearsal.t('R39 another business reads none of them', NULL, NULL, moved || 'AS ' || dani || s || 'SELECT COALESCE(string_agg(concat_ws(''/'', p.kind, p.state, p.outbound_ride_id = rehearsal.ride(), p.return_ride_id = rehearsal.back()), '' '' ORDER BY p.kind), ''nothing'') FROM public.get_business_parcel_states(ARRAY[rehearsal.ride(), rehearsal.back(), rehearsal.ride(), gen_random_uuid()]) p', 'nothing');
+  PERFORM rehearsal.t('R40 a shipment without problems is not in it', NULL, NULL, 'SELECT rehearsal.on_way()' || s || 'AS ' || ana || s || 'SELECT count(*)::text FROM public.get_business_parcel_states(ARRAY[rehearsal.ride()])', '0');
+  PERFORM rehearsal.t('R41 200 at once, and no more', NULL, NULL, 'AS ' || ana || s || 'SELECT count(*)::text FROM public.get_business_parcel_states(ARRAY(SELECT gen_random_uuid() FROM generate_series(1, 201)))', 'P0001:parcel_too_many');
+  PERFORM rehearsal.t('R42 TriciGo takes the parcel on its way back: the shipment says so too, and there is no code to give', NULL, NULL, moved || 'AS ' || fede || s || 'SELECT public.driver_start_absence(rehearsal.back(), 23.13, -82.38)::text' || s || 'SELECT public.driver_report_parcel(rehearsal.back(), ''refused'', NULL, 23.13, -82.38) ->> ''state''' || s ||
+    'AS ' || olga || s || 'SELECT public.admin_take_business_parcel(rehearsal.back(), ''support'', ''Lo tiene Marta en la oficina'') ->> ''state''' || s ||
+    'AS ' || ana || s || 'SELECT concat_ws(''/'', p ->> ''state'', (p #>> ''{return,code}'') IS NULL, public.get_business_parcel(rehearsal.back()) ->> ''state'') FROM public.get_business_parcel(rehearsal.ride()) p', 'in_custody/t/in_custody');
+  PERFORM rehearsal.t('R43 and the way back is paid once', NULL, NULL, moved || 'AS ' || fede || s || 'SELECT public.driver_start_absence(rehearsal.back(), 23.13, -82.38)::text' || s || 'SELECT public.driver_report_parcel(rehearsal.back(), ''refused'', NULL, 23.13, -82.38) ->> ''state''' || s ||
+    'AS ' || olga || s || 'SELECT public.admin_take_business_parcel(rehearsal.back(), ''support'', ''Lo tiene Marta en la oficina'') ->> ''state''' || s ||
+    'AS ' || s || 'SELECT rehearsal.money()', '97630/9763.00/0 2014/201.40 356');
+  PERFORM rehearsal.t('R44 who follows it since the requester left reads it, without the money', NULL, NULL, way || 'SELECT rehearsal.handed()' || s || 'SELECT rehearsal.nobody()' || s || 'AS ' || gil || s || 'SELECT concat_ws(''/'', p ->> ''state'', (SELECT string_agg(l.state, '','') FROM public.get_business_parcel_states(ARRAY[rehearsal.ride()]) l)) FROM public.get_business_parcel(rehearsal.ride()) p', 'waiting/waiting');
+  PERFORM rehearsal.t('R45 and its way back too, with the code and no money', NULL, NULL, way || 'SELECT rehearsal.handed()' || s || 'SELECT rehearsal.nobody()' || s || 'AS ' || ana || s || yes || s || run || 'AS ' || gil || s || 'SELECT (SELECT concat_ws(''/'', (g #>> ''{return,code}'') IS NOT NULL, g #>> ''{return,fare_cup}'') FROM public.get_business_parcel(rehearsal.ride()) g) || '' '' || COALESCE(string_agg(concat_ws(''/'', p.kind, p.state, p.outbound_ride_id = rehearsal.ride(), p.return_ride_id = rehearsal.back()), '' '' ORDER BY p.kind), ''nothing'') FROM public.get_business_parcel_states(ARRAY[rehearsal.ride(), rehearsal.back(), rehearsal.ride(), gen_random_uuid()]) p', 't delivery/return_authorized/t return/on_board/t');
+  PERFORM rehearsal.t('R46 who left reads nothing', NULL, NULL, way || 'SELECT rehearsal.handed()' || s || 'SELECT rehearsal.nobody()' || s || 'AS ' || cora || s || 'SELECT COALESCE(public.get_business_parcel(rehearsal.ride())::text, ''nothing'')', 'nothing');
+  PERFORM rehearsal.t('R47 and is not told: who follows it is', NULL, NULL, way || 'SELECT rehearsal.handed()' || s || 'SELECT rehearsal.nobody()' || s || 'SELECT string_agg(right(body ->> ''user_id'', 1), '','' ORDER BY body ->> ''user_id'') FROM public.http_calls WHERE body #>> ''{data,event}'' = ''business_parcel''', '7,1,2');
+  PERFORM rehearsal.t('R48 it rains where the parcel is and not at the shop: the way back has that rain', NULL, NULL, nobody || 'SELECT rehearsal.to_matanzas(2, 1)' || s || 'AS ' || ana || s || 'SELECT concat_ws(''/'', q ->> ''fare_cup'', round((q ->> ''surge_multiplier'')::numeric, 1)) FROM public.get_business_return_quote(rehearsal.ride()) q', '2370/2.0');
+  PERFORM rehearsal.t('R49 it rains at the shop and not where the parcel is: it does not', NULL, NULL, nobody || 'SELECT rehearsal.to_matanzas(1, 1.7)' || s || 'AS ' || ana || s || 'SELECT concat_ws(''/'', q ->> ''fare_cup'', round((q ->> ''surge_multiplier'')::numeric, 1)) FROM public.get_business_return_quote(rehearsal.ride()) q', '1185/1.0');
+  PERFORM rehearsal.t('R50 and the ride back is picked up where it was priced, at that price', NULL, NULL, nobody || 'SELECT rehearsal.to_matanzas(2, 1)' || s || 'AS ' || ana || s || 'SELECT public.authorize_business_return(rehearsal.ride(), 2370) ->> ''status''' || s || run ||
+    'SELECT concat_ws(''/'', r.estimated_fare_cup, round(r.surge_multiplier, 1), public._service_area_at(ST_Y(r.pickup_location::geometry), ST_X(r.pickup_location::geometry)), public._service_area_at(ST_Y(r.dropoff_location::geometry), ST_X(r.dropoff_location::geometry))) FROM public.rides r WHERE r.id = rehearsal.back()', '2370/2.0/matanzas/habana');
+
+  -- ── The limit ──
+  PERFORM rehearsal.t('L1 4,800 pending and 700 uncovered: 500 are missing', NULL, NULL, nobody || 'SELECT rehearsal.owes(4800)' || s || 'SELECT rehearsal.has(485)' || s || 'AS ' || ana || s || quote, '1185/700/4800/0/5000/500');
+  PERFORM rehearsal.t('L2 and it is not authorized', NULL, NULL, nobody || 'SELECT rehearsal.owes(4800)' || s || 'SELECT rehearsal.has(485)' || s || 'AS ' || ana || s || yes, 'P0001:return_over_limit');
+  PERFORM rehearsal.t('L3 nor for support', NULL, NULL, nobody || 'SELECT rehearsal.owes(4800)' || s || 'SELECT rehearsal.has(485)' || s || 'AS ' || olga || s || format(staff, 'true'), 'P0001:return_over_limit');
+  PERFORM rehearsal.t('L4 support keeps it meanwhile', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || 'AS ' || olga || s || held || s || 'AS ' || fede || s || 'SELECT (p ->> ''state'') || ''/'' || (p ->> ''instructions'') FROM public.get_driver_parcel(rehearsal.ride()) p', 'held/Llévalo al local de TriciGo en Línea');
+  PERFORM rehearsal.t('L5 kept: the recipient''s code is not taken', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || 'AS ' || olga || s || held || s || 'AS ' || fede || s || 'SELECT public.validate_delivery_otp(rehearsal.ride(), ''0000'') ->> ''error''', 'parcel_changed');
+  PERFORM rehearsal.t('L6 the business tops up 500: it comes back, to the peso', NULL, NULL, nobody || 'SELECT rehearsal.owes(4800)' || s || 'SELECT rehearsal.has(985)' || s || 'AS ' || ana || s || yes || s || run || 'SELECT rehearsal.deliver(rehearsal.back())' || s || 'AS ' || s || money, '0/0.00/0 2014/201.40 156 owes 5000');
+  PERFORM rehearsal.t('L7 or a super admin raises the limit', NULL, NULL, nobody || 'SELECT rehearsal.owes(4800)' || s || 'SELECT rehearsal.has(485)' || s || 'AS ' || hugo || s || format(limit_, 5500) || s || 'AS ' || ana || s || yes, 'authorized');
+  PERFORM rehearsal.t('L8 an admin does not', NULL, NULL, 'AS ' || eva || s || format(limit_, 5500), '42501:not_super_admin');
+  PERFORM rehearsal.t('L9 the driver is paid in full with nothing in the account', NULL, NULL, way || 'SELECT rehearsal.has(0)' || s || 'SELECT rehearsal.nobody()' || s || 'AS ' || ana || s || yes || s || run || 'SELECT rehearsal.deliver(rehearsal.back())' || s || 'AS ' || s || money, '0/0.00/0 2014/201.40 -829 owes 1185');
+  PERFORM rehearsal.t('L10 4,999 pending: one more shipment', NULL, NULL, 'SELECT rehearsal.owes(4999)' || s || 'SELECT rehearsal.book()', 'searching');
+  PERFORM rehearsal.t('L11 5,000 pending: none', NULL, NULL, 'SELECT rehearsal.owes(5000)' || s || 'SELECT rehearsal.book()', 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L12 a top-up does not open it', NULL, NULL, 'SELECT rehearsal.owes(5000)' || s || 'AS ' || eva || s || format('SELECT public.admin_credit_business(%L, 50000, ''Transfer 9'', ''Recibo 99'')::text', a) || s || 'SELECT rehearsal.book()', 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L13 nor a part of the debt', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.owes(2000, 2)' || s || 'AS ' || ana || s || format(pay, 4999, 1) || s || 'SELECT rehearsal.book()', 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L14 nor a higher limit', NULL, NULL, 'SELECT rehearsal.owes(5000)' || s || 'AS ' || hugo || s || format(limit_, 9000) || s || 'SELECT rehearsal.book()', 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L15 the whole debt does', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.owes(2000, 2)' || s || 'AS ' || ana || s || format(pay, 4999, 1) || s || format(pay, 1, 2) || s || 'SELECT rehearsal.book()', 'searching');
+  PERFORM rehearsal.t('L16 nor the oldest charge, whole', NULL, NULL, 'SELECT rehearsal.owes(4000, 2)' || s || 'SELECT rehearsal.owes(1000, 1)' || s || 'AS ' || ana || s || format(pay, 1000, 1) || s || 'SELECT rehearsal.book()', 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L17 a driver who waited at another shop counts before the charge', NULL, NULL,
+    'SELECT rehearsal.on_way()' || s || 'UPDATE public.service_type_configs SET per_wait_minute_rate_cup = 100 RETURNING 1' || s || 'UPDATE public.rides SET driver_arrived_at = pickup_at - interval ''30 minutes'' RETURNING 1' || s ||
+    'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.book(2)', 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L18 and one peso less does not', NULL, NULL,
+    'SELECT rehearsal.on_way()' || s || 'UPDATE public.service_type_configs SET per_wait_minute_rate_cup = 100 RETURNING 1' || s || 'UPDATE public.rides SET driver_arrived_at = pickup_at - interval ''30 minutes'' RETURNING 1' || s ||
+    'SELECT rehearsal.owes(2999)' || s || 'SELECT rehearsal.book(2)', 'searching');
+  PERFORM rehearsal.t('L19 two shops: the second return counts the first', NULL, NULL, nobody || 'SELECT rehearsal.on_way(2)' || s || 'SELECT rehearsal.nobody(2)' || s || 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s ||
+    'SELECT public.authorize_business_return(rehearsal.ride(2), 1185) ->> ''status''', 'P0001:return_over_limit');
+  PERFORM rehearsal.t('L20 and still counts it on its way back', NULL, NULL, nobody || 'SELECT rehearsal.on_way(2)' || s || 'SELECT rehearsal.nobody(2)' || s || 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || run || 'AS ' || ana || s ||
+    'SELECT public.authorize_business_return(rehearsal.ride(2), 1185) ->> ''status''', 'P0001:return_over_limit');
+  PERFORM rehearsal.t('L21 a return took it to the limit: a payment of 1 does not open it', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || full_ || format(pay, 1, 1) || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L22 a lower limit did: the old one does not open it', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || hugo || s || format(limit_, 3000) || s || format(limit_, 5000) || s || 'SELECT rehearsal.book()', 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L23 the whole debt opens it, with the return still on its way', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || full_ || format(pay, 1, 1) || s || format(pay, 3814, 2) || s || second, 'searching');
+  PERFORM rehearsal.t('L24 the whole debt opens what a lower limit closed', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || hugo || s || format(limit_, 3000) || s || 'AS ' || ana || s || format(pay, 3000, 1) || s || 'SELECT rehearsal.book()', 'searching');
+  PERFORM rehearsal.t('L25 the return that closed it is not made, and nothing is owed: it opens, and a small debt later does not close it', NULL, NULL, nobody || 'SELECT rehearsal.has(0)' || s || 'AS ' || hugo || s || format(limit_, 1185) || s || 'AS ' || ana || s || yes || s || failed || 'SELECT rehearsal.owes(100)' || s || full_ || second, 'searching');
+  PERFORM rehearsal.t('L26 and with a debt it stays closed', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || failed || full_ || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L27 a return alone reached it, and nothing is owed: a higher limit opens it', NULL, NULL, nobody || 'SELECT rehearsal.has(0)' || s || 'AS ' || hugo || s || format(limit_, 1185) || s || 'AS ' || ana || s || yes || s || 'AS ' || hugo || s || format(limit_, 9000) || s || full_ || second, 'searching');
+  PERFORM rehearsal.t('L28 a wait filled it by itself: a payment of 1 does not open it', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || waited || 'AS ' || ana || s || format(pay, 1, 1) || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L29 nor a higher limit', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || waited || 'AS ' || hugo || s || format(limit_, 9000) || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L30 a charge that reaches it is remembered then', NULL, NULL, 'SELECT rehearsal.owes(5000)' || s || closed, '1');
+  PERFORM rehearsal.t('L31 and a return', NULL, NULL, nobody || 'SELECT rehearsal.owes(3815)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || closed, '1');
+  PERFORM rehearsal.t('L32 a wait counts once when it is charged', NULL, NULL, waited || 'UPDATE public.rides SET wait_time_charge_cup = 2000 RETURNING 1' || s || 'AS ' || hugo || s || format(limit_, 3999) || s || 'SELECT rehearsal.deliver(rehearsal.ride())' || s ||
+    'SELECT sum(amount_cup) || ''/'' || (SELECT count(*) FROM public.business_order_blocks) FROM public.business_extras', '2000/0');
+  PERFORM rehearsal.t('L33 nothing charges the debt by itself, with money in the account', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || run || 'SELECT public.settle_business_shipments()' || s || money, '100000/10000.00/0 0/0.00 0 owes 3000');
+  PERFORM rehearsal.t('L34 the charged debt is paid, and a return fills the limit alone: closed', NULL, NULL, nobody || 'SELECT rehearsal.owes(515)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || 'AS ' || hugo || s || format(limit_, 1185) || s ||
+    full_ || 'AS ' || ana || s || format(pay, 515, 1) || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('L35 closed for new shipments, and a parcel on board still comes back', NULL, NULL, nobody || 'SELECT rehearsal.owes(5000)' || s || 'AS ' || hugo || s || format(limit_, 9000) || s || 'AS ' || ana || s || yes, 'authorized');
+
+  PERFORM rehearsal.t('L36 a wait filled it after the yes to a return that is not made: closed while there is a debt', NULL, NULL, nobody || 'SELECT rehearsal.at_shop(2, 1)' || s || 'SELECT rehearsal.owes(2000)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s ||
+    'SELECT rehearsal.ride_is(''driver_arrived_at = now() - interval ''''30 minutes'''''', 2)' || s || failed || sure, '2000/2000/true');
+  PERFORM rehearsal.t('L37 a debt that comes while it is closed has to be paid too', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || gone || 'SELECT rehearsal.owes(500, 2)' || s || 'AS ' || ana || s || format(pay, 3000, 1) || s || sure, '500/0/true');
+
+  -- ── What counts before it is charged, state by state ──
+  PERFORM rehearsal.t('W1 nobody took it yet', NULL, NULL, 'SELECT rehearsal.book()' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W2 the driver is on the way to the shop: no arrival', NULL, NULL, shop || 'SELECT rehearsal.ride_is(''status = ''''accepted'''', driver_arrived_at = NULL'')' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W3 the driver waits at the shop, and the wait runs', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || sure, '3000/2000/true');
+  PERFORM rehearsal.t('W4 so nobody books', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('W5 a minute before it fills the limit', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.at_shop(1, 24)' || s || second, 'searching');
+  PERFORM rehearsal.t('W6 at the shop without the hour of the arrival', NULL, NULL, shop || 'SELECT rehearsal.ride_is(''driver_arrived_at = NULL'')' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W7 on its way without the hour of the arrival', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''driver_arrived_at = NULL'')' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W8 on its way without the hour of the pickup: 0, as in the charge', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''pickup_at = NULL'')' || s || sure, '0/0/false');
+  PERFORM rehearsal.t('W9 at the door of the recipient: the wait at the shop, and no other', NULL, NULL, waited || 'SELECT rehearsal.nobody()' || s || sure, '0/2000/false');
+  PERFORM rehearsal.t('W10 and the return that was authorized', NULL, NULL, waited || 'SELECT rehearsal.nobody()' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || sure, '0/3185/false');
+  PERFORM rehearsal.t('W11 on its way back: one is charged and the other is not', NULL, NULL, waited || 'SELECT rehearsal.nobody()' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || 'SELECT rehearsal.ride_is(''wait_time_charge_cup = 2000'')' || s || run || sure, '2000/1185/false');
+  PERFORM rehearsal.t('W12 back at the shop: both are', NULL, NULL, waited || 'SELECT rehearsal.nobody()' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes || s || 'SELECT rehearsal.ride_is(''wait_time_charge_cup = 2000'')' || s || run || 'SELECT rehearsal.deliver(rehearsal.back())' || s || sure, '3185/0/false');
+  PERFORM rehearsal.t('W13 delivered, and its charge failed: the final price', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''status = ''''completed'''', completed_at = now(), final_fare_cup = 1485'')' || s || sure, '0/300/false');
+  PERFORM rehearsal.t('W14 the same, in dispute', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''status = ''''disputed'''', completed_at = now(), final_fare_cup = 1485'')' || s || sure, '0/300/false');
+  PERFORM rehearsal.t('W15 in dispute without a final price: the agreed one and the wait', NULL, NULL, waited || 'SELECT rehearsal.ride_is(''status = ''''disputed'''', final_fare_cup = NULL'')' || s || sure, '0/2000/false');
+  PERFORM rehearsal.t('W16 canceled at the shop: its wait is not charged', NULL, NULL, shop || gone || sure, '0/0/false');
+  PERFORM rehearsal.t('W17 but what it filled stays closed while there is a debt', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || gone || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('W18 until it is paid', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop || gone || 'AS ' || ana || s || format(pay, 3000, 1) || s || second, 'searching');
+  PERFORM rehearsal.t('W19 with nothing owed it opens', NULL, NULL, 'AS ' || hugo || s || format(limit_, 2000) || s || shop || gone || second, 'searching');
+  PERFORM rehearsal.t('W20 another driver has to come: the same as canceled', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop ||
+    'UPDATE public.rides SET status = ''searching'', driver_id = NULL, driver_arrived_at = NULL WHERE id = rehearsal.ride() RETURNING 1' || s || second, 'P0001:business_pending_limit');
+  PERFORM rehearsal.t('W21 a wait that is over is remembered when the parcel is picked up', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || shop ||
+    'UPDATE public.rides SET status = ''in_progress'', pickup_at = now() WHERE id = rehearsal.ride() RETURNING 1' || s || closed, '1');
+  PERFORM rehearsal.t('W22 a wait starts at the agreed hour', NULL, NULL, shop || 'SELECT rehearsal.ride_is(''is_scheduled = true, scheduled_at = now() - interval ''''10 minutes'''''')' || s || sure, '0/500/false');
+  PERFORM rehearsal.t('W23 a driver waits at another shop: there is no room for a return', NULL, NULL, nobody || 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.at_shop(2)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || ana || s || yes, 'P0001:return_over_limit');
+  PERFORM rehearsal.t('W24 two waits filled it with nothing owed, and one is canceled: there is nothing to pay, and it opens', NULL, NULL, shop || 'SELECT rehearsal.at_shop(2)' || s || 'AS ' || hugo || s || format(limit_, 4000) || s || 'AS ' || s || gone || sure, '0/2000/false');
+
+  -- ── Paying ──
+  PERFORM rehearsal.t('P1 what the business reads', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.owes(2000, 2)' || s || 'AS ' || ana || s || pending, '5000/0/5000/true/2');
+  PERFORM rehearsal.t('P2 a payment leaves the account, with its dollars', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || ana || s || format(pay, 1000, 1) || s || money, '99000/9900.00/0 0/0.00 1000 owes 2000');
+  PERFORM rehearsal.t('P3 sent twice: one payment', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || ana || s || format(pay, 1000, 1) || s || format(pay, 1000, 1) || s || money, '99000/9900.00/0 0/0.00 1000 owes 2000');
+  PERFORM rehearsal.t('P4 the same key for another amount', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || ana || s || format(pay, 1000, 1) || s || format(pay, 2000, 1), 'P0001:business_request_changed');
+  PERFORM rehearsal.t('P5 more than the debt', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || ana || s || format(pay, 3001, 1), 'P0001:pending_amount_changed');
+  PERFORM rehearsal.t('P6 more than the balance', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'SELECT rehearsal.has(2999)' || s || 'AS ' || ana || s || format(pay, 3000, 1), 'P0001:business_insufficient_funds');
+  PERFORM rehearsal.t('P7 an employee does not pay', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || cora || s || format(pay, 3000, 1), '42501:not_corporate_admin');
+  PERFORM rehearsal.t('P8 nor reads it', NULL, NULL, 'AS ' || cora || s || pending, '42501:not_corporate_admin');
+  PERFORM rehearsal.t('P9 a business that owes stays in the pilot', NULL, NULL, 'SELECT rehearsal.owes(1)' || s || 'SELECT rehearsal.has(0)' || s || 'AS ' || eva || s || format('SELECT public.admin_set_business_pilot(%L, false, ''Sale del piloto'')::text', a), 'P0001:business_has_pending');
+  PERFORM rehearsal.t('P10 its statement says so', NULL, NULL, 'SELECT rehearsal.owes(3000)' || s || 'AS ' || ana || s || format(pay, 1000, 1) || s || format('SELECT string_agg(kind || '':'' || amount_cup, '' '' ORDER BY kind COLLATE "C") FROM public.get_business_statement(%L) WHERE kind <> ''credit''', a), 'business_pending_payment:-1000');
+  PERFORM rehearsal.t('P11 after a part of it the business still reads that it is closed', NULL, NULL, 'SELECT rehearsal.owes(5000)' || s || 'AS ' || ana || s || format(pay, 1, 1) || s || pending, '4999/0/5000/true/1');
+
+  -- ── The trail, a year later ──
+  PERFORM rehearsal.t('K1 the calls and the steps go; what was decided stays', NULL, NULL, took || year_ || 'SELECT concat_ws(''/'', (SELECT count(*) FROM public.business_parcel_events), p.state, p.reason, p.failed_contacts) FROM public.business_parcels p', '0/in_custody/nobody_there/2');
+  PERFORM rehearsal.t('K2 364 days: all of it stays', NULL, NULL, took || replace(year_, '366', '364') || trail, '1');
+  PERFORM rehearsal.t('K3 nobody decided yet: it stays', NULL, NULL, nobody || year_ || trail, '1');
+  PERFORM rehearsal.t('K16 nor while its end is not written, with all of it charged', NULL, NULL, home || 'UPDATE public.business_parcels SET state = ''return_authorized'' RETURNING 1' || s || year_ || trail, '1');
+  PERFORM rehearsal.t('K4 brought back: it goes', NULL, NULL, home || year_ || trail, '0');
+  PERFORM rehearsal.t('K5 but not with a dispute of the way back, and the ride still completed', NULL, NULL, home || format(argued, 'back()', 'open') || year_ || trail, '1');
+  PERFORM rehearsal.t('K9 nor of the way out', NULL, NULL, home || format(argued, 'ride()', 'open') || year_ || trail, '1');
+  PERFORM rehearsal.t('K10 nor one that somebody reviews', NULL, NULL, home || format(argued, 'ride()', 'under_review') || year_ || trail, '1');
+  PERFORM rehearsal.t('K11 nor one that an admin has to refund', NULL, NULL, home || format(argued, 'ride()', 'escalated') || year_ || trail, '1');
+  PERFORM rehearsal.t('K12 closed: it goes', NULL, NULL, home || format(argued, 'ride()', 'resolved_rider') || format(argued, 'back()', 'closed') || year_ || trail, '0');
+  PERFORM rehearsal.t('K13 and for the driver', NULL, NULL, home || format(argued, 'ride()', 'resolved_driver') || year_ || trail, '0');
+  PERFORM rehearsal.t('K14 nor while the charge of the way back is not made', NULL, NULL, home || 'UPDATE public.business_holds SET status = ''active'', captured_cup = NULL, closed_at = NULL WHERE ride_id = rehearsal.back() RETURNING 1' || s || year_ || trail, '1');
+  PERFORM rehearsal.t('K15 a return that was not made has no ride: it goes', NULL, NULL, nobody || 'AS ' || ana || s || yes || s || failed || 'AS ' || olga || s ||
+    'SELECT public.admin_take_business_parcel(rehearsal.ride(), ''support'', ''Lo tiene Marta'')::text' || s || 'AS ' || s || year_ || trail, '0');
+  PERFORM rehearsal.t('K6 nor while the return is not paid', NULL, NULL, way || 'SELECT rehearsal.has(0)' || s || 'SELECT rehearsal.nobody()' || s || 'AS ' || ana || s || yes || s || run || 'SELECT rehearsal.deliver(rehearsal.back())' || s || 'AS ' || s || year_ || trail, '1');
+  PERFORM rehearsal.t('K7 a few shipments at a time, each one whole', NULL, NULL, 'SELECT rehearsal.on_way(2)' || s || 'SELECT rehearsal.nobody(2)' || s || 'SELECT rehearsal.minutes_ago(30, 2)' || s || took || 'AS ' || olga || s ||
+    'SELECT public.admin_take_business_parcel(rehearsal.ride(2), ''support'', ''Lo tiene Marta'')::text' || s || 'AS ' || s || replace(year_, 'events()', 'events(1)') || trail, '1');
+  PERFORM rehearsal.t('K8 the apps do not call it', ana, 'authenticated', 'SELECT public.prune_business_parcel_events()::text', '42501:permission denied for function prune_business_parcel_events');
+
+  -- ── The job and the team ──
+  PERFORM rehearsal.t('J1 29 minutes: the shop still decides', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(29)' || s || run || state, 'waiting');
+  PERFORM rehearsal.t('J2 30 minutes: support, told once', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || run || 'SELECT state || ''/'' || (SELECT count(*) FROM public.http_calls WHERE label = ''support-parcel-alert'') FROM public.business_parcels', 'support/1');
+  PERFORM rehearsal.t('J3 the shop is told when it happens', NULL, NULL, nobody || 'SELECT string_agg(right(body ->> ''user_id'', 1), '','' ORDER BY body ->> ''user_id'') FROM public.http_calls WHERE body #>> ''{data,event}'' = ''business_parcel''', '1,2,3');
+  PERFORM rehearsal.t('J4 TriciGo takes the parcel: the way out is charged, and nothing else', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || 'AS ' || olga || s ||
+    'SELECT public.admin_take_business_parcel(rehearsal.ride(), ''support'', ''Lo tiene Marta en la oficina'') ->> ''state''' || s || 'SELECT public.admin_take_business_parcel(rehearsal.ride(), ''support'', ''Lo tiene Marta en la oficina'') ->> ''state''' || s ||
+    'AS ' || s || 'SELECT rehearsal.money() || '' '' || p.state || '' '' || r.status FROM public.business_parcels p JOIN public.rides r ON r.id = p.ride_id', '98815/9881.50/0 1007/100.70 178 in_custody completed');
+  PERFORM rehearsal.t('J5 and nobody reads that it was delivered', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || 'AS ' || olga || s ||
+    'SELECT public.admin_take_business_parcel(rehearsal.ride(), ''support'', ''Lo tiene Marta'')::text' || s || 'SELECT rehearsal.told(rehearsal.ride())', 'send-push: Tu envío no se pudo entregar | send-push: Viaje completado | send-sms: TriciGo: Tu envío no se pudo entregar. TriciGo tiene el paquete. Escríbele a soporte para recuperarlo.');
+  PERFORM rehearsal.t('J6 a state that is not the one on the screen', NULL, NULL, nobody || 'AS ' || olga || s || held, 'P0001:parcel_changed');
+  PERFORM rehearsal.t('J7 another person of the team has it', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || 'AS ' || eva || s || held || s || 'AS ' || olga || s || replace(held, '''support''', '''held'''), 'P0001:ride_owned_by_other');
+  PERFORM rehearsal.t('J8 the shop is not the team', NULL, NULL, nobody || 'AS ' || ana || s || held, '42501:parcel_not_allowed');
+  PERFORM rehearsal.t('J9 the list of the panel', NULL, NULL, nobody || 'SELECT rehearsal.minutes_ago(30)' || s || run || 'AS ' || olga || s || 'SELECT concat_ws(''/'', business_name, kind, state, reason, report_distance_m) FROM public.admin_open_business_parcels()', 'Empresa A/delivery/support/nobody_there/0');
+  PERFORM rehearsal.t('J10 and nobody else reads it', NULL, NULL, 'AS ' || ana || s || 'SELECT count(*)::text FROM public.admin_open_business_parcels()', '42501:parcel_not_allowed');
+  PERFORM rehearsal.t('J11 the tables are closed to the apps', ana, 'authenticated', 'SELECT count(*)::text FROM public.business_parcels', '42501:permission denied for table business_parcels');
+  PERFORM rehearsal.t('J12 and the functions open to who signs in', fede, 'authenticated', 'SELECT COALESCE(public.get_driver_parcel(gen_random_uuid())::text, ''nothing'')', 'nothing');
+  PERFORM rehearsal.t('J13 but not to the public', NULL, 'anon', 'SELECT public.get_driver_parcel(gen_random_uuid())::text', '42501:permission denied for function get_driver_parcel');
 END
-$f$;
--- The forecast of the hour of a ride (NULL: there is none).
-CREATE FUNCTION rehearsal.sky(p_name text, p_mult numeric, p_condition text DEFAULT 'rain') RETURNS void LANGUAGE plpgsql AS $f$
-BEGIN
-  DELETE FROM public.weather_forecast;
-  IF p_mult IS NOT NULL THEN
-    INSERT INTO public.weather_forecast SELECT r.scheduled_at + interval '1 hour', p_mult, CASE WHEN p_mult = 1 THEN 'clear' ELSE p_condition END, 80, 26, 5, now()
-      FROM public.rides r WHERE r.id = rehearsal.id(p_name);
-  END IF;
-END
-$f$;
-CREATE FUNCTION rehearsal.look(p_name text, p_mult numeric) RETURNS text LANGUAGE plpgsql AS $f$
-BEGIN
-  PERFORM rehearsal.sky(p_name, p_mult);
-  RETURN public._review_scheduled_price(rehearsal.id(p_name));
-END
-$f$;
--- fare, what the rider pays, surcharge | snapshot: total, commission, without stops | changes, oldest first
-CREATE FUNCTION rehearsal.state(p_name text) RETURNS text LANGUAGE sql AS $f$
-  SELECT r.estimated_fare_cup || CASE WHEN r.estimated_fare_trc = r.estimated_fare_cup AND s.subtotal = s.total THEN '' ELSE '!' END || ' ' || (r.estimated_fare_cup - r.discount_amount_cup) || ' x' || r.surge_multiplier::real
-         || ' | ' || s.total || ' ' || s.commission_amount || ' ' || COALESCE(s.pre_waypoints_total::text, '-') || CASE WHEN s.surge_multiplier = r.surge_multiplier THEN '' ELSE '!' END || ' | '
-         || COALESCE((SELECT string_agg(c.status || ' ' || c.pays_before_cup || '>' || c.pays_after_cup, ', ' ORDER BY c.created_at) FROM public.scheduled_price_changes c WHERE c.ride_id = r.id), '')
-    FROM public.rides r JOIN public.ride_pricing_snapshots s ON s.ride_id = r.id WHERE r.id = rehearsal.id(p_name) $f$;
--- The answer of p_who to the last question of the ride, as PostgREST runs it.
-CREATE FUNCTION rehearsal.answer(p_name text, p_accept boolean, p_who text DEFAULT 'rider', p_change uuid DEFAULT NULL) RETURNS text LANGUAGE plpgsql AS $f$
-DECLARE
-  v_id  uuid := COALESCE(p_change, (SELECT c.id FROM public.scheduled_price_changes c WHERE c.ride_id = rehearsal.id(p_name) ORDER BY c.created_at DESC LIMIT 1));
-  v_out jsonb;
-BEGIN
-  PERFORM set_config('test.uid', COALESCE(rehearsal.id(p_who)::text, ''), true);
-  SET LOCAL ROLE authenticated;
-  v_out := public.answer_scheduled_price_change(v_id, p_accept);
-  RESET ROLE;
-  PERFORM set_config('test.uid', '', true);
-  RETURN COALESCE(v_out ->> 'error', (v_out ->> 'status') || ' ' || (v_out ->> 'pays_cup'));
-END
-$f$;
-GRANT USAGE ON SCHEMA rehearsal TO authenticated;
-CREATE FUNCTION rehearsal.notices(p_name text) RETURNS text LANGUAGE sql AS $f$
-  SELECT string_agg(split_part(n.data ->> 'event', 'scheduled_', 2), ',' ORDER BY n.created_at) FROM public.notifications n WHERE n.data ->> 'ride_id' = rehearsal.id(p_name)::text $f$;
-
--- 1. A better forecast. -----------------------------------------------------------------------------
-SELECT rehearsal.ride('down', 1.7);
-SELECT rehearsal.eq('D01 the rain is gone', rehearsal.look('down', 1), 'lowered');
-SELECT rehearsal.eq('D01 the fare is the one without surcharge, in the ride and in what is charged', rehearsal.state('down'), '2463 2463 x1 | 2463 369 - | lowered 4187>2463');
-SELECT rehearsal.eq('D01 the rider is told, once', rehearsal.notices('down'), 'price_down');
-SELECT rehearsal.eq('D02 the same forecast changes nothing', rehearsal.look('down', 1), 'same');
-SELECT rehearsal.eq('D02 nor says anything', rehearsal.notices('down'), 'price_down');
-SELECT rehearsal.ride('less', 2.2);
-SELECT rehearsal.eq('D03 drizzle instead of a storm', rehearsal.look('less', 1.3) || ' ' || rehearsal.state('less'), 'lowered 3202 3202 x1.3 | 3202 480 - | lowered 5419>3202');
-SELECT rehearsal.eq('D04 and then no rain: a second notice', rehearsal.look('less', 1) || ' ' || rehearsal.state('less') || ' ' || rehearsal.notices('less'),
-  'lowered 2463 2463 x1 | 2463 369 - | lowered 5419>3202, lowered 3202>2463 price_down,price_down');
-SELECT rehearsal.ride('stops', 1.7, p_stops => 500);
-SELECT rehearsal.eq('D05 the stops lose their surcharge too, and the next stop counts on the fare without them', rehearsal.look('stops', 1) || ' ' || rehearsal.state('stops'), 'lowered 2963 2963 x1 | 2963 444 2463 | lowered 5037>2963');
-SELECT rehearsal.ride('lie', 3, p_way => 200);
-SELECT rehearsal.eq('D06 a surcharge that was never there does not take a ride under the minimum fare', rehearsal.look('lie', 1) || ' ' || rehearsal.state('lie'), 'lowered 580 580 x1 | 580 87 - | lowered 600>580');
-SELECT rehearsal.ride('min', 1.3, p_way => 440);
-SELECT rehearsal.eq('D07 one that is already at the minimum stays', rehearsal.look('min', 1) || ' ' || rehearsal.state('min'), 'same 572 572 x1.3 | 572 86 - | ');
-SELECT rehearsal.ride('dollar', 1, p_way => 580);
-UPDATE public.ride_pricing_snapshots SET min_fare = 580 WHERE ride_id = rehearsal.id('dollar');
-SELECT rehearsal.look('dollar', 1.7);
-SELECT rehearsal.answer('dollar', true);
-UPDATE public.service_type_configs SET min_fare_cup = 640 WHERE slug = 'moto_standard';
-SELECT rehearsal.eq('D07 the minimum is the one of the booking, not the one of the dollar of today', rehearsal.look('dollar', 1) || ' ' || rehearsal.state('dollar'), 'lowered 580 580 x1 | 580 87 - | accepted 580>986, lowered 986>580');
-UPDATE public.service_type_configs SET min_fare_cup = 580 WHERE slug = 'moto_standard';
-SELECT rehearsal.ride('other', 1.7, '{"service_type": "gone"}');
-SELECT rehearsal.eq('D08 a vehicle without a minimum fare goes down too', rehearsal.look('other', 1), 'lowered');
-
--- 2. The discounts. -----------------------------------------------------------------------------------
-INSERT INTO public.promotions (id, type, discount_percent, discount_fixed_cup, first_ride_only) VALUES
-  (rehearsal.id('promo25'), 'percentage_discount', 25, NULL, false), (rehearsal.id('promo500'), 'fixed_discount', NULL, 500, false),
-  (rehearsal.id('ended'), 'percentage_discount', 25, NULL, false), (rehearsal.id('first'), 'percentage_discount', 25, NULL, true), (rehearsal.id('grant'), 'percentage_discount', 25, NULL, false);
-SELECT rehearsal.ride('p' || x.p, 1.7, jsonb_build_object('promo_code_id', rehearsal.id(x.p))) FROM (VALUES ('promo25'), ('promo500'), ('ended'), ('first'), ('grant')) x(p);
-SELECT rehearsal.eq('P01 booked with 25 % off', rehearsal.state('ppromo25'), '4187 3140 x1.7 | 4187 628 - | ');
-SELECT rehearsal.eq('P01 the discount follows the price', rehearsal.look('ppromo25', 1) || ' ' || rehearsal.state('ppromo25'), 'lowered 2463 1847 x1 | 2463 369 - | lowered 3140>1847');
-SELECT rehearsal.ride('pstops', 1.7, jsonb_build_object('promo_code_id', rehearsal.id('promo25')), p_stops => 500);
-SELECT rehearsal.ride('pdry', 1, jsonb_build_object('promo_code_id', rehearsal.id('promo25')), p_stops => 500);
-SELECT rehearsal.eq('P01 the discount is of the way: the stops have none, neither before nor after', rehearsal.look('pstops', 1) || ' ' || rehearsal.state('pstops'), 'lowered 2963 2347 x1 | 2963 444 2463 | lowered 3990>2347');
-SELECT rehearsal.eq('P01 as in a ride booked without rain', rehearsal.state('pdry'), '2963 2347 x1 | 2963 444 2463 | ');
-SELECT rehearsal.eq('P02 a fixed one stays', rehearsal.look('ppromo500', 1) || ' ' || rehearsal.state('ppromo500'), 'lowered 2463 1963 x1 | 2463 369 - | lowered 3687>1963');
-UPDATE public.promotions SET is_active = false, valid_until = now() - interval '1 day' WHERE id = rehearsal.id('ended');
-SELECT rehearsal.eq('P03 a promotion that ended after booking is kept', rehearsal.look('pended', 1) || ' ' || rehearsal.state('pended'), 'lowered 2463 1847 x1 | 2463 369 - | lowered 3140>1847');
-INSERT INTO public.rides (customer_id, status, estimated_fare_cup) VALUES (rehearsal.id('rider'), 'completed', 1000);
-SELECT rehearsal.eq('P04 and so is one of the first ride, after another ride', rehearsal.look('pfirst', 1) || ' ' || rehearsal.state('pfirst'), 'lowered 2463 1847 x1 | 2463 369 - | lowered 3140>1847');
-UPDATE public.promotions SET grant_only = true WHERE id = rehearsal.id('grant');
-SELECT rehearsal.eq('P05 and one that is only given', rehearsal.look('pgrant', 1) || ' ' || (SELECT promo_code_id = rehearsal.id('grant') FROM public.rides WHERE id = rehearsal.id('pgrant')), 'lowered true');
-UPDATE public.rides SET discount_amount_cup = discount_amount_cup WHERE id = rehearsal.id('pended');
-SELECT rehearsal.eq('P06 anywhere else an ended promotion is checked as always', (SELECT discount_amount_cup || ' ' || (promo_code_id IS NULL) FROM public.rides WHERE id = rehearsal.id('pended')), '0 true');
-INSERT INTO public.partner_places (location, discount_percent) VALUES ('the bar', 50);
-SELECT rehearsal.ride('partner', 1.7, '{"dropoff_location": "the bar"}');
-SELECT rehearsal.eq('P07 a partner place never costs more than the commission', rehearsal.look('partner', 1) || ' ' || rehearsal.state('partner'), 'lowered 2463 2094 x1 | 2463 369 - | lowered 3559>2094');
-SELECT rehearsal.ride('shared', 1.7, '{"service_type": "triciclo_basico", "shared_ride": true, "shared_ride_seats_occupied": 1}');
-SELECT rehearsal.eq('P08 a shared ride keeps its 21 %', rehearsal.look('shared', 1) || ' ' || rehearsal.state('shared'), 'lowered 2463 1946 x1 | 2463 369 - | lowered 3308>1946');
-
-INSERT INTO public.partner_places (id, location, discount_percent) VALUES (rehearsal.id('cafe'), 'the cafe', 15);
-SELECT rehearsal.ride('cafe' || n, 1.7, '{"dropoff_location": "the cafe"}') FROM generate_series(1, 2) n;
-SELECT rehearsal.ride('cafe3', 1, '{"dropoff_location": "the cafe"}');
-UPDATE public.partner_places SET is_active = false, valid_until = now() - interval '1 day' WHERE id = rehearsal.id('cafe');
-SELECT rehearsal.eq('P09 a partner place that ended after booking is kept', rehearsal.look('cafe1', 1) || ' ' || rehearsal.state('cafe1'), 'lowered 2463 2094 x1 | 2463 369 - | lowered 3559>2094');
-SELECT rehearsal.eq('P09 and the question has only the surcharge', rehearsal.look('cafe3', 1.3) || ' ' || rehearsal.state('cafe3'), 'asked 2463 2094 x1 | 2463 369 - | asked 2094>2722');
-UPDATE public.rides SET discount_amount_cup = discount_amount_cup WHERE id = rehearsal.id('cafe2');
-SELECT rehearsal.eq('P10 anywhere else a place that ended is dropped as always', (SELECT discount_amount_cup || ' ' || (partner_place_id IS NULL) FROM public.rides WHERE id = rehearsal.id('cafe2')), '0 true');
-UPDATE public.partner_places SET is_active = true, valid_until = NULL WHERE id = rehearsal.id('cafe');
-SELECT rehearsal.eq('P11 a ride booked before the place joined gets it as always', rehearsal.look('cafe2', 1) || ' ' || rehearsal.state('cafe2'), 'lowered 2463 2094 x1 | 2463 369 - | lowered 4187>2094');
--- A ride of the airport (00725): 24500 is the least without surcharge.
-SELECT rehearsal.ride('zonelie', 3, p_way => 8167);
-SELECT rehearsal.ride('zone', 1.7, p_way => 24500);
-UPDATE public.ride_pricing_snapshots SET zone_min_fare = 24500 WHERE ride_id IN (rehearsal.id('zonelie'), rehearsal.id('zone'));
-SELECT rehearsal.eq('Z01 a surcharge that was never there does not take a ride under the minimum of its zone', rehearsal.look('zonelie', 1) || ' ' || rehearsal.state('zonelie'), 'lowered 24500 24500 x1 | 24500 3675 - | lowered 24501>24500');
-SELECT rehearsal.eq('Z02 one that had it goes back to that minimum', rehearsal.look('zone', 1) || ' ' || rehearsal.state('zone'), 'lowered 24500 24500 x1 | 24500 3675 - | lowered 41650>24500');
-
--- 3. A worse forecast: the question. -----------------------------------------------------------------
-SELECT rehearsal.ride('up', 1);
-SELECT rehearsal.eq('U01 rain is expected', rehearsal.look('up', 1.7), 'asked');
-SELECT rehearsal.eq('U01 nothing changes until there is a yes', rehearsal.state('up'), '2463 2463 x1 | 2463 369 - | asked 2463>4187');
-SELECT rehearsal.eq('U01 the rider is asked', rehearsal.notices('up'), 'price_up');
-SELECT rehearsal.eq('U02 the same forecast does not ask again', rehearsal.look('up', 1.7) || ' ' || rehearsal.state('up') || rehearsal.notices('up'), 'still_asked 2463 2463 x1 | 2463 369 - | asked 2463>4187price_up');
-SELECT rehearsal.eq('U03 another person cannot answer', rehearsal.answer('up', true, 'stranger'), 'not_found');
-SELECT rehearsal.eq('U03 nor somebody without a session', rehearsal.answer('up', true, NULL), 'not_found');
-SELECT rehearsal.eq('U04 yes', rehearsal.answer('up', true), 'accepted 4187');
-SELECT rehearsal.eq('U04 and it is the price, in the ride and in what is charged', rehearsal.state('up'), '4187 4187 x1.7 | 4187 628 - | accepted 2463>4187');
-SELECT rehearsal.eq('U05 the yes again, because its reply was lost', rehearsal.answer('up', true) || ' ' || rehearsal.state('up'), 'accepted 4187 4187 4187 x1.7 | 4187 628 - | accepted 2463>4187');
-SELECT rehearsal.eq('U05 a no after the yes does nothing', rehearsal.answer('up', false), 'question_gone');
-SELECT rehearsal.eq('U06 if the rain goes away, the price goes back', rehearsal.look('up', 1) || ' ' || rehearsal.state('up'), 'lowered 2463 2463 x1 | 2463 369 - | accepted 2463>4187, lowered 4187>2463');
-
-SELECT rehearsal.ride('no', 1);
-SELECT rehearsal.look('no', 1.7);
-SELECT rehearsal.eq('U07 no', rehearsal.answer('no', false) || ' ' || rehearsal.state('no'), 'declined 2463 2463 2463 x1 | 2463 369 - | declined 2463>4187');
-SELECT rehearsal.eq('U07 and nobody asks again, not even for a storm', rehearsal.look('no', 2.2) || ' ' || rehearsal.notices('no'), 'declined_before price_up');
-SELECT rehearsal.ride('gone', 1);
-SELECT rehearsal.look('gone', 1.7);
-SELECT rehearsal.eq('U08 the rain goes away before the answer: no question left', rehearsal.look('gone', 1) || ' ' || rehearsal.state('gone') || ' ' || rehearsal.notices('gone'), 'same 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187 price_up');
-SELECT rehearsal.eq('U08 answering it does nothing', rehearsal.answer('gone', true) || ' ' || rehearsal.state('gone'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
-SELECT rehearsal.ride('worse', 1);
-SELECT rehearsal.look('worse', 1.3);
-SELECT rehearsal.eq('U09 worse than what was asked: another question', rehearsal.look('worse', 1.7) || ' ' || rehearsal.state('worse') || ' ' || rehearsal.notices('worse'),
-  'asked 2463 2463 x1 | 2463 369 - | withdrawn 2463>3202, asked 2463>4187 price_up,price_up');
-SELECT rehearsal.ride('between', 1.7);
-SELECT rehearsal.eq('U10 from rain to storm it is asked too', rehearsal.look('between', 2.2) || ' ' || rehearsal.answer('between', true) || ' ' || rehearsal.state('between'), 'asked accepted 5419 5419 5419 x2.2 | 5419 813 - | accepted 4187>5419');
-SELECT rehearsal.ride('updisc', 1, jsonb_build_object('promo_code_id', rehearsal.id('promo25')), p_stops => 500);
-SELECT rehearsal.eq('U11 with stops and a discount the question has what would be charged', rehearsal.look('updisc', 1.7) || ' ' || rehearsal.answer('updisc', true) || ' ' || rehearsal.state('updisc'),
-  'asked accepted 3990 5037 3990 x1.7 | 5037 756 4187 | accepted 2347>3990');
-
--- 4. Who is not asked, and until when. ----------------------------------------------------------------
-INSERT INTO public.corporate_accounts (id, status, created_by) VALUES (rehearsal.id('company'), 'approved', rehearsal.id('boss'));
-INSERT INTO public.corporate_employees VALUES (rehearsal.id('company'), rehearsal.id('rider'), true);
-INSERT INTO public.wallet_accounts (user_id, account_type, balance) VALUES (rehearsal.id('boss'), 'corporate_cash', 100000);
-SELECT rehearsal.ride('corp', 1.3, jsonb_build_object('payment_method', 'corporate', 'corporate_account_id', rehearsal.id('company')));
-SELECT rehearsal.eq('W01 a company is not asked', rehearsal.look('corp', 1.7) || ' ' || rehearsal.state('corp'), 'not_one_payer 3202 3202 x1.3 | 3202 480 - | ');
-SELECT rehearsal.eq('W01 and pays less when it does not rain', rehearsal.look('corp', 1) || ' ' || rehearsal.state('corp'), 'lowered 2463 2463 x1 | 2463 369 - | lowered 3202>2463');
-SELECT rehearsal.ride('split', 1.3);
-INSERT INTO public.ride_splits (ride_id) VALUES (rehearsal.id('split'));
-SELECT rehearsal.eq('W02 nor who shares the fare', rehearsal.look('split', 1.7) || ' ' || rehearsal.look('split', 1), 'not_one_payer lowered');
-SELECT rehearsal.ride('nofc', 1.7);
-SELECT rehearsal.eq('W03 without a forecast nothing happens', rehearsal.look('nofc', NULL) || ' ' || rehearsal.state('nofc'), 'no_forecast 4187 4187 x1.7 | 4187 628 - | ');
-SELECT rehearsal.eq('W03 and the look stays pending', (SELECT count(*)::text FROM public.scheduled_price_checks WHERE ride_id = rehearsal.id('nofc')), '0');
-UPDATE public.platform_config SET value = 'false' WHERE key = 'weather_surge_enabled';
-SELECT rehearsal.eq('W04 with the weather surcharge switched off, prices already agreed stay', rehearsal.look('nofc', 1), 'no_forecast');
-UPDATE public.platform_config SET value = 'true' WHERE key = 'weather_surge_enabled';
-SELECT rehearsal.ride('late', 1.7, p_in => '119 minutes');
-SELECT rehearsal.eq('W05 not in the last two hours', rehearsal.look('late', 1), 'closed');
-SELECT rehearsal.ride('taken', 1.7, jsonb_build_object('status', 'accepted', 'driver_id', rehearsal.id('driver')));
-SELECT rehearsal.eq('W06 nor when a driver has it', rehearsal.look('taken', 1), 'closed');
-SELECT rehearsal.ride('open', 1.7, '{"scheduled_notified": true}');
-SELECT rehearsal.eq('W07 nor when it is being offered', rehearsal.look('open', 1), 'closed');
-SELECT rehearsal.ride('offered', 1.7);
-INSERT INTO public.ride_offers (ride_id, status, expires_at) VALUES (rehearsal.id('offered'), 'pending', now() + interval '1 minute');
-SELECT rehearsal.eq('W08 nor while a driver reads an offer of support', rehearsal.look('offered', 1), 'closed');
-UPDATE public.ride_offers SET expires_at = now() - interval '1 second';
-SELECT rehearsal.eq('W08 when it expires, yes', rehearsal.look('offered', 1), 'lowered');
-SELECT rehearsal.ride('now', 1.7, '{"is_scheduled": false, "scheduled_at": null}');
-SELECT rehearsal.eq('W09 a ride for now never changes', COALESCE((SELECT public._review_scheduled_price(rehearsal.id('now'))), 'NULL'), 'closed');
-
-SELECT rehearsal.ride('x' || n, 1) FROM generate_series(1, 5) n;
-SELECT rehearsal.look('x' || n, 1.7) FROM generate_series(1, 5) n;
-UPDATE public.rides SET scheduled_notified = true WHERE id = rehearsal.id('x1');
-SELECT rehearsal.eq('A01 the answer comes when the search is open', rehearsal.answer('x1', true) || ' ' || rehearsal.state('x1'), 'too_late 2463 2463 x1 | 2463 369 - | asked 2463>4187');
--- A stop added after the question: the fare of the ride moved.
-UPDATE public.ride_pricing_snapshots SET pre_waypoints_total = 2463, total = 2963, subtotal = 2963, commission_amount = 444 WHERE ride_id = rehearsal.id('x2');
-UPDATE public.rides SET estimated_fare_cup = 2963, estimated_fare_trc = 2963 WHERE id = rehearsal.id('x2');
-SELECT rehearsal.eq('A02 the amounts are not the ones that were read: nothing is charged and it is asked with the new ones', rehearsal.answer('x2', true) || ' ' || rehearsal.state('x2'),
-  'price_changed 2963 2963 x1 | 2963 444 2463 | withdrawn 2463>4187, asked 2963>5037');
-SELECT rehearsal.eq('A02 which can be accepted', rehearsal.answer('x2', true) || ' ' || rehearsal.state('x2'), 'accepted 5037 5037 5037 x1.7 | 5037 756 4187 | withdrawn 2463>4187, accepted 2963>5037');
-UPDATE public.rides SET payment_method = 'tricicoin' WHERE id = rehearsal.id('x3');
-INSERT INTO public.wallet_accounts (user_id, account_type, balance, held_balance) VALUES (rehearsal.id('rider'), 'customer_cash', 5100, 76);
-SELECT rehearsal.eq('A03 a balance that does not cover it (4187 x 1.2 = 5025)', rehearsal.answer('x3', true) || ' ' || rehearsal.state('x3'), 'rider_balance_too_low 2463 2463 x1 | 2463 369 - | asked 2463>4187');
-UPDATE public.wallet_accounts SET held_balance = 75 WHERE account_type = 'customer_cash';
-SELECT rehearsal.eq('A03 one that does', rehearsal.answer('x3', true), 'accepted 4187');
-UPDATE public.platform_config SET value = 'false' WHERE key = 'scheduled_weather_reprice_enabled';
-SELECT rehearsal.eq('A04 switched off, a yes raises nothing', rehearsal.answer('x4', true) || ' ' || rehearsal.state('x4'), 'question_gone 2463 2463 x1 | 2463 369 - | asked 2463>4187');
-UPDATE public.platform_config SET value = 'true' WHERE key = 'scheduled_weather_reprice_enabled';
-SELECT rehearsal.eq('A05 an answer without yes or no', rehearsal.answer('x4', NULL), 'not_found');
-SELECT set_config('test.role', 'super_admin', false);
-SELECT rehearsal.eq('A06 a super admin who rides gets the discounts of anybody', rehearsal.answer('x5', true) || ' ' || (SELECT count(*) FROM public.admin_promo_audit_log), 'accepted 4187 0');
-SELECT set_config('test.role', '', false);
-
--- The reason of the question is gone before the next look: nobody pays for a rain that is not expected.
-SELECT rehearsal.ride('y' || n, 1) FROM generate_series(1, 6) n;
-SELECT rehearsal.look('y' || n, 1.7) FROM generate_series(1, 6) n;
-SELECT rehearsal.sky('y1', 1);
-SELECT rehearsal.eq('A07 the rain is gone when the yes arrives', rehearsal.answer('y1', true) || ' ' || rehearsal.state('y1'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
-SELECT rehearsal.sky('y2', 1.3);
-SELECT rehearsal.eq('A08 it is less than what was asked', rehearsal.answer('y2', true) || ' ' || rehearsal.state('y2'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
-SELECT rehearsal.sky('y3', 2.2);
-SELECT rehearsal.eq('A09 it is worse: what was read is what is charged', rehearsal.answer('y3', true) || ' ' || rehearsal.state('y3'), 'accepted 4187 4187 4187 x1.7 | 4187 628 - | accepted 2463>4187');
-UPDATE public.platform_config SET value = 'false' WHERE key = 'weather_surge_enabled';
-SELECT rehearsal.eq('A10 the team switched the weather surcharge off', rehearsal.answer('y4', true) || ' ' || rehearsal.state('y4'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
-UPDATE public.platform_config SET value = 'true' WHERE key = 'weather_surge_enabled';
-INSERT INTO public.ride_splits (ride_id) VALUES (rehearsal.id('y5'));
-SELECT rehearsal.eq('A11 the fare is shared since then', rehearsal.answer('y5', true) || ' ' || rehearsal.state('y5'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
-SELECT rehearsal.sky('y6', NULL);
-SELECT rehearsal.eq('A12 without a forecast to say otherwise the yes counts', rehearsal.answer('y6', true), 'accepted 4187');
--- In the last two hours the quote uses the weather of now. The yes is still of the rain that was expected.
-SELECT rehearsal.ride('z' || n, 1) FROM generate_series(1, 5) n;
-SELECT rehearsal.look('z' || n, 1.7) FROM generate_series(1, 5) n;
-UPDATE public.rides SET scheduled_at = now() + interval '110 minutes' WHERE id IN (SELECT rehearsal.id('z' || n) FROM generate_series(1, 5) n);
-SELECT rehearsal.sky('z1', 1);
-SELECT rehearsal.eq('A13 110 minutes before, it is dry and no rain is expected', rehearsal.answer('z1', true) || ' ' || rehearsal.state('z1'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
-SELECT rehearsal.sky('z2', 1.7);
-SELECT rehearsal.eq('A13 it is dry now and rain is expected at that hour', rehearsal.answer('z2', true), 'accepted 4187');
-SELECT rehearsal.sky('z3', NULL);
-SELECT rehearsal.eq('A13 it is dry now and nobody knows of that hour', rehearsal.answer('z3', true), 'question_gone');
-UPDATE public.platform_config SET value = '1.7' WHERE key = 'weather_surge_multiplier';
-SELECT rehearsal.sky('z4', 1);
-SELECT rehearsal.eq('A13 it rains now', rehearsal.answer('z4', true), 'accepted 4187');
-SELECT rehearsal.sky('z5', 1.7);
-UPDATE public.platform_config SET value = 'false' WHERE key = 'weather_surge_enabled';
-SELECT rehearsal.eq('A13 the team switched the weather surcharge off', rehearsal.answer('z5', true), 'question_gone');
-UPDATE public.platform_config SET value = 'true' WHERE key = 'weather_surge_enabled';
-UPDATE public.platform_config SET value = '1' WHERE key = 'weather_surge_multiplier';
-
--- 5. What a client can touch. ------------------------------------------------------------------------
-DO $t$
-DECLARE
-  v_got text := '';
-  q     text;
-BEGIN
-  PERFORM set_config('test.uid', rehearsal.id('rider')::text, true);
-  FOREACH q IN ARRAY ARRAY[
-    format('UPDATE public.rides SET surge_multiplier = 1 WHERE id = %L', rehearsal.id('x2')),
-    format('SELECT public._set_ride_weather_price(%L, 1)', rehearsal.id('x2')),
-    format('SELECT public._review_scheduled_price(%L)', rehearsal.id('x2')),
-    'SELECT public.review_scheduled_prices()', 'SELECT * FROM public.scheduled_price_changes', 'DELETE FROM public.scheduled_price_checks',
-    format('SELECT public.admin_scheduled_price_changes(%L)', rehearsal.id('x2'))] LOOP
-    BEGIN
-      SET LOCAL ROLE authenticated;
-      EXECUTE q;
-      RESET ROLE;
-      v_got := v_got || ' PASSED:' || left(q, 40);
-    EXCEPTION WHEN OTHERS THEN
-      RESET ROLE;
-    END;
-  END LOOP;
-  PERFORM rehearsal.eq('C01 a rider cannot write a price, run the look nor read the tables', v_got, '');
-  BEGIN
-    SET LOCAL ROLE anon;
-    PERFORM public.get_my_scheduled_price_changes();
-    RESET ROLE;
-    PERFORM rehearsal.eq('C02 nothing for who has not signed in', 'answered', 'refused');
-  EXCEPTION WHEN insufficient_privilege THEN
-    RESET ROLE;
-  END;
-END
-$t$;
--- Inside a function of the server, with the rider's session, the surcharge is still protected.
-DO $t$
-BEGIN
-  PERFORM set_config('test.uid', rehearsal.id('rider')::text, true);
-  UPDATE public.rides SET surge_multiplier = 1 WHERE id = rehearsal.id('x2');
-  PERFORM rehearsal.eq('C03 only the yes changes the surcharge with the session of a rider', 'changed', 'refused');
-EXCEPTION WHEN raise_exception THEN
-  NULL;
-END
-$t$;
-
--- 6. What each one reads. -----------------------------------------------------------------------------
-CREATE FUNCTION rehearsal.reads(p_who text, p_names text[]) RETURNS text LANGUAGE plpgsql AS $f$
-DECLARE
-  v_out text;
-BEGIN
-  PERFORM set_config('test.uid', rehearsal.id(p_who)::text, true);
-  SELECT string_agg(n.n || ' ' || c.status || ' ' || c.pays_before_cup || '>' || c.pays_after_cup, ', ' ORDER BY n.i) INTO v_out
-    FROM unnest(p_names) WITH ORDINALITY n(n, i) JOIN public.get_my_scheduled_price_changes() c ON c.ride_id = rehearsal.id(n.n);
-  PERFORM set_config('test.uid', '', true);
-  RETURN COALESCE(v_out, '');
-END
-$f$;
-SELECT rehearsal.eq('R01 the last change of each ride: a question, a new price, a yes; not a no, one that is gone nor one that came too late',
-  rehearsal.reads('rider', ARRAY['x4', 'down', 'x3', 'no', 'gone', 'x1', 'less']), 'x4 asked 2463>4187, down lowered 4187>2463, x3 accepted 2463>4187, less lowered 3202>2463');
-SELECT rehearsal.eq('R02 nobody reads those of another person', rehearsal.reads('stranger', ARRAY['x4', 'down', 'x3']), '');
-UPDATE public.platform_config SET value = 'false' WHERE key = 'scheduled_weather_reprice_enabled';
-SELECT rehearsal.eq('R03 switched off there are no questions', rehearsal.reads('rider', ARRAY['x4', 'down']), 'down lowered 4187>2463');
-UPDATE public.platform_config SET value = 'true' WHERE key = 'scheduled_weather_reprice_enabled';
-UPDATE public.rides SET status = 'canceled' WHERE id = rehearsal.id('down');
-SELECT rehearsal.eq('R04 nor anything of a canceled ride', rehearsal.reads('rider', ARRAY['down']), '');
-SELECT set_config('test.role', 'operator', false);
-SELECT rehearsal.eq('R05 support sees them all, oldest first', (SELECT string_agg(x ->> 'status', ',') FROM jsonb_array_elements(public.admin_scheduled_price_changes(rehearsal.id('x2'))) x), 'withdrawn,accepted');
-SELECT rehearsal.eq('R05 and an empty list for a ride without them', public.admin_scheduled_price_changes(rehearsal.id('nofc'))::text, '[]');
-SELECT set_config('test.role', '', false);
-
--- 7. The notices. --------------------------------------------------------------------------------------
-CREATE FUNCTION rehearsal.text_of(p_at timestamptz, p_kind text, p_pay text DEFAULT 'cash') RETURNS text LANGUAGE plpgsql AS $f$
-DECLARE
-  v_ride public.rides%ROWTYPE;
-  v_out  text;
-BEGIN
-  SELECT * INTO v_ride FROM public.rides WHERE id = rehearsal.id('nofc');
-  v_ride.scheduled_at := p_at;
-  v_ride.payment_method := p_pay::public.payment_method;
-  PERFORM public._scheduled_price_notice(v_ride, p_kind, 1234567, 890);
-  SELECT n.title || ' / ' || n.body INTO v_out FROM public.notifications n WHERE n.data ->> 'ride_id' = v_ride.id::text ORDER BY n.created_at DESC LIMIT 1;
-  RETURN v_out;
-END
-$f$;
-SELECT rehearsal.eq('N01 the hour and the day are Cuba''s', rehearsal.text_of('2027-01-05 13:05-04', 'price_down'),
-  'Bajó el precio de tu viaje / Tu viaje del martes 05/01 a la 1:05 p. m. ahora cuesta 890 CUP porque mejoró el pronóstico del tiempo. Antes costaba 1,234,567.');
-SELECT rehearsal.eq('N02 the question says what happens without an answer', rehearsal.text_of('2027-01-10 00:30-04', 'price_up', 'tricicoin'),
-  'Se espera mal tiempo en tu viaje / Tu viaje del domingo 10/01 a las 12:30 a. m. pasaría de 1,234,567 a 890 TriciCoin. Dinos en Viajes si lo aceptas; si no respondes, sigue en 1,234,567.');
-DELETE FROM public.scheduled_ride_notices WHERE ride_id <> rehearsal.id('x4');
-TRUNCATE public.test_pushes;
-SELECT public.notify_scheduled_ride_riders();
-SELECT rehearsal.eq('N03 the push goes out with the ones of 00739', (SELECT string_agg(label || ' ' || (body ->> 'title') || ' ' || (body -> 'data' ->> 'event'), ',') FROM public.test_pushes),
-  'scheduled-ride-notice Se espera mal tiempo en tu viaje scheduled_price_up');
-INSERT INTO net._http_response SELECT request_id, 200, '{"sent":1,"failed":0}' FROM public.scheduled_ride_notices;
-SELECT public.notify_scheduled_ride_riders();
-SELECT rehearsal.eq('N04 once delivered it is closed', (SELECT (settled_at IS NOT NULL)::text FROM public.scheduled_ride_notices WHERE kind = 'price_up'), 'true');
-SELECT public._scheduled_price_notice(r, 'price_up', 2463, 5419) FROM public.rides r WHERE r.id = rehearsal.id('x4');
-SELECT public.notify_scheduled_ride_riders();
-SELECT rehearsal.eq('N05 and a second one of the same kind goes out again', (SELECT count(*) || ' ' || ((array_agg(body ->> 'body' ORDER BY id DESC))[1] ~ '5,419')::text FROM public.test_pushes), '2 true');
-
--- A question that is over before its push goes out says nothing.
-TRUNCATE public.test_pushes;
-SELECT rehearsal.ride('w' || n, 1) FROM generate_series(1, 4) n;
-SELECT rehearsal.look('w' || n, 1.7) FROM generate_series(1, 4) n;
-UPDATE public.rides SET status = 'canceled' WHERE id = rehearsal.id('w1');
-SELECT rehearsal.answer('w2', false);
-SELECT rehearsal.answer('w3', true);
-SELECT rehearsal.look('w4', 1);
-SELECT public.notify_scheduled_ride_riders();
-SELECT rehearsal.eq('N06 canceled, answered or withdrawn: no push', (SELECT count(*)::text FROM public.test_pushes), '0');
-SELECT rehearsal.ride('w5', 1.7);
-SELECT rehearsal.look('w5', 1);
-UPDATE public.rides SET status = 'canceled' WHERE id = rehearsal.id('w5');
-SELECT public.notify_scheduled_ride_riders();
-SELECT rehearsal.eq('N07 nor a lower price of a canceled ride', (SELECT count(*)::text FROM public.test_pushes), '0');
-SELECT rehearsal.look('w4', 1.7);
-SELECT public.notify_scheduled_ride_riders();
-SELECT rehearsal.eq('N08 asked again, it does', (SELECT count(*)::text FROM public.test_pushes), '1');
-
--- 8. When a ride is looked at. ----------------------------------------------------------------------------
-SELECT rehearsal.eq('L' || v.n || ' ' || v.at || ' less ' || v.lead, to_char(public._scheduled_price_look_at(v.at::timestamptz, v.lead::interval) AT TIME ZONE 'America/Santo_Domingo', 'DD HH24:MI'), v.want)
-  FROM (VALUES ('01', '2026-12-30 15:00-04', '24 hours', '29 15:00'), ('02', '2026-12-30 15:00-04', '3 hours', '30 12:00'),
-               ('03', '2026-12-30 06:00-04', '3 hours', '29 21:00'), ('04', '2026-12-30 06:00-04', '24 hours', '28 21:00'),
-               ('05', '2026-12-30 11:00-04', '3 hours', '30 08:00'), ('06', '2026-12-30 10:59-04', '3 hours', '29 21:00'),
-               ('07', '2026-12-31 00:59-04', '3 hours', '30 21:00'), ('10', '2026-12-31 00:44-04', '3 hours', '30 21:44'), ('11', '2026-12-31 00:45-04', '3 hours', '30 21:00'), ('08', '2026-12-31 01:00-04', '3 hours', '30 21:00'), ('09', '2026-12-31 03:00-04', '3 hours', '30 21:00')) v(n, at, lead, want);
-
--- The next look of a ride, from when it was last compared or booked.
-SELECT rehearsal.eq('K' || v.n || ' booked or looked at ' || v.last || ', ride ' || v.at,
-         COALESCE(to_char(public._scheduled_price_next_look((v.at || '-04')::timestamptz, (v.last || '-04')::timestamptz) AT TIME ZONE 'America/Santo_Domingo', 'DD HH24:MI'), 'never'), v.want)
-  FROM (VALUES ('01', '2026-12-28 12:00', '2026-12-30 15:00', '29 15:00'), ('02', '2026-12-29 15:04', '2026-12-30 15:00', '30 12:00'),
-               ('03', '2026-12-30 12:04', '2026-12-30 15:00', 'never'),
-               -- tomorrow morning, booked in the evening
-               ('04', '2026-12-29 18:50', '2026-12-30 06:00', '29 21:00'), ('05', '2026-12-29 20:30', '2026-12-30 07:00', '29 21:30'),
-               ('06', '2026-12-29 20:50', '2026-12-30 08:00', 'never'), ('07', '2026-12-29 20:50', '2026-12-30 10:55', '30 08:00'),
-               ('08', '2026-12-29 22:00', '2026-12-30 08:00', 'never'), ('09', '2026-12-29 22:00', '2026-12-30 10:55', 'never'),
-               ('10', '2026-12-30 10:00', '2026-12-31 00:55', '30 21:00'),
-               -- the same day: an hour after booking, while there is time for a run
-               ('11', '2026-12-30 12:00', '2026-12-30 15:30', '30 13:00'), ('12', '2026-12-30 12:00', '2026-12-30 15:10', 'never')) v(n, last, at, want);
--- Every look that is promised has a run of the job while the price can still change.
-CREATE TABLE rehearsal.runs AS SELECT t FROM generate_series(timestamptz '2026-12-28 00:04-04', timestamptz '2027-01-01 23:49-04', interval '15 minutes') t
-  WHERE extract(hour FROM t AT TIME ZONE 'America/Santo_Domingo') BETWEEN 8 AND 21;
-CREATE INDEX ON rehearsal.runs (t);
-SELECT rehearsal.eq('K20 no look without a run', (
-  SELECT (count(*) FILTER (WHERE x.look IS NOT NULL) > 5000) || ' ' || count(*) FILTER (WHERE x.look IS NOT NULL
-           AND COALESCE((SELECT min(r.t) FROM rehearsal.runs r WHERE r.t >= x.look) >= x.at - interval '2 hours' OR x.look <= x.b, true))
-    FROM (SELECT b, b + n * interval '15 minutes' AS at, public._scheduled_price_next_look(b + n * interval '15 minutes', b) AS look
-            FROM generate_series(timestamptz '2026-12-28 12:03-04', timestamptz '2026-12-29 12:03-04', interval '10 minutes') b, generate_series(8, 144) n) x), 'true 0');
-
--- Now it is noon in Cuba, or midnight: a zone of this very moment.
-CREATE FUNCTION rehearsal.at_hour(p_hour integer) RETURNS void LANGUAGE plpgsql AS $f$
-DECLARE
-  -- POSIX: '<X>+5' is five hours behind UTC.
-  v_behind integer := (extract(hour FROM now() AT TIME ZONE 'UTC')::integer - p_hour + 36) % 24 - 12;
-BEGIN
-  PERFORM set_config('test.zone', '<X>' || CASE WHEN v_behind < 0 THEN '-' ELSE '+' END || abs(v_behind), false);
-END
-$f$;
-SELECT rehearsal.at_hour(12);
-SELECT rehearsal.eq('J00 it is noon', extract(hour FROM now() AT TIME ZONE public.cuba_tz())::text, '12');
-SELECT rehearsal.eq('J' || v.n, COALESCE(public._scheduled_price_next_look(now() + v.at::interval, now() - v.ago::interval) <= now(), false)::text, v.want)
-  FROM (VALUES ('01 the day before', '23 hours 59 minutes', '3 days', 'true'), ('02 not yet', '24 hours 1 minute', '3 days', 'false'),
-               ('03 already looked at', '20 hours', '4 hours', 'false'), ('04 booked just before that hour', '20 hours', '4 hours 1 minute', 'true'),
-               ('05 three hours before', '2 hours 59 minutes', '20 hours', 'true'), ('06 four hours before, looked at the day before', '4 hours', '20 hours', 'false'),
-               ('07 booked less than an hour ago', '2 hours 59 minutes', '59 minutes', 'false'), ('08 booked today for this afternoon', '2 hours 30 minutes', '4 hours', 'true')) v(n, at, ago, want);
-
-DELETE FROM public.rides;
-UPDATE public.platform_config SET value = 'true' WHERE key = 'scheduled_weather_reprice_enabled';
-SELECT rehearsal.ride('job' || n, 1.7) FROM generate_series(1, 3) n;
-SELECT rehearsal.ride('job-far', 1.7, p_in => '30 hours');
-SELECT rehearsal.ride('job-near', 1.7, p_in => '1 hour');
-SELECT rehearsal.ride('job-done', 1.7);
-INSERT INTO public.scheduled_price_checks VALUES (rehearsal.id('job-done'), now() - interval '3 hours');
-DELETE FROM public.weather_forecast;
-INSERT INTO public.weather_forecast SELECT now() + n * interval '3 hours', 1, 'clear', 0, 26, 5, now() FROM generate_series(1, 14) n;
-CREATE FUNCTION rehearsal.job() RETURNS text LANGUAGE plpgsql AS $f$
-DECLARE v_n integer;
-BEGIN
-  v_n := public.review_scheduled_prices();
-  RETURN v_n || ' ' || (SELECT count(*) FROM public.scheduled_price_changes);
-EXCEPTION WHEN OTHERS THEN
-  RETURN 'ERR ' || SQLERRM;
-END
-$f$;
-UPDATE public.platform_config SET value = 'false' WHERE key = 'scheduled_weather_reprice_enabled';
-SELECT rehearsal.eq('J10 switched off, nothing', rehearsal.job(), '0 0');
-UPDATE public.platform_config SET value = 'true' WHERE key = 'scheduled_weather_reprice_enabled';
-SELECT rehearsal.at_hour(7);
-SELECT rehearsal.eq('J11 nor at seven in the morning', rehearsal.job(), '0 0');
-SELECT rehearsal.at_hour(22);
-SELECT rehearsal.eq('J11 nor at ten in the evening', rehearsal.job(), '0 0');
-SELECT rehearsal.at_hour(12);
--- One without an estimate fails; the others go on.
-DELETE FROM public.ride_pricing_snapshots WHERE ride_id = rehearsal.id('job1');
-SELECT rehearsal.eq('J12 the ones that are due, and one that fails does not stop them', rehearsal.job(), '2 2');
-SELECT rehearsal.eq('J12 it is written down', (SELECT outcome || ' ' || (metadata ->> 'error' LIKE '%has no estimate%') FROM public.rpc_attempt_log WHERE target_id = rehearsal.id('job1')), 'failed true');
-SELECT rehearsal.eq('J13 when only the one that fails is left, the run fails', (rehearsal.job() LIKE 'ERR review_scheduled_prices: 1 failed and none worked, last error: ride %')::text, 'true');
-DELETE FROM public.rides WHERE id = rehearsal.id('job1');
-SELECT rehearsal.eq('J14 and there is nothing else to do', rehearsal.job(), '0 2');
-SELECT rehearsal.ride('job-corp', 1.7, jsonb_build_object('payment_method', 'corporate', 'corporate_account_id', rehearsal.id('company')));
-UPDATE public.corporate_employees SET is_active = false;
-SELECT rehearsal.eq('J15 a company that no longer pays for this person pays less too (00851)', rehearsal.job() || ' ' || rehearsal.job() || ' ' || rehearsal.state('job-corp'), '1 3 0 3 2463 2463 x1 | 2463 369 - | lowered 4187>2463');
-SELECT rehearsal.eq('J16 the job', (SELECT schedule || ' ' || command FROM cron.job WHERE jobname = 'review-scheduled-prices'), '4,19,34,49 * * * * SELECT public.review_scheduled_prices();');
-SELECT set_config('test.zone', '', false);
+$tests$;

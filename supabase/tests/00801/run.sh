@@ -92,8 +92,8 @@ refuses "Q3 functions open to the API" '/REVOKE ALL ON FUNCTION %s FROM PUBLIC/d
 refuses "Q4 an account that is not of the session" "s/SELECT public._assistant_balance(auth.uid())/SELECT public._assistant_balance(NULL)/"
 # It says what it reads and is not there yet, instead of being applied and failing later on every phone.
 fresh
-db -c "DROP FUNCTION public._wallet_movement_kind(text, text, text); DROP FUNCTION public.get_my_driver_rejection_reason(); ALTER TABLE public.ride_offers DROP COLUMN withdrawn_at" >/dev/null
-apply "$MIG" 2> "$TMP/needs" && bad "Q5 it was applied without 00778, 00781 and 00822"
-grep -q '00801 needs 00778, 00781, 00822$' "$TMP/needs" || bad "Q5 it does not say what is missing: $(head -1 "$TMP/needs")"
+db -c "DROP FUNCTION public._wallet_movement_kind(text, text, text); DROP FUNCTION public.get_my_driver_rejection_reason(); DROP FUNCTION public._ride_people(public.rides); ALTER TABLE public.ride_offers DROP COLUMN withdrawn_at" >/dev/null
+apply "$MIG" 2> "$TMP/needs" && bad "Q5 it was applied without 00778, 00781, 00822 and 00861"
+grep -q '00801 needs 00778, 00781, 00822, 00861$' "$TMP/needs" || bad "Q5 it does not say what is missing: $(head -1 "$TMP/needs")"
 [ "$fails" -eq 0 ] && echo PASS
 exit "$fails"

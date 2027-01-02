@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import {
   View,
   FlatList,
+  ScrollView,
   TextInput,
   Pressable,
   Platform,
@@ -22,29 +23,33 @@ import { useChatInit, useChatActions } from '@/hooks/useChat';
 import { useRideChatStatus } from '@/hooks/useRideChatStatus';
 import { chatSenderName } from '@/lib/chatSender';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { useLastMessageInView } from '@tricigo/ui/useLastMessageInView';
 import type { ChatMessage } from '@tricigo/types';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
 import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
-import { colors, cubanDark } from '@tricigo/theme';
+import { colors, cubanDark, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { useThemeStore } from '@/stores/theme.store';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
 import { ownMessageStatus } from '@/lib/chatMessageStatus';
-import { useThemeStore } from '@/stores/theme.store';
+
+// The rider's own bubble is the brand orange in both themes, and white reaches only
+// 3.33:1 on it: the dark ink of the driver's chat (TG-100, Eduardo 23/12; #1923).
+const OWN_BUBBLE_INK = { color: colors.neutral[950] };
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const { t } = useTranslation('rider');
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const user = useAuthStore((s) => s.user);
   const messages = useChatStore((s) => s.messages);
   // Realtime presence: does the driver have THIS chat open right now?
   const driverInChat = useChatStore((s) => s.remotePresent);
-  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const [text, setText] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
+  const lastMessageInView = useLastMessageInView(flatListRef);
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
@@ -62,19 +67,8 @@ export default function ChatScreen() {
   const rideStatus = useRideChatStatus(rideId, storeStatus);
   const chatOpen = rideStatus == null || isRideChatOpen(rideStatus);
 
-  useChatInit(rideId!);
+  const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
-
-  // Track loading state — messages arrive via store
-  useEffect(() => {
-    const timer = setTimeout(() => setLoading(false), 1500);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Clear loading once messages arrive
-  useEffect(() => {
-    if (messages.length > 0) setLoading(false);
-  }, [messages]);
 
   // Opening the chat IS reading it: stamp read_at server-side (00516). That
   // both clears this rider's unread badge and turns the driver's bubbles
@@ -158,7 +152,7 @@ export default function ChatScreen() {
         >
           <Text
             variant="body"
-            color={isOwn ? 'inverse' : 'primary'}
+            style={isOwn ? OWN_BUBBLE_INK : undefined}
           >
             {item.body}
           </Text>
@@ -278,7 +272,7 @@ export default function ChatScreen() {
              name + plate (we always do during an active ride) show them
              so the rider has instant certainty they're messaging the
              right person. Falls back to the generic label pre-match. */}
-        <View className="px-4 py-3 border-b border-neutral-100 dark:border-cuban-dark-border">
+        <View className="pb-3 border-b border-neutral-100 dark:border-cuban-dark-border" style={{ paddingTop: SCREEN_HEADER_TOP }}>
           <ScreenHeader
             // `string.split()[0]` is typed `string | undefined` under
             // noUncheckedIndexedAccess. It's unreachable in practice
@@ -295,7 +289,7 @@ export default function ChatScreen() {
                 : undefined
             }
             onBack={() => router.back()}
-            className="mb-0"
+            marginBottom={0}
             rightAction={
               driverUserId ? (
                 <Pressable
@@ -327,21 +321,20 @@ export default function ChatScreen() {
              screen, and a message sent offline says that it waits (TG-471). */}
 
         {/* Messages */}
-        {loading ? (
-          <View className="flex-1 items-center justify-center">
+        {messages.length === 0 && history.state === 'loading' ? (
+          <View testID="chat-loading" className="flex-1 items-center justify-center">
             <ActivityIndicator size="large" color={colors.brand.orange} />
           </View>
-        ) : error ? (
-          <ErrorState
-            title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
-            description={error}
-            onRetry={() => {
-              setError(null);
-              setLoading(true);
-              setTimeout(() => setLoading(false), 1500);
-            }}
-            retryLabel={t('common.retry', { defaultValue: 'Reintentar' })}
-          />
+        ) : messages.length === 0 && history.state === 'failed' ? (
+          // It scrolls: with large text and the keyboard open it is taller than the room left, and "Reintentar"
+          // stayed behind the input bar. "handled": that button works with the keyboard open.
+          <ScrollView testID="chat-failed" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            <ErrorState
+              title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
+              description={history.error ? t(history.error) : undefined}
+              onRetry={history.retry}
+            />
+          </ScrollView>
         ) : (
         <FlatList
           ref={flatListRef}
@@ -375,9 +368,7 @@ export default function ChatScreen() {
               </Text>
             </View>
           }
-          onContentSizeChange={() =>
-            flatListRef.current?.scrollToEnd({ animated: true })
-          }
+          {...lastMessageInView}
         />
         )}
 

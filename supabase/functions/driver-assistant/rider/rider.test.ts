@@ -10,8 +10,8 @@ import { RIDER_GUIDES } from './guides.ts';
 import { RIDER } from './pack.ts';
 import { RIDER_OPENINGS, RIDER_PHRASES } from './phrases.ts';
 
-const MIGRATION = readFileSync(new URL('../../../migrations/00874_rider_assistant.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-/** The ten questions, as 00874 publishes them. */
+const MIGRATION = readFileSync(new URL('../../../migrations/00886_rider_assistant.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+/** The ten questions, as 00886 publishes them. */
 const FAQS = [...MIGRATION.matchAll(/^ {2}\('rider', '(\w+)', \d+, true,\n((?: {3}'(?:[^']|'')+',\n){6})/gm)].map(([, topic, body]) => {
   const [qEs, aEs, qEn, aEn, qPt, aPt] = [...body!.matchAll(/^ {3}'((?:[^']|'')+)',$/gm)].map((match) => match[1]!.replaceAll("''", "'"));
   return { topic: topic!, question: { es: qEs!, en: qEn!, pt: qPt! }, answer: { es: aEs!, en: aEn!, pt: aPt! } };

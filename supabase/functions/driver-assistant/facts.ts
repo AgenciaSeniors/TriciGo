@@ -14,7 +14,7 @@ export interface Reading {
   /** Shown when the model read this and named no fact. */
   main: string[];
   /** What the account says, for the driver, and the facts that each sentence points at. */
-  says: Array<{ text: string; facts: string[] } & Pick<Needs, 'points' | 'person'>>;
+  says: Array<{ text: string; facts: string[] } & Pick<Needs, 'points' | 'person' | 'newest'>>;
   /** For the model only. */
   notes: string[];
   /** The driver can ask for a review of the application now. */
@@ -55,6 +55,19 @@ export function when(value: unknown, locale: Locale): string | null {
   return new Intl.DateTimeFormat(LANGUAGE[locale], {
     day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: cubaTimeZone(ms),
   }).format(ms);
+}
+/** For the model, which is not told what day it is: "yesterday's trip" is the first one for who did not work today. */
+function dayOf(value: unknown): string | null {
+  const ms = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (!Number.isFinite(ms)) return null;
+  const day = (at: number): number => Date.parse(new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: cubaTimeZone(at) }).format(at));
+  const days = Math.round((day(Date.now()) - day(ms)) / 86_400_000);
+  return days <= 0 ? 'hoy' : days === 1 ? 'ayer' : `hace ${days} días`;
+}
+/** "De qué día es cada uno: V1 hoy, V2 ayer." Nothing when none has a date. */
+export function dated(prefix: string, items: Data[]): string {
+  const days = items.map(({ at }, index) => [`${prefix}${index + 1}`, dayOf(at)]).filter(([, day]) => day).map((pair) => pair.join(' '));
+  return days.length ? ` De qué día es cada uno: ${days.join(', ')}.` : '';
 }
 
 const UNITS = { hour: text('h', 'h', 'h'), minute: text('min', 'min', 'min'), day: text('días', 'days', 'dias') };
@@ -160,7 +173,7 @@ export class Builder implements Reading {
     this.says.push({ text: sentence[this.locale], facts });
   }
   /** What the last one needs, as a phrase does. */
-  needing(needs: Pick<Needs, 'points' | 'person'>): void {
+  needing(needs: Pick<Needs, 'points' | 'person' | 'newest'>): void {
     Object.assign(this.says.at(-1)!, needs);
   }
 }
@@ -299,7 +312,7 @@ function balance(data: Data, locale: Locale, approved: boolean): Reading {
   if (Array.isArray(data.movements)) {
     if (movements.length) {
       out.say(text('Abajo está el último movimiento de tu saldo.', 'The latest entry of your balance is below.', 'Abaixo está a última transação do seu saldo.'), 'M1');
-      out.notes.push('M1 es el movimiento más reciente. Un importe con signo menos es un descuento. Si pregunta por un cobro, nombra en "datos" el que coincide.');
+      out.notes.push(`M1 es el movimiento más reciente.${dated('M', movements)} Un importe con signo menos es un descuento. Si pregunta por un cobro, nombra en "datos" el que coincide.`);
     } else {
       out.say(text('No hay ningún movimiento registrado en tu saldo.', 'There are no entries in your balance.', 'Não há nenhuma transação registrada no seu saldo.'), 'saldo');
       out.notes.push('Si dice que pagó, ofrece un ticket.');
@@ -352,7 +365,8 @@ function trips(data: Data, locale: Locale, approved: boolean): Reading {
     out.add('ultimo_pedido', text('El último pedido', 'The last request', 'O último pedido'),
       text(`A unos ${formatNumber(km)} km de donde estás ahora`, `About ${formatNumber(km)} km from where you are now`, `A cerca de ${formatNumber(km)} km de onde você está agora`));
   }
-  list(data.rides).map(object).slice(0, 5).forEach((ride, index) => {
+  const rides = list(data.rides).map(object).slice(0, 5);
+  rides.forEach((ride, index) => {
     const id = `V${index + 1}`;
     if (typeof ride.id === 'string') out.rides[id] = ride.id;
     const status = RIDES[String(ride.status)] ?? text('En curso', 'In progress', 'Em andamento');
@@ -422,7 +436,8 @@ function trips(data: Data, locale: Locale, approved: boolean): Reading {
   }
   if (Object.keys(out.rides).length) {
     out.say(text('Abajo está tu último viaje.', 'Your last trip is below.', 'Abaixo está a sua última viagem.'), 'V1');
-    out.notes.push(`V1 es el viaje más reciente. Para reportar un problema de un viaje suyo usa la acción "problema_viaje" con ${Object.keys(out.rides).join(', ')}.`);
+    out.needing({ newest: true });
+    out.notes.push(`V1 es el viaje más reciente.${dated('V', rides)} Para reportar un problema de un viaje suyo usa la acción "problema_viaje" con ${Object.keys(out.rides).join(', ')}.`);
   }
   return out;
 }

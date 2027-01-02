@@ -49,6 +49,9 @@ export type RiderAssistantAction =
 
 export interface AssistantAnswer<Action = AssistantAction> {
   text: string;
+  /** The same without what it says about the button below, for when there is none: the card was sent or left aside,
+   *  or the answer is an old one. Empty when it said nothing else; absent when it does not talk about a button. */
+  withoutButton?: string;
   mood: AssistantMood;
   facts: AssistantFact[];
   source: AssistantSource | null;
@@ -133,7 +136,7 @@ export type MyAssistant =
   | { available: false; reason: 'off' | 'not_driver' | 'month_cap' | 'provider' }
   | ({ available: true; reason: null; limit: number; remaining: number } & Partial<AssistantFacts> & { conversation?: AssistantConversation | null });
 
-/** get_my_rider_assistant() (00874). */
+/** get_my_rider_assistant() (00886). */
 export type MyRiderAssistant =
   | { available: false; reason: 'off' | 'not_rider' | 'month_cap' | 'provider' }
   | {
@@ -191,7 +194,7 @@ export interface PanelAssistantConversation {
   conversation_id: string;
   driver_profile_id: string | null;
   driver_name: string | null;
-  /** From 00874 on. */
+  /** From 00886 on. */
   user_id?: string;
   is_test: boolean;
   character: AssistantVoice;

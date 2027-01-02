@@ -19,7 +19,7 @@ DB=rehearsal_00740
 BASE="$DIR/../00683"
 B739="$DIR/../00739"
 M="$ROOT/supabase/migrations"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 OWNER=(-1 -c "SET SESSION AUTHORIZATION postgres" -c "SET search_path = ''")
@@ -65,6 +65,18 @@ run_tests() {
   return "$rc"
 }
 
+# psql exits 3 when a statement of the migration failed, which is a result. Any other failure is of the connection or of
+# the machine: exit 2, never a FAIL.
+applies() {
+  local rc=0
+  db "${OWNER[@]}" -f "$1" >/dev/null 2>"$TMP/err" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $(basename "$1") (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
+# Leaves the answer in REPLY: inside $( ) a lost connection could not stop the script.
+read_db() { REPLY=$(db -c "$1") || { echo "could not read the database" >&2; exit 2; }; REPLY=${REPLY//$'\r'/}; }
+setup() { db -c "$1" >/dev/null || { echo "could not set up a check" >&2; exit 2; }; }
+
 fresh yes yes
 db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
        GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
@@ -80,29 +92,33 @@ fails=${fails//$'\r'/}
 
 if [ "$MIG" != none ]; then
   BODIES="SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('calculate_wait_charge','_active_ride_charge_preview','admin_advance_active_ride','_driver_cancellation_assess','_ride_wait_starts_at')"
-  want=$(db -c "$BODIES" | tr -d '\r')
+  read_db "$BODIES"; want=$REPLY
   # A copy with Windows line ends patches the same.
   fresh yes yes
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP/crlf.sql"
-  db "${OWNER[@]}" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || fails="$fails"$'\n'"X1 a CRLF copy: $(grep -m1 ERROR "$TMP/err")"
-  [ "$(db -c "$BODIES" | tr -d '\r')" = "$want" ] || fails="$fails"$'\n'"X1 the CRLF copy leaves other bodies"
+  applies "$TMP/crlf.sql" || fails="$fails"$'\n'"X1 a CRLF copy: $(grep -m1 ERROR "$TMP/err")"
+  read_db "$BODIES"
+  [ "$REPLY" = "$want" ] || fails="$fails"$'\n'"X1 the CRLF copy leaves other bodies"
   # Without 00739, or without 00726, it stops before changing anything.
   for missing in 00739 00726; do
     if [ $missing = 00739 ]; then fresh no yes; else fresh yes no; fi
-    before=$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.calculate_wait_charge(uuid)'::regprocedure" | tr -d '\r')
-    if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X2 applied without $missing";
+    read_db "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.calculate_wait_charge(uuid)'::regprocedure"; before=$REPLY
+    if applies "$MIG"; then fails="$fails"$'\n'"X2 applied without $missing";
     elif ! grep -q "00740 needs $missing applied first" "$TMP/err"; then fails="$fails"$'\n'"X2 without $missing: $(grep -m1 ERROR "$TMP/err")"; fi
-    [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.calculate_wait_charge(uuid)'::regprocedure" | tr -d '\r')" = "$before" ] \
+    read_db "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.calculate_wait_charge(uuid)'::regprocedure"
+    [ "$REPLY" = "$before" ] \
       || fails="$fails"$'\n'"X2 without $missing, calculate_wait_charge changed"
   done
   # A body nobody reviewed is not patched, and nothing else stays applied.
   fresh yes yes
-  db -c "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public._active_ride_charge_preview(public.rides,timestamptz)'::regprocedure), 'RETURN NULL;', 'RETURN NULL;  -- changed'); END \$x\$" >/dev/null
-  if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X3 an unknown body was accepted";
+  setup "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public._active_ride_charge_preview(public.rides,timestamptz)'::regprocedure), 'RETURN NULL;', 'RETURN NULL;  -- changed'); END \$x\$"
+  if applies "$MIG"; then fails="$fails"$'\n'"X3 an unknown body was accepted";
   elif ! grep -q "_active_ride_charge_preview(public.rides,timestamptz) has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X3 $(grep -m1 ERROR "$TMP/err")"; fi
-  [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.calculate_wait_charge(uuid)'::regprocedure" | tr -d '\r')" = dcf518cffa45073e26fbd84833776bc5 ] \
+  read_db "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.calculate_wait_charge(uuid)'::regprocedure"
+  [ "$REPLY" = dcf518cffa45073e26fbd84833776bc5 ] \
     || fails="$fails"$'\n'"X3 calculate_wait_charge changed although the migration aborted"
-  [ "$(db -c "SELECT value FROM public.platform_config WHERE key = 'scheduled_search_lead_min'" | tr -d '\r')" = 0 ] \
+  read_db "SELECT value FROM public.platform_config WHERE key = 'scheduled_search_lead_min'"
+  [ "$REPLY" = 0 ] \
     || fails="$fails"$'\n'"X3 the lead changed although the migration aborted"
 fi
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1

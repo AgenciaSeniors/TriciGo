@@ -1,6 +1,6 @@
 // The passenger's account, in words (see ../facts.ts: the label and the value of a figure come from the
 // same field, and the sentences are ours). Only the fields read below exist for the assistant. No place
-// and no person: assistant_my_rides (00874) does not send them, and the app draws the route of a trip
+// and no person: assistant_my_rides (00886) does not send them, and the app draws the route of a trip
 // with the passenger's own session.
 import { Builder, formatNumber, list, movementName, number, object, triciCoin, when, type Data, type Reading } from '../facts.ts';
 import { text, type Text } from '../phrases.ts';

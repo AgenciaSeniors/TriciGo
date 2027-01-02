@@ -24,6 +24,7 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
+import { painted, textElement } from './renderedContrast';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
@@ -167,6 +168,21 @@ describe('booking with no location', () => {
     await act(async () => { useRideStore.getState().setServiceType('mensajeria'); });
     expect(screenText().split('Elige dónde recogemos el paquete')).toHaveLength(3);
     expect(screenText()).not.toContain('Elige dónde te recogemos');
+  }, 30000);
+});
+
+describe('empty address rows, back from the search (TG-100)', () => {
+  beforeEach(() => setLocationPermission('denied'));
+
+  it('draws "Punto de recogida" and "¿A dónde vas?" at 4.5:1 or more on the white card', async () => {
+    await openDestinationSearch();
+    await waitFor(() => getField('¿A dónde vas?'));
+    await press(getButton('Volver'));
+    await waitFor(() => textElement('¿A dónde vas?'));
+    for (const label of ['Punto de recogida', '¿A dónde vas?']) {
+      const p = painted(textElement(label), '#FFFFFF');
+      expect(p.ratio, `${label}: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+    }
   }, 30000);
 });
 

@@ -88,6 +88,8 @@ beforeEach(async () => {
     const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
     return restRowsResponse(req, slug ? [{ ...CONFIG, slug }] : []);
   });
+  // The Moto Deportiva has no price without its band (00856).
+  backend.onPath('/rest/v1/pricing_rules', (req) => (req.path.includes('moto_deportiva') ? json([{ ...CONFIG, id: 'band' }]) : emptyRestResponse(req)));
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   useRideStore.getState().resetAll();
   useRideStore.setState({ guestRidesEnabled: true });
@@ -124,6 +126,23 @@ describe('Expo Web home with two rides (TG-10)', () => {
     await waitFor(() => expect(screenText()).toContain(`4,568 ${unit}`));
     expect(screenText()).not.toContain(`4,568 ${unit === 'CUP' ? 'TriciCoin' : 'CUP'}`);
   });
+
+  // TG-109: the same amount as the payment on the phone, an estimate and with the discount taken off.
+  it.each([true, false])('the search says what the rider will pay, as an estimate (guest rides %s)', async (guestRidesEnabled) => {
+    const searching = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar', {
+      estimated_fare_cup: 4568, discount_amount_cup: 568,
+    });
+    if (guestRidesEnabled) {
+      useRideStore.setState({ activeRide: searching, flowStep: 'searching' });
+      await renderScreen(HomeScreen);
+    } else {
+      useRideStore.setState({ guestRidesEnabled: false });
+      backend.onPath('/rest/v1/rides', (req) => req.method === 'POST' ? json(searching, { status: 201 }) : restRowsResponse(req, []));
+      await press(await priceTheForm());
+    }
+    await waitFor(() => expect(screenText()).toContain('~4,000 CUP'));
+    expect(screenText()).not.toContain('4,568 CUP');
+  }, 30_000);
 
   it('recovers the driver and submits a rating after tipping and switching rides (review v9, B1)', async () => {
     const searching = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
@@ -215,6 +234,7 @@ describe('Expo Web home with two rides (TG-10)', () => {
       const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
       return restRowsResponse(req, slug ? [{ ...CONFIG, slug, per_km_rate_cup: 0, per_minute_rate_cup: 0 }] : []);
     });
+    backend.onPath('/rest/v1/pricing_rules', () => json([{ ...CONFIG, id: 'band', per_km_rate_cup: 0, per_minute_rate_cup: 0 }]));
     backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', (req) => {
       expect(req.body).toEqual({ p_ride_id: selected.id });
       return json([{ ...stop, id: 'stop-test', ride_id: selected.id }]);

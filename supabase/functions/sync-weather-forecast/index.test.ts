@@ -1,179 +1,134 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-
-// Runs the real sync-weather-forecast handler (00872). Replaced: supabase-js (esm.sh) with a fake
-// client that keeps the two tables in memory, fetch (OpenWeather) and Deno.
-const db = vi.hoisted(() => ({
-  config: new Map<string, unknown>(),
-  rows: new Map<string, Record<string, unknown>>(),
-  saveError: null as { code: string; message: string } | null,
-  saves: 0,
-}));
-
-vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
-  createClient: () => ({
-    from: (table: string) => {
-      if (table === 'platform_config') {
-        return {
-          select: () => ({
-            in: async (_col: string, keys: string[]) => ({
-              data: keys.filter((k) => db.config.has(k)).map((k) => ({ key: k, value: db.config.get(k) })),
-              error: null,
-            }),
-          }),
-        };
-      }
-      if (table !== 'weather_forecast') throw new Error(`unexpected table ${table}`);
-      return {
-        upsert: async (rows: Record<string, unknown>[], options: { onConflict: string }) => {
-          db.saves += 1;
-          if (db.saveError) return { error: db.saveError };
-          for (const row of rows) db.rows.set(String(row[options.onConflict]), row);
-          return { error: null };
-        },
-      };
+const db = vi.hoisted(() => ({ config: new Map<string, unknown>(), rows: [] as Array<Record<string, unknown>>,
+  areas: [] as Array<{ slug: string; weather_points: Array<{ name: string; lat: number; lng: number }> }>, saved: new Map<string, Array<Record<string, unknown>>>(), failArea: '', tables: [] as string[], conflict: '', prune: '', failWrite: false }));
+vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({ createClient: () => ({ from: (table: string) => {
+  db.tables.push(table);
+  if (table === 'service_areas') return { select: () => ({ eq: () => ({ order: async () => ({ data: db.areas, error: null }) }) }) };
+  return {
+    select: () => ({ in: async (_: string, keys: string[]) => ({ data: keys.map(key => ({ key, value: db.config.get(key) })), error: null }) }),
+    upsert: async (rows: typeof db.rows, options: { onConflict: string }) => {
+      const area = String(rows[0]?.area ?? 'habana');
+      if (db.failWrite || area === db.failArea) return { error: { message: 'private details' } };
+      db.saved.set(area, rows);
+      if (area === 'habana') { db.rows = rows; db.conflict = options.onConflict; }
+      return { error: null };
     },
-  }),
-}));
-
+    delete: () => ({ lt: (_: string, cutoff: string) => { db.prune = cutoff; return { error: null, eq: async () => ({ error: null }) }; } }),
+  };
+} }) }));
 const KEY = 'sb_secret_TESTtestTESTtestTESTtest01';
-const env: Record<string, string> = {
-  SUPABASE_URL: 'https://example.supabase.co',
-  SUPABASE_SECRET_KEYS: JSON.stringify({ default: KEY }),
-};
-const SLOT = Date.UTC(2026, 11, 29, 9) / 1000;
-
+const env: Record<string, string> = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEYS: JSON.stringify({ default: KEY }) };
 let handler: (req: Request) => Promise<Response>;
-/** What OpenWeather answers at each point, by latitude; one that is not here answers 500. */
-let owm: Record<string, unknown[]>;
-let calls: URL[];
-
+let module: typeof import('./index.ts');
+const slot = (pop = 0.5, code = 501, rain3h = 0) => ({ dt: Date.parse('2026-12-27T03:00:00Z') / 1000, pop, weather: [{ id: code }], rain: { '3h': rain3h } });
+const fetchMock = vi.fn();
 beforeAll(async () => {
   vi.stubGlobal('Deno', { env: { get: (name: string) => env[name] }, serve: (h: typeof handler) => { handler = h; } });
-  vi.stubGlobal('fetch', async (url: string) => {
-    const u = new URL(String(url));
-    if (u.hostname !== 'api.openweathermap.org') throw new Error(`unexpected fetch ${url}`);
-    calls.push(u);
-    const list = owm[u.searchParams.get('lat')!];
-    return list ? new Response(JSON.stringify({ list }), { status: 200 }) : new Response('boom', { status: 500 });
-  });
-  await import('./index.ts');
+  vi.stubGlobal('fetch', fetchMock); module = await import('./index.ts');
 });
-
-const { HAVANA_POINTS } = await import('../_shared/weather-rules.ts');
-const step = (over: Record<string, unknown> = {}) => ({ dt: SLOT, weather: [{ id: 800 }], main: { temp: 27 }, pop: 0, ...over });
-
 beforeEach(() => {
-  db.config = new Map<string, unknown>([['openweather_api_key', 'owm-test-key'], ['weather_surge_enabled', 'true']]);
-  db.rows = new Map();
-  db.saveError = null;
-  db.saves = 0;
-  calls = [];
-  owm = Object.fromEntries(HAVANA_POINTS.map((p) => [String(p.lat), [step()]]));
+  db.config = new Map([['openweather_api_key', 'forecast-test-key'], ['weather_surge_enabled', 'true']]);
+  db.areas = [{ slug: 'habana', weather_points: [
+    { name: 'centro', lat: 23.137, lng: -82.359 }, { name: 'playa', lat: 23.112, lng: -82.43 },
+    { name: 'boyeros', lat: 22.99, lng: -82.405 }, { name: 'habana_del_este', lat: 23.16, lng: -82.265 },
+    { name: 'arroyo_naranjo', lat: 23.045, lng: -82.34 },
+  ] }];
+  db.saved.clear(); db.failArea = '';
+  db.rows = []; db.tables = []; db.conflict = ''; db.prune = ''; db.failWrite = false;
+  fetchMock.mockReset().mockImplementation(async () => new Response(JSON.stringify({ list: [slot()] })));
 });
-
 const run = async (apikey = KEY) => {
   const res = await handler(new Request('https://example.supabase.co/functions/v1/sync-weather-forecast', { method: 'POST', headers: { apikey } }));
   return { status: res.status, body: await res.json() };
 };
-const stored = () => [...db.rows.values()];
-
-describe('sync-weather-forecast', () => {
-  it('only answers to the service key, and asks nobody before that', async () => {
-    expect((await run('sb_publishable_somebody')).status).toBe(401);
-    expect(calls).toHaveLength(0);
-    expect(db.saves).toBe(0);
+describe('scheduled weather forecast (TG-90)', () => {
+  it.each([[300, 0, 'drizzle', 1.3], [313, 0, 'rain', 1.7], [501, 0, 'rain', 1.7], [502, 0, 'heavy_rain', 2],
+    [211, 0, 'storm', 2.2], [511, 0, 'extreme', 2.2], [804, 0.6, 'drizzle', 1.3], [804, 1.5, 'rain', 1.7],
+    [804, 22.8, 'heavy_rain', 2], [800, 0, 'clear', 1], [300, 24, 'drizzle', 1.3]])(
+    'code %i with %f mm in THREE hours is %s x%f', (code, rain, condition, multiplier) => {
+      expect(module.parseSlots({ list: [slot(0.6, code as number, rain as number)] }, 'centro')).toEqual([{
+        slot_start: '2026-12-27T03:00:00.000Z', multiplier, pop: 0.6, condition, point: 'centro', code,
+      }]);
+    });
+  it('does not round 49.9 percent up to the full surcharge in numeric(3,2) storage', () => {
+    expect(module.parseSlots({ list: [slot(0.499)] }, 'centro')[0].pop).toBe(0.49);
   });
-
-  it('reads the five-day forecast of the five points of Havana, in Celsius', async () => {
-    expect(await run()).toMatchObject({ status: 200, body: { ok: true, slots: 1, points_ok: 5, points_total: 5 } });
-    expect(calls).toHaveLength(5);
-    for (const url of calls) {
-      expect(url.pathname).toBe('/data/2.5/forecast');
-      expect(url.searchParams.get('units')).toBe('metric');
-      expect(url.searchParams.get('appid')).toBe('owm-test-key');
-    }
+  it('ignores malformed slots rather than manufacturing a probability', () => {
+    expect(module.parseSlots({ list: [null, {}, { ...slot(), pop: 1.1 }, { ...slot(), pop: null }, { ...slot(), dt: 1 }, { ...slot(), weather: [] }] }, 'centro')).toEqual([]);
+    expect(module.parseSlots(null, 'centro')).toEqual([]);
   });
-
-  it('stores one row per three hours, with the worst point', async () => {
-    const later = step({ dt: SLOT + 10_800 });
-    HAVANA_POINTS.slice(0, 3).forEach((p) => { owm[String(p.lat)] = [step(), later]; });
-    owm[String(HAVANA_POINTS[2]!.lat)] = [step({ weather: [{ id: 501 }], pop: 0.85, rain: { '3h': 4 } }), later];
-    await run();
-    expect(stored()).toHaveLength(2);
-    expect(stored()[0]).toMatchObject({ slot_at: '2026-12-29T09:00:00.000Z', multiplier: 1.7, condition: 'rain', rain_chance_pct: 85, points_ok: 5 });
-    expect(stored()[1]).toMatchObject({ slot_at: '2026-12-29T12:00:00.000Z', multiplier: 1, condition: 'clear', points_ok: 3 });
-    expect(Date.parse(String(stored()[0]!.fetched_at))).toBeGreaterThan(Date.now() - 60_000);
+  it('upserts 40 slots from five points and prunes only slots older than six hours', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ list: Array.from({ length: 40 }, (_, i) => ({ ...slot(), dt: slot().dt + i * 10800 })) })));
+    expect((await run()).status).toBe(200); expect(db.rows).toHaveLength(40); expect(db.conflict).toBe('slot_start');
+    expect(db.rows[0]).toMatchObject({ multiplier: 1.7, pop: 0.5, condition: 'rain', point: 'centro' });
+    expect(db.rows[0].codes).toHaveLength(5);
+    expect(Date.parse(String(db.rows[0].fetched_at)) - Date.parse(db.prune)).toBe(6 * 3600000);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    for (const [url] of fetchMock.mock.calls) expect(new URL(String(url)).pathname).toBe('/data/2.5/forecast');
+    expect(new Set(db.tables)).toEqual(new Set(['platform_config', 'service_areas', 'weather_forecast_slots']));
   });
-
-  it('with clouds in the code, what falls in the three hours decides', async () => {
-    owm[String(HAVANA_POINTS[1]!.lat)] = [step({ weather: [{ id: 804 }], pop: 1, rain: { '3h': 24 } })];
-    await run();
-    expect(stored()[0]).toMatchObject({ multiplier: 2, condition: 'heavy_rain' });
+  it('chooses the worst eligible point without borrowing another probability', () => {
+    const readings = [...module.parseSlots({ list: [slot(0.99, 300)] }, 'centro'), ...module.parseSlots({ list: [slot(0.49, 211)] }, 'playa'), ...module.parseSlots({ list: [slot(0.5, 501)] }, 'boyeros')];
+    expect(module.aggregateSlots(readings, 'now')[0]).toMatchObject({ multiplier: 1.7, pop: 0.5, point: 'boyeros' });
   });
-
-  it('uses the chance and the cold that the team set, also as the panel saves them (text)', async () => {
-    owm[String(HAVANA_POINTS[0]!.lat)] = [step({ weather: [{ id: 500 }], pop: 0.45 })];
-    await run();
-    expect(stored()[0]).toMatchObject({ multiplier: 1 });
-    db.config.set('weather_forecast_min_rain_chance_pct', '40');
-    await run();
-    expect(stored()[0]).toMatchObject({ multiplier: 1.7 });
-    owm = Object.fromEntries(HAVANA_POINTS.map((p) => [String(p.lat), [step({ main: { temp: 14 } })]]));
-    db.config.set('weather_cold_threshold_c', '15');
-    db.config.set('weather_cold_multiplier', '1.4');
-    await run();
-    expect(stored()[0]).toMatchObject({ multiplier: 1.4, condition: 'cold' });
+  it('keeps the possible-rain advisory between 30 and 50 percent', () => {
+    const readings = [...module.parseSlots({ list: [slot(0.1, 211)] }, 'centro'), ...module.parseSlots({ list: [slot(0.3, 501)] }, 'playa')];
+    expect(module.aggregateSlots(readings, 'now')[0]).toMatchObject({ multiplier: 1.7, pop: 0.3, point: 'playa' });
   });
-
-  it('a chance that is not a number, or out of 0 to 100, counts as 60', async () => {
-    owm[String(HAVANA_POINTS[0]!.lat)] = [step({ weather: [{ id: 500 }], pop: 0.5 })];
-    for (const bad of ['mucho', -5, 400, null]) {
-      db.config.set('weather_forecast_min_rain_chance_pct', bad);
-      await run();
-      expect(stored()[0], String(bad)).toMatchObject({ multiplier: 1 });
-    }
+  it('keeps four points if one fails', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('failure'));
+    expect((await run()).body).toMatchObject({ ok: true, points_ok: 4 }); expect(db.rows[0].codes).toHaveLength(4);
   });
-
-  it('goes on with the points that answer', async () => {
-    delete owm[String(HAVANA_POINTS[1]!.lat)];
-    expect((await run()).body).toMatchObject({ ok: true, points_ok: 4 });
-    expect(stored()[0]).toMatchObject({ points_ok: 4 });
-    delete owm[String(HAVANA_POINTS[2]!.lat)];
-    expect((await run()).body).toMatchObject({ ok: true, points_ok: 3 });
+  it('all failed points leave existing slots intact and do not leak the key', async () => {
+    fetchMock.mockRejectedValue(new Error('URL with forecast-test-key'));
+    const result = await run(); expect(result.status).toBe(502); expect(JSON.stringify(result)).not.toContain('forecast-test-key');
+    expect(db.rows).toEqual([]); expect(db.prune).toBe('');
   });
-
-  it('with fewer than three points it keeps what was stored: the storm may be where nobody answered', async () => {
-    for (const p of HAVANA_POINTS.slice(2)) delete owm[String(p.lat)];
-    expect(await run()).toMatchObject({ status: 502, body: { ok: false, points_ok: 2 } });
-    expect(db.saves).toBe(0);
+  it('reports write failures to the cron watchdog without pruning', async () => {
+    db.failWrite = true; expect((await run()).status).toBe(502); expect(db.prune).toBe('');
   });
+  it('rejects non-service callers before reading configuration', async () => {
+    expect((await run('not-service')).status).toBe(401); expect(db.tables).toEqual([]); expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('honors the kill switch without external requests', async () => {
+    db.config.set('weather_surge_enabled', false); expect((await run()).body).toMatchObject({ skipped: true }); expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
 
-  it('nor stores a step that only two points know', async () => {
-    const later = step({ dt: SLOT + 3 * 3600 });
-    HAVANA_POINTS.slice(0, 2).forEach((p) => { owm[String(p.lat)] = [step(), later]; });
-    expect((await run()).body).toMatchObject({ ok: true, slots: 1 });
-    HAVANA_POINTS.forEach((p, i) => { owm[String(p.lat)] = [step({ dt: SLOT + i * 3 * 3600 })]; });
-    db.saves = 0;
+describe('area forecast (TG-33)', () => {
+  beforeEach(() => {
+    db.areas.push({ slug: 'matanzas', weather_points: [
+      { name: 'matanzas', lat: 23.05, lng: -81.58 }, { name: 'cardenas', lat: 23.04, lng: -81.20 },
+      { name: 'varadero', lat: 23.15, lng: -81.25 },
+    ] });
+  });
+  it.each(['habana', 'matanzas'])('a rainy forecast in %s leaves the other area clear', async area => {
+    fetchMock.mockImplementation(async (input: string) => {
+      const havana = Number(new URL(input).searchParams.get('lon')) < -82;
+      return new Response(JSON.stringify({ list: [slot(0.7, havana === (area === 'habana') ? 502 : 800)] }));
+    });
+    expect((await run()).status).toBe(200);
+    expect(db.saved.get(area)?.[0]).toMatchObject({ multiplier: 2 });
+    expect(db.saved.get(area === 'habana' ? 'matanzas' : 'habana')?.[0]).toMatchObject({ multiplier: 1 });
+    expect(db.saved.get('matanzas')?.[0].codes).toHaveLength(3);
+    expect(db.saved.get('matanzas')?.[0].area).toBe('matanzas');
+    expect(db.saved.get('habana')?.[0]).not.toHaveProperty('area');
+    expect(db.conflict).toBe('slot_start');
+  });
+  it.each(['habana', 'matanzas'])('a source outage in %s preserves its slots and updates the other', async area => {
+    db.saved.set(area, [{ multiplier: 1.7 }]);
+    fetchMock.mockImplementation(async (input: string) => {
+      const havana = Number(new URL(input).searchParams.get('lon')) < -82;
+      if (havana === (area === 'habana')) throw Error('upstream failed');
+      return new Response(JSON.stringify({ list: [slot()] }));
+    });
     expect((await run()).status).toBe(502);
-    expect(db.saves).toBe(0);
+    expect(db.saved.get(area)).toEqual([{ multiplier: 1.7 }]);
+    expect(db.saved.get(area === 'habana' ? 'matanzas' : 'habana')?.[0]).toMatchObject({ multiplier: 1.7 });
   });
-
-  it('keeps what was stored and fails out loud when nobody answers, there is no key or it cannot be saved', async () => {
-    owm = {};
+  it('a failed Havana write does not prevent the Matanzas update', async () => {
+    db.failArea = 'habana';
     expect((await run()).status).toBe(502);
-    expect(db.saves).toBe(0);
-    owm = Object.fromEntries(HAVANA_POINTS.map((p) => [String(p.lat), [step()]]));
-    db.saveError = { code: '42P01', message: 'no table' };
-    expect((await run()).status).toBe(502);
-    db.saveError = null;
-    db.config.delete('openweather_api_key');
-    calls = [];
-    expect((await run()).status).toBe(502);
-    expect(calls).toHaveLength(0);
-  });
-
-  it('skips the steps that make no sense and keeps the good ones', async () => {
-    owm = Object.fromEntries(HAVANA_POINTS.map((p) => [String(p.lat), [{ nonsense: true }, step({ dt: 'tomorrow' }), step({ weather: [] }), step()]]));
-    expect((await run()).body).toMatchObject({ ok: true, slots: 1 });
+    expect(db.saved.get('matanzas')).toHaveLength(1);
   });
 });

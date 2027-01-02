@@ -10,7 +10,8 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { canCancelScheduledPriceRise, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay, showsSportMotoNotice } from '@tricigo/utils';
+import { ScheduledRidePriceNotice } from '@/components/ScheduledRidePriceNotice';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -51,6 +52,9 @@ import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
+import { finishCanCharge, finishCashFallbackApplies, isChargedSplit } from '@tricigo/utils';
 import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
@@ -59,7 +63,7 @@ import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { pickRideEtaMinutes, rideEtaPhase, sameStops, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import { pickRideEtaMinutes, rideEtaPhase, sameStops, tripLeftGuessM, tunnelBetween, vehicleTripMinutes } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
@@ -75,10 +79,15 @@ const ROUTE_ETA_MAX_AGE_MS = 60_000;
 /** A line of the cost of a stop: label and amount. */
 const STOP_COST_ROW = { flexWrap: 'wrap', columnGap: 8 } as const;
 
+/** A slow reading of the rating impact must not keep somebody from canceling (the web waits the same). */
+const CANCEL_PREVIEW_TIMEOUT_MS = 5_000;
+
 export function RideActiveView() {
   const { t } = useTranslation('rider');
   // TG-480: in the sheet of a stop, «Confirmar» was cut in the middle at 200 %. One button to a line then.
-  const stopButtonsStack = isLargeText(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const stopButtonsStack = isLargeText(fontScale);
+  const fareLabelRoom = fontScale > 1.3 ? { minWidth: 100 * Math.min(fontScale, 2) } : null;
   const { shownAddress } = useShownAddress();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const insets = useSafeAreaInsets();
@@ -104,12 +113,11 @@ export function RideActiveView() {
   const isLoading = useRideStore((s) => s.isLoading);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const refreshSplits = useRideStore((s) => s.refreshSplits);
   const splits = useRideStore((s) => s.splits);
   const [splitSheetVisible, setSplitSheetVisible] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
   const userFullName = useAuthStore((s) => s.user?.full_name ?? null);
-  const { cancelRide } = useRideActions();
+  const { cancelRideWithOutcome } = useRideActions();
   const driverPosState = useDriverPositionWithCache(activeRide?.id ?? null);
   const driverPosition = driverPosState.position;
   // Bug B: unread-message badge for the fixed TripActionBar chat button.
@@ -121,17 +129,18 @@ export function RideActiveView() {
   const {
     waypoints, all: waypointPoints, visible: visibleWaypoints, pending: pendingWaypointPoints, onMap: stopsOnMap, addStop, refetch: refetchStops,
   } = useRideActiveStops(activeRide?.id ?? null);
-  const { trip: tripRoute, approach: driverToPickupRoute, plannedDistanceM } = useRideLines({
+  const { trip: tripRoute, approach: driverToPickupRoute, plannedDistanceM, goesAround } = useRideLines({
     pickup: activeRide?.pickup_location ?? null,
     dropoff: activeRide?.dropoff_location ?? null,
     status: activeRide?.status ?? null,
     driver: driverPosition,
     stops: waypointPoints,
     pendingStops: pendingWaypointPoints,
+    service: activeRide?.service_type,
   });
   const routeCoordinates = tripRoute?.coordinates ?? null;
 
-  const { etaMinutes, etaPhase, etaStops, isCalculating } = useETA({
+  const { etaMinutes, etaPhase, etaStops, distanceRemainingM, carRouteForbidden, isCalculating } = useETA({
     driverLocation: driverPosition,
     pickupLocation: activeRide?.pickup_location ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
@@ -244,13 +253,17 @@ export function RideActiveView() {
   ], pendingWaypointPoints);
   const nextStop = activeRide?.status === 'in_progress' ? visibleWaypoints[0] : undefined;
   // Without a route, the same vehicle model as every other figure here (TG-107).
+  // Not across the bay for a vehicle that has to go round it (TG-89): the guess would be far too short.
   const nextStopGuess = driverPosition && nextStop && activeRide
+    && !(carRouteForbidden && tunnelBetween([driverPosition, nextStop].map((p) => ({ lat: p.latitude, lng: p.longitude })), activeRide.service_type))
     ? vehicleTripMinutes(tripLeftGuessM(driverPosition, [], nextStop), activeRide.service_type)
     : null;
   const nextStopMinutes = nextStop
     ? nextStop.arrived_at ? 0 : currentRouteETA?.nextStopMinutes ?? nextStopGuess
     : null;
-  const displayDistanceKm = currentRouteETA?.distanceKm ?? (
+  // TG-89: across the bay the minutes are of the way round, so the distance is too.
+  const aroundPickupKm = etaPhase === 'pickup' && carRouteForbidden && distanceRemainingM !== null ? distanceRemainingM / 1000 : null;
+  const displayDistanceKm = currentRouteETA?.distanceKm ?? aroundPickupKm ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)
       : null
@@ -436,12 +449,9 @@ export function RideActiveView() {
   // on: a declined invite deletes its row, and the channel above only hears
   // inserts and updates, so a decline would stay on screen as "Pendiente".
   // The store coordinates reads across all screens and preserves mutations.
-  useEffect(() => {
-    if (!activeRide?.id || !activeRide.is_split) return;
-    const rideId = activeRide.id;
-    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
-      .catch(() => {});
-  }, [activeRide?.id, activeRide?.is_split, activeRide?.status, refreshSplits]);
+  // A failed read is tried again, and until one of this ride lands the payment
+  // line waits: it would say the whole fare as the rider's (TG-109).
+  const { splitsRead } = useRideSplitsRead(activeRide, 20_000);
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
@@ -449,6 +459,12 @@ export function RideActiveView() {
     | null
   >(null);
   const [estimatingStop, setEstimatingStop] = useState(false);
+  const stopQuote = useRef(0);
+  /** The answer still on its way is for a stop given up or already added: it changes nothing. */
+  const dropStopQuote = () => {
+    stopQuote.current += 1;
+    setEstimatingStop(false);
+  };
 
   const handleAddStop = async (address: string, location: GeoPoint) => {
     if (!activeRide) return;
@@ -469,6 +485,8 @@ export function RideActiveView() {
       return;
     }
     setEstimatingStop(true);
+    // Closing the sheet meanwhile gives this stop up: its cost opens nothing when it comes.
+    const quote = ++stopQuote.current;
     try {
       const existing = waypoints.map((w) => ({
         latitude: w.latitude,
@@ -481,36 +499,31 @@ export function RideActiveView() {
         existing,
         { pickup: activeRide.pickup_location, dropoff: activeRide.dropoff_location },
       );
+      if (quote !== stopQuote.current) return;
       // The single add-stop sheet swaps from search → confirm purely off
       // `pendingStop`. We intentionally keep `addStopVisible` as-is (no second
       // Modal opened/closed in the same tick) to avoid the present-while-
       // dismissing race RN has with two overlapping modals.
       setPendingStop({ address, location, extraDistanceKm, extraFareCup });
     } catch (err) {
+      if (quote !== stopQuote.current) return;
       // TG-397: with this stop the ride is too long. The search stays open for a closer one.
       if (isRideTooFarError(err)) {
         Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
         return;
       }
       logger.error('Failed to estimate waypoint addition', { error: String(err) });
-      // Fall back to adding without a fare preview rather than blocking the
-      // feature, but tell the user the preview is missing.
-      Toast.show({
-        type: 'info',
-        text1: t('ride.estimate_stop_failed', {
-          defaultValue: 'No pudimos calcular el costo extra. Puedes confirmar de todas formas.',
-        }),
-      });
-      // Without an estimate the sheet says so instead of showing "+0" next to
-      // a note that the amount is added (QA R8-09 review).
+      // Without the server's amount the sheet says so, never "+0" (QA R8-09 review), and does not add it.
       setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0, estimateFailed: true });
     } finally {
-      setEstimatingStop(false);
+      // Another stop may be on its way by now: its button stays off until its own answer.
+      if (quote === stopQuote.current) setEstimatingStop(false);
     }
   };
 
   const confirmAddStop = async () => {
     if (!activeRide || !pendingStop) return;
+    dropStopQuote();
     setAddingStop(true);
     try {
       const wp = await rideService.addWaypointToActiveRide(
@@ -582,11 +595,29 @@ export function RideActiveView() {
   };
 
   // Cancel sheet state
-  const cancelExpectation = useRef<RideCancelExpectation | undefined>(undefined);
-  const cancelRideId = useRef<string | undefined>(undefined);
+  const cancelSession = useRef(0);
+  const cancelExpectation = useRef<RideCancelExpectation | null>(null);
+  const submittingCancel = useRef(false);
   const [cancelSheetVisible, setCancelSheetVisible] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [impactChanged, setImpactChanged] = useState(false);
+  const [cancelFailed, setCancelFailed] = useState<false | 'failed' | 'unknown'>(false);
   const [ratingImpact, setRatingImpact] = useState<import('@tricigo/types').CancellationRatingImpact | null>(null);
+
+  const closeCancelSheet = useCallback(() => {
+    cancelSession.current++;
+    cancelExpectation.current = null;
+    // What it says stays while it slides out; opening it again reads it all again.
+    setCancelSheetVisible(false);
+  }, []);
+
+  // A selection is valid only for this account and ride version.
+  useEffect(() => {
+    closeCancelSheet();
+    const session = cancelSession;
+    return () => { session.current++; };
+  }, [closeCancelSheet, userId, activeRide?.id, activeRide?.status,
+    activeRide?.driver_id, activeRide?.driver_redispatch_at]);
 
   // Phase 6: Arrival card dismissed state
   const [arrivalCardDismissed, setArrivalCardDismissed] = useState(false);
@@ -708,7 +739,7 @@ export function RideActiveView() {
   // about reputation rather than a CUP fee.
   const cancelContext = useMemo(() => {
     if (!activeRide) return { emotion: '', fee: '' };
-    const willPenalize = !!ratingImpact?.rating_penalized;
+    const willPenalize = !!ratingImpact?.rating_penalized && !canCancelScheduledPriceRise(activeRide);
     const note = willPenalize
       ? `· ${t('ride.cancel_rating_short', { defaultValue: 'baja tu calificación' })}`
       : '';
@@ -721,7 +752,7 @@ export function RideActiveView() {
       fee: note,
     };
     return { emotion: '', fee: '' };
-  }, [activeRide?.status, ratingImpact, t]);
+  }, [activeRide, ratingImpact, t]);
 
   if (!activeRide) return null;
 
@@ -738,7 +769,7 @@ export function RideActiveView() {
           setMapPickerVisible(false);
           handleAddStop(address, location);
         }}
-        onClose={() => setMapPickerVisible(false)}
+        onClose={() => { dropStopQuote(); setMapPickerVisible(false); }}
       />
     );
   }
@@ -848,39 +879,65 @@ export function RideActiveView() {
     );
   };
 
-  const handleCancelPress = async () => {
-    if (!userId) return;
-    cancelRideId.current = activeRide.id;
-    cancelExpectation.current = { status: activeRide.status, driver_id: activeRide.driver_id,
-      driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
-    triggerHaptic('light');
+  const loadCancelImpact = async () => {
+    const session = ++cancelSession.current;
     setPreviewLoading(true);
-    try {
-      // Project the rating impact of cancelling now. Returns a grace default
-      // only when the RPC is genuinely absent; a transient error yields null
-      // (unknown) so the sheet shows "couldn't compute" instead of "no penalty".
-      const impact = activeRide
-        ? await rideService.previewCancellationImpact(activeRide.id)
-        : null;
-      setRatingImpact(impact);
-    } catch {
-      setRatingImpact(null);
-    } finally {
-      setPreviewLoading(false);
-      setCancelSheetVisible(true);
-    }
+    setImpactChanged(false);
+    setRatingImpact(null);
+    const impact = await Promise.race([
+      rideService.previewCancellationImpact(activeRide.id, undefined, true).catch(() => null),
+      new Promise<null>((resolve) => { setTimeout(() => resolve(null), CANCEL_PREVIEW_TIMEOUT_MS); }),
+    ]);
+    if (session !== cancelSession.current) return;
+    setRatingImpact(impact);
+    setPreviewLoading(false);
   };
 
-  const handleCancelConfirm = (reason: string) => {
-    setCancelSheetVisible(false);
-    void cancelRide(reason, cancelExpectation.current, cancelRideId.current);
+  const handleCancelPress = () => {
+    if (!userId || submittingCancel.current) return;
+    triggerHaptic('light');
+    cancelExpectation.current = { status: activeRide.status, driver_id: activeRide.driver_id,
+      driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
+    setCancelFailed(false);
+    setCancelSheetVisible(true);
+    void loadCancelImpact();
+  };
+
+  const handleCancelConfirm = async (reason: string) => {
+    if (submittingCancel.current || !userId || !cancelSheetVisible) return;
+    // Safety is never penalized: it does not wait for the impact. Without an impact (its reading
+    // failed, and the sheet says so) the rider may still cancel, as on the web.
+    const safety = reason === 'safety';
+    if (!safety && previewLoading) return;
+    const expected = cancelExpectation.current;
+    if (!expected || useAuthStore.getState().user?.id !== userId) return;
+    const session = ++cancelSession.current;
+    submittingCancel.current = true;
+    setPreviewLoading(false);
+    setCancelFailed(false);
+    try {
+      const result = await cancelRideWithOutcome(reason, expected, activeRide.id,
+        safety ? undefined : ratingImpact ?? undefined);
+      if (session !== cancelSession.current) return;
+      if (typeof result === 'object') {
+        setRatingImpact(result.changedImpact);
+        setImpactChanged(true);
+      } else if (result === 'failed' || result === 'unknown') {
+        setCancelFailed(result);
+        void loadCancelImpact();
+      } else {
+        closeCancelSheet();
+      }
+    } finally {
+      submittingCancel.current = false;
+    }
   };
 
   // The cancel sheet's safety action (TG-114). iOS does not show a modal while
   // another one is still sliding out, so the safety sheet opens once the
   // cancel sheet's slide (about 300 ms) is over.
   const handleSafetyFromCancel = () => {
-    setCancelSheetVisible(false);
+    closeCancelSheet();
     setTimeout(() => setSafetySheetVisible(true), 350);
   };
 
@@ -1034,6 +1091,7 @@ export function RideActiveView() {
           // the live line starts at the driver (#1390 review).
           routeProgress={tripProgress.isActive ? tripProgress.routeTravelledFraction : null}
           routeCoordinates={routeCoordinates}
+          routeGoesAround={goesAround}
           driverToPickupRoute={driverToPickupRoute}
           {...stopsOnMap}
           // The camera keeps the driver and where they are going in view, from
@@ -1149,7 +1207,8 @@ export function RideActiveView() {
           key={finishRequestKey}
           rideId={activeRide.id}
           driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' })}
-          amount={formatRideAmount(activeRide, riderExpectedFareCup(activeRide))}
+          amount={finishCanCharge(activeRide, splitsRead ? splits : null) ? formatRideAmount(activeRide, riderExpectedFareCup(activeRide)) : null}
+          cashIfUnanswered={finishCashFallbackApplies(activeRide, splitsRead ? splits : null)}
           isDark={isDark}
           onAnswered={() => {
             // Hide this exact request before the fetch, even while the poll still has stale data.
@@ -1172,6 +1231,9 @@ export function RideActiveView() {
           }}
         />
       )}
+
+      {/* TG-109: how much and how the rider pays, at the top in every state. */}
+      <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />
 
       {/* Live-tracking state — UX: three overlapping banners (stale,
            last-seen, not-moving) used to cluster vertically with mixed
@@ -1392,6 +1454,19 @@ export function RideActiveView() {
             plateLabel={t('ride.plate_label')}
           />
           </Pressable>
+          {showsSportMotoNotice(rideWithDriver) ? (
+            <View
+              testID="sport-moto-notice"
+              accessibilityRole="text"
+              style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, paddingHorizontal: 12, paddingVertical: 8,
+                       borderRadius: 10, backgroundColor: isDark ? 'rgba(255,77,0,0.16)' : '#FFF3ED' }}
+            >
+              <Ionicons name="flash" size={16} color={isDark ? '#FF9466' : '#B23600'} />
+              <Text style={{ marginLeft: 6, flexShrink: 1, fontSize: 13, fontWeight: '600', color: isDark ? '#FFD2BF' : '#7A2500' }}>
+                {t('ride.sport_moto_notice', { defaultValue: 'Tu conductor viene en una moto deportiva.' })}
+              </Text>
+            </View>
+          ) : null}
           {/* I4.1: See more / See less toggle — min 44px touch target */}
           <Pressable
             onPress={() => {
@@ -1445,7 +1520,7 @@ export function RideActiveView() {
       {tripShared && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 8, gap: 12 }}>
           <Text style={{
-            color: isDark ? '#9CA3AF' : '#6B7280',
+            color: isDark ? '#9CA3AF' : colors.neutral[600],
             fontSize: 12,
           }}>
             <Ionicons name="link-outline" size={12} /> {t('ride.trip_shared')}
@@ -1585,6 +1660,9 @@ export function RideActiveView() {
         </View>
       )}
 
+      {['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(activeRide.status) && (
+        <ScheduledRidePriceNotice ride={activeRide} />
+      )}
       {/* Fare.
           BUG-293 (Round 3): cash and corporate rides settle in CUP, only
           payment_method='tricicoin' actually denominates in TRC. The
@@ -1598,24 +1676,34 @@ export function RideActiveView() {
         // pre-discount fare struck through next to it.
         // TG-102 R1-02: in the ride's unit, from the CUP fields (the *_trc ones
         // hold USD cents on rides from before 00379).
-        const fareDisplay = formatRideAmount(activeRide, riderExpectedFareCup(activeRide));
+        const fareDisplay = sayFigure(estimatedFigure(riderExpectedFareCup(activeRide)), (cup) => formatRideAmount(activeRide, cup))!;
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
           ? formatRideAmount(activeRide, activeRide.estimated_fare_cup ?? 0)
           : null;
+        const byCompany = activeRide.payment_method === 'corporate' ? t('corporate.paid_by_company') : null;
+        const labelRoom = { flexGrow: 1, flexShrink: 1, flexBasis: '45%', ...fareLabelRoom } as const;
         return (
           <View
             className="flex-row justify-between items-center mb-6 px-2"
+            style={{ flexWrap: 'wrap', columnGap: 8, rowGap: 4 }}
             accessible={true}
-            accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: fareDisplay })}
+            accessibilityLabel={[t('a11y.fare_amount', { ns: 'common', amount: fareDisplay }), byCompany].filter(Boolean).join('. ')}
           >
-            <Text variant="bodySmall" color="secondary">{t('ride.estimated_fare')}</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+            {byCompany ? (
+              <View style={labelRoom}>
+                <Text variant="bodySmall" color="secondary">{t('ride.estimated_fare')}</Text>
+                <Text variant="caption" color="secondary" style={{ fontWeight: '600' }}>{byCompany}</Text>
+              </View>
+            ) : (
+              <Text variant="bodySmall" color="secondary" style={labelRoom}>{t('ride.estimated_fare')}</Text>
+            )}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 0, maxWidth: '100%', justifyContent: 'flex-end', alignItems: 'baseline', gap: 6 }}>
               {fareOriginalDisplay ? (
                 <Text variant="caption" color="tertiary" style={{ textDecorationLine: 'line-through' }}>
                   {fareOriginalDisplay}
                 </Text>
               ) : null}
-              <Text variant="h4" color="accent">{fareDisplay}</Text>
+              <Text variant="h4" color="accent" style={{ flexShrink: 0 }}>{fareDisplay}</Text>
             </View>
           </View>
         );
@@ -1674,14 +1762,20 @@ export function RideActiveView() {
             )}
             {hasSplits && (
               <View className="mt-3">
-                <View className="flex-row justify-between items-center py-1">
-                  <Text variant="bodySmall">
+                <View className="flex-row justify-between items-center py-1" style={{ flexWrap: 'wrap', columnGap: 8, rowGap: 4 }}>
+                  <Text variant="bodySmall" style={{ flexGrow: 1, flexShrink: 1, flexBasis: '45%', ...fareLabelRoom }}>
                     {t('ride.split_estimated_share')}
                   </Text>
-                  <Text variant="bodySmall" className="font-bold">
-                    {formatCUP(requesterShareTrc(fareTrc, splits))}
+                  <Text variant="bodySmall" className="font-bold" style={{ flexShrink: 0 }}>
+                    {sayFigure(requesterShareFigure(activeRide, splitsRead ? splits : null), formatCUP) ?? '—'}
                   </Text>
                 </View>
+                {/* TG-109: the server charges only accepted invites; a pending part stays the rider's. */}
+                {splits.some((split) => !isChargedSplit(split)) && (
+                  <Text variant="caption" color="secondary" className="mb-1">
+                    {t('ride.split_pending_note')}
+                  </Text>
+                )}
                 {splits.map((split) => (
                   <View
                     key={split.id}
@@ -1698,7 +1792,7 @@ export function RideActiveView() {
                       </Text>
                     </View>
                     <Text variant="bodySmall" className="font-bold">
-                      ~{formatCUP(splitAmountTrc(fareTrc, split.share_pct))}
+                      {sayFigure(estimatedFigure(splitAmountTrc(fareTrc, split.share_pct)), formatCUP)}
                     </Text>
                   </View>
                 ))}
@@ -1762,7 +1856,7 @@ export function RideActiveView() {
       <BottomSheet
         visible={addStopVisible || !!pendingStop}
         avoidKeyboard
-        onClose={() => { setAddStopVisible(false); setPendingStop(null); }}
+        onClose={() => { dropStopQuote(); setAddStopVisible(false); setPendingStop(null); }}
       >
         {pendingStop ? (
           /* Confirm step — fare delta preview */
@@ -1778,9 +1872,20 @@ export function RideActiveView() {
               <View className="bg-surface-elev rounded-2xl p-4 mb-4">
                 <Text variant="caption" color="secondary" className="text-center">
                   {t('ride.stop_estimate_unavailable', {
-                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.',
+                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Vuelve a intentarlo para agregarla.',
                   })}
                 </Text>
+                <View style={{ marginTop: 12 }}>
+                  <Button
+                    title={t('common:retry')}
+                    variant="outline"
+                    size="md"
+                    onPress={() => { void handleAddStop(pendingStop.address, pendingStop.location); }}
+                    loading={estimatingStop}
+                    disabled={addingStop || estimatingStop}
+                    fullWidth
+                  />
+                </View>
               </View>
             ) : (
             <>
@@ -1827,7 +1932,7 @@ export function RideActiveView() {
                   title={t('common.cancel', { defaultValue: 'Cancelar' })}
                   variant="outline"
                   size="md"
-                  onPress={() => setPendingStop(null)}
+                  onPress={() => { dropStopQuote(); setPendingStop(null); }}
                   disabled={addingStop}
                   fullWidth
                 />
@@ -1839,6 +1944,7 @@ export function RideActiveView() {
                   size="md"
                   onPress={confirmAddStop}
                   loading={addingStop}
+                  disabled={estimatingStop || pendingStop.estimateFailed}
                   fullWidth
                 />
               </View>
@@ -1854,7 +1960,7 @@ export function RideActiveView() {
               autoFocus
               placeholder={t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
               onSelect={handleAddStop}
-              onPickOnMap={() => { setAddStopVisible(false); setMapPickerVisible(true); }}
+              onPickOnMap={() => { dropStopQuote(); setAddStopVisible(false); setMapPickerVisible(true); }}
             />
             {estimatingStop && (
               <View className="flex-row items-center justify-center mt-3">
@@ -1879,10 +1985,14 @@ export function RideActiveView() {
       {/* Cancel ride bottom sheet */}
       <CancelRideSheet
         visible={cancelSheetVisible}
-        onClose={() => setCancelSheetVisible(false)}
+        onClose={closeCancelSheet}
+        onRetry={loadCancelImpact}
+        impactChanged={impactChanged}
+        failed={cancelFailed}
         onConfirm={handleCancelConfirm}
         isLoading={isLoading}
         ratingImpact={ratingImpact}
+        scheduledPriceRise={canCancelScheduledPriceRise(activeRide)}
         previewLoading={previewLoading}
         rideStatus={activeRide?.status ?? null}
         driverName={rideWithDriver?.driver_name ?? null}

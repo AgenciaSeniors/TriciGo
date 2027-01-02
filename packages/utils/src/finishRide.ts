@@ -2,6 +2,7 @@
 // server checks the GPS trail before charging anything.
 import type { GeoPoint } from './geo';
 import { haversineDistance } from './geo';
+import { isChargedSplit } from './fareSplit';
 
 /**
  * Same radius driver_finish_ride and update_ride_status_v2 use for an arrival
@@ -47,4 +48,41 @@ export function isFinishAwaitingRider(ride: FinishRideRequestState): boolean {
     .filter((t): t is string => !!t)
     .some((t) => Date.parse(t) >= asked);
   return !answered;
+}
+
+/** The invites of a split ride, or null while they have not been read. */
+export type FinishRideSplits = ReadonlyArray<{ accepted_at?: string | null; payment_status?: string | null }> | null;
+
+/**
+ * Whether "Ya terminé" can end in a charge as far as this device knows. Once somebody accepted to
+ * split the ride, driver_finish_ride answers split_not_supported (00697) even after a yes: the driver
+ * has to close the ride step by step, and each one pays a part. Until the invites of a split ride are
+ * read nobody knows, so the notice promises nothing either. A pending invite changes nothing.
+ */
+export function finishCanCharge(ride: { is_split?: boolean | null }, splits: FinishRideSplits): boolean {
+  if (splits == null) return ride.is_split !== true;
+  return !splits.some(isChargedSplit);
+}
+
+export interface FinishCashFallbackInput {
+  is_split?: boolean | null;
+  payment_method?: string | null;
+  corporate_account_id?: string | null;
+  ride_mode?: string | null;
+}
+
+/** How long driver_finish_ride waits for the passenger's answer before the cash fallback. */
+export const FINISH_CASH_FALLBACK_AFTER_S = 60;
+
+/**
+ * Whether, once the driver asks "Ya terminé" and the passenger does not answer
+ * for FINISH_CASH_FALLBACK_AFTER_S, the driver may close the ride and collect it
+ * in cash (00697): a TriciCoin or mixed ride, not a company's, not a delivery, not one that
+ * somebody accepted to split (finishCanCharge).
+ * A "No, todavía no" stops it. The server decides; this only says it to the rider.
+ */
+export function finishCashFallbackApplies(ride: FinishCashFallbackInput, splits: FinishRideSplits): boolean {
+  if (!finishCanCharge(ride, splits)) return false;
+  if (ride.ride_mode === 'cargo' || ride.corporate_account_id) return false;
+  return ride.payment_method === 'tricicoin' || ride.payment_method === 'mixed';
 }

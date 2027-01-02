@@ -221,6 +221,8 @@ describe('driverExpectedFare: what a ride should leave, before it is charged', (
   it.each(settled.map((c) => [c.name, c] as const))('%s: the same amounts the driver reads at the end', (_, c) => {
     const expected = driverExpectedFare(c.ride, 0.15);
     expect(expected.fareCup).toBe(readCup(c.driver!.fare));
+    expect(expected.commissionCup).toBe(-readCup(c.driver!.commission[1]));
+    expect(expected.subsidyCup).toBe(c.driver!.subsidyCup);
     expect(expected.keepsCup).toBe(readCup(c.driver!.keeps));
     expect(expected.coveredCup).toBe(c.ride.discount_amount_cup - c.ride.shared_ride_discount_cup);
   });
@@ -228,7 +230,11 @@ describe('driverExpectedFare: what a ride should leave, before it is charged', (
   it('covers a promotion, a shared ride and both', () => {
     expect(settled.map((c) => c.name)).toEqual(expect.arrayContaining(['with a promotion, in TriciCoin', 'shared ride']));
     expect(driverExpectedFare({ estimated_fare_cup: 2000, discount_amount_cup: 720, shared_ride_discount_cup: 420, promo_code_id: 'promo-1' }, 0.15))
-      .toEqual({ fareCup: 1280, keepsCup: 1343, coveredCup: 300 });
+      .toEqual({ fareCup: 1280, commissionCup: 192, subsidyCup: 255, keepsCup: 1343, coveredCup: 300 });
+  });
+
+  it('rounds the commission as Postgres does: 100 x 0.145 is 15, not 14 (TG-109)', () => {
+    expect(driverExpectedFare({ estimated_fare_cup: 100 }, 0.145)).toMatchObject({ commissionCup: 15, keepsCup: 85 });
   });
 
   // complete_ride_and_pay (00560) pays the driver back only for a code or a partner place. The card used to
@@ -239,10 +245,10 @@ describe('driverExpectedFare: what a ride should leave, before it is charged', (
     ['neither', {}, { keepsCup: 1275, coveredCup: 0 }],
     ['neither, as the server writes it', { promo_code_id: null, partner_discount_cup: 0 }, { keepsCup: 1275, coveredCup: 0 }],
   ])('a discount from %s', (_, from, left) => {
-    expect(driverExpectedFare({ estimated_fare_cup: 2000, discount_amount_cup: 500, ...from }, 0.15)).toEqual({ fareCup: 1500, ...left });
+    expect(driverExpectedFare({ estimated_fare_cup: 2000, discount_amount_cup: 500, ...from }, 0.15)).toMatchObject({ fareCup: 1500, commissionCup: 225, ...left });
   });
 
   it('a ride with no amounts is 0, never NaN', () => {
-    expect(driverExpectedFare({}, 0.15)).toEqual({ fareCup: 0, keepsCup: 0, coveredCup: 0 });
+    expect(driverExpectedFare({}, 0.15)).toEqual({ fareCup: 0, commissionCup: 0, subsidyCup: 0, keepsCup: 0, coveredCup: 0 });
   });
 });

@@ -10,7 +10,7 @@ type Mine = Extract<MyRiderAssistant, { available: true }>;
 export type Assistant = AssistantChat<Mine, RiderAssistantAction>;
 export type Exchange = AssistantExchange<RiderAssistantAction>;
 
-/** The conversation of the passenger with the assistant (TG-38, 00874). */
+/** The conversation of the passenger with the assistant (TG-38, 00886). */
 export function useAssistant(locale: AssistantLocale, character: RiderAssistantCharacter): Assistant {
   const chat = useAssistantChat<Mine, RiderAssistantAction>({
     load: () => riderAssistantService.getMine(true),

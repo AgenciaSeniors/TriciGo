@@ -13,6 +13,7 @@ export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
 export { walletService } from './services/wallet.service';
 export { rideService } from './services/ride.service';
+export { fetchCarRoute, fetchVehicleRoute, routeOfQuote, routeForVehicle, fetchVehicleNavigationRoute, isVehicleRoutesOn, warmVehicleRoutes, resetVehicleRoutes, VEHICLE_ROUTES_FLAG } from './vehicleRoutes';
 export type { SignupPromotion, RiderArrivalResponse } from './services/ride.service';
 export { driverService, ACCEPT_PREFLIGHT_TIMEOUT_MS } from './services/driver.service';
 export type { CurrentVehicleChange, VehicleRemoval, DestinationArrivalEligibility, ArrivalGateFields } from './services/driver.service';
@@ -80,8 +81,6 @@ export { AppError } from './errors';
 export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
 export { rideOfferService } from './services/ride-offer.service';
 export type { RideOfferRejectStatus } from './services/ride-offer.service';
-export { scheduledPriceService } from './services/scheduled-price.service';
-export type { ScheduledPriceChange, ScheduledPriceHistoryRow } from './services/scheduled-price.service';
 export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,
@@ -134,7 +133,6 @@ export { registerAllOfflineMutations, sendCardTicketOrQueue, sendReviewOrQueue, 
 export { MAX_ASSISTANT_QUESTION, useAssistantChat } from './hooks/useAssistantChat';
 export type { AssistantChat, AssistantExchange } from './hooks/useAssistantChat';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
-export { useScheduledPriceQuestions } from './hooks/useScheduledPriceQuestions';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';
 export { useRideReviewCheck } from './hooks/useRideReviewCheck';
@@ -203,7 +201,7 @@ export {
   type PromoCodePerformance,
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
-export { paymentService, isCardRegionRefusal } from './services/payment.service';
+export { paymentService, isBillingCountryNeeded, isCardRegionRefusal, isRechargeShortfallNotShown } from './services/payment.service';
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,
@@ -214,8 +212,16 @@ export {
   type CorporatePreferredPayment,
   type CorporateRequestReceipt,
 } from './services/corporate.service';
-export { businessService, type BusinessInvitation, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
-export { businessDeliveryService, type BookedDelivery, type BusinessParcel, type BusinessQuote } from './services/business-delivery.service';
+export { businessService, type BusinessInvitation, type BusinessPerson, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
+export {
+  businessDeliveryService, type BookedDelivery, type BusinessLinkAction, type BusinessLinkAnswer, type BusinessParcel, type BusinessQuote,
+  type BusinessShipment, type BusinessShipmentCursor, type BusinessShipmentDetail, type BusinessShipmentFilters, type BusinessShipmentState,
+  type SettledRequest,
+} from './services/business-delivery.service';
+export { businessParcelService, type AuthorizedReturn, type BusinessPending, type OpenParcel, type ParcelReturn, type ParcelStateRow, type ReturnQuote, type ShopParcel, type ShopParcelState } from './services/business-parcel.service';
+export {
+  businessCaseService, type BusinessCharge, type BusinessClaim, type BusinessClaimKind, type BusinessClaimStatus, type BusinessCorrection, type OpsBusinessClaim,
+} from './services/business-case.service';
 export {
   corporateRequestKeys,
   corporateRequestKeyName,
@@ -288,4 +294,4 @@ export { parsePostgisPoint } from './services/_postgis-point';
 export type { PostgisPoint } from './services/_postgis-point';
 export type { PoiSubmission } from './services/poi.service';
 
-export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, TEST_ACCOUNTS_UNAVAILABLE, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';
+export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, TEST_ACCOUNTS_UNAVAILABLE, PROVINCE_REPORT_UNAVAILABLE, parseProvinceReport, type ProvinceReportRow, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';

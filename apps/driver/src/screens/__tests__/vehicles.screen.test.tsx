@@ -241,6 +241,14 @@ describe('Mis vehículos', () => {
     await waitFor(() => expect(getWorkVehicle(DRIVER_ID)?.id).toBe(MOTO.id));
   });
 
+  // On a small phone with large text "Editar" went out of the card by the left (the row ends on the right).
+  it('the actions of a vehicle take another line when they do not fit', async () => {
+    await renderScreen(VehiclesScreen);
+    await waitFor(() => expect(queryAllButtons(tr('vehicles.edit', { ns: 'driver' })).length).toBeGreaterThan(0));
+    const row = queryAllButtons(tr('vehicles.edit', { ns: 'driver' }))[0]!.parentElement!;
+    expect(getComputedStyle(row).flexWrap).toBe('wrap');
+  });
+
   it('one action at a time: while a choice has no answer, no other vehicle can be chosen, edited or deleted', async () => {
     rows = [MOTO, AUTO, { ...TRICICLO, review_status: 'approved' }];
     let answer!: () => void;

@@ -9,6 +9,8 @@ import { useTranslation } from '@tricigo/i18n';
 import { ASSISTANT_CHARACTERS, type MapThemeName } from '@tricigo/utils';
 import type { AssistantCharacter } from '@tricigo/types';
 import { MAP_BUTTON_SURFACE, MAP_EDGE } from '@/components/MapRoundButton';
+import { useHomeMapCovers, type HomeMapSizes } from '@/stores/homeSheet.store';
+import { HOME_ASSISTANT_H, homeAssistantBottom } from '@/utils/homeSheet';
 import { STREET } from './looks';
 import { CharacterFace, usePalette } from './parts';
 
@@ -48,14 +50,24 @@ export function AssistantCard({ title, character, registering, dark, style }: {
   );
 }
 
-/** Over the map of the home, on the left: the right edge has the map's own buttons, and it looks like them. */
-export function AssistantPill({ character, bottom, theme }: { character: AssistantCharacter | null; bottom: number; theme: MapThemeName }) {
+/**
+ * Over the map of the home, on the left: the right edge has the map's own buttons, and it looks like them. It follows
+ * the sheet as the logo of the map does (TG-8), and gives way when there is no room for both.
+ */
+export function AssistantPill({ character, theme, recenterBottom, recenterSide, ...map }: HomeMapSizes & {
+  character: AssistantCharacter | null;
+  theme: MapThemeName;
+  recenterBottom: number;
+  recenterSide: 'left' | 'right';
+}) {
   const { t, face, who } = useWho(character);
+  const bottom = homeAssistantBottom({ covers: useHomeMapCovers(map), containerH: map.screenHeight, recenterBottom, recenterSide });
+  if (bottom === null) return null;
   const { fill, border, ink } = MAP_BUTTON_SURFACE[theme];
   return (
     <Pressable testID="assistant-entry" onPress={() => open()} accessibilityRole="button" accessibilityLabel={`${t('assistant.entry_home')} ${who}`} style={{ position: 'absolute', left: MAP_EDGE, bottom }}>
       {({ pressed }) => (
-        <View style={{ minHeight: 52, borderRadius: 26, borderWidth: 1, paddingLeft: 6, paddingRight: 16, gap: 9, flexDirection: 'row', alignItems: 'center', backgroundColor: fill, borderColor: border, opacity: pressed ? 0.7 : 1, elevation: 4, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
+        <View style={{ minHeight: HOME_ASSISTANT_H, borderRadius: HOME_ASSISTANT_H / 2, borderWidth: 1, paddingLeft: 6, paddingRight: 16, gap: 9, flexDirection: 'row', alignItems: 'center', backgroundColor: fill, borderColor: border, opacity: pressed ? 0.7 : 1, elevation: 4, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
           <CharacterFace character={face} size={40} round />
           <Text variant="body" style={{ color: ink, fontWeight: '700' }}>{t('assistant.entry_home')}</Text>
         </View>
@@ -83,8 +95,11 @@ export function AssistantStreetCard({ style }: { style?: StyleProp<ViewStyle> })
   return (
     <Pressable testID="assistant-entry" onPress={() => open()} accessibilityRole="button" accessibilityLabel={`${t('assistant.title')} ${t('assistant.subtitle')}`} style={style}>
       <View style={{ borderRadius: 20, overflow: 'hidden', borderWidth: 1, backgroundColor: palette.bg.elev1, borderColor: palette.line }}>
-        {/* The whole width: they stand from one end to the other. */}
-        <Image source={STREET.source} fadeDuration={0} style={{ width: '100%', aspectRatio: STREET.ratio, backgroundColor: '#E9D5B7' }} />
+        {/* The whole width: they stand from one end to the other. The box gives the size: under the style of a
+            picture React Native puts the pixels of its file, and without a height only Pancho was in sight. */}
+        <View style={{ width: '100%', aspectRatio: STREET.ratio, backgroundColor: '#E9D5B7' }}>
+          <Image source={STREET.source} fadeDuration={0} style={{ width: '100%', height: '100%' }} />
+        </View>
         <View style={{ padding: 14, gap: 12, flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>
             <Text variant="body" style={{ color: palette.ink.primary, fontWeight: '700' }}>{t('assistant.title')}</Text>

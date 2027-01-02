@@ -338,12 +338,12 @@ One day of review each. S13 has a server half and an app half.
 | S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00847 | S4 |
 | S7 | 445 | Booking in one transaction with its own key, 15% stored | 00848 | S3, S5, S6 |
 | S8 | 447 | Settlement, failed settlements, what was missing | 00849 | S7 |
-| S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup | Yes | S7 |
+| S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup, the search without the tab ([plan](2027-01-01-tg446-business-shipments.md)) | 00872 | S7 |
 | S10 | 446 | `/negocios`: quote, confirm, recover | No | S7 |
 | S11 | 446 | Recipient's message, page and token | Yes | S1 |
 | S12 | 446 | History, filters, repeat, CSV | No | S9 |
 | S13a, S13b | 447 | Undelivered parcel, custody and return, on the server and then in the driver app | Yes, no | S8 |
-| S14 | 447 | Corrections, approval of extras, disputes to the shop, claims | Yes | S8, S9 |
+| S14 | 447 | Corrections, approval of extras, disputes to the shop, claims ([plan](2027-01-01-tg447-s14-corrections-and-claims.md)) | 00875 | S9, S13a |
 | S15 | 445 | Card recharges, refunds and chargebacks. Not in the first version (D1) | Yes | S4 |
 | S16 | 446, 447 | The first vertical test end to end, panel and web with the same numbers | No | all but S15 |
 

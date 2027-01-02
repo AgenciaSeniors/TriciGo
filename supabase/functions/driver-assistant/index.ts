@@ -6,7 +6,7 @@
 // read, say and offer (driver.ts, rider/pack.ts).
 //
 //   1. Session: verify_jwt, and auth.getUser() here. The account is always the caller's.
-//   2. assistant_begin_turn (00801, 00874; service key): the switch, the daily limit, the monthly cap
+//   2. assistant_begin_turn (00801, 00886; service key): the switch, the daily limit, the monthly cap
 //      of that app and one question at a time. It reserves the worst-case cost before anything is asked.
 //   3. runTurn (engine.ts): the model reads the caller's own account, with the caller's session, and
 //      chooses sentences of ours. The figures are drawn by code. It writes nothing.
@@ -106,7 +106,7 @@ async function readQuestion(req: Request): Promise<Question | null> {
   const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ').trim() : '';
   const clientMessageId = uuid(body.client_message_id);
   const conversationId = body.conversation_id == null ? null : uuid(body.conversation_id);
-  // The driver app of before 00874 does not say which one it is.
+  // The driver app of before 00886 does not say which one it is.
   const audience = body.audience === undefined ? 'driver' : body.audience;
   if (audience !== 'driver' && audience !== 'rider') return null;
   if ((audience === 'driver' && !CHARACTERS.includes(body.character as Character)) || !LOCALES.includes(body.locale as Locale)) return null;

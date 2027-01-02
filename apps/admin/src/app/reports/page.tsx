@@ -16,6 +16,7 @@ import { MetricPeriod, useMetricPeriod } from '@/components/panel/MetricPeriod';
 import { ProductFailuresSection } from '@/components/panel/ProductFailuresSection';
 import { PushReach } from '@/components/panel/PushReach';
 import { ReportBars } from '@/components/panel/ReportBars';
+import { RidesByProvinceSection } from '@/components/panel/RidesByProvinceSection';
 import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
 import { Download } from 'lucide-react';
@@ -122,7 +123,7 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-widest text-ink-subtle">{t('reports.page_eyebrow')}</p>
+          <p className="font-mono text-10 uppercase tracking-widest text-ink-subtle">{t('reports.page_eyebrow')}</p>
           <h1 className="font-display text-page-md font-semibold text-ink">{t('reports.title')}</h1>
           <p className="mt-1 text-sm text-ink-muted">{t('reports.page_description')}</p>
         </div>
@@ -165,6 +166,7 @@ export default function ReportsPage() {
           <ReportBars name="hours" label={t('reports.peak_hours')} hours bars={complete.hours.map(hour => ({ label: `${hour.hour}h`, value: hour.avg_rides, description: `${hour.hour}:00 · ${hour.avg_rides} ${t('reports.avg_rides_label')}` }))} />
         </SectionCard>
       </>}
+      {role && !roleLoading && <RidesByProvinceSection period={period} />}
 
       <section className="space-y-4">
         <div><h2 className="font-display text-xl font-semibold text-ink">{t('reports.snapshots')}</h2><p className="text-sm text-ink-muted">{t('reports.snapshot_hint')}</p></div>

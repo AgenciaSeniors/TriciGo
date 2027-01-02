@@ -21,14 +21,17 @@ export interface AssistantChat<Mine, Action = AssistantAction> {
   access: 'loading' | 'open' | 'closed' | 'unreachable';
   mine: Mine | null;
   exchange: AssistantExchange<Action> | null;
-  /** What was said before in this conversation, the oldest first. */
-  earlier: Array<{ id: string; question: string; text: string }>;
+  /** What was said before in this conversation, the oldest first. Without a text, the answer was only its button. */
+  earlier: Array<{ id: string; question: string; text: string; action: Action | null }>;
   remaining: number | null;
   ask: (question: string) => void;
   /** Back to the beginning, keeping what was said. */
   reset: () => void;
   reload: () => void;
 }
+
+/** Among what was said before there is no button to talk about. */
+const asBefore = <Action>(id: string, question: string, { text, withoutButton, action }: AssistantAnswer<Action>) => ({ id, question, text: withoutButton ?? text, action });
 
 /**
  * One conversation with the assistant (TG-38), for the two apps: who asks, and the races between an
@@ -47,7 +50,7 @@ export function useAssistantChat<Mine extends Available<Action>, Action = Assist
   const [mine, setMine] = useState<Mine | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [exchange, setExchange] = useState<AssistantExchange<Action> | null>(null);
-  const [earlier, setEarlier] = useState<AssistantChat<Mine>['earlier']>([]);
+  const [earlier, setEarlier] = useState<AssistantChat<Mine, Action>['earlier']>([]);
   const conversation = useRef<string | null>(null);
   const loads = useRef(0);
   const asking = useRef(0);
@@ -70,7 +73,7 @@ export function useAssistantChat<Mine extends Available<Action>, Action = Assist
         // Once: what is said from here on is already on the screen.
         if (answer.conversation && !conversation.current && (latest.current.continues?.(answer) ?? true)) {
           conversation.current = answer.conversation.id;
-          setEarlier(answer.conversation.turns.map((turn) => ({ id: turn.id, question: turn.question, text: turn.answer.text })));
+          setEarlier(answer.conversation.turns.map((turn) => asBefore(turn.id, turn.question, turn.answer)));
         }
       })
       .catch(() => {
@@ -86,7 +89,7 @@ export function useAssistantChat<Mine extends Available<Action>, Action = Assist
     if (done?.status === 'answered' && done.answer) {
       const { question, answer } = done;
       const id = done.turnId ?? done.id;
-      setEarlier((turns) => (turns.some((turn) => turn.id === id) ? turns : [...turns, { id, question, text: answer.text }]));
+      setEarlier((turns) => (turns.some((turn) => turn.id === id) ? turns : [...turns, asBefore(id, question, answer)]));
     }
   }, []);
 

@@ -78,7 +78,9 @@ CREATE TABLE public.cities (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), is_ac
 CREATE TABLE public.vehicles (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
   type public.vehicle_type NOT NULL, is_active boolean NOT NULL DEFAULT true, review_status text NOT NULL DEFAULT 'pending',
-  removed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), accepts_cargo boolean NOT NULL DEFAULT false);
+  removed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), accepts_cargo boolean DEFAULT false, capacity integer NOT NULL DEFAULT 2,
+  accepted_cargo_categories text[] DEFAULT '{}', max_cargo_weight_kg numeric(8,2), max_cargo_length_cm integer, max_cargo_width_cm integer,
+  max_cargo_height_cm integer);
 CREATE TABLE public.vehicle_review_notes (vehicle_id uuid PRIMARY KEY, driver_id uuid NOT NULL, review_reason text NOT NULL);
 CREATE TABLE public.driver_documents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
@@ -106,7 +108,11 @@ CREATE TABLE public.rides (
   status public.ride_status NOT NULL DEFAULT 'searching', payment_method public.payment_method NOT NULL DEFAULT 'cash',
   pickup_location geography NOT NULL, pickup_address text NOT NULL, final_fare_cup integer, accepted_at timestamptz,
   completed_at timestamptz, canceled_at timestamptz, canceled_by uuid, created_at timestamptz NOT NULL DEFAULT now(),
-  ride_mode text NOT NULL DEFAULT 'passenger', tip_amount integer DEFAULT 0);
+  ride_mode text NOT NULL DEFAULT 'passenger', tip_amount integer DEFAULT 0, passenger_count integer NOT NULL DEFAULT 1,
+  shared_ride boolean NOT NULL DEFAULT false, shared_ride_seats_occupied integer);
+CREATE TABLE public.delivery_details (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL, package_category text, estimated_weight_kg numeric(6,2),
+  package_length_cm integer, package_width_cm integer, package_height_cm integer);
 CREATE TABLE public.ride_pricing_snapshots (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL, snapshot_type public.pricing_snapshot_type NOT NULL,
   commission_amount integer, created_at timestamptz NOT NULL DEFAULT now());
@@ -134,7 +140,7 @@ CREATE TABLE public.incident_reports (
   status public.incident_status NOT NULL DEFAULT 'open', resolved_by uuid, resolved_at timestamptz, resolution_notes text, review_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.ticket_messages (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ticket_id uuid NOT NULL, sender_id uuid NOT NULL, message text NOT NULL,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ticket_id uuid NOT NULL REFERENCES public.support_tickets(id) ON DELETE CASCADE, sender_id uuid NOT NULL, message text NOT NULL,
   is_admin boolean DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.cron_http_calls (
   request_id bigint PRIMARY KEY, jobname text NOT NULL, url text NOT NULL, called_at timestamptz NOT NULL DEFAULT now());
@@ -180,6 +186,47 @@ AS $function$
     WHEN p_service_type = 'mensajeria'   THEN NULL
     ELSE ARRAY['triciclo'::public.vehicle_type]
   END
+$function$;
+
+-- Which rides the vehicle they work with takes (00781, 00861).
+CREATE OR REPLACE FUNCTION public._ride_people(p_ride public.rides)
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SET search_path TO ''
+AS $function$
+  SELECT GREATEST(1, p_ride.passenger_count,
+                  CASE WHEN p_ride.shared_ride THEN p_ride.shared_ride_seats_occupied END)
+$function$;
+
+CREATE OR REPLACE FUNCTION public._chosen_vehicle_carries(p_ride public.rides, p_driver_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT CASE WHEN COALESCE(p_ride.ride_mode::text, '') = 'cargo' OR p_ride.service_type = 'mensajeria' THEN
+      EXISTS (
+        SELECT 1 FROM public.vehicles v
+         LEFT JOIN public.delivery_details dd ON dd.ride_id = p_ride.id
+         WHERE v.driver_id = p_driver_id AND v.is_active AND v.accepts_cargo IS TRUE
+           AND (dd.package_category IS NULL OR (
+                 v.accepted_cargo_categories IS NOT NULL
+                 AND array_length(v.accepted_cargo_categories, 1) > 0
+                 AND dd.package_category = ANY(v.accepted_cargo_categories::text[])))
+           AND (dd.estimated_weight_kg IS NULL
+                OR (v.max_cargo_weight_kg IS NOT NULL AND v.max_cargo_weight_kg >= dd.estimated_weight_kg))
+           AND (dd.package_length_cm IS NULL
+                OR (v.max_cargo_length_cm IS NOT NULL AND v.max_cargo_length_cm >= dd.package_length_cm))
+           AND (dd.package_width_cm IS NULL
+                OR (v.max_cargo_width_cm IS NOT NULL AND v.max_cargo_width_cm >= dd.package_width_cm))
+           AND (dd.package_height_cm IS NULL
+                OR (v.max_cargo_height_cm IS NOT NULL AND v.max_cargo_height_cm >= dd.package_height_cm)))
+    ELSE  -- 00861: seats for everyone. One person fits in any vehicle.
+      public._ride_people(p_ride) = 1 OR EXISTS (
+        SELECT 1 FROM public.vehicles v
+         WHERE v.driver_id = p_driver_id AND v.is_active AND v.capacity >= public._ride_people(p_ride))
+    END
 $function$;
 
 CREATE OR REPLACE FUNCTION public.cron_http_post(p_jobname text, url text, headers jsonb DEFAULT '{}'::jsonb, body jsonb DEFAULT '{}'::jsonb, timeout_milliseconds integer DEFAULT 30000)
@@ -497,6 +544,75 @@ CREATE OR REPLACE TRIGGER trg_incident_reports_client_guard
   BEFORE INSERT ON public.incident_reports
   FOR EACH ROW EXECUTE FUNCTION public.tg_incident_reports_client_guard();
 
+-- And the same row again from the same person is the one that is there (00863).
+CREATE OR REPLACE FUNCTION public.tg_same_row_again()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog'
+ SET lock_timeout TO '2s'
+AS $function$
+DECLARE
+  v_uid    uuid := auth.uid();
+  v_ignore text[] := ARRAY['id', 'created_at', 'updated_at'] || TG_ARGV[2:];
+  v_first  record;
+  v_ref    record;
+  v_used   boolean;
+BEGIN
+  IF v_uid IS NULL OR (to_jsonb(NEW) ->> TG_ARGV[0]) IS DISTINCT FROM v_uid::text THEN
+    RETURN NEW;
+  END IF;
+
+  BEGIN
+    -- One at a time per person and table: a repeat that arrives while the first is still being written
+    -- waits for it, and then sees it.
+    PERFORM pg_advisory_xact_lock(hashtextextended('same_row_again:' || TG_TABLE_NAME || ':' || v_uid, 0));
+    -- FOR UPDATE: whoever is answering the first one right now ends before it is compared, and then it is
+    -- not the same row any more.
+    EXECUTE format('SELECT t.* FROM public.%I t
+                     WHERE t.%I = $1 AND t.id <> $2 AND t.created_at > now() - $3 AND to_jsonb(t) - $4 = $5
+                     ORDER BY t.created_at DESC LIMIT 1 FOR UPDATE', TG_TABLE_NAME, TG_ARGV[0])
+      INTO v_first
+      USING v_uid, NEW.id, TG_ARGV[1]::interval, v_ignore, to_jsonb(NEW) - v_ignore;
+    IF v_first.id IS NULL THEN
+      RETURN NEW;
+    END IF;
+    -- A word said again after somebody else's is an answer ("Sí").
+    IF TG_TABLE_NAME = 'ticket_messages' THEN
+      IF EXISTS (SELECT 1 FROM public.ticket_messages m WHERE m.ticket_id = v_first.ticket_id AND m.id <> v_first.id AND m.created_at >= v_first.created_at) THEN
+        RETURN NEW;
+      END IF;
+    END IF;
+
+    FOR v_ref IN
+      SELECT c.conrelid::regclass AS tab, a.attname AS col
+        FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+       WHERE c.contype = 'f' AND c.confrelid = TG_RELID
+    LOOP
+      EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s WHERE %I = $1)', v_ref.tab, v_ref.col) INTO v_used USING v_first.id;
+      IF v_used THEN
+        RETURN NEW;
+      END IF;
+    END LOOP;
+
+    EXECUTE format('DELETE FROM public.%I WHERE id = $1', TG_TABLE_NAME) USING v_first.id;
+    PERFORM public.log_rpc_attempt('same_row_again', v_uid, v_first.id, 'joined', jsonb_build_object('table', TG_TABLE_NAME));
+    NEW := v_first;
+  EXCEPTION WHEN OTHERS THEN
+    -- What the person wrote matters more than writing it once.
+    PERFORM public.log_rpc_attempt('same_row_again', v_uid, NEW.id, 'failed',
+      jsonb_build_object('table', TG_TABLE_NAME, 'sqlstate', SQLSTATE, 'error', SQLERRM));
+  END;
+  RETURN NEW;
+END;
+$function$;
+CREATE OR REPLACE TRIGGER zz_same_row_again BEFORE INSERT ON public.support_tickets
+  FOR EACH ROW EXECUTE FUNCTION public.tg_same_row_again('user_id', '10 minutes');
+CREATE OR REPLACE TRIGGER zz_same_row_again BEFORE INSERT ON public.ticket_messages
+  FOR EACH ROW EXECUTE FUNCTION public.tg_same_row_again('sender_id', '1 minute');
+CREATE OR REPLACE TRIGGER zz_same_row_again BEFORE INSERT ON public.incident_reports
+  FOR EACH ROW EXECUTE FUNCTION public.tg_same_row_again('reported_by', '1 minute');
+
 REVOKE ALL ON FUNCTION public._ride_context_for_caller(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._ride_context_for_caller(uuid) TO authenticated, service_role;
 ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
@@ -518,7 +634,9 @@ BEGIN
       ('a0b1b63fcf1499ffb407a5718826b02c', 'get_service_role_key'), ('22cb75e91980d512498034cd33e1eda2', 'is_admin'),
       ('1903156b6a1218a543888ae2ebfb3656', 'is_marketing'), ('d6774e4677be1072e66b247492e9cb9a', 'is_ops_staff'),
       ('0a902c34a1148dac5686403a7c941bc0', 'log_rpc_attempt'),
-      -- As 00653 and 00778 left them.
+      -- As 00653, 00778, 00861 and 00863 left them.
+      ('8fa8ed54ef2bb0bdd1e8ac1c5b172fd1', '_ride_people'), ('3d2a408396d2ee894281a12a009a6464', '_chosen_vehicle_carries'),
+      ('803ed84a69868e90f1fd5775feec20c6', 'tg_same_row_again'),
       ('826331ee1be732c71ef99af7a5c1208e', '_ride_context_for_caller'), ('99cf335e6aa61ba42baf90194f69552f', 'tg_support_tickets_client_guard'),
       ('cc462cb6328ac48cc1bbc0012038bce3', 'tg_incident_reports_client_guard'), ('fde67ea42fda08b51276f085a39e3f65', '_wallet_movement_kind'),
       ('ff82c9fa07aeda280d6bc21f21b1663a', 'get_my_driver_rejection_reason')) AS e(md5, name)

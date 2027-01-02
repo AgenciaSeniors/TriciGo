@@ -49,6 +49,7 @@ describe('what drivers ask the assistant', () => {
   it('says how it is, how much it is used and how much of the month is spent', async () => {
     await renderScreen(AssistantPage);
     await waitFor(() => expect(screenText()).toContain(tr('mode_test')));
+    expect(document.querySelector('h1')!.textContent).toBe('Asistente');
     expect(screenText()).toContain('Gasto de este mes: US$ 1.80 de US$ 30.00');
     expect(document.querySelector('[role="progressbar"]')!.getAttribute('aria-valuenow')).toBe('6');
     expect(screenText()).toContain('de 41 conductores');

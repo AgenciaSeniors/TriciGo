@@ -56,7 +56,7 @@ beforeEach(() => {
   ui.position = 500;
   ui.now = 0;
   ui.crossings = [];
-  useTripSheetStore.setState({ rideId: null, height: 0 });
+  useTripSheetStore.setState({ rideId: null, place: null });
 });
 
 afterEach(() => {
@@ -64,19 +64,19 @@ afterEach(() => {
 });
 
 describe('trip sheet UI to JS sampling', () => {
-  it.each([60, 120])('throttles a %i Hz drag before crossing and delivers the final height', async (hz) => {
-    await renderScreen(() => <TripSheetViewport rideId="trip-test" windowHeight={800} topInset={100} />);
+  it.each([60, 120])('throttles a %i Hz drag before crossing and delivers the final place', async (hz) => {
+    await renderScreen(() => <TripSheetViewport rideId="trip-test" topInset={100} />);
     for (let frame = 0; frame < hz; frame++) tick(frame * 1000 / hz, 500 - frame);
     // The final position, received inside the 80 ms interval, still reaches the store once the
     // movement ends, without another gesture and without a per-frame callback.
-    const finalHeight = 700 - (500 - (hz - 1));
+    const finalTop = 100 + 500 - (hz - 1);
     expect(ui.frame).toBeUndefined();
     vi.advanceTimersByTime(200);
     expect(ui.crossings.length).toBeGreaterThan(1);
     for (let index = 1; index < ui.crossings.length; index++) {
       expect(ui.crossings[index]!.at - ui.crossings[index - 1]!.at).toBeGreaterThanOrEqual(80);
     }
-    expect(useTripSheetStore.getState()).toMatchObject({ rideId: 'trip-test', height: finalHeight });
+    expect(useTripSheetStore.getState()).toMatchObject({ rideId: 'trip-test', place: { top: finalTop } });
     // A still sheet does not cross at all.
     const settledCalls = ui.crossings.length;
     for (let frame = hz + 20; frame < hz * 3; frame++) tick(frame * 1000 / hz);

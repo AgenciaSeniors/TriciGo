@@ -28,12 +28,12 @@
 
 ---
 
-### Task 1: the database — `supabase/migrations/00874_rider_assistant.sql`
+### Task 1: the database — `supabase/migrations/00886_rider_assistant.sql`
 
-Files: the migration; `supabase/tests/00874/{run.sh,scaffold.sql,tests.sql}`. The scaffold is the one of 00801 plus what riders read (`rides` columns, `customer_cash`); 00800 and 00801 are applied on top of it.
+Files: the migration; `supabase/tests/00886/{run.sh,scaffold.sql,tests.sql}`. The scaffold is the one of 00801 plus what riders read (`rides` columns, `customer_cash`); 00800 and 00801 are applied on top of it.
 
 The functions of today keep their name and arguments and mean the drivers' app: no overload is ambiguous,
-nothing is dropped, and **the tests of 00801 run unedited on top of 00874**. Next to them, the same with
+nothing is dropped, and **the tests of 00801 run unedited on top of 00886**. Next to them, the same with
 the audience as a required argument:
 
 - `_assistant_mode(text)`, `_assistant_cap_micro_usd(text)`, `_assistant_daily_limit(text)`, `_assistant_fits(bigint, text)`, `_assistant_open(text)`, `_assistant_left(uuid, text)`, `_assistant_access(uuid, text)` (for `rider`: `ok`, `off` or `not_rider`), `_assistant_cap_mail(date, text)`, `assistant_reserve(bigint, text)`, `assistant_begin_turn(…7 arguments, p_audience text)`.

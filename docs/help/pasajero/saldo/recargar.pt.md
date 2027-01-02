@@ -1,7 +1,7 @@
 ---
 {
   "title": "Recarregar com cartão no app de passageiro",
-  "date": "2026-12-23",
+  "date": "2027-01-01",
   "audience": "pasajero",
   "features": [
     "top-up"
@@ -14,6 +14,8 @@
 ---
 
 O pagamento com cartão não funciona a partir de Cuba. Se você está em Cuba, abra **TriciCoin**, toque em **Recarregar**, escolha **Abrir a página para familiares** e compartilhe esse link com quem vai [recarregar do exterior](recargar-desde-fuera.pt.md).
+
+Você também pode recarregar pessoalmente. Na mesma tela, toque em **Falar com o suporte**: o WhatsApp abre com a mensagem escrita e eles explicam como.
 
 1. Com conexão à internet, abra **TriciCoin** e toque em **Recarregar**.
 2. Escolha um valor, ou apague o que aparece no campo e digite outro entre 20 e 500 USD. Confira o total antes de pagar. Por exemplo, se você recarregar 20 USD, seu cartão será cobrado em 20,60 USD: os 0,60 USD de taxa são somados ao pagamento. A conversão para TriciCoin é calculada sobre os 20 USD.

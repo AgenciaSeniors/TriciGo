@@ -82,6 +82,35 @@ export function isCardRegionRefusal(err: unknown): err is CardRegionRefusal {
 }
 
 /**
+ * Thrown by createRechargeIntent when the person owes something from a recharge that was returned after they
+ * spent it, and the screen did not say what comes out of this one, or the exchange rate changed since (HTTP 409,
+ * TG-493). The screen works it out again with `owedCup` and `exchangeRate`, and lets them press again.
+ */
+export interface RechargeShortfallNotShown extends Error {
+  code: 'recharge_shortfall';
+  owedCup: number;
+  exchangeRate: number;
+}
+
+export function isRechargeShortfallNotShown(err: unknown): err is RechargeShortfallNotShown {
+  return err instanceof Error && (err as RechargeShortfallNotShown).code === 'recharge_shortfall';
+}
+
+/**
+ * Thrown by createRechargeIntent when the payment did not start for the country of the card (TG-491): the
+ * account has no confirmed phone that says one, or it is not the one the screen had. `country` is the one
+ * the server has now, or null: the screen shows it (`refused` of useCardCountry) and the person decides.
+ */
+export interface BillingCountryNeeded extends Error {
+  code: 'billing_country_required';
+  country: string | null;
+}
+
+export function isBillingCountryNeeded(err: unknown): err is BillingCountryNeeded {
+  return err instanceof Error && (err as BillingCountryNeeded).code === 'billing_country_required';
+}
+
+/**
  * The words of get_recharge_result (00736). 'canceled' (the payer canceled), 'declined' and 'closed'
  * mean that NETOPIA said the payment ended without a charge, and only after them may a page offer to
  * pay again. After
@@ -210,6 +239,20 @@ export const paymentService = {
   // ==================== RECHARGE INTENTS ====================
 
   /**
+   * TriciCoin that will come out of the caller's next recharge, to cover one that was returned after its
+   * balance was spent (00860, TG-493). Never throws. `null`: it could not be read, and the screen keeps what it
+   * says. If there was something, createRechargeIntent says it before opening the payment.
+   */
+  async getRechargeShortfall(): Promise<number | null> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_my_recharge_shortfall');
+      return !error && typeof data === 'number' ? data : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
    * Create a wallet recharge intent through a payment provider.
    * Provider-agnostic: routes to the `create-<provider>-payment-intent`
    * edge function. See docs/payment-processor/PAYMENT_PROVIDER_CONTRACT.md.
@@ -255,8 +298,13 @@ export const paymentService = {
           // RECARGA V2: send the NET USD the user picked; the edge function
           // computes the additive fee and tells NETOPIA the total charge.
           amount_usd: req.amountUsd,
+          billing_country: req.billingCountry,
+          billing_country_shown: req.billingCountryShown,
           recharge_type: req.rechargeType ?? 'customer',
           corporate_account_id: req.corporateAccountId,
+          shortfall: req.shortfall && {
+            owed_cup: req.shortfall.owedCup, covers_cup: req.shortfall.coversCup, arrives_cup: req.shortfall.arrivesCup,
+          },
           device_fingerprint: req.deviceFingerprint,
           return_url_base: req.returnUrl,
           language: req.language,
@@ -274,6 +322,14 @@ export const paymentService = {
     }
     if (!res.ok || !json.ok) {
       const errorMsg = json.detail ?? json.error ?? 'Failed to create recharge intent';
+      const owedCup = (json.shortfall as { owed_cup?: unknown } | undefined)?.owed_cup;
+      if (json.error === 'recharge_shortfall' && typeof owedCup === 'number' && typeof json.exchange_rate === 'number') {
+        const notShown = new Error(errorMsg) as RechargeShortfallNotShown;
+        notShown.code = 'recharge_shortfall';
+        notShown.owedCup = owedCup;
+        notShown.exchangeRate = json.exchange_rate;
+        throw notShown;
+      }
       logger.error('recharge_intent_failed', {
         provider: req.provider,
         userId: req.userId,
@@ -284,6 +340,12 @@ export const paymentService = {
         const refusal = new Error(CARD_REGION_MESSAGE) as CardRegionRefusal;
         refusal.code = 'region_unsupported';
         throw refusal;
+      }
+      if (json.error === 'billing_country_required') {
+        throw Object.assign(new Error(errorMsg), {
+          code: 'billing_country_required' as const,
+          country: typeof json.country === 'string' ? json.country : null,
+        }) satisfies BillingCountryNeeded;
       }
       throw new Error(errorMsg);
     }

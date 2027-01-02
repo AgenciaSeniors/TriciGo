@@ -18,7 +18,7 @@
 
 ## Se a mensagem não sair
 
-Um relógio ao lado da sua mensagem indica que ela ainda não foi enviada. Se você perder a conexão, deixe o chat aberto: a mensagem sai sozinha quando o sinal voltar. Se fechar o chat antes, abra-o de novo para que ela seja enviada.
+Um relógio ao lado da sua mensagem indica que ela ainda não foi enviada. Se você perder a conexão, a mensagem fica guardada no celular e sai sozinha quando o sinal voltar, mesmo que você feche o chat.
 
 Uma marca indica que a mensagem foi enviada. Duas indicam que o passageiro abriu o chat, mas a segunda só aparece quando você entrar de novo.
 

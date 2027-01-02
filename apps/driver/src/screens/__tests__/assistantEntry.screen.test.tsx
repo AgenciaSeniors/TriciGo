@@ -16,10 +16,12 @@ import { cleanupScreens, getButton, getByText, press, renderScreen, screenText, 
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
-import { scrollViewHolding } from '@tricigo/screen-test/layout';
+import { installFakeLayout, layoutView, scrollViewHolding } from '@tricigo/screen-test/layout';
+import { MAP_ORNAMENT_HEIGHT, placeMapOrnaments, type HomeSheetPlace } from '@tricigo/utils';
 import { useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
+import { useHomeSheetStore } from '@/stores/homeSheet.store';
 import { useLocationStore } from '@/stores/location.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -33,10 +35,12 @@ import DocumentsScreen from '../../../app/profile/documents';
 import PendingScreen from '../../../app/onboarding/pending';
 import OnboardingLayout from '../../../app/onboarding/_layout';
 
+installFakeLayout();
+
 // As the other tests of the home: the native map, the overlay, the voice and the system's tasks.
-const map = vi.hoisted(() => ({ recenterBottom: NaN, recenterSide: '' }));
+const map = vi.hoisted(() => ({ recenterBottom: NaN, recenterSide: '', ornamentCovers: { mapHeight: 0, top: 0, bottom: 0 } }));
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: ({ recenterBottom, recenterSide }: typeof map) => { Object.assign(map, { recenterBottom, recenterSide }); return null; },
+  RideMapView: ({ recenterBottom, recenterSide, ornamentCovers }: typeof map) => { Object.assign(map, { recenterBottom, recenterSide, ornamentCovers }); return null; },
 }));
 vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
 vi.mock('@/components/IncomingRideCard', () => ({ IncomingRideCard: () => null }));
@@ -74,6 +78,7 @@ beforeEach(async () => {
   useAuthStore.setState({ user: { id: USER, full_name: 'Eduardo' } as never, isAuthenticated: true });
   useDriverStore.setState({ profile: { id: PROFILE, user_id: USER, status: 'approved', is_online: false } as never, isOnline: false });
   useDriverRideStore.setState({ activeTrip: null, incomingRequests: [] });
+  useHomeSheetStore.setState({ cover: null });
   // Realtime opens no sockets.
   const client = getSupabaseClient();
   const real = client.channel.bind(client);
@@ -226,7 +231,7 @@ describe('while working', () => {
     await act(async () => { useDriverRideStore.setState({ incomingRequests: [] }); });
     await shown();
   });
-  it.each(['light', 'dark'] as const)('over the %s map it looks like the other buttons, and leaves the row of the logo of the map free', { timeout: 30_000 }, async (scheme) => {
+  it.each(['light', 'dark'] as const)('over the %s map it looks like the other buttons', { timeout: 30_000 }, async (scheme) => {
     phoneSchemeStore.setState({ scheme });
     useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
     await renderScreen(HomeScreen);
@@ -236,37 +241,67 @@ describe('while working', () => {
     expect(parseColor(box.backgroundColor)).toEqual(parseColor(fill));
     expect(parseColor(box.borderTopColor)).toEqual(parseColor(border));
     expect(parseColor(getComputedStyle(getByText(tr('assistant.entry_home'))).color)).toEqual(parseColor(ink));
-    // Mapbox asks for its logo and its "i" in view (TG-8): 24 points, on the left, at the height of
-    // the button that centres the map, and 8 between them and this one.
-    expect(parseFloat(pill.style.bottom)).toBeGreaterThanOrEqual(map.recenterBottom + 24 + 8);
   });
-  it('on a small phone it gives way: it is never over the header nor over the banner of the zones with demand', { timeout: 30_000 }, async () => {
+
+  const window_ = Dimensions.get.bind(Dimensions);
+  /** The home of a phone `height` tall, laid out: its tab bar (64), its header (60) and, with demand, the notice under it. */
+  async function homeOf(height: number, hot: boolean) {
+    vi.spyOn(Dimensions, 'get').mockImplementation(((dim: 'window' | 'screen') => ({ ...window_(dim), width: 360, height })) as never);
     useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
     useDriverStore.setState({ profile: { id: PROFILE, user_id: USER, status: 'approved', is_online: true } as never, isOnline: true });
-    const zones = vi.spyOn(rideService, 'getDemandHotspots');
-    const real = Dimensions.get.bind(Dimensions);
-    const window_ = vi.spyOn(Dimensions, 'get');
+    vi.spyOn(rideService, 'getDemandHotspots').mockResolvedValue(hot ? [{ lat: 23.14, lng: -82.36, intensity: 0.8, live_count: 3, historical_avg: 2 }] as never : []);
+    await renderScreen(HomeScreen);
+    await waitFor(() => { expect(useAssistantStore.getState().open).toBe(true); expect(screenText().includes(tr('home.hotspots_one'))).toBe(hot); });
+    const home = document.querySelector('[data-testid="bottom-sheet"]')!.parentElement!;
+    const lay = (el: Element, y: number, h: number) => act(async () => { await layoutView(el, { y, height: h }); });
+    await lay(home, 0, height - 64);
+    await lay([...home.children].find((child) => getComputedStyle(child).zIndex === '10')!, 0, 60);
+    if (hot) await lay([...home.children].find((child) => child.textContent!.includes(tr('home.hotspots_one')))!, 64, 56);
+    return {
+      /** The sheet says where it is while it moves (homeMapOrnaments has the real one). */
+      sheet: (cover: HomeSheetPlace) => act(async () => { useHomeSheetStore.getState().setCover(cover); }),
+      /** From the top of the window. The home ends where the tab bar starts, and the map goes on under it. */
+      pill: () => { const pill = entry(); const end = pill && height - 64 - parseFloat(pill.style.bottom); return end === null ? null : { top: end - 52, end }; },
+      logoTop: () => height - placeMapOrnaments(map.ornamentCovers) - MAP_ORNAMENT_HEIGHT,
+      recenterTop: () => height - map.recenterBottom - 44,
+    };
+  }
+
+  // Mapbox asks for its logo and its "i" in view, wherever the driver leaves the sheet (TG-8).
+  it('follows the sheet over the logo of the map, and gives way when there is no room for both', { timeout: 30_000 }, async () => {
+    const home = await homeOf(800, false);
+    for (const top of [560, 500, 431.6, 300, 190]) {
+      await home.sheet({ top });
+      expect(map.ornamentCovers).toMatchObject({ mapHeight: 800, top: 60, bottom: 800 - top });
+      expect(home.pill()!.end).toBeCloseTo(home.logoTop() - 8, 5);
+      expect(home.pill()!.end).toBeLessThan(top);
+      expect(home.pill()!.top).toBeGreaterThanOrEqual(60 + 8);
+    }
+    // Under the header there is the logo and nothing else.
+    for (const top of [160, 104, 80]) { await home.sheet({ top }); expect(home.pill()).toBeNull(); }
+    await home.sheet({ top: 500 });
+    expect(home.pill()!.end).toBe(home.logoTop() - 8);
+  });
+  it('on a small phone it is never over the header, the notice of high demand nor the button that centres the map', { timeout: 30_000 }, async () => {
     const at = async (height: number, hot: boolean) => {
-      window_.mockImplementation(((dim: 'window' | 'screen') => ({ ...real(dim), width: 360, height })) as never);
-      zones.mockResolvedValue(hot ? [{ lat: 23.14, lng: -82.36, intensity: 0.8, live_count: 3, historical_avg: 2 }] as never : []);
-      await renderScreen(HomeScreen);
-      await waitFor(() => { expect(useAssistantStore.getState().open).toBe(true); expect(screenText().includes(tr('home.hotspots_one'))).toBe(hot); });
-      const pill = entry();
-      // The home ends where the tab bar starts (64), and the map goes on under it to the end of the window.
-      const end = pill && height - 64 - parseFloat(pill.style.bottom);
+      const home = await homeOf(height, hot);
+      const read = { pill: home.pill(), logoTop: home.logoTop(), recenterTop: home.recenterTop(), side: map.recenterSide };
       await cleanupScreens();
-      return end === null ? null : { top: end - 52, overTheRecenter: height - map.recenterBottom - end, side: map.recenterSide };
+      return read;
     };
     for (const hot of [false, true]) {
-      const pill = (await at(800, hot))!;
-      expect(pill).toMatchObject({ overTheRecenter: 24 + 8, side: 'right' });
-      expect(pill.top).toBeGreaterThanOrEqual(64 + 56 + 8);
+      const { pill, logoTop, side } = await at(800, hot);
+      expect(side).toBe('right');
+      expect(pill!.end).toBe(logoTop - 8);
+      expect(pill!.top).toBeGreaterThanOrEqual(64 + 56 + 8);
     }
-    // There the button that centres the map goes to its side. There is room for both under the header, and not under the banner.
-    const small = (await at(480, false))!;
-    expect(small).toMatchObject({ overTheRecenter: 44 + 8, side: 'left' });
-    expect(small.top).toBeGreaterThanOrEqual(60 + 8);
-    expect(await at(480, true)).toBeNull();
+    // There the button that centres the map goes beside the logo. There is room for the three under the header, and not under the notice.
+    const small = await at(480, false);
+    expect(small.side).toBe('left');
+    expect(small.pill!.end).toBe(small.recenterTop - 8);
+    expect(small.pill!.end).toBeLessThanOrEqual(small.logoTop - 8);
+    expect(small.pill!.top).toBeGreaterThanOrEqual(60 + 8);
+    expect((await at(480, true)).pill).toBeNull();
   });
   it.each([['Help', HelpScreen], ['the wallet', WalletScreen]])('%s does not offer it with a trip, and does again when it ends', async (_name, Shown) => {
     const trip = (status: string | null) => act(async () => { useDriverRideStore.setState({ activeTrip: status && { id: 'r-1', status } } as never); });

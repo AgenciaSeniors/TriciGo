@@ -8,10 +8,13 @@
 // The browser is in Madrid. Before TG-90 "3:30" there booked 3:30 of Madrid.
 // ============================================================
 
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import type { FareEstimate, Ride } from '@tricigo/types';
+import { ScheduleRideField } from '@/components/ScheduleRideField';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
@@ -172,21 +175,6 @@ describe('web /book, a ride for later', () => {
     const body = posted()[0]!.body as { scheduled_at: string; estimated_fare_cup: number };
     expect(scheduleToField(new Date(body.scheduled_at))).toBe(`${DAY}T10:30`);
     expect(body.estimated_fare_cup).toBe(1250);
-  });
-
-  // 00872: the price of a ride for later used the weather of the moment it was booked.
-  it.each([
-    [{ multiplier: 1.7, source: 'forecast', condition: 'rain' }, '3,400', 'Se espera mal tiempo a esa hora: el precio ya incluye ese recargo y no cambia.', 1.7, '03:31'],
-    [{ multiplier: 1, source: 'none', condition: null }, '2,000', 'Aún no hay pronóstico del tiempo para esa hora: el precio va sin ese recargo y no cambia.', 1, '03:32'],
-  ])('the weather of its hour sets the price, says why and is what gets booked: %j', async (weather, price, note, multiplier, hour) => {
-    backend.onPath('/rest/v1/rpc/get_weather_surge_at', () => json(weather));
-    // The answer for an hour is kept for a moment: each case asks for its own.
-    await typeInto(field()!, `${DAY}T${hour}`);
-    await waitFor(() => expect(screenText()).toContain(price), WAIT_MS);
-    await waitFor(() => expect(screenText()).toContain(note), WAIT_MS);
-    await press(await bookButton());
-    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
-    expect(posted()[0]!.body).toMatchObject({ estimated_fare_cup: Number(price.replace(',', '')), surge_multiplier: multiplier });
   });
 
   it('a discount computed on the price of the previous hour goes', async () => {
@@ -463,5 +451,96 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(buttons()).toHaveLength(1), WAIT_MS);
     expect(screenText()).not.toContain('No cancelamos nada');
+  });
+});
+
+
+describe('scheduled estimate and updated price wording (TG-90)', () => {
+  it.each([
+    [{ forecast_source: 'forecast', forecast_pop: 0.5, surge_multiplier: 1.7 }, 'Incluye recargo por lluvia: el pronóstico da 50 % de probabilidad.'],
+    [{ forecast_source: 'forecast', forecast_pop: 0.4, surge_multiplier: 1, fare_if_rain_cup: 3400 }, 'Si llueve, puede subir hasta 3400 CUP.'],
+    [{ forecast_source: 'none', surge_multiplier: 1 }, 'Todavía no hay pronóstico para esa hora. Este precio no incluye recargo por lluvia.'],
+  ] as const)('shows the selected forecast note', async (fields, text) => {
+    const estimate = { is_forecast: true, ...fields } as FareEstimate;
+    await renderScreen(() => <ScheduleRideField scheduled value={scheduleToField(new Date(Date.now()+3*86400000))} onChange={() => undefined}
+      estimate={estimate} formatPrice={cup => `${cup} CUP`} />);
+    expect(screenText()).toContain("Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia mucho.");
+    expect(screenText()).toContain(text);
+  });
+  it.each([
+    [{ status: 'searching', scheduled_notified: false }, 'Precio estimado: 2,000 CUP'],
+    [{ status: 'accepted', estimated_fare_cup: 3400, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 3,400 CUP (antes 2,000 CUP)'],
+    // Support changed it to a cheaper vehicle after the price rose.
+    [{ status: 'accepted', estimated_fare_cup: 1500, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 1,500 CUP (antes 2,000 CUP)'],
+  ] as const)('the detail carries its payable price', async (fields, text) => {
+    const ride = { id: RIDE_ID, is_scheduled: true, scheduled_at: new Date(Date.now()+86400000).toISOString(),
+      payment_method: 'cash', estimated_fare_cup: 2000, discount_amount_cup: 0, ...fields } as Ride;
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain(text);
+    // This branch offers only Open ride, not cancellation.
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
+});
+
+
+describe('scheduled free cancellation notice follows its action (TG-90)', () => {
+  const repricedRide = (fare = 3400, live = false) => ({
+    id: RIDE_ID, is_scheduled: true, status: 'searching', driver_id: null,
+    scheduled_at: new Date(Date.now() + 86400000).toISOString(), scheduled_notified: live,
+    payment_method: 'cash', estimated_fare_cup: fare, discount_amount_cup: 0,
+    scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true,
+  } as Ride);
+  const notice = (fare: number) => fare > 2000
+    ? 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.'
+    : 'Puedes cancelar gratis hasta que empiece el viaje.';
+  const cancelButtons = () => Array.from(document.querySelectorAll('[role="button"], button'))
+    .filter(el => el.textContent === 'Cancelar viaje');
+
+  it.each([3400, 1500])('waits for the server before promising a free cancel at %s, then keeps the margin', async (fare) => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let probed = false;
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', async () => {
+      probed = true;
+      await held;
+      return json({ error: 'ride_not_found' });
+    });
+    const ride = repricedRide(fare);
+    try {
+      await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+      await waitFor(() => expect(probed).toBe(true));
+      expect(cancelButtons()).toHaveLength(0);
+      expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+    } finally {
+      await act(async () => { release(); });
+    }
+    await waitFor(() => expect(cancelButtons()).toHaveLength(1));
+    const note = getByText(notice(fare));
+    expect(parseFloat(getComputedStyle(note).marginBottom)).toBeGreaterThanOrEqual(0.75);
+  });
+
+  it.each([
+    [404, { code: 'PGRST202', message: 'Could not find the function public.cancel_scheduled_ride' }],
+    [503, { message: 'unavailable' }],
+  ])('does not promise free cancellation after the capability probe fails (%s)', async (status, body) => {
+    let probed = false;
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => {
+      probed = true;
+      return json(body, { status });
+    });
+    const ride = repricedRide();
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    await waitFor(() => expect(probed).toBe(true));
+    expect(cancelButtons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
+
+  it.each([3400, 1500])('offers only Open ride and no cancellation promise for a live fare %s', async (fare) => {
+    const ride = repricedRide(fare, true);
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain('Ver viaje');
+    expect(screenText()).toContain('Precio actualizado:');
+    expect(cancelButtons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
   });
 });

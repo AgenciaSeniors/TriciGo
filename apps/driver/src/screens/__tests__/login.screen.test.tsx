@@ -9,9 +9,11 @@
 // ============================================================
 
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
+import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
 import {
   advance,
   getButton,
@@ -43,10 +45,87 @@ beforeEach(() => {
   backend = installFakeSupabase();
 });
 
+it('uses the short local phone example with large text at 320 points', async () => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await renderScreen(LoginScreen);
+    expect(getField(PHONE_FIELD).getAttribute('placeholder')).toBe('5XXXXXXX');
+  } finally { dimensions.mockRestore(); }
+});
+
 async function sendCodeFor(phone: string) {
   await typeInto(getField(PHONE_FIELD), phone);
   await press(getButton(SEND));
 }
+
+const phoneNotice = () => document.querySelector('[role="alert"]');
+
+describe('driver login: phone feedback stays on its own route (TG-508)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it.each(['invalid', 'paused', 'limited'] as const)('can go straight to email after this warning (%s)', async (kind) => {
+    backend.onFunction('send-sms-otp', () => kind === 'paused' ? smsPausedResponse() : rateLimitedResponse(600));
+    await renderScreen(LoginScreen);
+    await sendCodeFor(kind === 'invalid' ? '1234567' : '50000001');
+
+    expect(backend.calls('send-sms-otp')).toHaveLength(kind === 'invalid' ? 0 : 1);
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(phoneNotice()).not.toBeNull();
+    await press(getButton(tr('auth.sign_in_email')));
+    expect(router.push).toHaveBeenCalledWith('/(auth)/email-login');
+    await act(async () => { blurScreens(); });
+    expect(phoneNotice()).toBeNull();
+    await act(async () => { refocusScreens(); });
+    expect(phoneNotice()).toBeNull();
+    expect(Toast.hide).not.toHaveBeenCalled();
+    if (kind === 'limited') expect(isDisabled(getButton(SEND))).toBe(true);
+  });
+
+  it('restarts the short warning on another tap and clears it on edit', async () => {
+    await renderScreen(LoginScreen);
+    await sendCodeFor('1234567');
+    await advance(1000);
+    await press(getButton(SEND));
+    await advance(2499);
+    expect(phoneNotice()?.textContent).toBe(tr('auth.invalid_phone'));
+    await advance(1);
+    expect(phoneNotice()).toBeNull();
+    expect(screenText()).toContain(tr('errors.contact_phone_invalid'));
+    await press(getButton(SEND));
+    expect(phoneNotice()).not.toBeNull();
+    await typeInto(getField(PHONE_FIELD), '50000001');
+    expect(phoneNotice()).toBeNull();
+  });
+
+  it('keeps the explanation after the SMS warning expires', async () => {
+    backend.onFunction('send-sms-otp', () => smsPausedResponse());
+    await renderScreen(LoginScreen);
+    await sendCodeFor('50000001');
+    await advance(3999);
+    expect(phoneNotice()?.textContent).toBe(tr('auth.sms_paused_email_login'));
+    await advance(1);
+    expect(phoneNotice()).toBeNull();
+    expect(screenText()).toContain(tr('auth.sms_paused_email_login'));
+  });
+
+  it('keeps a late rate limit without raising an alert over another screen', async () => {
+    let answer!: (r: Response) => void;
+    backend.onFunction('send-sms-otp', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    await renderScreen(LoginScreen);
+    await sendCodeFor('50000001');
+    await act(async () => { blurScreens(); });
+    answer(rateLimitedResponse(600));
+    await advance(0);
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(phoneNotice()).toBeNull();
+    await act(async () => { refocusScreens(); });
+    expect(phoneNotice()).toBeNull();
+    expect(isDisabled(getButton(SEND))).toBe(true);
+    expect(screenText()).toContain(tr('auth.otp_rate_limited_wait_minutes', { count: 10 }));
+  });
+});
 
 describe('driver login: login-code SMS paused', () => {
   it('points to the email login instead of a generic error', async () => {
@@ -59,7 +138,8 @@ describe('driver login: login-code SMS paused', () => {
     expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(screenText()).toContain(message);
     expect(screenText()).not.toContain(tr('errors.generic'));
-    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: message }));
+    expect(phoneNotice()?.textContent).toBe(message);
+    expect(Toast.show).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();
     expect(isDisabled(getButton(SEND))).toBe(false);
   });
@@ -107,7 +187,8 @@ describe('driver login: too many codes (429)', () => {
 
     const message = tr('auth.otp_rate_limited_wait_minutes', { count: 10 });
     expect(screenText()).toContain(message);
-    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: message }));
+    expect(phoneNotice()?.textContent).toBe(message);
+    expect(Toast.show).not.toHaveBeenCalled();
     expect(isDisabled(getButton(SEND))).toBe(true);
 
     await press(getButton(SEND));

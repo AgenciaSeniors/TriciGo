@@ -9,7 +9,7 @@ import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
 import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { CoverageNote } from '@/components/CoverageNote';
-import { PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
+import { PlaceQuestions, PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
 import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { StoreButtons } from '@/components/ui/StoreButtons';
@@ -42,7 +42,7 @@ export async function generateMetadata({
   const url = `${SITE}/transporte/${p.slug}`;
   // No "| TriciGo" here — the root layout's title template ('%s | TriciGo')
   // appends it. Including it would double the suffix in the <title>.
-  const title = `${provinceHeading(p)}: moto, triciclo y auto`;
+  const title = p.content.guide?.title ?? `${provinceHeading(p)}: moto, triciclo y auto`;
   return {
     title,
     description: p.content.metaDescription,
@@ -67,6 +67,11 @@ export default async function ProvincePage({
   const url = `${SITE}/transporte/${p.slug}`;
   const cities = getCitiesForProvince(p.value);
   const fares = await getPublicFaresServer();
+
+  const { guide, faqs } = p.content;
+  const questions = (
+    <PlaceQuestions heading={guide?.heading ?? `Preguntas frecuentes sobre ${p.name}`} faqs={faqs} />
+  );
 
   const serviceJsonLd = {
     '@context': 'https://schema.org',
@@ -125,34 +130,44 @@ export default async function ProvincePage({
         Pedir un viaje
       </Link>
 
+      {guide && (
+        <section data-local-guide style={{ marginBottom: '2.5rem' }}>
+          {questions}
+        </section>
+      )}
+
       <TransportFares fares={fares} />
 
       <PlaceServices place={p.name} />
 
       <PlaceSteps />
 
-      {/* Municipalities covered */}
-      <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.25rem 0 1rem', color: 'var(--text-primary)' }}>
-        Municipios de {p.name}
-      </h2>
-      <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginBottom: '0.85rem', lineHeight: 1.6 }}>
-        Municipios de la provincia. Antes de pedir, mira en la app si hay conductores cerca de ti:
-      </p>
-      {/* Only a municipality with its own page is a link; the rest is plain text (TG-129). */}
-      <ul data-municipios className="link-list link-list--inline" style={{ fontSize: '0.92rem' }}>
-        {p.municipios.map((m) => {
-          const city = cities.find((c) => c.cityValue === m.value);
-          return (
-            <li key={m.value} style={{ color: 'var(--text-secondary)' }}>
-              {city ? (
-                <Link href={`/transporte/${city.provinceSlug}/${city.citySlug}`}>{m.label}</Link>
-              ) : (
-                m.label
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {/* The special municipality has no municipal subdivisions. */}
+      {p.value !== 'isla_de_la_juventud' && (
+        <>
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.25rem 0 1rem', color: 'var(--text-primary)' }}>
+            Municipios de {p.name}
+          </h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginBottom: '0.85rem', lineHeight: 1.6 }}>
+            Municipios de la provincia. Antes de pedir, mira en la app si hay conductores cerca de ti:
+          </p>
+          {/* Only a municipality with its own page is a link; the rest is plain text (TG-129). */}
+          <ul data-municipios className="link-list link-list--inline" style={{ fontSize: '0.92rem' }}>
+            {p.municipios.map((m) => {
+              const city = cities.find((c) => c.cityValue === m.value);
+              return (
+                <li key={m.value} style={{ color: 'var(--text-secondary)' }}>
+                  {city ? (
+                    <Link href={`/transporte/${city.provinceSlug}/${city.citySlug}`}>{m.label}</Link>
+                  ) : (
+                    m.label
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
 
       {/* Cities with their own landing page */}
       {cities.length > 0 && (
@@ -187,16 +202,7 @@ export default async function ProvincePage({
         </>
       )}
 
-      {/* FAQ */}
-      <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>
-        Preguntas frecuentes sobre {p.name}
-      </h2>
-      {p.content.faqs.map((f, i) => (
-        <div key={i} style={{ marginBottom: '1.1rem' }}>
-          <h3 style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.3rem' }}>{f.q}</h3>
-          <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.65, fontSize: '0.92rem' }}>{f.a}</p>
-        </div>
-      ))}
+      {!guide && questions}
 
       {/* CTA */}
       <div style={{ marginTop: '2.75rem', padding: '2rem min(5vw, 2rem)', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleDayToCalendar, scheduleFromField, scheduleFromPicker, scheduleLimits,
   scheduleProblem, scheduleToField, scheduleToPicker, scheduleWithDay, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
-  waitStartsAt, schedulePriceNote, SCHEDULE_PRICE_NOTE_TEXT, isScheduledPriceNotice,
+  waitStartsAt,
 } from '../scheduleRide';
 
 const NOW = Date.parse('2026-12-10T15:02:30Z'); // 11:02 in Cuba
@@ -57,6 +57,28 @@ describe("the hour is Cuba's, whatever the zone of the device", () => {
     expect([picker.getUTCDate(), picker.getUTCHours(), picker.getUTCMinutes()]).toEqual([10, 20, 30]);
     expect(scheduleFromPicker(picker)!.toISOString()).toBe(instant);
     expect(formatScheduledAt(instant)).toMatch(/jue.*10.*dic.*8:30\sp\.\sm\./);
+  });
+
+  it.each(['Pacific/Honolulu', 'Pacific/Auckland'])("keeps a New Year pickup when the phone calendar changes year (%s)", (zone) => {
+    process.env.TZ = zone;
+    // 23:45 on Dec 31 in Cuba. The earliest pickup crosses both midnight and the year.
+    const now = Date.parse('2027-01-01T03:45:00Z');
+    const pickup = '2027-01-01T04:15:00.000Z';
+    const field = '2027-01-01T00:15';
+    const { min } = scheduleLimits(now);
+    expect(scheduleToField(min)).toBe(field);
+    expect(scheduleFromField(field)?.toISOString()).toBe(pickup);
+
+    const previousDay = scheduleFromField('2026-12-31T00:15')!;
+    const picked = scheduleWithDay(previousDay, scheduleDayToCalendar(min))!;
+    const confirmed = scheduleFromPicker(scheduleToPicker(picked))!;
+    expect(confirmed.toISOString()).toBe(pickup);
+    expect(scheduleProblem(confirmed, now)).toBeNull();
+
+    // A driver already there at 23:59 cannot start charging on the previous day.
+    expect(waitStartsAt({
+      is_scheduled: true, scheduled_at: confirmed.toISOString(), driver_arrived_at: '2027-01-01T03:59:00Z',
+    })).toBe(pickup);
   });
 
   // TG-90 cross-review R1: 02:30 does not exist on a phone in Madrid on 2027-03-28 (its clock jumps
@@ -143,37 +165,5 @@ describe('when the rider starts to wait (00740)', () => {
     expect(waitStartsAt({ driver_arrived_at: null, is_scheduled: true, scheduled_at: hour })).toBeNull();
     expect(waitStartsAt({ driver_arrived_at: 'not a date', is_scheduled: true, scheduled_at: hour })).toBeNull();
     expect(waitStartsAt({ driver_arrived_at: '2026-12-10T15:12:00Z', is_scheduled: true, scheduled_at: 'not a date' })).toBe('2026-12-10T15:12:00Z');
-  });
-});
-
-describe('what the price of a scheduled ride says of the weather (00872)', () => {
-  it.each([
-    ['no price yet', null, 'price_note'],
-    ['a server that does not say (before 00872)', { surge_multiplier: 1.7 }, 'price_note'],
-    ['a dry hour', { surge_multiplier: 1, weather_source: 'forecast' }, 'price_note'],
-    ['bad weather at that hour', { surge_multiplier: 1.7, weather_source: 'forecast' }, 'price_note_forecast'],
-    ['nobody knows yet', { surge_multiplier: 1, weather_source: 'none' }, 'price_note_no_forecast'],
-    ['it rains and it leaves soon', { surge_multiplier: 1.7, weather_source: 'now' }, 'price_note_now'],
-    ['it leaves soon and it is dry', { surge_multiplier: 1, weather_source: 'now' }, 'price_note'],
-    ['surcharges switched off', { surge_multiplier: 1, weather_source: 'off' }, 'price_note'],
-  ] as const)('%s', (_name, estimate, note) => {
-    expect(schedulePriceNote(estimate)).toBe(note);
-    expect(SCHEDULE_PRICE_NOTE_TEXT[note]).toMatch(/no cambia\.$/);
-  });
-
-  // 00873: the price can still move, so nothing says that it does not.
-  it.each([
-    ['a dry hour', { surge_multiplier: 1, weather_source: 'forecast' }, 'price_note_follows'],
-    ['bad weather at that hour', { surge_multiplier: 1.7, weather_source: 'forecast' }, 'price_note_forecast_follows'],
-    ['nobody knows yet', { surge_multiplier: 1, weather_source: 'none' }, 'price_note_no_forecast_follows'],
-  ] as const)('the price follows the forecast: %s', (_name, estimate, note) => {
-    expect(schedulePriceNote({ ...estimate, weather_may_change: true })).toBe(note);
-    expect(SCHEDULE_PRICE_NOTE_TEXT[note]).not.toContain('no cambia');
-    expect(schedulePriceNote({ ...estimate, weather_may_change: false })).toBe(note.replace('_follows', ''));
-  });
-
-  it('knows the notices about that price', () => {
-    expect(['scheduled_price_up', 'scheduled_price_down', 'scheduled_late', undefined].map((event) => isScheduledPriceNotice({ event }))).toEqual([true, true, false, false]);
-    expect(isScheduledPriceNotice(null)).toBe(false);
   });
 });

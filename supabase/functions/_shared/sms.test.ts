@@ -537,6 +537,32 @@ describe('smsChainFor', () => {
     const chain = await smsChainFor('+5363555012', { routes: null });
     expect(chain).toEqual([d7Provider]);
   });
+
+  // TG-152: the order of a resend.
+  describe('with the provider of the last SMS (lastProvider)', () => {
+    const order = async (phone: string, lastProvider: string, rows: Record<string, unknown> = {}) => {
+      const db = fakeDbByKey({ sms_routes: { data: { value: { default: ['digits', 'd7'], '+536': ['digits', 'd7'] } } }, ...rows });
+      return (await smsChainFor(phone, { db: db as never, lastProvider })).map((p) => p.name);
+    };
+
+    it('tries it after the others, and never drops it', async () => {
+      expect(await order('+5355512345', 'digits')).toEqual(['d7', 'digits']);
+      expect(await order('+5355512345', 'd7')).toEqual(['digits', 'd7']);
+    });
+
+    it('does not move a +536 number to D7', async () => {
+      expect(await order('+5363555012', 'digits')).toEqual(['digits', 'd7']);
+    });
+
+    it('keeps an empty D7 last, whoever sent before', async () => {
+      const empty = { sms_balance_status: { data: { value: 'empty' } }, sms_balance_at: { data: { value: new Date().toISOString() } } };
+      expect(await order('+5355512345', 'digits', empty)).toEqual(['digits', 'd7']);
+    });
+
+    it('changes nothing with a provider that is not in the list', async () => {
+      expect(await order('+5355512345', 'twilio')).toEqual(['digits', 'd7']);
+    });
+  });
 });
 
 describe('d7Provider', () => {
@@ -710,7 +736,7 @@ describe('only sms.ts talks to Digits Cloud', () => {
   });
 
   // The signer is the other way to Digits: with it, a send path built from parts would pass the
-  // check above. Only the sender and the balance reader sign.
+  // check above. The sender and the balance reader sign, and process-digits-dlr checks what Digits signed.
   const importsSigner = (source: string, fileRel: string): boolean =>
     [...source.matchAll(SPECIFIER_RE)].some(
       (match) => posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/digits-auth.ts',
@@ -724,11 +750,11 @@ describe('only sms.ts talks to Digits Cloud', () => {
     expect(importsSigner(source, fileRel)).toBe(expected);
   });
 
-  it('only the sender and the balance reader import the Digits signer', () => {
+  it('only the sender, the balance reader and the receipts import the Digits signer', () => {
     const importers = sources(functionsDir)
       .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
       .filter((fileRel) => importsSigner(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel))
       .sort();
-    expect(importers).toEqual(['_shared/digits-balance.ts', '_shared/digits.ts']);
+    expect(importers).toEqual(['_shared/digits-balance.ts', '_shared/digits.ts', 'process-digits-dlr/index.ts']);
   });
 });

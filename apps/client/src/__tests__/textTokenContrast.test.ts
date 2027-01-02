@@ -185,7 +185,6 @@ const DARK_KNOWN_BELOW_AA: Record<string, number> = {
   'darkColors.text.tertiary': 4.29,
   'driverDarkColors.text.tertiary': 2.9,
   'driverMapDarkColors.text.tertiary': 2.6,
-  'midnightEmberMap.text.tertiary': 3.87,
   '<Text color="tertiary"> dark': 4.29,
 };
 
@@ -256,29 +255,40 @@ describe('TG-100 small link text', () => {
   });
 });
 
+// The name of the chosen way to pay, and the price and the name of a chosen vehicle, in the booking sheet.
+describe('TG-100 orange text in dark', () => {
+  it.each(Object.entries(cubanDark.bg))('on %s, and on the glow of a chosen option over it', (_surface, bg) => {
+    expect(cubanDark.accent.orangeGlow).toBe('rgba(255, 77, 0, 0.25)');
+    const chosen = blend(cubanDark.accent.orange, 0.25, bg);
+    for (const under of [bg, chosen]) expect(contrast(colors.link.onDark, under)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.brand.orange, chosen)).toBeLessThan(AA);
+  });
+});
+
 describe('TG-100 component surfaces', () => {
   it('keeps the payment hints of the booking sheet readable on every card, chosen or not', () => {
     // «Al conductor», «Saldo: …» and «TriciCoin + efectivo» under Efectivo, TriciCoin and Mixto.
     // The chosen card is #FFF5F0 in light and the orange glow over the dark sheet (elev1) in dark;
     // neutral-500 measured 4.42:1 on the light one and the old dark subtle (#6B7F8F) 3.19:1 on the dark one.
     const source = readFileSync(join(REPO, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
-    expect(source).toContain("style={{ fontSize: 10, marginTop: 2, color: tokens.ink.subtle }}>{hint}</Text>");
+    expect(source).toContain("style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.secondary : colors.neutral[600] }}>{hint}</Text>");
     expect(source).toContain("backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff')");
     expect(cubanDark.accent.orangeGlow).toBe('rgba(255, 77, 0, 0.25)');
     const light = { chosen: '#FFF5F0', other: colors.brand.white };
     const dark = { chosen: blend(cubanDark.accent.orange, 0.25, cubanDark.bg.elev1), other: cubanDark.bg.elev2 };
-    for (const bg of Object.values(light)) expect(contrast(cubanLight.ink.subtle, bg)).toBeGreaterThanOrEqual(AA);
-    for (const bg of Object.values(dark)) expect(contrast(cubanDark.ink.subtle, bg)).toBeGreaterThanOrEqual(AA);
+    for (const bg of Object.values(light)) expect(contrast(colors.neutral[600], bg)).toBeGreaterThanOrEqual(AA);
+    for (const bg of Object.values(dark)) expect(contrast(cubanDark.ink.secondary, bg)).toBeGreaterThanOrEqual(AA);
     expect(contrast(colors.neutral[500], light.chosen)).toBeLessThan(AA);
     expect(contrast('#6B7F8F', dark.chosen)).toBeLessThan(AA);
   });
 
-  it('writes the chosen payment method in the orange for text on the light chosen card', () => {
-    // «Efectivo» was Go Orange: 3.10:1 on #FFF5F0. The dark card keeps Go Orange (3.98:1) until
-    // TG-101 has an orange for text on dark.
+  it('writes the chosen payment method in the orange for text on the chosen card of each theme', () => {
+    // «Efectivo» was Go Orange: 3.10:1 on #FFF5F0 and 3.98:1 on the dark card.
     const source = readFileSync(join(REPO, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
-    expect(source).toContain("color: chosen ? (mode === 'dark' ? colors.brand.orange : colors.link.onLight) : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>");
+    expect(source).toContain("const chosenInk = mode === 'dark' ? colors.link.onDark : colors.link.onLight;");
+    expect(source).toContain("color: chosen ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>{methodLabel}</Text>");
     expect(contrast(colors.link.onLight, '#FFF5F0')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.link.onDark, blend(cubanDark.accent.orange, 0.25, cubanDark.bg.elev1))).toBeGreaterThanOrEqual(AA);
     expect(contrast(colors.brand.orange, '#FFF5F0')).toBeLessThan(AA);
   });
 

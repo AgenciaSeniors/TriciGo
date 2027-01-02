@@ -103,13 +103,14 @@ export function OpenedGift({ lookup: { gift, failed, looking, retry }, accountId
   const { t } = useTranslation('common');
   const tokens = useTokens();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
-  const words = rowWords(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const words = rowWords(fontScale);
   const detail = { color: tokens.ink.secondary, fontSize: 13, marginTop: 2 } as const;
 
   if (failed) {
     return (
       <View style={{ ...BOX, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, backgroundColor: tokens.bg.elev1 }}>
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 160 }} accessibilityLiveRegion="polite">
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 160, ...(fontScale > 1.3 ? { minWidth: 160 } : null) }} accessibilityLiveRegion="polite">
           <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>{t('wallet.gift_opened_failed')}</Text>
           <Text style={detail}>{t('wallet.movements_load_failed_desc')}</Text>
         </View>

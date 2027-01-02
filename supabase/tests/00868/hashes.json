@@ -1,0 +1,32 @@
+[
+  [
+    "activate_scheduled_rides()",
+    "0ff79fd76f372e4e333cf8e3e665368d",
+    "34a8965310a0ff6a2c7648691b50935a"
+  ],
+  [
+    "admin_offer_ride_to_driver(uuid,uuid)",
+    "b4bbf3542f67842243038b95672f381f",
+    "16cd2952dee26b016d22993b2a5104ca"
+  ],
+  [
+    "admin_assign_ride_to_driver(uuid,uuid,text)",
+    "350bdb450f679d0a55b9d0fd172f6e6d",
+    "2b1508374c18d77b927ffcc4c2c0aaaf"
+  ],
+  [
+    "cancel_ride(uuid,text)",
+    "8556a6474d9be344070b1ef4df06022d",
+    "6ae1d33742d68692beb1b41468181be6"
+  ],
+  [
+    "notify_scheduled_ride_riders()",
+    "5bea9cbe662d1c7094ffdd5b3469e364",
+    "e53325cef489c4ead5d1500133856464"
+  ],
+  [
+    "tg_rides_validate_promo_discount()",
+    "8c459d806f7778f67a785d77b0e717ac",
+    "449441751d7953e869b771ca0129d334"
+  ]
+]

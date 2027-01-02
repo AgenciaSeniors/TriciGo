@@ -11,7 +11,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { useLatestSave } from '../lib/useLatestSave';
-import { useRead, type Read } from '../lib/useRead';
+import { useRead, useReadEvery, type Read } from '../lib/useRead';
 
 interface Pending<T> { resolve(value: T): void; reject(): void; owner?: string }
 
@@ -134,6 +134,33 @@ describe('useRead', () => {
     await settle(() => server.asked[4]!.reject());
     expect(outcomes).toEqual(['dropped', 'shown', 'failed', 'dropped']);
     expect(read.data).toEqual(['a', 'b']);
+  });
+});
+
+describe('a page that reads on its own, on a slow line', () => {
+  let read: Read<string[]>;
+  async function open(ask: (owner: string) => Promise<string[]>, ms: number | null) {
+    await renderScreen(() => {
+      read = useRead('ana', ask, { refresh: true });
+      useReadEvery(read, ms);
+      return null;
+    });
+  }
+  it('asks again after the answer, and never while one is on its way', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const server = slowServer<string[]>();
+      await open(server.ask, 10_000);
+      await settle(() => { vi.advanceTimersByTime(35_000); });
+      expect(server.asked).toHaveLength(1);
+      await settle(() => server.asked[0]!.resolve(['a']));
+      await settle(() => { vi.advanceTimersByTime(9_000); });
+      expect(server.asked).toHaveLength(1);
+      await settle(() => { vi.advanceTimersByTime(1_000); });
+      expect(server.asked).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

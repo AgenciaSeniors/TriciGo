@@ -23,6 +23,8 @@ function buttonTag(file: string, marker: string): string {
 
 it.each([
   ['src/components/BookingStopRows.tsx', "t('ride.add_stop'"],
+  ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.recharge')}"],
+  ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}"],
   // Seen on the emulator (P21): 16 by 17 on Android, with no background.
   ['app/(tabs)/profile.tsx', 'name="pencil"'],
   // Seen on the iPhone 17 (TG-466): it touched the edge of its card, 29 points tall.
@@ -37,7 +39,7 @@ it('the receipt pill is written in the dark ink, like in the driver app', () => 
   const from = code.indexOf('openReceiptNative(receipt.pdf_storage_path!');
   const pill = code.slice(from, code.indexOf('</Pressable>', from));
   expect(pill).toContain('backgroundColor: tokens.accent.warm');
-  expect(code).toContain('const ON_ORANGE = colors.neutral[950];');
+  expect(code).toContain('const ON_ORANGE = colors.brand.black;');
   expect(pill.match(/color(?:=\{|: )ON_ORANGE/g)).toHaveLength(2);
   expect(pill).not.toMatch(/#fff/i);
 });

@@ -27,6 +27,7 @@ const ROOTS = ['apps/client/app', 'apps/client/src', 'packages/ui/src'];
 const ALLOWED: Array<{ file: string; match: string; reason: string }> = [
   { file: 'packages/ui/src/Skeleton.tsx', match: 'dark:border-neutral-800', reason: 'the loading blocks keep what TG-115 decided' },
   { file: 'packages/ui/src/Input.tsx', match: 'border-neutral-600', reason: 'the outline of a field, its only edge inside a card of the same navy' },
+  { file: 'packages/ui/src/CardCountry.tsx', match: 'border-neutral-600', reason: 'the field of the country, drawn as Input (TG-491)' },
   { file: 'packages/ui/src/TripProgressBar.tsx', match: 'colors.neutral[700]', reason: 'the track of a progress bar: the navy border is 1.3:1 on the page and would hide how much is left' },
   { file: 'packages/ui/src/StatusStepper.tsx', match: 'bg-neutral-700', reason: 'variant="dark", which only the driver\'s sign-up uses' },
 ];
@@ -187,6 +188,16 @@ describe('the rider paints its dark surfaces with the brand navy (TG-101)', () =
     expect(names.size).toBeGreaterThan(5);
     const compiled = await compileNativewind(names, { appConfig: createRequire(import.meta.url)('../../tailwind.config.js') });
     expect([...names].filter((name) => !compiled.has(name))).toEqual([]);
+  });
+
+  // The violets and near blacks that the driver's sign-up cards still had: a dark surface is the brand's navy.
+  // Screen draws the driver's pages: its test, darkNavy.test.ts, comes with #2173.
+  it('has no loose dark in the shared components', () => {
+    const loose = files.filter((path) => path.includes(join('packages', 'ui')) && !path.endsWith('Screen.tsx')).flatMap((path) =>
+      (readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '')
+        .match(/#(?:0d0d1a|1a1a2e|252540|141418|181818|171717|1a1a1a|111111)\b/gi) ?? [])
+        .map((hex) => `${relative(REPO, path).replace(/\\/g, '/')} ${hex}`));
+    expect(loose).toEqual([]);
   });
 
   it('has no stale entry in the list', () => {

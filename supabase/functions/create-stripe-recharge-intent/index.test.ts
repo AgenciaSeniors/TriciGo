@@ -8,6 +8,7 @@ const fake = vi.hoisted(() => ({
   reads: [] as string[],
   unexpected: [] as string[],
   configError: false,
+  unreadable: undefined as string | undefined,
   user: { id: 'caller', email: 'caller@example.test' } as Row | null,
   authError: null as { message: string } | null,
   velocity: { allowed: true, reason: '' },
@@ -51,6 +52,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
         if (table === 'platform_config' && filters.some(([k, v]) => k === 'key' && v === 'stripe_enabled') && fake.configError) {
           return { data: null, error: { message: 'test database unavailable' } };
         }
+        if (op === 'select' && fake.unreadable === table) return { data: null, error: { message: 'canceling statement due to statement timeout' } };
         const rows = fake.tables[table].filter(r => filters.every(([k, v]) => Array.isArray(v) ? v.includes(r[k]) : r[k] === v));
         if (values) {
           fake.writes.push({ table, op, values: { ...values }, filters: [...filters] });
@@ -99,7 +101,7 @@ beforeEach(() => {
     payment_intents: [], wallet_accounts: [], corporate_accounts: [], corporate_employees: [], rides: [],
   };
   fake.writes = []; fake.reads = []; fake.unexpected = [];
-  fake.configError = false;
+  fake.configError = false; fake.unreadable = undefined;
   fake.user = { id: 'caller', email: 'caller@example.test' }; fake.authError = null;
   fake.velocity = { allowed: true, reason: '' };
   fake.recipient = { id: 'recipient', full_name: 'Test Recipient' }; fake.recipientError = false;
@@ -150,6 +152,23 @@ describe('create-stripe-recharge-intent handler', () => {
     fake.tables.users[1].role = role;
     fake.tables.wallet_accounts.push({ user_id: 'recipient', account_type: role === 'driver' ? 'tricicoin' : 'customer_cash', is_frozen: true });
     await rejected(await call(), 409, 'recipient_wallet_frozen');
+  });
+  // Cross-review of TG-470, R1-01 and R1-02: with no answer the payment went on, to the wallet of a passenger or to a
+  // frozen one.
+  it.each([['the role', 'users'], ['the wallet', 'wallet_accounts']])('charges nothing when %s of the recipient cannot be read', async (_what, table) => {
+    fake.tables.users[1].role = 'driver';
+    fake.unreadable = table;
+    await rejected(await call(), 503, 'recipient_unavailable');
+  });
+  it('charges nothing to an account with no role', async () => {
+    fake.tables.users.pop();
+    await rejected(await call(), 503, 'recipient_unavailable');
+  });
+  it('a driver whose wallet does not exist yet gets it with this recharge', async () => {
+    fake.tables.users[1].role = 'driver';
+    fake.tables.wallet_accounts = [];
+    expect((await call()).status).toBe(200);
+    expect(inserts()[0]?.values).toMatchObject({ user_id: 'recipient', recharge_type: 'tricicoin' });
   });
   it.each([[19.99, 'amount_too_low'], [500.01, 'amount_too_high']] as const)('rejects amount %s', async (amount_usd, error) => {
     await rejected(await call({ amount_usd }), 400, error);

@@ -1,5 +1,5 @@
 // ============================================================
-// The assistant of the passenger app (TG-38, 00874): the door in Help, a question and its answer, the
+// The assistant of the passenger app (TG-38, 00886): the door in Help, a question and its answer, the
 // trips that can be opened, and the ticket, which is written only after "Confirmar y enviar", once.
 // ============================================================
 import AsyncStorage from '@react-native-async-storage/async-storage';

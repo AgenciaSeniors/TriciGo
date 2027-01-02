@@ -3,7 +3,8 @@ import React from 'react';
 import { Image, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
-import { ON_ORANGE, ORANGE } from '@tricigo/ui/character';
+import { ON_ORANGE, ORANGE, StageButton } from '@tricigo/ui/character';
+import { useTranslation } from '@tricigo/i18n';
 import { cubanDark, cubanLight } from '@tricigo/theme';
 import type { AssistantCharacter } from '@tricigo/types';
 import { usePageScheme } from '@/hooks/usePageScheme';
@@ -67,15 +68,18 @@ export function Choice({ title, onPress, primary, arrow, icon, disabled, selecte
   );
 }
 
-export function RoundButton({ icon, label, onPress, onStage }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; onStage?: boolean }) {
+/** The back button, over the pictures that go up to the edge. While they write there is no picture under it. */
+export function BackButton({ onPress, onStage }: { onPress: () => void; onStage?: boolean }) {
+  const { t } = useTranslation('common');
   const palette = usePalette();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6}>
-      <View style={{ width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: onStage ? palette.bg.paper : palette.bg.elev2 }}>
-        <Ionicons name={icon} size={22} color={palette.ink.primary} />
-      </View>
-    </Pressable>
-  );
+  return <StageButton icon="arrow-back" label={t('back')} colors={{ face: onStage ? palette.bg.paper : palette.bg.elev2, ink: palette.ink.primary }} onPress={onPress} />;
+}
+
+/** To hear the greeting again, or to stop it. */
+export function VoiceButton({ name, speaking, onPress }: { name: string; speaking: boolean; onPress: () => void }) {
+  const { t } = useTranslation('driver');
+  const palette = usePalette();
+  return <StageButton side="right" icon={speaking ? 'stop' : 'volume-high'} label={speaking ? t('assistant.voice_stop') : t('assistant.voice_play', { name })} colors={{ face: palette.bg.paper, ink: palette.ink.primary }} onPress={onPress} />;
 }
 
 /** A soft box for what the app says itself: figures, a ticket, the official text. */

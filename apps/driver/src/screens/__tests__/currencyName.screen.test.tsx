@@ -87,8 +87,8 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
-  await backend.signIn({ id: DRIVER_USER });
-  useAuthStore.setState({ user: { id: DRIVER_USER } as never, isAuthenticated: true });
+  await backend.signIn({ id: DRIVER_USER, phone: '+5350000002' });
+  useAuthStore.setState({ user: { id: DRIVER_USER, phone: '+5350000002' } as never, isAuthenticated: true });
   useDriverStore.setState({ profile: { id: DRIVER_PROFILE, user_id: DRIVER_USER } as never });
   useDriverRideStore.setState({ activeTrip: null });
 });
@@ -132,6 +132,12 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
       restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
     );
     await renderScreen(TripCompleteView);
+    // TG-109: the close shows the commission with the other two figures, in TriciCoin on a
+    // TriciCoin ride (15 % of 2,000).
+    await waitFor(() => expect(
+      document.querySelector('[data-testid="driver-payment-commission"]')?.textContent,
+    ).toMatch(/300 TriciCoin$/));
+    expect(screenText()).toMatch(/1[.,\s]?700 TriciCoin/);
     // A TriciCoin trip writes its commission in TriciCoin alone (Eduardo, 23/12).
     await waitFor(() => expect(screenText()).toContain('-300 TriciCoin'));
     expect(screenText()).not.toContain('(= 300 TriciCoin)');
@@ -146,8 +152,13 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
       restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
     );
     await renderScreen(TripDetailScreen);
+    // TG-109: the detail shows the close's three figures, in TriciCoin on a TriciCoin ride.
+    await waitFor(() => expect(
+      document.querySelector('[data-testid="driver-payment-commission"]')?.textContent,
+    ).toMatch(/300 TriciCoin$/));
+    expect(screenText()).toMatch(/1[.,\s]?700 TriciCoin/);
+    expect(screenText()).not.toMatch(OLD_NAMES);
     // A ride has one currency (TG-102): "(= 300 TriciCoin)" is only for a ride in CUP.
-    await waitFor(() => expect(screenText()).toContain('-300 TriciCoin'));
     expect(screenText()).not.toContain('(= ');
     expect(screenText()).toContain('1 CUP = 1 TriciCoin');
   }, 30000);

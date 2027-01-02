@@ -19,17 +19,8 @@ Si quieres viajar más tarde, busca **Programar viaje** al elegir el servicio en
 
 1. Activa **Programar viaje**. Elige la fecha y la hora de recogida con al menos 30 minutos y hasta 7 días de anticipación.
 2. Revisa la fecha y la **Hora de Cuba**, aunque estés en otro país. Para que te recojan a las 9 de la mañana en La Habana, elige las 9 de la mañana.
-3. Comprueba el recorrido, el servicio y el precio. Si cambias la hora, vuelve a revisarlos. El precio es el de esa hora: si se espera mal tiempo, ya incluye ese recargo; si aún no hay pronóstico, va sin él. Debajo de la hora dice si ese precio puede cambiar después.
+3. Comprueba el recorrido, el servicio y el precio. Si cambias la hora, vuelve a revisarlos.
 4. Toca el botón que empieza por **Programar**. En la app, si es un envío, el botón dice **Solicitar envío** aunque ya hayas elegido la hora.
-
-## Si cambia el pronóstico del tiempo
-
-Cuando la pantalla de la hora dice que el precio puede cambiar, volvemos a mirar el pronóstico un día antes y unas tres horas antes del viaje:
-
-- Si mejora, el precio baja solo y te avisamos.
-- Si se espera mal tiempo, te preguntamos. Abre el viaje, mira los dos precios y elige. El precio solo sube si lo aceptas; si no respondes, sigue igual. Con mal tiempo puede costar más encontrar conductor.
-
-Un viaje que paga una empresa o que divides con otra persona solo puede bajar.
 
 ## Qué pasa a la hora del viaje
 

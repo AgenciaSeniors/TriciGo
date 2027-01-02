@@ -99,6 +99,7 @@
       "state": "on",
       "flags": [],
       "screens": [
+        "apps/client/app/(tabs)/index.tsx",
         "apps/client/app/profile/corporate.tsx",
         "apps/driver/app/profile/corporate.tsx",
         "apps/web/src/app/profile/corporate/page.tsx",
@@ -1076,8 +1077,7 @@
     "scheduled-rides": {
       "state": "flag",
       "flags": [
-        "scheduled_rides_enabled",
-        "scheduled_weather_reprice_enabled"
+        "scheduled_rides_enabled"
       ],
       "screens": [
         "apps/client/app/(tabs)/index.tsx",

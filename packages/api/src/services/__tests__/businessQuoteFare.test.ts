@@ -15,9 +15,9 @@ const now = vi.hoisted(() => ({ test: undefined as unknown as FareCase }));
 // The database, as supabase-js reads it.
 const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   const table = new URL(String(input)).pathname.split('/').pop();
-  const body = table === 'get_weather_surge' ? now.test.surge
-    // The hour of a case chooses its band. A business asks for now, and up to two hours ahead the weather is the one of now (00872).
-    : table === 'get_weather_surge_at' ? { multiplier: now.test.surge, source: 'now' }
+  // The hour of the case travels as scheduled_at, so its weather is asked as a forecast (TG-90).
+  const body = table === 'get_weather_forecast_surge'
+    ? { source: 'forecast', multiplier: now.test.surge, potential_multiplier: now.test.surge, pop: now.test.surge > 1 ? 1 : 0, condition: 'rain' }
     : table === 'service_type_configs' ? services.find((s) => s.slug === now.test.service)
       : table === 'pricing_rules' ? bands.filter((b) => b.service_type === now.test.service)
         : [];

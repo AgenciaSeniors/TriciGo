@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Download, Inbox } from 'lucide-react';
 import { WalletV2BonusPushButton } from '@/components/wallet/WalletV2BonusPushButton';
 import { adminService, validLedgerReference, type LedgerFilters } from '@tricigo/api/services/admin';
-import { formatTriciCoin, formatTriciCoinNumber } from '@tricigo/utils';
+import { formatTRC, formatTriciCoinNumber } from '@tricigo/utils';
 import { PersonCell, PLATFORM_USER_ID } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -12,6 +12,7 @@ import type { LedgerTransaction } from '@tricigo/types';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { formatAdminDate } from '@/lib/formatDate';
+import { movementText } from '@/lib/movementText';
 import { exportToCsv } from '@/lib/exportCsv';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
@@ -45,7 +46,7 @@ export default function WalletPage() {
       {
         id: 'description',
         header: t('wallet_admin.col_description', { defaultValue: 'Descripción' }),
-        cell: (tx) => <span className="font-medium text-ink">{tx.description || '—'}</span>,
+        cell: (tx) => <span className="font-medium text-ink">{movementText(tx, t) ?? '—'}</span>,
         primary: true,
       },
       {
@@ -64,7 +65,7 @@ export default function WalletPage() {
         id: 'type',
         header: t('wallet_admin.col_type', { defaultValue: 'Tipo' }),
         cell: (tx) => (
-          <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">
+          <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-11 text-ink-muted">
             {ledgerTypeLabel(tx.type, 'Otro')}
           </span>
         ),
@@ -75,7 +76,7 @@ export default function WalletPage() {
         header: t('wallet_admin.col_amount', { defaultValue: 'Monto' }),
         cell: (tx) => (
           <span className="font-medium text-ink tabular-nums">
-            {tx.amount != null ? formatTriciCoin(tx.amount) : '—'}
+            {tx.amount != null ? formatTRC(tx.amount) : '—'}
           </span>
         ),
         width: '120px',
@@ -106,11 +107,12 @@ export default function WalletPage() {
       ledger.rows.map((row) => ({
         ...row,
         type: ledgerTypeLabel(row.type, row.type),
+        description: movementText(row, t),
       })),
       [
         { key: 'description', label: t('wallet_admin.col_description', { defaultValue: 'Descripción' }) },
         { key: 'type', label: t('wallet_admin.col_type', { defaultValue: 'Tipo' }) },
-        { key: 'amount', label: t('wallet_admin.col_amount', { defaultValue: 'Monto' }) },
+        { key: 'amount', label: t('wallet_admin.csv_amount') },
         { key: 'reference_id', label: t('wallet_admin.col_reference', { defaultValue: 'Referencia' }) },
         { key: 'created_at', label: t('wallet_admin.col_date', { defaultValue: 'Fecha' }) },
       ],
@@ -122,23 +124,23 @@ export default function WalletPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('wallet_admin.page_eyebrow', { defaultValue: 'Gente · billeteras' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('wallet_admin.title', { defaultValue: 'Billeteras' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('wallet_admin.page_description', { defaultValue: 'TriciCoin en circulación, recargas y el libro mayor de movimientos.' })}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {can('money.act') && <WalletV2BonusPushButton />}
           <button
             type="button"
             onClick={handleExport}
             disabled={ledger.rows.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             {t('wallet_admin.export_csv', { defaultValue: 'Exportar CSV' })}
@@ -150,7 +152,6 @@ export default function WalletPage() {
         <KpiCard
           label={t('wallet_admin.kpi_circulation', { defaultValue: 'TriciCoin en circulación' })}
           value={stats ? formatTriciCoinNumber(stats.total_in_circulation) : t('pagination.total_unavailable')}
-          unit={stats ? "TRC" : undefined}
           tone="primary"
         />
       </div>

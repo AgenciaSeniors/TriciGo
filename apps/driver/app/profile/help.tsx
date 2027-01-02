@@ -13,8 +13,8 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { driverService, onQueuedWorkSent, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
+import { driverService, supportService, useSupportPhones, onQueuedWorkSent, sendTicketOrQueue } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -43,10 +43,10 @@ const CATEGORY_KEYS: { value: TicketCategory; key: string }[] = [
 ];
 
 const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> = {
-  open: { bg: `${midnightEmber.state.warning}1F`, text: midnightEmber.state.warning, key: 'profile.help_status_open' },
-  in_progress: { bg: `${midnightEmber.state.info}1F`, text: midnightEmber.state.info, key: 'profile.help_status_in_progress' },
-  waiting_user: { bg: `${midnightEmber.accent[500]}1F`, text: midnightEmber.accent[600], key: 'profile.help_status_waiting_response' },
-  resolved: { bg: `${midnightEmber.state.success}1F`, text: midnightEmber.state.success, key: 'profile.help_status_resolved' },
+  open: { bg: colors.warning.light, text: colors.warning.dark, key: 'profile.help_status_open' },
+  in_progress: { bg: colors.info.light, text: colors.info.dark, key: 'profile.help_status_in_progress' },
+  waiting_user: { bg: colors.primary[50], text: colors.link.onLight, key: 'profile.help_status_waiting_response' },
+  resolved: { bg: colors.success.light, text: colors.success.dark, key: 'profile.help_status_resolved' },
   closed: { bg: midnightEmber.screen.bg.sunken, text: midnightEmber.screen.text.secondary, key: 'profile.help_status_closed' },
 };
 
@@ -153,7 +153,7 @@ export default function DriverHelpScreen() {
   };
 
   const renderTicket = ({ item }: { item: SupportTicket }) => {
-    const status = STATUS_COLORS[item.status] ?? { bg: `${midnightEmber.state.warning}1F`, text: midnightEmber.state.warning, key: 'profile.help_status_open' };
+    const status = STATUS_COLORS[item.status] ?? STATUS_COLORS.open!;
     return (
       <Pressable onPress={() => router.push(`/profile/ticket-detail?ticketId=${item.id}`)}>
         <Card variant="outlined" padding="md" className="mb-2">
@@ -162,7 +162,7 @@ export default function DriverHelpScreen() {
               <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
                 {item.subject}
               </Text>
-              <Text variant="caption" color="primary" className="mt-0.5 opacity-50">
+              <Text variant="caption" color="secondary" className="mt-0.5">
                 {new Date(item.created_at).toLocaleDateString('es-CU', {
                   day: 'numeric',
                   month: 'short',
@@ -182,8 +182,8 @@ export default function DriverHelpScreen() {
   };
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }}>
       <View className="pt-4 flex-1">
         <ProfileScreenHeader
           title={t('profile.help_title')}
@@ -263,7 +263,7 @@ export default function DriverHelpScreen() {
               <ErrorState description={t(readError)} onRetry={fetchTickets} retrying={loadingTickets} />
             ) : !loadingTickets ? (
               <View className="items-center py-6">
-                <Text variant="bodySmall" color="primary" className="opacity-50">
+                <Text variant="bodySmall" color="secondary">
                   {t('profile.help_no_tickets')}
                 </Text>
               </View>

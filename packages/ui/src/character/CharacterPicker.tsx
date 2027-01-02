@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { Image, Pressable, ScrollView, useWindowDimensions, View, type ImageSourcePropType } from 'react-native';
+import { SCREEN_GUTTER } from '@tricigo/theme';
+import { ScreenTitle } from '../ScreenTitle';
 import { Text } from '../Text';
-import { SkyFade } from './CharacterStage';
+import { SHEET_OVER, SkyFade } from './CharacterStage';
 import { ON_ORANGE, ORANGE } from './colors';
 import { useMotionLevel } from '../motion/motionStore';
 
@@ -66,12 +68,12 @@ export function CharacterPicker<Id extends string>({ characters, street, selecte
         <SkyFade />
       </View>
       <ScrollView
-        style={{ flex: 1, marginTop: -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.sheet }}
-        contentContainerStyle={{ flexGrow: 1, padding: 18, gap: 14 }}
+        style={{ flex: 1, marginTop: -SHEET_OVER, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.sheet }}
+        contentContainerStyle={{ flexGrow: 1, paddingVertical: 18, paddingHorizontal: SCREEN_GUTTER, gap: 14 }}
       >
         <View style={{ flexDirection: 'row', gap: 8 }} accessibilityRole="radiogroup">
           {characters.map(({ id, name, face, label }) => {
-            const size = Math.min((width - 36 - 24) / 4 - 10, 76);
+            const size = Math.min((width - 2 * SCREEN_GUTTER - 24) / 4 - 10, 76);
             return (
               <Pressable
                 key={id}
@@ -87,7 +89,8 @@ export function CharacterPicker<Id extends string>({ characters, street, selecte
                   <View style={{ borderRadius: 24, borderWidth: 3, padding: 2, borderColor: id === selected ? ORANGE : 'transparent' }}>
                     <Image source={face} fadeDuration={0} style={{ width: size, height: size, borderRadius: size * 0.3 }} accessible={false} />
                   </View>
-                  <Text variant="bodySmall" numberOfLines={1} style={{ color: colors.ink, fontWeight: '600' }}>{name}</Text>
+                  {/* Four in a row: beyond this the name is cut. The one who is chosen has it in big letters below. */}
+                  <Text variant="bodySmall" numberOfLines={1} maxFontSizeMultiplier={1.25} style={{ color: colors.ink, fontWeight: '600' }}>{name}</Text>
                 </View>
               </Pressable>
             );
@@ -95,7 +98,7 @@ export function CharacterPicker<Id extends string>({ characters, street, selecte
         </View>
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10 }}>
-            <Text variant="displayMd" accessibilityRole="header" style={{ color: colors.ink }}>{chosen.name}</Text>
+            <ScreenTitle style={{ color: colors.ink }}>{chosen.name}</ScreenTitle>
             <Text variant="bodySmall" style={{ color: colors.inkSoft }}>{chosen.about}</Text>
           </View>
           <Text variant="body" style={{ color: colors.ink }}>{chosen.line}</Text>

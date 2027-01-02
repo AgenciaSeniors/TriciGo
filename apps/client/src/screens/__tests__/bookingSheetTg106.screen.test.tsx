@@ -31,6 +31,7 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { setThemeMode, themeStore } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
@@ -40,6 +41,7 @@ import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { contrast, toHex } from '../../__tests__/contrast';
 import HomeScreen from '../../../app/(tabs)/index';
+import { painted, textElement } from './renderedContrast';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
@@ -58,6 +60,7 @@ const RIDER = {
 
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 const LAST_SERVICE = `@tricigo/last_service:${RIDER.id}`;
+const CHOSEN_PICKUPS = '@tricigo/chosen_pickup_rides';
 
 // Flat prices: the fare is the minimum, so each vehicle has its own number.
 const MIN_FARE: Record<string, number> = {
@@ -66,6 +69,7 @@ const MIN_FARE: Record<string, number> = {
   auto_standard: 1450,
   auto_confort: 1885,
   mensajeria: 700,
+  moto_deportiva: 380,
 };
 
 const PLACES = [
@@ -118,6 +122,10 @@ beforeEach(async () => {
       ? [{ id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: min, max_passengers: slug === 'triciclo_basico' ? 6 : null }]
       : []);
   });
+  // The Moto Deportiva has no price without its band (00856).
+  backend.onPath('/rest/v1/pricing_rules', (req) => (req.path.includes('moto_deportiva')
+    ? json([{ id: 'band', service_type: 'moto_deportiva', base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: MIN_FARE.moto_deportiva }])
+    : emptyRestResponse(req)));
   backend.onPath('/rest/v1/platform_config', (req) => {
     if (req.path.includes('shared_ride_seats')) return shareSeats === null ? emptyRestResponse(req) : restRowsResponse(req, [{ value: shareSeats }]);
     if (!req.path.includes('shared_ride_discount_per_seat_pct')) return emptyRestResponse(req);
@@ -211,6 +219,105 @@ describe('what each vehicle is', () => {
     expect(getButton('Efectivo').textContent).toContain('Al conductor');
     expect(getButton('Mixto').textContent).toContain('TriciCoin + efectivo');
     await waitFor(() => expect(getButton('TriciCoin').textContent).toMatch(/Saldo: 5,000/));
+  }, 30000);
+});
+
+// TG-100: the way to pay, its name and what it means, chosen or not.
+it.each([['light', cubanLight], ['dark', cubanDark]] as const)('each way to pay reads at 4.5:1 or more, chosen or not (%s)', async (mode, tokens) => {
+  backend.onPath('/rest/v1/wallet_accounts', (req) =>
+    restRowsResponse(req, [{ id: 'w1', user_id: RIDER.id, account_type: 'customer_cash', balance: 5000, held_balance: 0, currency: 'CUP', is_active: true }]));
+  try {
+    await chooseHotelNacional();
+    await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+    await waitFor(() => expect(getButton('TriciCoin').textContent).toMatch(/Saldo/));
+    const low: string[] = [];
+    for (const chosen of ['Efectivo', 'Mixto', 'TriciCoin']) {
+      await press(getButton(chosen));
+      for (const name of ['Efectivo', 'Mixto', 'TriciCoin']) {
+        for (const el of Array.from(getButton(name).querySelectorAll<HTMLElement>('*')).filter((n) => !n.children.length && n.textContent)) {
+          const p = painted(el, tokens.bg.paper);
+          if (p.ratio < 4.5) low.push(`${chosen} chosen, ${el.textContent}: ${p.text} on ${p.background}, ${p.ratio.toFixed(2)}`);
+        }
+      }
+    }
+    expect(low).toEqual([]);
+  } finally {
+    themeStore.setState({ resolvedScheme: 'light' } as never);
+  }
+}, 30000);
+
+// The same tint under the chosen service and «Compartir viaje», and a Moto Deportiva nobody can ask for now.
+it.each([['light', cubanLight], ['dark', cubanDark]] as const)('the chosen service, sharing it and a locked one read at 4.5:1 or more (%s)', async (mode, tokens) => {
+  await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico');
+  backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'offline', waiting: false }));
+  try {
+    await chooseHotelNacional();
+    await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+    await press(await waitFor(shareSwitch));
+    const texts = [
+      ...Array.from(card('Triciclo').querySelectorAll<HTMLElement>('*')).filter((el) => /CUP$/.test(el.textContent ?? '') && !el.children.length),
+      textElement('Compartir viaje'),
+      await waitFor(() => textElement('Avísame')),
+    ];
+    expect(texts).toHaveLength(3);
+    const low = texts.map((el) => ({ el, p: painted(el, tokens.bg.paper) })).filter(({ p }) => p.ratio < 4.5)
+      .map(({ el, p }) => `${el.textContent}: ${p.text} on ${p.background}, ${p.ratio.toFixed(2)}`);
+    expect(low).toEqual([]);
+    // Its name and its reason take their colour from a class: nothing may dim them.
+    for (let el: HTMLElement | null = card('Moto Deportiva'); el; el = el.parentElement) expect(getComputedStyle(el).opacity || '1').toBe('1');
+  } finally {
+    themeStore.setState({ resolvedScheme: 'light' } as never);
+  }
+}, 30000);
+
+// Eduardo, 25/12: the app used to pick Moto by itself, at another price, with its button ready.
+describe('the chosen Moto Deportiva stops being available', () => {
+  const status = (value: string) => act(async () => { useMotoDeportivaStore.getState().setStatus({ status: value, waiting: false } as never); });
+  const D = { ns: 'rider' };
+  const marked = (name: string) => getComputedStyle(card(name)).borderTopWidth === '2px';
+  const motoStays = (reason: string) => {
+    expect(useRideStore.getState().draft.serviceType).toBe('moto_deportiva');
+    expect(marked('Moto Deportiva')).toBe(true);
+    expect(card('Moto Deportiva').textContent).toContain(reason);
+    expect(marked('Moto')).toBe(false);
+    expect(isDisabled(getButton(tr('home.web_not_available', D)))).toBe(true);
+    expect(screenText()).toContain(`Moto Deportiva: ${reason}`);
+    expect(screenText()).not.toContain('Solicitar viaje');
+  };
+  beforeEach(async () => {
+    backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'available', waiting: false }));
+    await chooseHotelNacional();
+    await press(await waitFor(() => card('Moto Deportiva')));
+    await waitFor(() => getButton('Solicitar viaje Moto Deportiva · 380 CUP'));
+  });
+  afterEach(() => { useMotoDeportivaStore.setState({ status: null }); });
+
+  it.each([
+    ['busy', 'moto_deportiva.busy'], ['offline', 'moto_deportiva.unavailable'], ['hidden', 'moto_deportiva.unavailable'],
+  ])('%s: it stays chosen, says why, and nothing can be requested until it is back', async (value, key) => {
+    await status(value);
+    motoStays(tr(key, D));
+    await priceAgain();
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+    motoStays(tr(key, D));
+    await status('available');
+    await waitFor(() => getButton('Solicitar viaje Moto Deportiva · 380 CUP'));
+    expect(requests('/rest/v1/rides').filter((r) => r.method === 'POST')).toEqual([]);
+  }, 30000);
+
+  it('a company pays: it says for what it is not available, and another vehicle can be asked for', async () => {
+    const hostal = { id: '55555555-5555-4555-8555-555555555555', name: 'Hostal Vista', status: 'approved', monthly_budget_trc: 0, current_month_spent: 0, per_ride_cap_trc: 0, allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null };
+    backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [{ corporate_account_id: hostal.id, role: 'employee', corporate_accounts: hostal }]));
+    backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [hostal]));
+    await act(async () => { useRideStore.getState().setCorporateAccount({ id: hostal.id, name: hostal.name }); });
+    expect(document.querySelector('[data-testid="payer-problem"]')).toBeNull();
+    motoStays(tr('moto_deportiva.mode_blocked', D));
+    // What the company said of its balance does not turn the button off: it gives way to what does.
+    await act(async () => { useRideStore.getState().setCorporateRefusal({ accountId: hostal.id, code: 'CORPORATE_INSUFFICIENT_BALANCE', fareCup: 380 }); });
+    expect(document.querySelector('[data-testid="payer-problem"]')).toBeNull();
+    motoStays(tr('moto_deportiva.mode_blocked', D));
+    await press(card('Moto'));
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
   }, 30000);
 });
 
@@ -333,6 +440,7 @@ describe('the vehicle selected before a tap', () => {
 
   it('"Cambiar a Moto" after the app was opened again gives the Moto, not the last vehicle used', async () => {
     await AsyncStorage.setItem(LAST_SERVICE, 'auto_standard');
+    await AsyncStorage.setItem(CHOSEN_PICKUPS, JSON.stringify([RIDE_ID]));
     // Opened again while searching: the draft is the default one, the ride comes from the server.
     useRideStore.setState({
       activeRide: {
@@ -511,6 +619,9 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
       ...overrides,
     } as Ride;
   }
+
+  // The rider chose where these rides start: "Solicitar" has nothing to ask about it (TG-355).
+  beforeEach(() => AsyncStorage.setItem(CHOSEN_PICKUPS, JSON.stringify([searchingMoto().id])));
 
   it.each([false, true])('replaces a restored guest ride with guest booking flag %s (B1)', async (enabled) => {
     useRideStore.setState({ guestRidesEnabled: enabled, trackingRideSlots: true });
@@ -825,6 +936,32 @@ describe('a promo code', () => {
     expect(screenText()).not.toMatch(/¡Descuento de/);
   }, 30000);
 
+  // TG-100 round 2 (R1): the original fare, struck through, on the summary
+  // box's translucent orange over the sheet.
+  it.each([
+    ['light', cubanLight],
+    ['dark', cubanDark],
+  ] as const)('the struck-through original fare reads at 4.5:1 or more (%s)', async (mode, tokens) => {
+    themeStore.setState({ resolvedScheme: mode } as never);
+    try {
+      await chooseHotelNacional();
+      await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+      await applyCode('AMIGO10');
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      // The vehicle card also says 1,250 CUP: the original fare is the struck-through one.
+      const struck = Array.from(document.querySelectorAll<HTMLElement>('*')).filter(
+        (el) => el.textContent === '1,250 CUP' && !el.children.length
+          && /line-through/.test(getComputedStyle(el).textDecorationLine + getComputedStyle(el).textDecoration),
+      );
+      expect(struck).toHaveLength(1);
+      const original = struck[0]!;
+      const p = painted(original, tokens.bg.paper);
+      expect(p.ratio, `${mode}: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+    } finally {
+      themeStore.setState({ resolvedScheme: 'light' } as never);
+    }
+  }, 30000);
+
   it('comes back after the rider cancels the ride, and is checked again without a tap', async () => {
     await chooseHotelNacional();
     await applyCode('AMIGO10');
@@ -1024,7 +1161,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     // A home code that waits for a tap: the sheet does not check it by itself.
     await act(async () => {
       useRideStore.setState({
-        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false, taps: 0, checkFailed: false },
+        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false, taps: 0, beforeMap: 0, checkFailed: false },
         promoCode: ' review25 ',
       });
     });
@@ -1360,7 +1497,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     await act(async () => { useRideStore.getState().setDropoff('Otro destino', { latitude: 23.1406, longitude: -82.421 }); });
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
     await press(await waitFor(() => document.querySelector('[role="switch"][aria-label="Programar viaje"]') as HTMLElement));
-    await waitFor(() => getButton('Programar Triciclo · 1,250 CUP'));
+    await waitFor(() => getButton('Programar Triciclo · aprox. 1,250 CUP'));
     await sleep(50);
     expect((await openPromoField()).value).toBe('');
     expect(checks()).toBe(1);
@@ -1391,7 +1528,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     try {
       MIN_FARE.triciclo_basico = 2000;
       await press(await waitFor(() => document.querySelector('[role="switch"][aria-label="Programar viaje"]') as HTMLElement));
-      const book = await waitFor(() => getButton('Programar Triciclo · 1,800 CUP'));
+      const book = await waitFor(() => getButton('Programar Triciclo · aprox. 1,800 CUP'));
       expect(requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_fare_amount: number }).p_fare_amount))
         .toEqual([1250, 2000]);
       getByText('Código HOLA20: −200 CUP');
@@ -1828,10 +1965,10 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       backend.onPath('/rest/v1/rpc/get_my_signup_promotion', signupPromotion);
       await reopenBookingThroughMap();
       await waitFor(() => expect(useRideStore.getState().signupPromo?.code).toBe('SIGN25'));
-      expect((await openPromoField()).value).toBe('HOME10');
-      await press(getButton('Aplicar'));
+      // Back from the map its discount comes back by itself (TG-355).
       await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
       await waitFor(() => expect(rideInserts()).toHaveLength(1));
+      expect(useRideStore.getState().promoCode).toBe('HOME10');
       expect(sentPromo()).toBe(PROMO_ID);
       expect(validated()).toEqual(['HOME10', 'HOME10', 'HOME10']);
     });

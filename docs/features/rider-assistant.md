@@ -45,6 +45,6 @@ after 90 days and with the account. The panel's `/assistant` page has a tab for 
 
 ## Checks
 
-`supabase/functions/driver-assistant/rider/rider.test.ts` with a fake provider, `supabase/tests/00874`, and the
+`supabase/functions/driver-assistant/rider/rider.test.ts` with a fake provider, `supabase/tests/00886`, and the
 screens in `apps/client/src/screens/__tests__/assistant.screen.test.tsx` and `assistantQuote.screen.test.tsx`.
 `docs/qa/rider-assistant.md` has the questions to try with the real model.

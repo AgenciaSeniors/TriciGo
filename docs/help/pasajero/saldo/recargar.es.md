@@ -1,7 +1,7 @@
 ---
 {
   "title": "Recargar tu saldo con tarjeta en la app de pasajero",
-  "date": "2026-12-23",
+  "date": "2027-01-01",
   "audience": "pasajero",
   "features": [
     "top-up"
@@ -14,6 +14,8 @@
 ---
 
 El pago con tarjeta no funciona desde Cuba. Si estás en Cuba, abre **TriciCoin**, toca **Recargar**, elige **Abrir la página para familiares** y comparte ese enlace con quien vaya a [recargar desde el exterior](recargar-desde-fuera.es.md).
+
+También puedes recargar en persona. En la misma pantalla, toca **Escribir a soporte**: se abre WhatsApp con el mensaje escrito y ahí te dicen cómo.
 
 1. Con conexión a internet, abre **TriciCoin** y toca **Recargar**.
 2. Elige un importe, o borra el que aparece en el campo y escribe otro entre 20 y 500 USD. Comprueba el total antes de pagar. Por ejemplo, si recargas 20 USD, se cobran en tu tarjeta 20,60 USD: los 0,60 USD de comisión se suman al pago. La conversión a TriciCoin se calcula sobre los 20 USD.
