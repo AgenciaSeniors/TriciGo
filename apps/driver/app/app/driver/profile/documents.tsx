@@ -28,7 +28,7 @@
 
 import { useEffect } from 'react';
 import { router } from 'expo-router';
-import { View, ActivityIndicator } from 'react-native';
+import { LinkLanding } from '@/components/LinkLanding';
 
 export default function ProfileDocumentsRedirect() {
   useEffect(() => {
@@ -41,16 +41,5 @@ export default function ProfileDocumentsRedirect() {
     return () => clearTimeout(t);
   }, []);
 
-  return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#0a0a0a',
-      }}
-    >
-      <ActivityIndicator size="large" color="#ff6a00" />
-    </View>
-  );
+  return <LinkLanding />;
 }

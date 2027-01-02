@@ -116,6 +116,9 @@ module.exports = {
           strong: 'rgb(var(--line-strong) / <alpha-value>)',
         },
       },
+      // CSS families, for the panel: it loads them in globals.css and its body is `sans`. The phone apps
+      // take theirs from src/typography.ts: NativeWind keeps only the first name of each list, which
+      // Android does not find.
       fontFamily: {
         sans: ['"Instrument Sans"', 'Montserrat', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         display: ['"Bricolage Grotesque"', '"Instrument Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],

@@ -18,13 +18,15 @@ import { Sentry } from '@/lib/sentry';
 import { useFontGate } from '@/hooks/useFontGate';
 
 /**
- * The fonts the driver app loads at start. Inter is the driver's text font.
- * The rest are the ones the shared components (@tricigo/ui, @tricigo/theme)
- * ask for by name, the same the rider loads: Bricolage Grotesque for display
+ * The fonts the driver app loads at start. Inter is for the styles that ask
+ * for it by name; `<Text>` names no font and shows the phone's own
+ * (packages/theme/src/typography.ts). The rest are the ones the shared
+ * components (@tricigo/ui, @tricigo/theme) ask for by name, the same the
+ * rider loads: Bricolage Grotesque for display
  * numbers (StopMarker, BalanceHeroCard), Instrument Serif for the italic
  * accent (DisplayHeading) and JetBrains Mono for data and labels. A name that
  * is not loaded falls back to the system font without any error.
- * The rider's Montserrat is left out: the driver's text font is Inter.
+ * The rider's Montserrat is left out.
  */
 export const APP_FONTS = {
   Inter_400Regular,

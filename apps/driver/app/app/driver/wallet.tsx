@@ -15,9 +15,8 @@
 //   2. Replaces the navigation stack with `/(tabs)/wallet` so the
 //      driver lands on the wallet tab where the new balance is
 //      already credited by the server-side webhook.
-//   3. While the redirect is queued (one frame), shows a brief
-//      spinner over the same dark background as the rest of the app
-//      so the transition doesn't flash white.
+//   3. While the redirect is queued, shows a spinner over the page
+//      of the wallet it opens (LinkLanding).
 //
 // The `recharge.tsx` flow that opened the WebBrowser was awaiting
 // `dismissUrl`. Universal-link delegation interrupts that wait — the
@@ -32,7 +31,7 @@
 
 import { useEffect } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { View, ActivityIndicator } from 'react-native';
+import { LinkLanding } from '@/components/LinkLanding';
 
 export default function DriverUniversalLinkRedirect() {
   const { intent } = useLocalSearchParams<{ intent?: string }>();
@@ -50,16 +49,5 @@ export default function DriverUniversalLinkRedirect() {
     return () => clearTimeout(t);
   }, [intent]);
 
-  return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#0a0a0a',
-      }}
-    >
-      <ActivityIndicator size="large" color="#ff6a00" />
-    </View>
-  );
+  return <LinkLanding />;
 }
