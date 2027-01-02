@@ -2,7 +2,6 @@
 import Image from 'next/image';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { lowData } from './HomePeople';
 import s from './stories.module.css';
 
 const icons: Record<string, string> = {
@@ -44,9 +43,8 @@ export function Stories() {
   const { t } = useTranslation('web');
   const [index, select] = useState(0);
   const [detail, expand] = useState(false);
-  const [auto, setAuto] = useState(false);
+  const [auto, setAuto] = useState(true);
   const [visible, show] = useState(false);
-  const [hover, pause] = useState(false);
   const section = useRef<HTMLElement>(null);
   const [name, picture, second, focus, tone, shot] = choices[index]!;
   const key = name + (detail ? 'Detail' : '');
@@ -60,7 +58,7 @@ export function Stories() {
     const observer = window.IntersectionObserver
       ? new IntersectionObserver(
           ([entry]) => {
-            inView = !!entry?.isIntersecting;
+            inView = !!entry?.isIntersecting && entry.intersectionRatio >= 0.2;
             sync();
           },
           { threshold: 0.2 },
@@ -78,7 +76,9 @@ export function Stories() {
         expand(false);
       }
     };
-    setAuto(!lowData() && !media?.matches);
+    // Use one lazy-loaded image at a time even on slow connections. Network
+    // estimates must not turn an automatic story into a manual slideshow.
+    if (media?.matches) stop();
     link();
     media?.addEventListener?.('change', stop);
     window.addEventListener('hashchange', link);
@@ -93,7 +93,7 @@ export function Stories() {
 
   // A browser may suppress CSS animations. The progress ring only illustrates
   // the interval, it must never decide whether the next story is shown.
-  const running = auto && visible && !hover;
+  const running = auto && visible;
   useEffect(() => {
     if (!running) return;
     const timer = window.setTimeout(() => {
@@ -127,13 +127,7 @@ export function Stories() {
       <h2>
         {t('landing.all')} <em>{t('landing.can')}</em>
       </h2>
-      <div
-        className={s.bar}
-        onPointerEnter={(e) => {
-          if (e.pointerType === 'mouse') pause(true);
-        }}
-        onPointerLeave={() => pause(false)}
-      >
+      <div className={s.bar}>
         {choices.map(([id], i) => (
           <button
             type="button"
@@ -170,7 +164,6 @@ export function Stories() {
           aria-label={t(auto ? 'landing.pause' : 'landing.play')}
           className={s.playback}
           onClick={() => {
-            pause(false);
             expand(false);
             setAuto(!auto);
           }}
@@ -230,10 +223,6 @@ export function Stories() {
           <button
             type="button"
             className={s.more}
-            onPointerEnter={(e) => {
-              if (e.pointerType === 'mouse') pause(true);
-            }}
-            onPointerLeave={() => pause(false)}
             data-return={detail}
             onClick={() => {
               stop();

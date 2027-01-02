@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { Stories } from '../components/HomeStories';
 
-it('advances when visible, stops on a choice or detail and only restarts on play', async () => {
+it('advances even on slow connections, stops on a choice or detail and only restarts on play', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IntersectionObserver', undefined);
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal('navigator', { connection: { downlink: 0.5, effectiveType: '2g', saveData: true } });
   const el = document.createElement('div');
   const root = createRoot(el);
   const timer = () => el.querySelector('#funciones circle');
@@ -37,6 +38,23 @@ it('advances when visible, stops on a choice or detail and only restarts on play
   } finally {
     await act(() => root.unmount());
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('respects reduced motion until the visitor requests playback', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('IntersectionObserver', undefined);
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  try {
+    await act(() => root.render(<Stories />));
+    expect(el.querySelector('#funciones circle')).toBeNull();
+    await act(() => el.querySelector<HTMLButtonElement>('#funciones button[aria-label]')!.click());
+    expect(el.querySelector('#funciones circle')).not.toBeNull();
+  } finally {
+    await act(() => root.unmount());
     vi.unstubAllGlobals();
   }
 });
