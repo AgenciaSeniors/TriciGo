@@ -38,6 +38,8 @@ const GENERAL: Record<string, string> = {
   'common:preferences.desc': 'the settings page, before any ride',
   'common:profile.faq_a1': 'a general question of the help page',
   'web:home.how_step1_title': 'the home page for visitors',
+  'web:home.hero_title_1': 'the public passenger headline before a booking',
+  'web:home.hero_subtitle': 'the public passenger introduction before a booking',
   'web:home.partner_discount_badge': 'a place with a discount, before any ride',
   'web:help.q5_question': 'a general question of the help page',
   'web:support.faq_a1': 'a general question of the support page',
@@ -91,6 +93,11 @@ describe('the texts of a ride for someone else, in every page of the web (TG-10)
       return text && !(entry in GENERAL) && TRAVELER_WORDS[lng].test(text) ? [`${entry} «${text}» in ${[...where].join(', ')}`] : [];
     });
     expect(wrong).toEqual([]);
+  });
+
+  it.each(['web:home.hero_title_1', 'web:home.hero_subtitle'])('keeps %s exclusive to the public opening', (entry) => {
+    const files = new Set([...shown.get(entry) ?? []].map((location) => location.split(':')[0]));
+    expect(files).toEqual(new Set(['src/components/coast/CoastHero.tsx']));
   });
 
   it('lists as general only texts that are shown and that would fail', () => {
