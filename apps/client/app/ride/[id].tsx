@@ -485,7 +485,8 @@ function RideDetail() {
                   >
                     {deliveryDetails.delivery_otp}
                   </Text>
-                  <Text variant="caption" color="secondary" className="mt-1">
+                  {/* As wide as the box: with the width of its words, Android left the last one out ("Toca para"). */}
+                  <Text variant="caption" color="secondary" className="mt-1" style={{ alignSelf: 'stretch', textAlign: 'center' }}>
                     {t('delivery.tap_to_copy', { defaultValue: 'Toca para copiar' })}
                   </Text>
                 </Pressable>

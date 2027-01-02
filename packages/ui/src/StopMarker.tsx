@@ -12,7 +12,8 @@
  * Reference: docs/WAYPOINTS_REDESIGN.md §Lenguaje visual Cuban Modern.
  */
 import React, { useEffect, useRef } from 'react';
-import { View, Text as RNText, Animated, StyleSheet, Easing } from 'react-native';
+import { View, Animated, StyleSheet, Easing } from 'react-native';
+import { PlainText as RNText } from './PlainText';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { Motion, useMotionLevel } from './motion';
 

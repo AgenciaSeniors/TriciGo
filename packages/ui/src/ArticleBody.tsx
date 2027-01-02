@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Image, Linking, Text as RNText, View } from 'react-native';
+import { Image, Linking, View } from 'react-native';
+import { PlainText as RNText } from './PlainText';
 import { articleLink, parseArticleBody, type ArticleBlock, type ArticleSpan } from '@tricigo/utils/articleBody';
 import { Text } from './Text';
 

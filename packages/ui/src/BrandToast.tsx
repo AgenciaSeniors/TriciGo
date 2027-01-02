@@ -26,12 +26,12 @@
 import React from 'react';
 import {
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
   type StyleProp,
   type TextStyle,
 } from 'react-native';
+import { PlainText as Text } from './PlainText';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 

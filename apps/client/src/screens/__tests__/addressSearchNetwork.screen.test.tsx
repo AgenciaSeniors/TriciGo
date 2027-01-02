@@ -162,6 +162,41 @@ describe('the name of who found the place', () => {
   });
 });
 
+// TG-510, on Android from El Capitolio: the neighbourhood was not in the list, and with matching recents it was still
+// missing after the search kept a row for it: the history took that row. What both servers answered on 2027-01-01.
+describe('a place written by its whole name, from Havana', () => {
+  const GOOGLE = [
+    { source: 'google', place_name: 'Reparto Bahía', address: 'Reparto Antonio Güiteras, La Habana', latitude: 23.1440833, longitude: -82.3099154, specificity: 0.95, matchedCategory: 'sublocality_level_1', category: 'sublocality_level_1' },
+    { source: 'google', place_name: 'Reparto Bahia Habana del este', address: 'Cerca de Camagüey', latitude: 21.521757, longitude: -77.781167, specificity: 0.95, matchedCategory: 'establishment', category: 'establishment' },
+  ];
+  const OURS = ([
+    ['Reparto Bahia', 23.1425, -82.3103], ['BAHIA Rooftop', 23.1339, -82.3482], ['Hostal Morro_Bahia', 23.143, -82.3573],
+    ['Restaurante La Bahia', 23.144, -82.3579], ['Bahia', 23.1414, -82.3488], ['Policlínico del Bahía', 23.1477, -82.3052],
+    ['Cafe Bahia', 23.121, -82.4178], ['Reparto Nuñez', 23.0888, -82.3151],
+  ] as const).map(([name, latitude, longitude]) => ({ name, address: `${name}, La Habana`, latitude, longitude, category: 'other' }));
+  const recents = ['Reparto Bahía Norte, Cienfuegos', 'Reparto Bahía Sur, Cienfuegos'].map((address, i) => ({
+    address, latitude: 22.15 + i * 0.02, longitude: -80.45, timestamp: i,
+  }));
+
+  it.each([0, 1, 2])('stays in the list with %i matching recents', async (count) => {
+    backend.onFunction('search-places-google', () => (connected ? json({ data: GOOGLE }) : noInternet()));
+    backend.onPath(`${RPC}search_pois_smart`, () => (connected ? json(OURS) : noInternet()));
+    await openSearch({ recentAddresses: recents.slice(0, count) });
+    await search('reparto bahia');
+    await waitFor(() => getByText('Hostal Morro_Bahia'), 4000);
+    expect(queryAllByText('Reparto Bahía')).toHaveLength(1);
+    for (const { address } of recents.slice(0, count)) expect(screenText()).toContain(address.split(',')[0]);
+
+    // And in the rows saved from that search, without a connection.
+    connected = false;
+    clearPoiCaches();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'reparto bahia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(queryAllByText('Reparto Bahía')).toHaveLength(1);
+  });
+});
+
 describe('an answer that arrives late', () => {
   it('never replaces the rows of the words now in the box', async () => {
     places = { 'cafe uno': ['Café Uno Viejo'], 'cafe dos': ['Café Dos'] };

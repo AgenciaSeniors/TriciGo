@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
-import { StyleSheet, Text, View, useColorScheme, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, useColorScheme, type StyleProp, type ViewStyle } from 'react-native';
+import { PlainText as Text } from '@tricigo/ui/PlainText';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanDark, cubanLight, midnightEmber } from '@tricigo/theme';
 

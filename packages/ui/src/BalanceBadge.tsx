@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, Image, ImageSourcePropType } from 'react-native';
+import { View, Image, ImageSourcePropType } from 'react-native';
+import { PlainText as Text } from './PlainText';
 import { formatTriciCoin, formatTriciCoinUsd, formatCupApprox } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 

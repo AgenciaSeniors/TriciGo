@@ -9,7 +9,8 @@
  * of the button beside it (P35). A screen reader still says it.
  */
 import React from 'react';
-import { View, Text as RNText, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
+import { PlainText as RNText } from './PlainText';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';

@@ -41,6 +41,7 @@
     "./largeText": "./src/largeText.ts",
     "./useLastMessageInView": "./src/useLastMessageInView.ts",
     "./useRevealFocusedField": "./src/useRevealFocusedField.ts",
+    "./PlainText": "./src/PlainText.tsx",
     "./QuickReplyBar": "./src/QuickReplyBar.tsx",
     "./RouteSummary": "./src/RouteSummary.tsx",
     "./Screen": "./src/Screen.tsx",

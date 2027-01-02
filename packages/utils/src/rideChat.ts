@@ -30,6 +30,10 @@ interface KeyedChatMessage {
   client_key?: string | null;
 }
 
+/** Names a message the same way before and after it is saved: its `id` changes then, its key does not (00811). The
+ * other person can read a key and repeat it, so it counts with its sender. */
+export const chatMessageKey = (m: KeyedChatMessage): string => (m.client_key ? `${m.sender_id}:${m.client_key}` : m.id);
+
 /**
  * Add a message to a thread that may already show it. The sender's own message
  * is on screen under the id its device gave it, and the server's row brings

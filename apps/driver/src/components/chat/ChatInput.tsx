@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform, Text } from 'react-native';
+import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform } from 'react-native';
+import { PlainText as Text } from '@tricigo/ui/PlainText';
 import { Motion } from '@tricigo/ui/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';

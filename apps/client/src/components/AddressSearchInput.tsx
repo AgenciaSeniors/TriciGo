@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
-import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, proximityBucket, usablePosition, fuzzyMatch, stripAccents, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, proximityBucket, usablePosition, fuzzyMatch, stripAccents, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, placeWrittenByName, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { isLargeText } from '@tricigo/ui/largeText';
 import { getSupabaseClient } from '@tricigo/api';
@@ -27,7 +27,7 @@ import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { oneLineText } from '@tricigo/ui/oneLineText';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
-import { searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
+import { HISTORY_SLOTS, searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
 import { lastKnownFix, newFix } from '@/lib/latestPosition';
 
 /** Skeleton placeholder rows shown while searching */
@@ -228,8 +228,8 @@ function AddressSearchInputInner({
   /** The last search got no answer: `results` are the ones saved from an earlier one, or none (TG-408). */
   const [failedSearch, setFailedSearch] = useState<FailedSearch | null>(null);
   const searchFailed = failedSearch !== null;
-  /** `results` come from a search without an origin in Cuba (see visibleRowCap). */
-  const [nationalResults, setNationalResults] = useState(false);
+  /** A row at the end of `results` has to be seen, so the history does not take its place (see visibleRowCap). */
+  const [historyApart, setHistoryApart] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastQueryRef = useRef<string>('');
@@ -551,12 +551,11 @@ function AddressSearchInputInner({
         // absorbed our best row, that provider row is the one to keep visible
         // (R6-01, round 7).
         const national = !searchOriginInCuba(userLocation);
-        const rankedResults: AddressSearchResult[] = capSearchResults(
-          ranked,
-          searchResultCap(text),
-          poiResults,
-          national,
-        ).map((r) => normalize(r));
+        const capped = capSearchResults(ranked, searchResultCap(text), poiResults, national, text);
+        const rankedResults: AddressSearchResult[] = capped.map((r) => normalize(r));
+        // Same for the place written by its whole name, from Cuba (TG-510).
+        const named = placeWrittenByName(ranked, poiResults, text);
+        const keepsLastRows = national || (!!named && capped.indexOf(named) >= capped.length - HISTORY_SLOTS);
 
         // The resolved corner goes first (displayName === address → it is a
         // street row, so it asks for pin confirmation like any other). Rows
@@ -602,7 +601,7 @@ function AddressSearchInputInner({
           throw new Error('search got no answer');
         }
         setResults(finalResults);
-        setNationalResults(national);
+        setHistoryApart(keepsLastRows);
         setFailedSearch(null);
         // Cache successful results
         setCachedResults(text, searchResults, userLocation).catch(() => {});
@@ -671,8 +670,12 @@ function AddressSearchInputInner({
         if (cached.length === 0 && kept.length === 0 && sameCategory(failedSearch?.text, text)) return;
         // An older version did not save who found a row. Until those expire (7 days) they count as
         // Google's, which must be named wherever a place of theirs is shown.
-        setResults(cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept);
-        setNationalResults(!searchOriginInCuba(userLocation));
+        const shown = cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept;
+        setResults(shown);
+        // The saved rows do not say which of them was kept on purpose: the place written by its name is told by its name.
+        const names = shown.map((r) => ({ place_name: r.displayName, latitude: r.latitude, longitude: r.longitude }));
+        const named = placeWrittenByName(names, names, text);
+        setHistoryApart(!searchOriginInCuba(userLocation) || (!!named && names.indexOf(named) >= names.length - HISTORY_SLOTS));
         setFailedSearch(cached.length > 0
           ? { text, askedFrom: saved?.origin ?? null, kept, keptFrom: userLocation }
           : { text, askedFrom: userLocation, kept: [], keptFrom: null });
@@ -1131,7 +1134,7 @@ function AddressSearchInputInner({
     // Dedupe, history slots and length (see searchRowSelection): a place that
     // is both a history row and a visible search result shows once, as the
     // search result (QA R7-02).
-    const visible = selectSearchRows(all, visibleRowCap(all, queryLower, nationalResults));
+    const visible = selectSearchRows(all, visibleRowCap(all, queryLower, historyApart));
 
     // A text completion has no point yet. haversineDistance returns zero
     // for invalid inputs, which would look like a place at the rider's feet.

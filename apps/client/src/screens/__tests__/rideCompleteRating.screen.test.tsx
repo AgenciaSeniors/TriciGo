@@ -11,6 +11,7 @@
 // review over HTTP.
 // ============================================================
 
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
@@ -30,7 +31,7 @@ type LayoutProps = {
   onScroll?: (event: { nativeEvent: { contentOffset: { y: number } } }) => void;
   onScrollBeginDrag?: () => void;
 };
-const layout = vi.hoisted(() => ({ list: {} as LayoutProps, stars: {} as LayoutProps, comment: {} as LayoutProps }));
+const layout = vi.hoisted(() => ({ list: {} as LayoutProps, summary: {} as LayoutProps, stars: {} as LayoutProps, comment: {} as LayoutProps }));
 vi.mock('react-native', async original => {
   const rn = await original<typeof import('react-native')>();
   const { createElement, forwardRef } = await import('react');
@@ -42,6 +43,7 @@ vi.mock('react-native', async original => {
     }),
     View: forwardRef<import('react-native').View, import('react-native').ViewProps>((props, ref) => {
       if (props.accessibilityRole === 'radiogroup') layout.stars = props as LayoutProps;
+      if (props.testID === 'ride-complete-summary') layout.summary = props as LayoutProps;
       if (props.testID === 'rating-comment') layout.comment = props as LayoutProps;
       return createElement(rn.View, { ...props, ref });
     }),
@@ -188,6 +190,75 @@ describe('TG-330 rating visibility when the fixed actions grow', () => {
     place(layout.comment, 740, 110);
     place(layout.list, 0, scenario === 'manual scroll' ? 420 : 850);
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+// Seen on an iPhone 17 on 2027-01-01: after a first ride with a surcharge the list ended at "Recibo y
+// compartir", right over "Listo", and nothing said that the stars were further down.
+describe('the stars below the end of the list', { timeout: 30_000 }, () => {
+  const place = (props: LayoutProps, y: number, height: number) => props.onLayout?.({ nativeEvent: { layout: { y, height } } });
+  const below = () => document.querySelector<HTMLElement>('[data-testid="ride-complete-stars-below"]');
+  const VIEWPORT = 560;
+  const STARS = 620;
+
+  /** What follows the stars: only their question, or the tip too. */
+  async function open({ stars = STARS, after = 60 } = {}) {
+    const { container } = await renderScreen(RideCompleteView);
+    const scrollTo = vi.fn();
+    Object.assign(container.querySelector<HTMLElement>('[data-testid="ride-complete-scroll"]')!, { scrollTo });
+    await act(async () => {
+      place(layout.list, 0, VIEWPORT);
+      place(layout.summary, 32, stars + 44 + after);
+      place(layout.stars, stars, 44);
+    });
+    return scrollTo;
+  }
+  const scrolledTo = (y: number) => act(async () => { layout.list.onScroll?.({ nativeEvent: { contentOffset: { y } } }); });
+
+  it('are named over "Listo", and a tap brings them up', async () => {
+    const scrollTo = await open();
+    expect(below()!.textContent).toContain(t('ride.rate_driver'));
+    expect(below()!.getAttribute('role')).toBe('button');
+    expect(below()!.style.minHeight).toBe('44px');
+
+    await press(below()!);
+    // To the end of the list and not past it, which an iPhone would do: 32 + 724 + 16 - 560.
+    expect(scrollTo.mock.calls).toEqual([[{ y: 212, animated: true }]]);
+    await scrolledTo(212);
+    expect(below()).toBeNull();
+    // Back up, they are out of view again.
+    await scrolledTo(0);
+    expect(below()).not.toBeNull();
+  });
+
+  it('with a tip after them, they go to the top and the tip is seen too', async () => {
+    const scrollTo = await open({ after: 700 });
+    await press(below()!);
+    expect(scrollTo.mock.calls).toEqual([[{ y: 32 + STARS - 16, animated: true }]]);
+  });
+
+  it('are not named when they are in view, whole', async () => {
+    await open({ stars: VIEWPORT - 32 - 44 });
+    expect(below()).toBeNull();
+    await act(async () => { place(layout.stars, VIEWPORT - 32 - 43, 44); });
+    expect(below()).not.toBeNull();
+  });
+
+  it('nor once the rider chose some, or when this ride has none to choose', async () => {
+    await open();
+    await press(star(4));
+    expect(below()).toBeNull();
+    await act(async () => { useRideStore.getState().setRideWithDriver(null as never); });
+    expect(document.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(below()).toBeNull();
+  });
+
+  it('a delivery is not rated as a ride', async () => {
+    const delivery = { ...COMPLETED_RIDE, ride_mode: 'cargo' };
+    useRideStore.getState().setActiveRide(delivery as never);
+    useRideStore.getState().setRideWithDriver({ ...RIDE_WITH_DRIVER, ...delivery } as never);
+    await open();
+    expect(below()!.textContent).toContain(t('delivery_trip.rate_driver'));
   });
 });
 

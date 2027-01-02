@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { i18n } from '@tricigo/i18n';
-import { getButton, getField, press, queryAllByText, renderScreen, typeInto } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, queryAllByText, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { EarningsGoalCard } from '@/components/earnings/EarningsGoalCard';
 
 const key = '@tricigo/earnings_goal';
@@ -45,4 +45,12 @@ it.each(['es', 'en', 'pt'])('recovers from a bad first goal and accepts both lim
   await typeInto(field(), '999999');
   await save();
   expect(await AsyncStorage.getItem(key)).toBe('999999');
+});
+
+// iPhone at 194 % (2027-01-01): a text in a row does not shrink on its own, and ran out of its card.
+it.each([[null, 'set_goal'], ['750', 'daily_goal']] as const)('with large text the name of the goal wraps inside its card (goal %s)', async (goal, name) => {
+  if (goal) await AsyncStorage.setItem(key, goal);
+  await renderScreen(EarningsGoalCard, { currentEarnings: 0 });
+  await waitFor(() => expect(queryAllByText(new RegExp(label(name)))).toHaveLength(1));
+  expect(getComputedStyle(queryAllByText(new RegExp(label(name)))[0]!).flexShrink).toBe('1');
 });

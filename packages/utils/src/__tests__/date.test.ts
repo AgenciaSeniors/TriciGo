@@ -221,6 +221,25 @@ describe('formatTime', () => {
 // havanaMidnightUtc — anchors to Havana calendar day (handles DST)
 // ============================================================
 describe('havanaMidnightUtc', () => {
+  // The driver's chat asks for the day of every message. Each one built 29 clocks, and with 150 messages an
+  // Android emulator took 29 s to open it (2027-01-01).
+  it('asked for each row of a list, builds no more clocks than zones', () => {
+    const real = Intl.DateTimeFormat;
+    let built = 0;
+    Intl.DateTimeFormat = new Proxy(real, { construct(clock, options) { built += 1; return Reflect.construct(clock, options); } });
+    try {
+      const days = Array.from({ length: 150 }, (_, i) => havanaMidnightUtc(new Date(Date.UTC(2027, 0, 1, 12, i))).toISOString());
+      expect([...new Set(days)]).toEqual(['2027-01-01T04:00:00.000Z']);
+      expect(built).toBeLessThanOrEqual(2);
+    } finally { Intl.DateTimeFormat = real; }
+  });
+
+  it('gives a date of its own each time', () => {
+    const noon = new Date('2027-01-01T16:00:00Z');
+    havanaMidnightUtc(noon).setUTCFullYear(1999);
+    expect(havanaMidnightUtc(noon).toISOString()).toBe('2027-01-01T04:00:00.000Z');
+  });
+
   it('returns 05:00 UTC during CST (Jan, UTC-5)', () => {
     // Daytime UTC, well within Havana's same calendar day.
     const result = havanaMidnightUtc(new Date('2026-01-15T15:30:00Z'));

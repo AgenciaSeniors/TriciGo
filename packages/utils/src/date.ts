@@ -263,25 +263,20 @@ export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): s
  * apps/driver/app/(tabs)/index.tsx for the today-earnings query.
  */
 export function havanaMidnightUtc(now: Date = new Date()): Date {
-  // Pull the Havana-local calendar date (handles the case where UTC and
-  // Havana are on different days, e.g. UTC 02:00 = Havana 21:00 yesterday).
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: cubaTimeZone(now),
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-  const get = (type: string) => parts.find((p) => p.type === type)!.value;
-  return havanaMidnightOf(
-    parseInt(get('year'), 10),
-    parseInt(get('month'), 10),
-    parseInt(get('day'), 10),
-  );
+  // The Havana-local calendar date handles the case where UTC and
+  // Havana are on different days, e.g. UTC 02:00 = Havana 21:00 yesterday.
+  const { y, mo, d } = havanaWallClock(now);
+  return havanaMidnightOf(y, mo, d);
 }
+
+// A list asks for the day of each of its rows, and finding one midnight takes 28 readings of the clock.
+const midnights = new Map<number, number>();
 
 /** First real instant of a Havana calendar date, including skipped or repeated midnight. */
 function havanaMidnightOf(year: number, month: number, day: number): Date {
   const calendar = Date.UTC(year, month - 1, day);
+  const known = midnights.get(calendar);
+  if (known !== undefined) return new Date(known);
   // Search calendar dates rather than assuming that midnight exists or has the noon offset.
   // Each probe chooses Cuba's effective zone at that instant, including the 2026 extension.
   let low = calendar - 24 * 3600_000;
@@ -293,6 +288,7 @@ function havanaMidnightOf(year: number, month: number, day: number): Date {
     if (observed < calendar) low = middle + 1;
     else high = middle;
   }
+  midnights.set(calendar, low);
   return new Date(low);
 }
 
@@ -317,20 +313,28 @@ export function havanaDayRangeUtc(ymd: string): { start: Date; end: Date } {
   return { start, end };
 }
 
-/**
- * Havana wall-clock parts of an instant, 1-based month. (Not `havanaParts` above: that one feeds
- * formatTimestamp with a 0-based month.)
- */
-function havanaWallClock(instant: Date): { y: number; mo: number; d: number; h: number; mi: number } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: cubaTimeZone(instant),
+/** One clock per zone: making one takes an Android phone several milliseconds, and reading it almost nothing. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function havanaClock(timeZone: string): Intl.DateTimeFormat {
+  const clock = clocks.get(timeZone) ?? new Intl.DateTimeFormat('en-CA', {
+    timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  }).formatToParts(instant);
+  });
+  clocks.set(timeZone, clock);
+  return clock;
+}
+
+/**
+ * Havana wall-clock parts of an instant, 1-based month. (Not `havanaParts` above: that one feeds
+ * formatTimestamp with a 0-based month.)
+ */
+function havanaWallClock(instant: Date): { y: number; mo: number; d: number; h: number; mi: number } {
+  const parts = havanaClock(cubaTimeZone(instant)).formatToParts(instant);
   const get = (type: string) => Number(parts.find((p) => p.type === type)!.value);
   return { y: get('year'), mo: get('month'), d: get('day'), h: get('hour'), mi: get('minute') };
 }

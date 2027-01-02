@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { PlainText as Text } from '@tricigo/ui/PlainText';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, midnightEmberScreen, cubanDark } from '@tricigo/theme';
 import type { ChatDelivery } from '@/lib/chatDelivery';

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Text as NativeText, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from 'nativewind';
 import { useTranslation } from '@tricigo/i18n';
@@ -7,6 +7,7 @@ import { colors } from '@tricigo/theme';
 import { cardCountryName, searchCardCountries } from '@tricigo/utils/cardCountry';
 import { Button } from './Button';
 import { Input } from './Input';
+import { PlainText as NativeText } from './PlainText';
 import { Text } from './Text';
 
 /** More than these do not fit above the keyboard: typing one more letter is faster than scrolling. */

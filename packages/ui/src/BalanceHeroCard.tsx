@@ -9,7 +9,8 @@
  * Reference: docs/DESIGN_CLIENT_HOME.md §4
  */
 import React from 'react';
-import { View, Text as RNText, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
+import { View, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
+import { PlainText as RNText } from './PlainText';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 
 export interface BalanceHeroCardProps {

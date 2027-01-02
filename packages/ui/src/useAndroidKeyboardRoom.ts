@@ -22,13 +22,15 @@ const LIST_GROWS_MS = 50;
  * the list is under it: 0 for a list that ends over the keyboard, null while it is closed (and
  * always on iOS). `gap` is what stays in view under the field. What this returns goes on the list's
  * `onFocus`: with the keyboard already open, going to another field tells nothing else. It also goes
- * on the `onLayout` of a field that gets a button under it once something is typed.
+ * on the `onLayout` of a field that gets a button under it once something is typed: `underRef` is
+ * that button (revealFocusedField).
  */
 export function useAndroidFieldReveal(
   scrollRef: RefObject<ScrollView | null>,
   contentRef: RefObject<View | null>,
   covered: number | null,
   gap?: number,
+  underRef?: RefObject<View | null>,
 ): () => void {
   const latest = useRef(0);
   const reveal = useCallback(() => {
@@ -36,9 +38,9 @@ export function useAndroidFieldReveal(
     if (covered === null) return;
     const isUp = () => mine === latest.current;
     setTimeout(() => {
-      if (isUp()) revealFocusedField({ event: {}, isUp }, scrollRef.current, contentRef.current, gap, covered);
+      if (isUp()) revealFocusedField({ event: {}, isUp }, scrollRef.current, contentRef.current, gap, covered, underRef?.current);
     }, LIST_GROWS_MS);
-  }, [scrollRef, contentRef, covered, gap]);
+  }, [scrollRef, contentRef, covered, gap, underRef]);
   useEffect(() => { reveal(); }, [reveal]);
   return reveal;
 }
