@@ -100,7 +100,7 @@ Files: `danger.ts`, `phrases.ts`, `facts.ts`, `prompt.ts`, `guides.ts` (generate
 
 ### Task 7: quotes
 
-Merge `claude/scheduled-ride-weather`. `cotizar` in the pack (from, to, when; only words of the passenger), `packages/utils/src/quoteRequest.ts` (when → a date in Cuba, or null), `src/components/assistant/QuoteCard.tsx`, "Pedir este viaje" fills the ride store. Tests: the four cases of the weather table; a place that the passenger did not write stays empty; the card and the booking screen say the same number.
+The weather of a scheduled trip is the one of 00867 and 00868 (TG-90). `cotizar` in the pack (from, to, when; only words of the passenger), `packages/utils/src/quoteRequest.ts` (when → a date in Cuba, or null), `src/components/assistant/QuoteCard.tsx`, "Pedir este viaje" fills the ride store. Tests: the four cases of the weather table; a place that the passenger did not write stays empty; the card and the booking screen say the same number.
 
 ### Task 8: closing
 

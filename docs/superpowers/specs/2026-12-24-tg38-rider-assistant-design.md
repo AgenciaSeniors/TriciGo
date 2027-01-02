@@ -180,23 +180,24 @@ under the answer.
 - **The price** comes from `rideService.getLocalFareEstimate`, for the four vehicles of the booking
   screen, with `scheduled_at` when there is one. It is not copied anywhere. It is the price before
   promotions, and the card says so when the account has one.
-- **What the weather does to it.** The price of a scheduled trip uses the weather of its own hour since
-  the branch `claude/scheduled-ride-weather` (00872, its own design doc): the forecast up to 5 days, no
-  surcharge beyond that, and the weather of the moment for what starts within two hours. It is fixed on
-  booking. The card shows that price and the sentence that the booking screen shows (`schedulePriceNote`):
+- **What the weather does to it** (rewritten on 2027-01-02: 00867 and 00868 of TG-90 replaced the work of our own
+  that this said). The price of a scheduled trip is an estimate with the forecast of its hour, and the server works it out
+  again when the search opens: with a change of 10 % or more it tells the passenger, who can cancel for free if it went
+  up. The card shows that price and what the row of the hour says in the booking (`ScheduleRideRow`):
 
 | Case | Price | Under it |
 |---|---|---|
 | For now | What the app charges now | The surcharge, if there is one |
-| 30 minutes to 7 days | What the app charges if they schedule it now | The sentence of `schedulePriceNote`: with the forecast, or without one yet |
-| … and rain in the forecast | The same | "Se espera lluvia a esa hora: en auto o confort llegas seco." |
-| More than 7 days, or `scheduled_rides_enabled` off | Without a weather surcharge, marked "estimado" | That it cannot be booked yet, and that it can change |
+| 30 minutes to 7 days | What the app estimates if they schedule it now | That it is an estimate and can change, and whether there is a forecast |
+| … and rain in the forecast | The same, with its surcharge | How likely it is, and that a car or Comfort has a roof |
+| More than 7 days, or `scheduled_rides_enabled` off | Marked as approximate | That it cannot be booked yet |
 
-  It never says that nobody gets wet on a moto or a triciclo.
+  How much more it would be if it rains is not said: it is of one vehicle, and the card has four. It never says that
+  nobody gets wet on a moto or a triciclo.
 - **"Pedir este viaje"** opens the booking screen with the places, the hour and the vehicle filled in. The
   passenger confirms there, as always. It is hidden with a trip already in progress. When the trip cannot
   be scheduled and it is not for now, the button is not there: the card says to order it that day.
-- It inherits a known problem: the surcharge of the whole country follows the weather of Havana.
+- The surcharge is the one of the area of the pickup (00870, TG-33).
 
 ## 4. Privacy
 
@@ -211,7 +212,7 @@ Three pull requests, in this order, each with its plan, its tests and its cross 
 
 1. The brain for passengers, the questions table and the panel.
 2. The passenger screen, with help, trips and balance.
-3. Quotes. It needs `claude/scheduled-ride-weather` in it.
+3. Quotes. They need 00867 and 00868 (TG-90), which are in production.
 
 Each can be merged switched off. All of them wait for PR #2067, and this work lives in its own branch
 (`claude/tg38-rider-assistant`) so that the review of the drivers' assistant is not touched. If that

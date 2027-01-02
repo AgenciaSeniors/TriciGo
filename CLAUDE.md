@@ -474,6 +474,7 @@ Cada línea es el título de una sección y el archivo donde está.
 ### La Piquera, el asistente: [`docs/claude/asistente.md`](docs/claude/asistente.md)
 
 - La Piquera: el asistente automático del conductor (TG-38 y TG-32; 00800 y 00801, 2026-12-23) → `asistente.md`
+- El asistente de los pasajeros (TG-38; 00886, 2026-12-24) → `asistente.md`
 
 ### Patrones generales: [`docs/claude/patrones.md`](docs/claude/patrones.md)
 

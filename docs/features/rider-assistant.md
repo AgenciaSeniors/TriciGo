@@ -31,9 +31,11 @@ said and cannot be used goes in `unclear`, and the card asks for it: empty means
 then it takes where they are and now. The card
 (`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched and
 the passenger chooses it, and with no origin it uses the position of the phone if it already has the
-permission. The price is `getLocalFareEstimate`, the one of the booking, with the weather of the hour of the
-trip (`get_weather_surge_at`, 00872). A tap on a vehicle opens the booking with the trip in it, where a street
-or a zone still has its pin confirmed on the map. It never requests a ride by itself. Without
+permission. The price is `getLocalFareEstimate`, the one of the booking: for now with the weather of the pickup's
+area, and for later an estimate with the forecast of that hour (`get_weather_forecast_surge`, 00867), which the server
+works out again when the search opens (00868). The row of the hour says so, as in the booking. A tap on a vehicle opens
+the booking with the trip in it, where a street or a zone still has its pin confirmed on the map, and a pickup that is
+only where the phone was can still be asked about (TG-355). It never requests a ride by itself. Without
 `scheduled_rides_enabled`, or for a day beyond the seven that can be scheduled, the price is shown as
 approximate and cannot be tapped.
 
