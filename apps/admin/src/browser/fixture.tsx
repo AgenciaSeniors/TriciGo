@@ -21,6 +21,7 @@ import ReportsPage from '@/app/reports/page';
 import RidesPage from '@/app/rides/page';
 import SettingsPage from '@/app/settings/page';
 import SupportPage from '@/app/support/page';
+import UndeliveredParcelsPage from '@/app/undelivered-parcels/page';
 import VehicleReviewPage from '@/app/vehicle-review/page';
 import WalletPage from '@/app/wallet/page';
 import GiftsPage from '@/app/wallet/gifts/page';
@@ -227,7 +228,7 @@ const PAGES: Record<string, ComponentType> = {
   cancellations: DriverCancellationsPage, funnel: FunnelPage, pulse: LaunchPulsePage, missed: MissedRidesPage, rides: RidesPage,
   wallet: WalletPage, gifts: GiftsPage, receipts: ReceiptsPage,
   blog: BlogPage, announcements: AnnouncementsPage, promotions: PromotionsPage, content: ContentPage, assistant: AssistantPage, faqs: DriverFaqsPage,
-  vehicles: VehicleReviewPage, reports: ReportsPage, pois: PoisPage,
+  parcels: UndeliveredParcelsPage, vehicles: VehicleReviewPage, reports: ReportsPage, pois: PoisPage,
 };
 const show = new URLSearchParams(window.location.search).get('show') ?? 'list';
 const Page = PAGES[show];

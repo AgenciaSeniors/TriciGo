@@ -2249,6 +2249,11 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **Orden de bloqueos:** viaje, `business_parcels`, devolución, fila del piloto, cuentas por id, extras.
 - **Un aviso al equipo sobre el viaje de una cuenta de prueba empieza con «[Prueba] »** (00879, `users.is_test` de quien lo pidió). Los de un paquete salen todos por `_business_parcel_tell_team()`, y el de un reclamo, de `open_business_claim()` (00875, que va antes de la 00879).
 - **Nadie lee «entregado» de un paquete que no se entregó:** el push, el SMS y el recibo preguntan a `_business_parcel_news()`. Un aviso nuevo al terminar un envío también.
+- **Las pantallas tampoco:** en la tienda el estado sale de `shipmentBadge()` (`shopParcel.ts`), que dice «Terminado» si no se pudo leer el paquete. Un viaje `completed` de un negocio, solo, no prueba que se entregó.
+- **Una devolución es el envío sin local** (`pickup_id` vacío). En la lista de S9 su `fare_cup` es lo que se reservó, no su precio: el precio está en la ida (`return.fare_cup`).
+- **Una página de la web que se vuelve a leer sola usa `useReadEvery`** (`lib/useRead.ts`), nunca un `setInterval` con `reload()`: cada `reload()` descarta la respuesta que venía, y con una red más lenta que el reloj la tienda no veía nunca el problema. Un paquete que no se pudo leer se dice y se sigue pidiendo, también con el viaje terminado.
+- **Un problema que el conductor contó por teléfono no está en esa lista:** se pasa a soporte desde la ficha del viaje (`RideParcel`).
+- **El equipo decide en `/undelivered-parcels`** (capacidad `parcels.act`: operador y admins). Lo que debe un negocio se ve en su ficha; el límite lo cambia solo un super admin, y pagar, solo un administrador del negocio.
 - Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00870 (la devolución tiene el clima de donde se recoge el paquete, no el del local) y la 00872 (quién sigue un envío y los cuerpos que deja), y va después de la 00868: ninguna de las tres puede ir después de esta. **Estado:** sin aplicar en prod.
 
 ### Corregir lo que se le cobró a un negocio, sus disputas y sus reclamos (00875, TG-447)
@@ -2261,7 +2266,7 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **Un reclamo es del envío (`business_claims`), no de quien lo escribió:** lo lee quien puede seguir ese envío (`_business_access`), y los de cobros, solo un administrador. Responderlo no mueve dinero.
 - **Un reclamo abierto conserva el rastro del paquete,** el de la ida y el de la vuelta: la 00875 lo agrega a `prune_business_parcel_events()`. Uno cerrado pierde sus dos textos a los 730 días con el viaje (`anonymize_old_rides()`, 00879), y con ellos el motivo de cada corrección y sus copias en `admin_actions`. Van como `'ANONYMIZED'`, nunca vacíos: un CHECK exige la respuesta.
 - **Un aviso con tope de destinatarios pone primero a quien tiene que actuar** (`ORDER BY (e.user_id = …) DESC`): ordenado solo por id, el responsable del envío podía quedar fuera.
-- Parcha siete cuerpos con verja md5; una migración que los redefina conserva sus líneas `00875`. Va después de la 00872 y la 00873. Ensayo: `supabase/tests/00875/run.sh`. **Estado:** sin aplicar en prod.
+- Parcha siete cuerpos con verja md5; una migración que los redefina conserva sus líneas `00875`. Va después de la 00872 y la 00873. Ensayo: `supabase/tests/00875/run.sh`. **Estado:** aplicada en prod el 2027-01-01 (`20270102010219`).
 
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
