@@ -2125,6 +2125,8 @@
     "reactivation_push_after_s_help": "Seconds of unaccepted searching before notifying approved offline drivers to come online.",
     "reactivation_push_cooldown_s": "Reactivation anti-spam (s)",
     "reactivation_push_cooldown_s_help": "Minimum seconds between reactivation notifications to the same driver (anti-spam).",
+    "reactivation_push_radius_km": "Offline driver notice distance (km)",
+    "reactivation_push_radius_km_help": "Kilometres from the pickup to the last known position of an offline driver. Drivers farther away are not notified. Drivers with no position are notified if they are from the same province, or if their province is not known. 0 = no limit: the whole country. Default 30.",
     "reactivation_push_enabled": "Notify offline drivers",
     "reactivation_push_enabled_help": "true/false — switch for notifying offline drivers when rides are searching for a driver.",
     "driver_offline_after_minutes": "Take offline after (min)",

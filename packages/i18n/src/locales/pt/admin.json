@@ -2125,6 +2125,8 @@
     "reactivation_push_after_s_help": "Segundos de busca sem aceitação antes de notificar motoristas aprovados desconectados para ficarem online.",
     "reactivation_push_cooldown_s": "Anti-spam de reativação (s)",
     "reactivation_push_cooldown_s_help": "Segundos mínimos entre notificações de reativação ao mesmo motorista (anti-spam).",
+    "reactivation_push_radius_km": "Distância do aviso a desconectados (km)",
+    "reactivation_push_radius_km_help": "Quilômetros do embarque até a última posição conhecida do motorista desconectado. Mais longe, ele não é avisado. Quem não tem posição é avisado se for da mesma província, ou se não se sabe de qual é. 0 = sem limite: o país todo. Padrão 30.",
     "reactivation_push_enabled": "Aviso a motoristas desconectados",
     "reactivation_push_enabled_help": "true/false — interruptor do aviso a motoristas desconectados quando há viagens buscando motorista.",
     "driver_offline_after_minutes": "Tirar de linha após (min)",
