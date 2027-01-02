@@ -174,6 +174,111 @@ BEGIN
 END
 $t$;
 
+-- F: the watch of the SMS that do not arrive, provider by provider. rehearsal.watch() runs it as its cron
+-- does and answers the subjects and the texts of the e-mails it sends, or '' when it sends none.
+CREATE OR REPLACE FUNCTION rehearsal.watch() RETURNS text
+LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM net.http_request_queue;
+  PERFORM public.check_sms_delivery_rate();
+  RETURN COALESCE((SELECT string_agg(q.body::text, E'\n' ORDER BY q.id) FROM net.http_request_queue q), '');
+END $$;
+-- p_n SMS of a provider, a minute apart and the last one p_ago ago, to p_phones phones.
+CREATE OR REPLACE FUNCTION rehearsal.seen(p_provider text, p_status text, p_n integer, p_ago interval DEFAULT '1 minute', p_phones integer DEFAULT 9) RETURNS void
+LANGUAGE sql AS $$
+  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at)
+  SELECT gen_random_uuid()::text, '+53555300' || (g % p_phones), p_provider, p_status, now() - p_ago - make_interval(mins => g)
+    FROM generate_series(0, p_n - 1) g;
+$$;
+CREATE OR REPLACE FUNCTION rehearsal.forget() RETURNS void
+LANGUAGE sql AS $$
+  TRUNCATE public.sms_deliveries;
+  DELETE FROM public.platform_config WHERE key IN ('sms_delivery_status', 'sms_delivery_at', 'sms_delivery_detail', 'sms_delivery_down');
+$$;
+INSERT INTO public.platform_config (key, value) VALUES ('sms_balance_usd', '7.423'), ('sms_digits_balance_usd', '8.04')
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+
+DO $t$
+DECLARE
+  v_way  record;
+  v_mail text;
+BEGIN
+  -- The same whichever fails: the other one delivers what this one does not, as the rescue does.
+  FOR v_way IN SELECT * FROM (VALUES ('digits', 'd7', 'Digits Cloud', 'D7', '7.42 USD'), ('d7', 'digits', 'D7', 'Digits Cloud', '8.04 USD')) AS w(failed, other, name, other_name, credit) LOOP
+    PERFORM rehearsal.forget();
+    PERFORM rehearsal.seen(v_way.failed, 'un_delivered', 3, '30 minutes');
+    PERFORM rehearsal.seen(v_way.other, 'delivered', 3, '29 minutes 30 seconds');
+    IF rehearsal.watch() <> '' THEN PERFORM pg_temp.fail('F1 three failures are not an outage yet', v_way.failed); END IF;
+    PERFORM rehearsal.seen(v_way.failed, 'un_delivered', 1, '20 minutes');
+    PERFORM rehearsal.seen(v_way.other, 'delivered', 1, '19 minutes');
+    v_mail := rehearsal.watch();
+    IF v_mail NOT LIKE '%' || v_way.name || ' no entrega los SMS; ' || v_way.other_name || ' los está cubriendo%' THEN
+      PERFORM pg_temp.fail('F2 one that fails is seen although the other one delivers, and the e-mail says both', v_way.failed || ' ' || left(v_mail, 200));
+    END IF;
+    IF v_mail NOT LIKE '%' || v_way.credit || '%' THEN PERFORM pg_temp.fail('F3 it says what credit is left to the one that covers', v_way.failed); END IF;
+    IF (v_mail LIKE '%+536%') IS DISTINCT FROM (v_way.failed = 'digits') THEN
+      PERFORM pg_temp.fail('F4 it says that D7 does not cover the +536', v_way.failed);
+    END IF;
+
+    -- A long outage: more failures, a day and a half with nothing, one SMS that does arrive, and failures again.
+    PERFORM rehearsal.seen(v_way.failed, 'un_delivered', 5, '10 minutes');
+    v_mail := rehearsal.watch() || rehearsal.watch();
+    UPDATE public.sms_deliveries SET sent_at = sent_at - interval '36 hours';
+    v_mail := v_mail || rehearsal.watch();
+    PERFORM rehearsal.seen(v_way.failed, 'un_delivered', 5, '20 minutes');
+    v_mail := v_mail || rehearsal.watch();
+    PERFORM rehearsal.seen(v_way.failed, 'delivered', 1, '15 minutes');
+    v_mail := v_mail || rehearsal.watch();
+    PERFORM rehearsal.seen(v_way.failed, 'un_delivered', 5, '5 minutes');
+    v_mail := v_mail || rehearsal.watch();
+    IF v_mail <> '' THEN PERFORM pg_temp.fail('F5 one e-mail for each outage, however long', v_way.failed || ' ' || left(v_mail, 200)); END IF;
+    IF (SELECT value #>> '{}' FROM public.platform_config WHERE key = 'sms_delivery_status') IS DISTINCT FROM 'down' THEN
+      PERFORM pg_temp.fail('F6 it stays down until it is over', v_way.failed);
+    END IF;
+
+    PERFORM rehearsal.seen(v_way.failed, 'delivered', 3, '30 seconds');
+    v_mail := rehearsal.watch();
+    IF v_mail NOT LIKE '%' || v_way.name || ' vuelve a entregar los SMS%' OR rehearsal.watch() <> '' THEN
+      PERFORM pg_temp.fail('F7 three that arrive in a row end it, with one e-mail', v_way.failed || ' ' || left(v_mail, 200));
+    END IF;
+    IF (SELECT value #>> '{}' FROM public.platform_config WHERE key = 'sms_delivery_status') IS DISTINCT FROM 'ok' THEN
+      PERFORM pg_temp.fail('F8 and then it is ok', v_way.failed);
+    END IF;
+  END LOOP;
+
+  -- A loose failure, and four to one phone that is off.
+  PERFORM rehearsal.forget();
+  PERFORM rehearsal.seen('digits', 'un_delivered', 1);
+  PERFORM rehearsal.seen('d7', 'delivered', 5);
+  IF rehearsal.watch() <> '' THEN PERFORM pg_temp.fail('F9 a loose failure sends nothing'); END IF;
+  PERFORM rehearsal.seen('digits', 'un_delivered', 6, '2 minutes', 1);
+  IF rehearsal.watch() <> '' THEN PERFORM pg_temp.fail('F10 one phone is not an outage'); END IF;
+
+  -- Nobody covers: the other one has delivered nothing since, or fails too.
+  PERFORM rehearsal.forget();
+  PERFORM rehearsal.seen('d7', 'delivered', 5, '2 hours');
+  PERFORM rehearsal.seen('digits', 'un_delivered', 4);
+  v_mail := rehearsal.watch();
+  IF v_mail NOT LIKE '%NO llegan%' OR v_mail LIKE '%los está cubriendo%' OR v_mail NOT LIKE '%no recibe su código%' THEN
+    PERFORM pg_temp.fail('F11 it does not say that somebody covers when nobody does', left(v_mail, 200));
+  END IF;
+  PERFORM rehearsal.seen('d7', 'un_delivered', 4);
+  v_mail := rehearsal.watch();
+  IF v_mail NOT LIKE '%NO llegan%falla D7%' OR v_mail LIKE '%los está cubriendo%' THEN
+    PERFORM pg_temp.fail('F12 the second one that falls is announced too', left(v_mail, 200));
+  END IF;
+  IF rehearsal.watch() <> '' THEN PERFORM pg_temp.fail('F13 and once'); END IF;
+
+  -- Nothing in a day: it does not know, and sends nothing.
+  PERFORM rehearsal.forget();
+  PERFORM rehearsal.seen('d7', 'un_delivered', 9, '25 hours');
+  IF rehearsal.watch() <> '' OR (SELECT value #>> '{}' FROM public.platform_config WHERE key = 'sms_delivery_status') IS DISTINCT FROM 'unknown' THEN
+    PERFORM pg_temp.fail('F14 with nothing in a day it does not know');
+  END IF;
+  PERFORM rehearsal.forget();
+END
+$t$;
+
 -- No client can take a code, with or without a session.
 DO $t$
 DECLARE v_role text; v_call text;
