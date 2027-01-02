@@ -414,7 +414,10 @@ describe('a quote', () => {
     ['2026-12-25T05:00', 'del 42 a las 5 de la mañana, a el 29 de la calle 12', '2026-12-25T05:00', false],
     ['2026-12-25T17:00', 'to the 5th avenue at 5pm', '2026-12-25T17:00', false],
   ])('the hour %s of "%s"', async (cuando, question, when, unclear) => {
-    expect((await quote({ cuando }, question)).action).toMatchObject({ when, unclear: unclear ? ['when'] : [] });
+    // The model says no place here: what it asks of the places is in conversation.test.ts.
+    const { action } = await quote({ cuando }, question);
+    expect(action).toMatchObject({ when });
+    expect((action as { unclear: string[] }).unclear.includes('when')).toBe(unclear);
   });
   it('an hour said some questions ago does not make this one unclear', async () => {
     const history = [{ question: '¿Qué pasó con mi viaje de ayer por la tarde?', text: 'Sí.', facts: [], sameConversation: true }];

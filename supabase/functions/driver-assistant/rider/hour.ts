@@ -9,7 +9,7 @@ for (const [names, value] of [['quince fifteen quinze', 15], ['veinte twenty vin
   ['cuarentaicinco', 45], ['cincuenta fifty cinquenta', 50]] as const) for (const name of names.split(' ')) WORDS.set(name, value);
 const TENS = /\b(veinte|vinte|treinta|trinta|cuarenta|quarenta|cincuenta|cinquenta) [ye] (cinco)\b|\b(twenty|thirty|forty|fifty) (five)\b/g;
 /** "Dos niñas", "3 personas": how many go, and not at what time. */
-const COUNTED = '(?:personas?|pessoas?|people|pasajeros?|passageiros?|passengers?|ninas?|nenas|hijas|hermanas|mujeres|senoras|amigas|primas|tias|maletas?|bultos|casas|cuadras|calles|paradas|direcciones|partes|cosas)\\b';
+export const COUNTED = '(?:personas?|pessoas?|people|pasajeros?|passageiros?|passengers?|ninas?|nenas|hijas|hermanas|mujeres|senoras|amigas|primas|tias|maletas?|bultos|casas|cuadras|calles|paradas|direcciones|partes|cosas)\\b';
 /** One o'clock has the words of an article: it is only an hour where nothing else can be. */
 const ONE = new RegExp(`\\bla una\\b(?! ${COUNTED})|\\b(?:una|uma)(?= (?:y media|e meia|y cuarto|menos|de la (?:manana|tarde|noche|madrugada)|d[ao] (?:tarde|manha|noite|madrugada)|[ap] ?m\\b))|\\bone(?= (?:thirty|fifteen|o clock|[ap] ?m|in the|sharp)\\b)|(?<=\\bat )one(?! of)\\b`, 'g');
 
@@ -57,12 +57,17 @@ const BETWEEN = new RegExp(['(?:de|from|desde) ', '(?:de|desde) las ', 'das ', '
 const IN_A_WHILE = /\b(?:dentro de|en|in|em|daqui a|de aqui a|within) (?:(?<half>media|meia|half an?|half) (?:hora|hour)|(?<count>\d{1,3}|una?|uma?|an?|one) ?(?<unit>horas?|hours?|hrs?|hs?|minutos?|minutes?|mins?)\b(?: (?:y|e|and) (?:(?<more>media|meia|a half)|(?<minutes>\d{1,2})(?: ?min\w*)?)\b)?)/g;
 /** Some time apart from an hour: "dos horas después". Any hour can be right. */
 const SHIFTED = /\b(?:horas?|minutos?|hours?|minutes?|rato|poco|pouco|bit|while) (?:antes|despues|depois|mas tarde|mas temprano|mais tarde|mais cedo|before|after|earlier|later)\b/;
-/** "¿Y más tarde?": of the hour that was said before. */
-const ANOTHER = /\b(?:antes|despues|depois|mas tarde|mas temprano|mais tarde|mais cedo|before|after|earlier|later)\b/;
+/** "¿Y más tarde?": not the hour that was said before, and nobody knows which. */
+const ANOTHER = /\b(?:mas tarde|mas temprano|mais tarde|mais cedo|earlier|later)\b|^(?:(?:y|e|and|un poco|um pouco|a bit) )*(?:antes|despues|luego|depois|before|after)$/;
+/** "¿Y ahora?" takes the place of the hour that was said before. */
+export const NOW = /\b(?:ahora|ahorita|agora|now)(?: mismo| mesmo)?\b/g;
 /** "Sobre las 8", "8 y pico". */
 const ROUGHLY = /\b(?:(?:sobre|hacia|como a|a eso de|alrededor de|cerca de|por volta|la pelas|tipo|around|about|by|umas|unas) (?:das? )?(?:las? |as )?\d|(?:aproximad\w+|aprox|mas o menos|mais ou menos|roughly|approximately)\b|[ye] (?:pico|algo|pouco)\b)/;
 
 interface Named { hour: number; minutes: number; part?: string; side?: string }
+/** What one message says about the hour. `waits`: whether `when` is as far from now as it says. */
+interface Said { hours: Named[]; ranges: Array<readonly [Named, Named]>; waits: boolean[]; parts: string[]; margin: number; rest: string }
+type Window = (typeof PARTS)[number][0] | 'pm';
 
 /** The minutes of the day that an hour can be: one when it says which part of the day, and two when it does not. */
 function readings(hour: number, minutes: number, part: string | undefined): number[] {
@@ -89,19 +94,17 @@ const WORTH: Record<string, number> = { media: 30, meia: 30, half: 30, 'a half':
 const worth = (words: string | undefined): number => (words === undefined ? 0 : WORTH[words] ?? Number(words));
 const clock = (when: string): number => Number(when.slice(11, 13)) * HOUR + Number(when.slice(14, 16));
 
-/** What one message says about the hour `when`: whether it is one of the hours that it names. undefined: it names none that is clear. */
-function agrees(message: string, when: string, sentNow: boolean, inCuba: (at: number) => string): boolean | undefined {
-  if (SHIFTED.test(message)) return true;
-  const answers: boolean[] = [];
+function read(message: string, when: string, sentNow: boolean, inCuba: (at: number) => string): Said {
+  const waits: boolean[] = [];
   const now = Date.now();
-  // "En dos horas" is from when it was written: of an older message nobody knows when that was.
+  // "En dos horas" is from when it was written: of an older message nobody knows when that was, only that it is not later.
   let rest = message.replace(IN_A_WHILE, (...found) => {
     const { half, count, unit, more, minutes } = found.at(-1) as Record<string, string | undefined>;
     if (half === undefined && count === undefined) return ' ';
     const inHours = half !== undefined || unit!.startsWith('h');
     const many = half !== undefined ? 30 : (Number(count) || 1) * (inHours ? HOUR : 1) + worth(more) + Number(minutes ?? 0);
     const margin = inHours ? 30 : 15;
-    answers.push(!sentNow || (when >= inCuba(now + (many - margin) * MINUTE_MS) && when <= inCuba(now + (many + margin) * MINUTE_MS)));
+    waits.push((!sentNow || when >= inCuba(now + (many - margin) * MINUTE_MS)) && when <= inCuba(now + (many + margin) * MINUTE_MS));
     return ' ; ';
   });
   const hours: Named[] = [];
@@ -144,38 +147,84 @@ function agrees(message: string, when: string, sentNow: boolean, inCuba: (at: nu
     return ' ; ';
   });
   // "Mañana por la noche, a las 8": the part of the day that is said apart goes with the hour that has none.
-  const apart = [...new Set([...rest.matchAll(new RegExp(`\\b(?:${ANY_PART})\\b`, 'g'))].map(([words]) => words))];
-  const loose = [...new Set(apart.map(partOf))].length === 1 ? apart[0] : undefined;
-  const margin = ROUGHLY.test(message) ? HOUR : 0;
+  const parts = [...new Set([...rest.matchAll(new RegExp(`\\b(?:${ANY_PART})\\b`, 'g'))].map(([words]) => words))];
+  const loose = [...new Set(parts.map(partOf))].length === 1 ? parts[0] : undefined;
+  return {
+    hours: hours.map((each) => ({ ...each, part: each.part ?? loose })), ranges: ranges.map(([from, to]) => [from, { ...to, part: to.part ?? loose }] as const),
+    waits, parts, margin: ROUGHLY.test(message) ? HOUR : 0, rest,
+  };
+}
+
+const names = ({ hours, ranges, waits }: Said): boolean => hours.length + ranges.length + waits.length > 0;
+const isIn = (at: number, window: Window): boolean => {
+  const [, , from, to] = window === 'pm' ? ['', '', 12 * HOUR, DAY] as const : PARTS.find(([part]) => part === window)!;
+  return (at >= from && at < to) || at + DAY < to;
+};
+/** The parts of the day that a message speaks of: "las 8 de la noche" is also said of "mejor a las 9". */
+const windows = ({ hours, ranges, parts }: Said): Window[] => [...hours, ...ranges.map(([, to]) => to)].map(({ part }) => part).concat(parts).flatMap((part): Window[] => {
+  if (part === undefined || /dia$/.test(part)) return [];
+  const short = part.replace(' ', '');
+  return [short === 'pm' ? 'pm' : short === 'am' ? 'morning' : partOf(part) ?? 'night'];
+});
+
+/** Whether `when` is one of the hours that were said. `within`: the part of the day that another message named; `strict` when it came after the hour. */
+function agrees({ hours, ranges, waits, parts, margin }: Said, when: string, within: readonly Window[], strict: boolean): boolean {
   const at = clock(when);
+  const answers = [...waits];
+  const which = (hour: number, minutes: number, part: string | undefined): number[] => {
+    const all = readings(hour, minutes, part);
+    const kept = part === undefined && within.length ? all.filter((each) => within.some((window) => isIn(each, window))) : all;
+    return kept.length || strict ? kept : all;
+  };
   for (const { hour, minutes, part, side } of hours) {
-    const named = readings(hour, minutes, part ?? loose);
+    const named = which(hour, minutes, part);
     // "Después de las 6" is any hour that is left of that day, and "antes" any that came before.
     const fits = (each: number): boolean => {
       if (side === undefined) return Math.min(Math.abs(each - at), DAY - Math.abs(each - at)) <= margin;
       return /^(?:antes|before|hasta|ate|until|till)$/.test(side) ? at <= (each || DAY) && (each || DAY) - at <= DAY / 2 : at >= each;
     };
-    if (named.length) answers.push(named.some(fits));
+    if (named.length || strict) answers.push(named.some(fits));
   }
   for (const [from, to] of ranges) {
     // "De 11 a 1 de la tarde" begins in the morning: of the two that the first can be, the one that is near.
-    const ends = readings(to.hour, to.minutes, to.part ?? loose);
+    const ends = which(to.hour, to.minutes, to.part);
     answers.push(readings(from.hour, from.minutes, from.part).some((start) => ends.some((end) => (from.part !== undefined || (end - start + DAY) % DAY < DAY / 2) && (at - start + DAY) % DAY <= (end - start + DAY) % DAY)));
   }
   // Without an hour, the part of the day is all there is to compare: "mañana por la noche" is not at five in the morning.
-  if (!answers.length) for (const words of apart) {
-    const [, , from, to] = PARTS.find(([part]) => part === partOf(words))!;
-    answers.push((at >= from && at < to) || at + DAY < to);
-  }
-  if (!answers.length) return ANOTHER.test(message) || undefined;
-  return answers.includes(true);
+  if (!answers.length) answers.push(...parts.map((words) => isIn(at, partOf(words)!)));
+  return !answers.length || answers.includes(true);
 }
 
-/** `messages`: what they wrote, the one of now last. The last one that names an hour decides: "¿y a las 8 de la noche?" takes the place of the one before. */
-export function isTheHour(when: string, messages: readonly string[], inCuba: (at: number) => string): boolean {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const answer = agrees(inFigures(messages[index]!), when, index === messages.length - 1, inCuba);
-    if (answer !== undefined) return answer;
+/** What is left of a message without its hours. */
+export const withoutHours = (message: string): string => read(message, '', false, () => '').rest;
+/** "En dos horas" or "¿y ahora?": it also takes the place of the day that was said before. */
+export const isFromNow = (message: string): boolean => inFigures(message).search(IN_A_WHILE) >= 0 || message.search(NOW) >= 0;
+
+/** `messages`: what they wrote, in figures and the last one at the end; from `latest` on they are of now. The last one that names an hour
+ *  decides, and what it does not say stays as it was: after "a las 8 de la noche", "mejor a las 9" is also at night. */
+export function isTheHour(when: string, messages: readonly string[], latest: number, inCuba: (at: number) => string): boolean {
+  let said: Said | undefined;
+  let within: Window[] = [];
+  let strict = false;
+  // Any hour is good, or none is: "una hora antes de las 8", and "¿y más tarde?" after another one.
+  let any: boolean | undefined;
+  for (const [index, message] of messages.entries()) {
+    // "Mejor 9", after an hour, is another hour, and "mejor tres horas" is from now.
+    const whole = !said || !names(said) ? message : message.replace(/^(?:(?:y|e|o|ou|or|and|a|para|for|to) )*(?=\d{1,2}$)/, 'at ')
+      .replace(/^(?=\d{1,3} (?:horas?|hours?|minutos?|minutes?)$)/, 'en ');
+    const now = read(whole, when, index >= latest, inCuba);
+    if (names(now)) {
+      const own = windows(now);
+      [said, within, strict, any] = [now, own.length || !said ? [] : [...within, ...windows(said)], false, SHIFTED.test(message) || undefined];
+    } else if (now.parts.length) {
+      const bare = ({ part: _part, ...each }: Named): Named => each;
+      const before = said && names(said) && !said.waits.length ? said : undefined;
+      [said, within, strict, any] = [{ ...now, hours: before?.hours.map(bare) ?? [], ranges: before?.ranges.map(([from, to]) => [bare(from), bare(to)] as const) ?? [] }, windows(now), true, undefined];
+    } else if (said && (SHIFTED.test(message) || ANOTHER.test(message))) any = false;
+    else if (message.search(NOW) >= 0) {
+      const soon = when <= inCuba(Date.now() + HOUR / 2 * MINUTE_MS);
+      [said, within, strict, any] = [{ ...now, waits: [soon] }, [], false, undefined];
+    }
   }
-  return true;
+  return any ?? (!said || agrees(said, when, within, strict));
 }

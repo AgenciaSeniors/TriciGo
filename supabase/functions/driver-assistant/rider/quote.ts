@@ -1,10 +1,13 @@
 // What a quote is filled in with. The model says from where, to where and when; only what the passenger
 // wrote themselves is kept: a wrong place is a false price. What they said and cannot be used is marked as
 // `unclear`, because empty means that they said nothing, and then the app takes where they are and now.
+// What is said later takes the place of what was said before, and the rest stays: with each of the three, the
+// last message that names it decides.
 // The price is worked out by the app (getLocalFareEstimate), which also decides if that hour is possible.
 import { cubaTimeZone } from '../../_shared/cuba-time.ts';
 import type { Action } from '../types.ts';
-import { inFigures, isTheHour } from './hour.ts';
+import { endsIn, type Ends } from './ends.ts';
+import { inFigures, isFromNow, isTheHour, NOW, withoutHours } from './hour.ts';
 
 type Quote = Extract<Action, { type: 'quote' }>;
 
@@ -42,6 +45,7 @@ const TIME = new RegExp(`\\b(?:${[
   '(?:a|para|sobre|desde|tipo) las? \\d{1,2}|(?:at|by|around|as) \\d{1,2}|\\d{1,2} ?(?:am|pm|a m|p m|hs?|hrs|horas?|hours?|dias?|days?|minutos?|minutes?|o clock)|\\d{1,2}:\\d{2}',
   '(?:dentro de|en|in|em|daqui a) \\w+ (?:horas?|hours?|dias?|days?|minutos?|minutes?)|(?:in|within) half an? hour',
 ].join('|')})\\b`);
+const ALL_TIMES = new RegExp(TIME, 'g');
 const ENGLISH_MONTHS = ['january|jan', 'february|feb', 'march', 'april|apr', 'may', 'june|jun', 'july|jul', 'august|aug', 'september|sept|sep', 'october|oct', 'november|nov', 'december|dec'];
 const MONTHS = ['enero|janeiro', 'febrero|fevereiro', 'marzo|marco', 'abril', 'mayo|maio', 'junio|junho', 'julio|julho', 'agosto', 'septiembre|setiembre|setembro', 'octubre|outubro', 'noviembre|novembro', 'diciembre|dezembro']
   .map((names, index) => `${names}|${ENGLISH_MONTHS[index]}`.split('|'));
@@ -60,9 +64,9 @@ function isMoment(value: unknown): value is string {
 const NUMBERS = ['', 'un|una|one|a|um|uma', 'dos|two|dois|duas', 'tres|three', 'cuatro|four|quatro', 'cinco|five', 'seis|six', 'siete|seven|sete', 'ocho|eight|oito', 'nueve|nine|nove', 'diez|ten|dez'].map((names) => names.split('|'));
 const IN_DAYS = /\b(?:dentro de|en|in|em|daqui a) (\d{1,2}|[a-z]+) (dias?|days?|semanas?|weeks?)\b/g;
 const WEEKDAYS = [
-  'domingos?|sundays?', 'lunes|mondays?|segunda feira|na segunda(?! avenida)', 'martes|tuesdays?|terca feira|na terca(?! avenida)', 'miercoles|wednesdays?|quarta feira|na quarta(?! avenida)',
-  'jueves|thursdays?|quinta feira|na quinta(?! avenida)', 'viernes|fridays?|sexta feira|na sexta(?! avenida)', 'sabados?|saturdays?',
-].map((names) => new RegExp(`\\b(?:${names})\\b`));
+  'domingos?|sundays?', 'lunes|mondays?|segunda', 'martes|tuesdays?|terca', 'miercoles|wednesdays?|quarta', 'jueves|thursdays?|quinta', 'viernes|fridays?|sexta', 'sabados?|saturdays?',
+  // "Segunda" and "Quinta" are also avenues: a day is "segunda-feira", "na segunda" and "segunda às 8".
+].map((names) => new RegExp(`\\b(?:${names.replace(/(segunda|terca|quarta|quinta|sexta)$/, '$1 feira|na $1(?! avenida)|(?<!\\bla )$1(?= as \\d| a (?:tarde|noite)\\b| de (?:manha|noite)\\b|$)')})\\b`));
 /** "El 29", "el 29 de diciembre", "dia 29", "the 29th", "December 29". Not "el 23 y 12", "the 5th avenue" or "10 de Octubre": those are places. */
 const TH = '(?:ro|st|nd|rd|th)?';
 const NOT_A_DAY = '(?! ?(?:y|e|entre|and|esq|esquina|de|street|st|avenue|ave|am|pm|a m|p m|horas?|minutos?)\\b)';
@@ -78,45 +82,98 @@ const inCuba = (at: number): string => new Intl.DateTimeFormat('sv-SE', { timeZo
 /** "A las 5 de la mañana", said at night, is not now: it is asked which day. What was minutes ago is now: the answer also takes its time. */
 const isPast = (when: string): boolean => when < inCuba(Date.now() - 10 * MINUTE_MS);
 
-/** Whether it is one of the days that were named. An hour with no day, or with one that is not in here, is not judged. */
-function isTheDay(when: string, messages: readonly string[]): boolean {
+const TODAY = /\b(?:hoy|today|tonight|hoje|esta (?:manana|tarde|noche|madrugada|manha|noite)|this (?:morning|afternoon|evening))\b/;
+/** Of the night of today, the hours after twelve are of tomorrow: "hoy a las 12 de la noche", "esta noche a la 1". */
+const NIGHT = /\b(?:noche|(?<!boa )noite|(?<!good )night|tonight|medianoche|media noche|midnight|meia noite)\b/;
+/** Another day, and nobody says which: "mejor la semana que viene". */
+const SOME_DAY = new RegExp(`\\b(?:(?:semana|mes) (?:que viene|que vem|proxim[ao]|entrante)|proxim[ao] (?:semana|mes)|next (?:week|month)|fin de semana|fim de semana|weekend|otro dia|outro dia|another day|(?:en|em|in) (?:${MONTHS.flat().join('|')}))\\b`);
+
+/** Whether `when` is one of the days that one message names, in each of the ways to say a day. `later`: the same and what came after. */
+function daysIn(message: string, later: string, when: string): boolean[] {
   const today = Date.parse(inCuba(Date.now()).slice(0, 10));
   const day = Date.parse(when.slice(0, 10));
   const named: boolean[] = [];
-  for (const message of messages) {
-    const after = (days: number) => named.push(day === today + days * DAY_MS);
-    for (const [, count, unit] of message.matchAll(IN_DAYS)) {
-      const many = /\d/.test(count!) ? Number(count) : NUMBERS.findIndex((names) => names.includes(count!));
-      if (many > 0) after(/^(?:s|w)/.test(unit!) ? many * 7 : many);
-    }
-    if (/\b(?:pasado manana|day after tomorrow|depois de amanha)\b/.test(message)) after(2);
-    else if (/(?<!\b(?:la|esta|de) )\bmanana\b|\b(?:tomorrow|amanha)\b/.test(message)) after(1);
-    WEEKDAYS.forEach((names, index) => { if (names.test(message)) named.push(new Date(day).getUTCDay() === index); });
-    for (const { groups } of DATES.flatMap((dates) => [...message.matchAll(dates)])) {
-      const date = new Date(day);
-      named.push(date.getUTCDate() === Number(groups!.number) && (groups!.month ? MONTHS[date.getUTCMonth()]!.includes(groups!.month) : Math.abs(day - today) < 32 * DAY_MS));
-    }
+  const after = (days: number) => named.push(day === today + days * DAY_MS);
+  if (TODAY.test(message)) {
+    const hour = when.slice(11);
+    if ((hour < '05:00' && NIGHT.test(later)) || (hour < '07:00' && /\besta madrugada\b/.test(message))) after(1);
+    after(0);
   }
-  return !named.length || named.includes(true);
+  for (const [, count, unit] of message.matchAll(IN_DAYS)) {
+    const many = /\d/.test(count!) ? Number(count) : NUMBERS.findIndex((names) => names.includes(count!));
+    if (many > 0) after(/^(?:s|w)/.test(unit!) ? many * 7 : many);
+  }
+  if (/\b(?:pasado manana|day after tomorrow|depois d(?:e )?amanha)\b/.test(message)) after(2);
+  else if (/(?<!\b(?:la|esta|de) )\bmanana\b|\b(?:tomorrow|amanha)\b/.test(message)) after(1);
+  WEEKDAYS.forEach((names, index) => { if (names.test(message)) named.push(new Date(day).getUTCDay() === index && day - today < 14 * DAY_MS); });
+  for (const { groups } of DATES.flatMap((dates) => [...message.matchAll(dates)])) {
+    const date = new Date(day);
+    named.push(date.getUTCDate() === Number(groups!.number) && (groups!.month ? MONTHS[date.getUTCMonth()]!.includes(groups!.month) : Math.abs(day - today) < 32 * DAY_MS));
+  }
+  if (!named.length && SOME_DAY.test(message)) named.push(false);
+  return named;
 }
+
+/** Whether it is the day that they said. Without one it is the next time that it is that hour: no model takes it to another day. */
+function isTheDay(when: string, messages: readonly string[]): boolean {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const named = daysIn(messages[index]!, messages.slice(index).join(' '), when);
+    if (named.length) return named.includes(true);
+    // "En dos horas" and "¿y ahora?" are the day and the hour (hour.ts).
+    if (isFromNow(messages[index]!)) return true;
+  }
+  return when < inCuba(Date.now() + DAY_MS);
+}
+
+/** "Mañana no, el lunes", "perdón, a Guanabo": what comes after is another message. */
+const CORRECTION = /\bn(?:o|ão|ao)\s*[,;]|\bn(?:o|ão|ao)\.\s+(?!\d)|\b(?:mejor(?: dicho)?|perd[oó]n|disculpa|digo|quise decir|sino|actually|instead|rather|i mean|i meant|sorry|wait|make it|better|quer dizer|quis dizer|na verdade|ali[aá]s|melhor|desculpe?a?)\b/i;
+/** It asks for a price, and not about what was: an hour that it says is of a trip to come. */
+const PRICE = /\b(?:cuanto|cuesta|sale|vale|precio|cotiza\w*|how much|price|cost|quanto|custa|preco)\b/;
+const PAST = /\b(?:ayer|anoche|anteayer|yesterday|last night|ontem|cobraron|cobro|cobraram|cobrou|charged|paso|was|were|fue|foi)\b/;
 
 /** `said`: what the passenger wrote in this conversation, the question of now last. */
 export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, said: readonly string[]): Quote {
-  const messages = said.map(plain);
-  const unclear: Quote['unclear'] = [];
-  const read = (value: unknown, which: 'from' | 'to') => {
-    if (typeof value !== 'string' || !value.trim()) return null;
-    const found = place(value, messages);
-    if (!found) unclear.push(which);
-    return found;
-  };
-  const from = typeof desde === 'string' && HERE.test(plain(desde)) ? null : read(desde, 'from');
-  const to = read(hasta, 'to');
-  const written = said.map(withHours);
-  // With an hour from the model, one in words is also one: "a las ocho". Without it, "las dos" can be two women.
+  const raw = said.flatMap((message) => message.split(CORRECTION));
+  const latest = raw.length - said.at(-1)!.split(CORRECTION).length;
+  const messages = raw.map(plain);
+  const written = raw.map(withHours);
   const figures = written.map(inFigures);
-  const timed = written.map((message, index) => TIME.test(message) || (!!cuando && TIME.test(figures[index]!)));
-  const when = isMoment(cuando) && timed.includes(true) && !isPast(cuando) && isTheDay(cuando, messages) && isTheHour(cuando, written, inCuba) ? cuando : null;
-  if (!when && (cuando ? timed.includes(true) || figures.some((message) => MAYBE.test(message)) : timed.at(-1))) unclear.push('when');
+  const unclear: Quote['unclear'] = [];
+
+  // Without the time, "a las 8" and "para mañana" are no places.
+  const ends = figures.map((message) => endsIn(plain(withoutHours(message).replace(ALL_TIMES, ' zzz ')).replace(/(?:zzz ?)+/g, '; ')));
+  const given = { from: typeof desde === 'string' && !HERE.test(plain(desde)) ? desde.trim() : '', to: typeof hasta === 'string' ? hasta.trim() : '' };
+  const isIn = (value: string, places: readonly string[]): boolean => {
+    const words = sound(inFigures(plain(value).replace(BEFORE, '')));
+    return places.some((each) => ` ${sound(each)} `.includes(` ${words} `) || (AIRPORT.test(words) && AN_AIRPORT.test(each)));
+  };
+  const end = (which: 'from' | 'to'): string | null => {
+    const [value, other] = which === 'from' ? [given.from, given.to] : [given.to, given.from];
+    const opposite = which === 'from' ? 'to' : 'from';
+    const found = value ? place(value, messages) : null;
+    const named = ends.findLastIndex((each) => each[which].length > 0 || (which === 'from' && each.here));
+    const last = ends[named];
+    // Where they are is what the app takes when nobody says from where: not when they did.
+    if (!value) { if (which === 'from' && last && !last.here) unclear.push(which); return null; }
+    // "¿Y de regreso?" is the same trip, the other way round.
+    const [mine, notMine] = ends.slice(named + 1).some((each) => each.back) ? [last?.[opposite], last?.[which]] : [last?.[which], last?.[opposite]];
+    const isLast = !last || isIn(value, mine!) || (!isIn(value, notMine!) && messages.slice(named).some((message) => place(value, [message])));
+    const since = messages.findLastIndex((message) => place(value, [message]));
+    const replaced = which === 'to' && ends.some(({ loose }, index) => index > since && loose !== null && !isIn(other || ' ', [loose]));
+    if (found && isLast && !replaced) return found;
+    unclear.push(which);
+    return null;
+  };
+  const [from, to] = [end('from'), end('to')];
+
+  const isTimed = (message: string): boolean => TIME.test(message);
+  // With an hour from the model, one in words is also one: "a las ocho". Without it, "las dos" can be two women.
+  const timed = written.some(isTimed) || (!!cuando && figures.some(isTimed));
+  const hours = figures.map((message, index) => (cuando && daysIn(messages[index]!, '', String(cuando)).length ? message.replace(NOW, ' ') : message));
+  const when = isMoment(cuando) && timed && !isPast(cuando) && isTheDay(cuando, messages) && isTheHour(cuando, hours, latest, inCuba) ? cuando : null;
+  // An hour that they said for this trip, some messages ago, is still the one, unless they said "¿y ahora?".
+  const kept = written.some((message, index) => index < latest && isTimed(message) && !PAST.test(message) && (PRICE.test(message) || ends[index]!.to.length > 0)
+    && !written.slice(index + 1).some((later) => later.search(NOW) >= 0));
+  if (!when && (cuando ? timed || figures.some((message) => MAYBE.test(message)) : kept || written.slice(latest).some(isTimed))) unclear.push('when');
   return { type: 'quote', from, to, when, unclear };
 }

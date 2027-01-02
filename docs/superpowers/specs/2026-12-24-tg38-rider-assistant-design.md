@@ -173,7 +173,7 @@ under the answer.
 
 - **Filling it in.** The model hands over where from, where to and when. Code accepts a place only when
   those words are in what the passenger wrote, in this question or before in the same conversation;
-  anything else is left empty. "Mi casa" and "mi trabajo" use their saved places. No origin: their
+  anything else is left empty. The last message that names each thing decides. "Mi casa" and "mi trabajo" use their saved places. No origin: their
   current position, if they allowed it. Any other place opens the usual address search with the words
   typed in, and the passenger picks the row: a place is never chosen for them. The model is told the day
   and the hour in Cuba; a date that is not real, is not the day or the hour that was named or is past is not

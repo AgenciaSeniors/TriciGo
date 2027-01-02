@@ -9,7 +9,11 @@ afterEach(() => { vi.useRealTimers(); });
 
 const TODAY = '2027-01-02';
 const TOMORROW = '2027-01-03';
-const ask = (said: readonly string[], day: string, hour: string) => quoteAction({ cuando: `${day}T${hour}` }, said);
+/** Only the hour: the model says no place here. */
+const ask = (said: readonly string[], day: string, hour: string) => {
+  const { when, unclear } = quoteAction({ cuando: `${day}T${hour}` }, said);
+  return { when, unclear: unclear.filter((each) => each === 'when') };
+};
 function check(said: readonly string[], day: string, good: string, bad: string) {
   const hours = (list: string) => list.split(' ').filter(Boolean);
   for (const hour of hours(good)) expect(ask(said, day, hour), `${hour} is good`).toMatchObject({ when: `${day}T${hour}`, unclear: [] });
@@ -123,10 +127,11 @@ describe('the hour that they wrote', () => {
   it('the last message that names one decides', () => {
     check(['mañana a las 5 de la mañana', '¿y a las 8 de la noche?'], TOMORROW, '20:00', '05:00');
     check(['mañana a las 8 de la noche a Regla', '¿y a Guanabo?'], TOMORROW, '20:00', '05:00');
-    check(['mañana a las 8 de la noche a Regla', '¿y una hora después?'], TOMORROW, '21:00', '');
-    check(['mañana a las 5 de la mañana a Regla', '¿y más tarde?'], TOMORROW, '08:00', '');
-    // Nobody knows when "in two hours" was written.
-    check(['en dos horas a Regla', '¿y a Guanabo?'], TODAY, '21:30 22:40', '');
+    // Another hour, and nobody says which.
+    check(['mañana a las 8 de la noche a Regla', '¿y una hora después?'], TOMORROW, '', '20:00 21:00');
+    check(['mañana a las 5 de la mañana a Regla', '¿y más tarde?'], TOMORROW, '', '05:00 08:00');
+    // Nobody knows when "in two hours" was written, only that it is not later than from now.
+    check(['en dos horas a Regla', '¿y a Guanabo?'], TODAY, '21:30 22:40', '23:30');
   });
   it('a long message does not take long', () => {
     const started = performance.now();
