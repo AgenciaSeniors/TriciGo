@@ -66,6 +66,8 @@ const db = vi.hoisted(() => ({
   hangInsertTables: new Set<string>(),
   /** How many inserts were left hanging. */
   hungInserts: 0,
+  /** Reads of these tables answer only when the caller's signal aborts them. */
+  hangReadTables: new Set<string>(),
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -79,6 +81,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     let order: { col: string; asc: boolean } | null = null;
     let limit = Infinity;
     let single: 'none' | 'maybe' | 'one' = 'none';
+    let signal: AbortSignal | null = null;
     const rows = () => db.tables[table] ?? (db.tables[table] = []);
     const run = async () => {
       if (op === 'insert' && db.hangInsertTables.has(table)) {
@@ -90,6 +93,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         rows().push(row);
         db.inserted.push(row);
         return { data: single === 'none' ? [row] : row, error: null };
+      }
+      if (op === 'select' && db.hangReadTables.has(table)) {
+        return new Promise((resolve) => {
+          signal?.addEventListener('abort', () => resolve({ data: null, error: { message: 'aborted', code: '20' } }));
+        });
       }
       if (op === 'select' && db.failReads.has(table)) {
         return { data: null, error: { message: 'boom', code: '57014' } };
@@ -132,7 +140,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       limit: (n: number) => { limit = n; return q; },
       maybeSingle: () => { single = 'maybe'; return q; },
       single: () => { single = 'one'; return q; },
-      abortSignal: () => q,
+      abortSignal: (s: AbortSignal) => { signal = s; return q; },
       then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => run().then(ok, bad),
     };
     return q;
@@ -197,6 +205,7 @@ beforeEach(() => {
   db.updates = 0;
   db.hangInsertTables.clear();
   db.hungInserts = 0;
+  db.hangReadTables.clear();
 });
 
 /** Buckets whose key starts with one of `prefixes` are over their limit. */
@@ -769,5 +778,109 @@ describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(digitsBody().code).toBe(storedCode());
     expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+  });
+
+  // TG-152: who asks again probably did not get the SMS, so the same code goes out through the other provider.
+  describe('a resend', () => {
+    const DIGITS_FIRST = { default: ['digits', 'd7'], '+536': ['digits', 'd7'] };
+    const routes = (value: unknown) => db.tables.platform_config.push({ key: 'sms_routes', value });
+    /** The row a provider leaves for each SMS. D7's loses event_type with its receipt, so no row here has one. */
+    const sentThrough = (provider: string, agoMs: number, recipient = PHONE) =>
+      (db.tables.sms_deliveries ??= []).push({ provider, recipient, sent_at: iso(-agoMs) });
+
+    it('goes through D7 when the last SMS went out through Digits: same code, same row, the tokens of one send', async () => {
+      routes(DIGITS_FIRST);
+      const row = activeCode({ code: '246802', attempts: 1, sentAgoMs: 90_000 });
+      sentThrough('digits', 90_000);
+      const res = await send();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(SENT_BODY);
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+      expect(smsText()).toContain('246802');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(db.tables.otp_codes).toHaveLength(1);
+      expect(row.attempts).toBe(1);
+      expect(limiter.counts.get(PHONE_KEY)).toBe(1);
+      expect(limiter.counts.get(DAY_KEY)).toBe(1);
+    });
+
+    it('goes back to Digits when the last one went out through D7', async () => {
+      routes(DIGITS_FIRST);
+      activeCode({ code: '246802', sentAgoMs: 70_000, createdAgoMs: 200_000 });
+      sentThrough('digits', 200_000);
+      sentThrough('d7', 70_000);
+      await send();
+      expect(digitsBody().code).toBe('246802');
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    });
+
+    it('goes through Digits when D7 is the first of the table and sent the last one', async () => {
+      routes({ default: ['d7', 'digits'] });
+      activeCode({ code: '246802', sentAgoMs: 90_000 });
+      sentThrough('d7', 90_000);
+      await send();
+      expect(digitsBody().code).toBe('246802');
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    });
+
+    it('stays with Digits for a +536 number, which D7 accepts and does not deliver', async () => {
+      const phone = '+5363555012';
+      routes(DIGITS_FIRST);
+      activeCode({ code: '246802', sentAgoMs: 90_000 }).phone = phone;
+      sentThrough('digits', 90_000, phone);
+      await send(phone);
+      expect(digitsBody()).toMatchObject({ phone, code: '246802' });
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    });
+
+    it('stays with Digits while the D7 balance is empty', async () => {
+      routes(DIGITS_FIRST);
+      db.tables.platform_config.push({ key: 'sms_balance_status', value: 'empty' }, { key: 'sms_balance_at', value: new Date().toISOString() });
+      activeCode({ code: '246802', sentAgoMs: 90_000 });
+      sentThrough('digits', 90_000);
+      await send();
+      expect(digitsBody().code).toBe('246802');
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the one that sent before, with the same code, when the other refuses', async () => {
+      routes(DIGITS_FIRST);
+      activeCode({ code: '246802', sentAgoMs: 90_000 });
+      sentThrough('digits', 90_000);
+      d7.sendSmsViaD7.mockResolvedValue({ ok: false, error: 'rejected' });
+      expect((await send()).status).toBe(200);
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+      expect(digitsBody().code).toBe('246802');
+    });
+
+    it('is not what a first code is: with no live code, the SMS of before changes nothing', async () => {
+      routes(DIGITS_FIRST);
+      sentThrough('digits', 11 * MIN);
+      await send();
+      expect(digitsBody().code).toBe(storedCode());
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    });
+
+    it("keeps the table's order when it is not known who sent: another number, too old, or no row", async () => {
+      routes(DIGITS_FIRST);
+      activeCode({ code: '246802', sentAgoMs: 90_000 });
+      sentThrough('digits', 90_000, '+5355599999');
+      sentThrough('digits', 31 * MIN);
+      await send();
+      expect(digitsBody().code).toBe('246802');
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    });
+
+    it.each([['fails', 'failReads'], ['does not answer', 'hangReadTables']] as const)(
+      "still sends, in the table's order, when that read %s",
+      async (_what, how) => {
+        routes(DIGITS_FIRST);
+        activeCode({ code: '246802', sentAgoMs: 90_000 });
+        sentThrough('digits', 90_000);
+        db[how].add('sms_deliveries');
+        expect((await send()).status).toBe(200);
+        expect(digitsBody().code).toBe('246802');
+      },
+    );
   });
 });
