@@ -544,8 +544,31 @@ describe('Editar vehículo: qué se pide a un vehículo aprobado', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  // Codex, on #2226: the server sends the mark back (00856), and the screen only said "Vehículo actualizado.".
+  it.each([['another model', false], ['a new photo of the moto', true]] as const)('an approved mark sent back by %s: it says so', async (_, photo) => {
+    const { update } = spies();
+    update.mockImplementation(async (_id, fields) => ({ ...SPORT, ...fields, sport_status: 'pending' }) as Vehicle);
+    await open(SPORT);
+    if (photo) await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
+    else await typeInto(getField(driver('onboarding.vehicle_model')), 'R3');
+    await save();
+    await waitFor(() => expect(said()[1]).toBe(driver('vehicles.sport_sent')));
+  });
+
+  it('a mark already in review says nothing new about it', async () => {
+    const { update } = spies();
+    const inReview = vehicle({ id: '00000000-0000-4000-8000-0000000000a8', sport_status: 'pending' });
+    update.mockImplementation(async (_id, fields) => ({ ...inReview, ...fields, sport_status: 'pending' }) as Vehicle);
+    await open(inReview);
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    await save();
+    await waitFor(() => expect(said()[1]).toBe(driver('profile.vehicle_update_success')));
+  });
+
   it('an approved mark that stays is not asked about', async () => {
     const { update } = spies();
+    // tg_vehicles_sport (00856): the mark is sent as a request every time, and one already approved stays approved.
+    update.mockImplementation(async (_id, fields) => ({ ...SPORT, ...fields, sport_status: 'approved' }) as Vehicle);
     await open(SPORT);
     await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
     await save();
