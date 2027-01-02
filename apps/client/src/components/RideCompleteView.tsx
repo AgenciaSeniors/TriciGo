@@ -290,7 +290,7 @@ export function RideCompleteView() {
   // TG-330: the fixed skip button shrinks the list while the comment mounts.
   // Wait for both new layouts, in either order, and reveal the form only once.
   const scrollOffset = useRef(0);
-  const openingFare = useRef<{ viewport?: number; bottom?: number; shown?: boolean; touched?: boolean; cue?: number }>({});
+  const openingFare = useRef<{ viewport?: number; bottom?: number; touched?: boolean; cue?: number }>({});
   const starsTop = useRef<number | null>(null);
   const starsBottom = useRef<number | null>(null);
   const listSize = useRef({ viewport: 0, content: 0 });
@@ -299,11 +299,11 @@ export function RideCompleteView() {
   useEffect(() => () => { reveal.current = null; openingFare.current = {}; }, [activeRide?.id]);
 
   // Large text can put the total below the first viewport, behind the fixed actions.
-  // Reveal it once, after both layouts, without moving a list the rider already touched.
+  // Reveal it after both layouts, and again if something that arrives later pushes it down (the greeting of the
+  // first ride, a second after the summary), without moving a list the rider already touched.
   function revealOpeningFare() {
     const pending = openingFare.current;
-    if (fontScale <= 1.3 || pending.shown || !pending.viewport || !pending.bottom || keyboard > 0 || (selectedRating ?? 0) > 0) return;
-    pending.shown = true;
+    if (fontScale <= 1.3 || pending.touched || !pending.viewport || !pending.bottom || keyboard > 0 || (selectedRating ?? 0) > 0) return;
     // Split fares have an extra caption and Android's enlarged glyphs need more
     // clearance from the fixed actions than the regular single-line total.
     const clearance = (activeRide?.is_split ? 24 : 16) + (pending.cue ?? 0);
@@ -324,7 +324,7 @@ export function RideCompleteView() {
       && LIST_TOP_PADDING + starsBottom.current > scrollOffset.current + viewport);
   }
   function showStars() {
-    openingFare.current.touched = openingFare.current.shown = true;
+    openingFare.current.touched = true;
     // The stars first and what follows them, the tip, as far as the list goes: an iPhone scrolls past its end.
     const { viewport, content } = listSize.current;
     const end = LIST_TOP_PADDING + content + LIST_END_PADDING - viewport;
@@ -738,8 +738,8 @@ export function RideCompleteView() {
       contentContainerStyle={{ paddingTop: LIST_TOP_PADDING, paddingBottom: LIST_END_PADDING }}
       onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; noteStars(); }}
       scrollEventThrottle={16}
-      onScrollBeginDrag={() => { reveal.current = null; openingFare.current.touched = openingFare.current.shown = true; }}
-      onTouchStart={() => { reveal.current = null; openingFare.current.touched = openingFare.current.shown = true; }}
+      onScrollBeginDrag={() => { reveal.current = null; openingFare.current.touched = true; }}
+      onTouchStart={() => { reveal.current = null; openingFare.current.touched = true; }}
       onLayout={event => {
         openingFare.current.viewport = listSize.current.viewport = event.nativeEvent.layout.height;
         revealOpeningFare();
@@ -1286,10 +1286,7 @@ export function RideCompleteView() {
         onPress={() => { triggerHaptic('light'); showStars(); }}
         onLayout={event => {
           // With large text the total was brought right over the end of the list, which this covers.
-          const fare = openingFare.current;
-          fare.cue = event.nativeEvent.layout.height;
-          if (fare.touched) return;
-          fare.shown = false;
+          openingFare.current.cue = event.nativeEvent.layout.height;
           revealOpeningFare();
         }}
         accessibilityRole="button"

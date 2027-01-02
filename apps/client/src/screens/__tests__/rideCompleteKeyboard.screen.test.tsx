@@ -148,8 +148,13 @@ it.each(['viewport-first', 'fare-first'])('shows the whole total above Listo wit
     expect(fare.textContent).toBe('1,544 CUP');
     expect(endOfTheView()).toBe(END);
     expect(list.contains(getButton('Listo'))).toBe(false);
+    // On a first ride the greeting arrives a second later, over the total, and pushed it behind the actions (Android).
     await act(async () => { await layoutView(fare, { y: 400, height: 120, width: 280 }); });
-    expect(scrollTo).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(scrollTo.mock.calls.slice(1)).toEqual([[{ y: 268, animated: false }]]));
+    // Nothing that arrives moves a list that the rider touched.
+    await act(async () => { list.dispatchEvent(new Event('touchstart', { bubbles: true })); });
+    await act(async () => { await layoutView(fare, { y: 450, height: 120, width: 280 }); });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
   } finally { dimensions.mockRestore(); }
 });
 
