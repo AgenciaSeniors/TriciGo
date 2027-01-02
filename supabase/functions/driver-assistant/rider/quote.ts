@@ -108,7 +108,7 @@ function isTheDay(when: string, messages: readonly string[]): boolean {
 }
 
 /** "Mañana no, el lunes", "perdón, a Guanabo": what comes after is another message. */
-const CORRECTION = /\bn(?:o|ão|ao)\s*[,;]|\bn(?:o|ão|ao)\.\s+(?!\d)|\b(?:mejor|perd[oó]n|d[ei]sculpa|digo|quise decir|sino|espera|mal|equivoqu[eé]|no{2,}|actually|instead|i mean|i meant|sorry|wait|make it|better|wrong|mistake|errei|quer dizer|na verdade|melhor)\b/i;
+const CORRECTION = /\bn(?:o|ão|ao)\s*[,;]|\bn(?:o|ão|ao)\.\s+(?!\d)|\b(?:mejor|perd[oó]n|d[ei]sculpa|digo|quise decir|sino|espera|mal|equivoqu[eé]|no{2,}|actually|instead|i mean|i meant|sorry|wait|make it|better|wrong|mistake|errei|quer dizer|na verdade|en realidad|melhor)\b/i;
 /** Of a trip that was. */
 const PAST = /\b(?:ayer|anoche|anteayer|yesterday|last night|ontem|cobraron|cobro|cobraram|cobrou|charged|paso|was|were|fue|foi)\b/;
 

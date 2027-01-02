@@ -41,6 +41,11 @@ when it has a word of its role ("a", "desde", "estoy en"), when the message says
 when it has a word of correction ("me equivoqué de lugar, era San Antonio de los Baños"). A word that is missing in those
 lists makes the card ask once more, and never gives a wrong price in silence.
 
+An end that is named ("the pickup", "el destino", "donde me recogen", `NAMES`) keeps its role until its place comes,
+whatever verbs are between them: "the pickup for my mother should actually be Regla", "la recogida tiene que ser en Regla",
+"a origem vai ser Regla", "change the pickup to Regla". With nobody naming an end, "it should be Regla" is "it is Regla",
+which is where they go. What they say of an end without a place ("the pickup should be quick") changes nothing.
+
 No rule reads everything, so the card always says in words, before the prices, what it understood: from where, to where,
 and "Para ahora" or the day and the hour, and each one can be changed there. That is what covers what the code cannot
 read: a place with no word of its role inside a longer comment ("los niños prefieren el acuario"), or an hour that is
@@ -51,10 +56,16 @@ value), written by somebody who had not seen the code, on 2027-01-02: the last t
 ones, and 12 of the 100 changes were not asked. Before these rules, on the same ones: 24 and 47. To change the lists or
 the limit of words, write new conversations first: on the ones already known the numbers are always better.
 
+The same day, 180 more of somebody who had not seen the code, only about ends by their name and verbs like "should be",
+"tiene que ser" and "pode ser": before the rule of `NAMES`, 43 of 90 changes were not asked, and 21 of 90 ordinary ones
+were. The first time with it, 14 and 32. With what those 46 showed, 0 and 20, which are numbers of known conversations.
+In the other 680 ordinary ones the card asks in 37, and it was 40; of the 680 changes, the same 53 are not asked.
+
 What they
 said and cannot be used goes in `unclear`, and the card asks for it: empty means that nothing was said, and only
 then it takes where they are and now. The card
-(`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched and
+(`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched (once: if the
+server does not answer, only "Reintentar", the connection coming back or a new position ask again) and
 the passenger chooses it, and with no origin it uses the position of the phone if it already has the
 permission. The price is `getLocalFareEstimate`, the one of the booking: for now with the weather of the pickup's
 area, and for later an estimate with the forecast of that hour (`get_weather_forecast_surge`, 00867), which the server

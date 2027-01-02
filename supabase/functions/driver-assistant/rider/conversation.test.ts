@@ -12,7 +12,7 @@ afterEach(() => { vi.useRealTimers(); });
 const given = (value: string): string | undefined => (value === '-' ? undefined : /^\d\dT/.test(value) ? `2027-01-${value}` : value);
 function check(messages: string, from: string, to: string, when: string, asked: string) {
   const quote = quoteAction({ desde: given(from), hasta: given(to), cuando: given(when) }, messages.split(' / '));
-  expect(quote.unclear.join(' ')).toBe(asked);
+  expect(quote.unclear.join(' '), messages).toBe(asked);
   const ends = { from, to, when };
   for (const end of ['from', 'to', 'when'] as const) expect(quote[end] === null, `${end} is empty`).toBe(ends[end] === '-' || asked.split(' ').includes(end));
 }
@@ -355,6 +355,85 @@ describe('a trip that changes', () => {
       for (const name of [label, label.normalize('NFD').replace(/\p{M}/gu, '')]) check(`cuanto de Guanabacoa a Regla / me equivoque de lugar, era ${name}`, 'Guanabacoa', 'Regla', '-', 'to');
     }
   });
+});
+
+// "The pickup should be…": whatever comes between what they name and its place, it is that end, and no other.
+describe('an end by its name', () => {
+  const first = { en: ['From home to work', 'home', 'work'], es: ['cuanto de mi casa al trabajo', 'casa', 'trabajo'], pt: ['quanto de casa pro trabalho', 'casa', 'trabalho'] } as const;
+  const row = (language: keyof typeof first, message: string, asked: string, place = 'Hotel Inglaterra') => {
+    const [trip, from, to] = first[language];
+    check(`${trip} / ${message}`, from, to, '-', asked);
+    // With the new place in its end, nothing is asked.
+    if (asked === 'from') check(`${trip} / ${message}`, place, to, '-', '');
+    if (asked === 'to') check(`${trip} / ${message}`, from, place, '-', '');
+  };
+  it.each([
+    ['en', 'the pickup'], ['en', 'the origin'], ['en', 'my pickup'], ['en', 'the pick-up point'], ['en', 'the pickup for my mother'], ['en', 'the starting point'],
+    ['en', 'the destination'], ['en', 'my final destination'], ['en', 'the drop-off'], ['en', 'the last stop'], ['en', 'the place where we are going'],
+  ] as const)('%s: %s', (language, name) => {
+    const end = /pick|orig|start/.test(name) ? 'from' : 'to';
+    for (const verb of ['should be', 'should actually be', 'must be', 'will be', 'will now be', 'would be', 'could be', 'might be', 'has to be', 'needs to be', 'is going to be', 'was supposed to be', 'should have been', 'now is', 'I want is', 'should be changed to']) {
+      for (const start of ['', 'Actually ', 'Sorry, ', 'I think ']) row(language, `${start}${name} ${verb} Hotel Inglaterra`, end);
+      if (!/to$/.test(verb)) row(language, `${name} ${verb} at Hotel Inglaterra`, end);
+    }
+    for (const verb of ['should', 'can', 'could', 'will', 'must']) row(language, `${verb} ${name} be Hotel Inglaterra?`, end);
+    row(language, `please change ${name} to Hotel Inglaterra`, end);
+  });
+  it.each([
+    ['es', 'la recogida'], ['es', 'el origen'], ['es', 'el punto de partida'], ['es', 'el lugar de recogida'], ['es', 'la recogida de mi mamá'], ['es', 'el lugar donde me recogen'], ['es', 'el destino'], ['es', 'el destino final'], ['es', 'la última parada'], ['es', 'el lugar que voy'],
+    ['pt', 'a origem'], ['pt', 'o ponto de partida'], ['pt', 'o embarque'], ['pt', 'o destino'], ['pt', 'o destino final'],
+  ] as const)('%s: %s', (language, name) => {
+    const end = /recog|orig|partida|embarque/.test(name) ? 'from' : 'to';
+    const verbs = language === 'es'
+      ? ['debería ser', 'debe ser', 'tiene que ser', 'tendría que ser', 'tenía que ser', 'va a ser', 'puede ser', 'podría ser', 'sería', 'será', 'ahora es', 'que quiero es', 'que necesito es', 'quiero que sea']
+      : ['deveria ser', 'deve ser', 'tem que ser', 'teria que ser', 'vai ser', 'pode ser', 'poderia ser', 'precisa ser', 'seria', 'será', 'agora é', 'que eu quero é', 'quero que seja'];
+    for (const verb of verbs) {
+      for (const start of language === 'es' ? ['', 'en realidad ', 'perdón, ', 'creo que '] : ['', 'na verdade ', 'desculpa, ', 'acho que ']) row(language, `${start}${name} ${verb} ${language === 'es' ? 'el' : 'o'} Hotel Inglaterra`, end);
+      if (language === 'es') row(language, `${name} ${verb} en el Hotel Inglaterra`, end);
+    }
+  });
+  it.each([
+    ['en', 'the pickup should not be home, it should be Hotel Inglaterra', 'from'],
+    ['en', "the pickup shouldn't be home but Hotel Inglaterra", 'from'],
+    ['en', "shouldn't the destination be Hotel Inglaterra?", 'to'],
+    ['en', 'the pickup should be Hotel Inglaterra and the destination Regla', 'from to'],
+    ['en', 'the pickup should be the same but the destination Hotel Inglaterra', 'to'],
+    ['en', 'change the pickup to Hotel Inglaterra and go to Regla', 'from to'],
+    ['en', 'I need a pickup to Hotel Inglaterra', 'to'],
+    ['en', 'Actually the destination should be home', 'from'],
+    ['en', 'the pickup should be work and the destination home', 'from to'],
+    ['es', 'la recogida tiene que ser en el Hotel Inglaterra y el destino Regla', 'from to'],
+    ['es', 'cambia la recogida al Hotel Inglaterra', 'from'],
+    ['es', 'puedes cambiar el destino al Hotel Inglaterra', 'to'],
+    ['es', 'cambia la recogida, voy al Hotel Inglaterra', 'to'],
+    ['es', 'necesito una recogida a Hotel Inglaterra', 'to'],
+    ['es', 'el destino debe ser mi casa', 'from'],
+    ['es', 'el destino va a ser al final la Marina Gaviota', 'to'],
+    ['es', 'la recogida tendría que ser por la Virgen del Camino', 'from'],
+    ['pt', 'a origem deveria ser a Praça Velha, vou estar lá', 'from'],
+    ['pt', 'o destino pode acabar sendo a Bodeguita', 'to'],
+    // Nobody names an end: it is where they go that changes the most.
+    ['en', 'Actually it should be Hotel Inglaterra', 'to'],
+    ['en', 'no, it has to be Hotel Inglaterra', 'to'],
+    ['es', 'no, tiene que ser el Hotel Inglaterra', 'to'],
+    ['es', 'en realidad debería ser el Hotel Inglaterra', 'to'],
+    ['pt', 'na verdade tem que ser o Hotel Inglaterra', 'to'],
+  ] as const)('%s: %s: %s', (language, message, asked) => check(`${first[language][0]} / ${message}`, first[language][1], first[language][2], '-', asked));
+  const comments = {
+    en: `the pickup should be home / the destination should be work / the pickup should be quick / the pickup should be easy / the pickup should be on time / the pickup will be quick right?
+      / will the pickup be quick? / the pickup can be late / the pickup should be with a big car / the pickup should be for 4 people / the pickup has to be safe / the pickup should be private / the pickup should be at the main entrance
+      / the pickup could take a while / the pickup should not take long / how long will the pickup take? / the destination is far / the destination should be close / the destination should be correct
+      / the destination will be the same / the destination is ok / the destination should be reachable by car / the price should be lower / it should be cheaper / it will be quick?
+      / it should be safe at night / that should be ok / the driver should be careful / the trip should be comfortable / the car should be at the door / it would be for two people
+      / would it be cheaper by motorbike? / I will be ready / can you pick up my mother too? / my friend should be there / I need to be back early / should I wait outside?`,
+    es: `la recogida debe ser en mi casa / el destino tiene que ser mi trabajo / la recogida debería ser rápida / la recogida puede demorar un poco / la recogida tiene que ser puntual
+      / la recogida va a ser rápida? / la recogida va a demorar mucho? / la recogida demora? / cuánto demora la recogida / la recogida tiene que ser con aire / el destino queda lejos / el destino debe ser el mismo
+      / el destino sigue igual / el destino debe estar bien / puedo cambiar el destino después? / debe ser barato / debería ser más barato / el precio debería ser menor / tiene que ser rápido
+      / tiene que ser en moto / va a ser con dos maletas / el viaje debe ser cómodo / el carro tiene que ser grande / va a ser para 3 personas / el chofer tiene que ser puntual / debería llegar temprano / voy con muletas, que el carro sea cómodo / el chofer tiene que ser prudente`,
+    pt: `a origem deve ser casa / o destino tem que ser o trabalho / a recolha deve ser rápida / a origem deve ser a mesma / a origem está certa / a origem pode demorar / o destino fica longe
+      / o destino deve ser o mesmo / posso mudar o destino depois? / deve ser barato / deveria ser mais barato / o preço deveria ser menor / tem que ser rápido / tem que ser de moto / vai ser para 3 pessoas`,
+  };
+  it.each((['en', 'es', 'pt'] as const).flatMap((language) => comments[language].split(' / ').map((comment) => [language, comment.trim()] as const)))('%s: %s: changes nothing', (language, comment) => row(language, comment, ''));
 });
 
 describe('a trip that stays the same', () => {

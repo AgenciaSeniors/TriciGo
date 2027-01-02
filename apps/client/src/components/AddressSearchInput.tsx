@@ -101,6 +101,10 @@ function nearbySavedPlaces(rows: AddressSearchResult[], here: GeoPoint, askedFro
   }).sort((a, b) => a.distance - b.distance).map(({ row }) => row);
 }
 
+/** The saved position and the one of the GPS, some metres apart, find the same places. */
+const SAME_POSITION_M = 500;
+const isSamePosition = (a: GeoPoint | null, b: GeoPoint | null) => (a && b ? haversineDistance(a, b) < SAME_POSITION_M : a === b);
+
 /** "hotel" and "hoteles": two category searches that ask for the same kind of place. */
 function sameCategory(a: string | undefined, b: string): boolean {
   const before = categoryQueryCategories(a);
@@ -694,14 +698,20 @@ function AddressSearchInputInner({
     }, SEARCH_DEBOUNCE_MS);
   }, [userLocation, failedSearch]);
 
-  // Searched again if the position arrives while they are still what the box says: near places go first.
+  // Searched once, and once more if a position arrives while they are still what the box says: near places go first.
+  // `handleTextChange` is also a new one after each failure: without the position, a server that does not answer was
+  // asked again and again on its own.
   const broughtRef = useRef(initialQuery);
+  const broughtNearRef = useRef<{ position: GeoPoint | null } | null>(null);
   useEffect(() => {
     const words = broughtRef.current;
     if (!words) return;
-    if (lastQueryRef.current && lastQueryRef.current !== words) broughtRef.current = undefined;
-    else handleTextChange(words);
-  }, [handleTextChange]);
+    const before = broughtNearRef.current;
+    if (before && lastQueryRef.current !== words) broughtRef.current = undefined;
+    if (before && (!broughtRef.current || isSamePosition(before.position, userLocation))) return;
+    broughtNearRef.current = { position: userLocation };
+    handleTextChange(words);
+  }, [handleTextChange, userLocation]);
 
   // A search that got no answer runs again when the connection comes back.
   const online = useOnlineStatus();
