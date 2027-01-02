@@ -101,6 +101,8 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | verificado (TG-43) |
 | TG-510 | Pasajero | Buscar destino | Con el GPS en La Habana, «reparto bahia» no muestra el Reparto Bahía, que nuestra búsqueda devuelve primero a 5,1 km | verificado (TG-43) |
 | TG-511 | Pasajero | Envío en curso y detalle | «Toca para copiar», debajo del código de entrega, sale cortado: se lee «Toca para» | verificado (TG-43) |
+| TG-513 | Conductor | Notificaciones y Ganancias | Al tocar «Marcar todo leído» y enseguida «Todas», los avisos vuelven a salir sin leer; en Ganancias, a 320 y 200 %, se parten «Cobraste», «Comisión» y «Semana» | abierto |
+| TG-514 | Pasajero | TriciCoin | La sombra de la tarjeta del saldo se corta arriba en línea recta | abierto |
 | TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | arreglado (#1645) |
 
 ## Before round A · Footer downloads · TG-14 item 1 (2026-12-18)
@@ -1145,6 +1147,35 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Esperado:** «Toca para copiar» completo.
 - **Volver a probar:** abrir un envío con conductor, bajar a «Comparte con el destinatario» y sacar una captura, porque `dump` muestra el texto entero. Repetirlo en el detalle del viaje.
 - **Arreglado en #2224. Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con esa rama (`241d01bb6`): el texto sale entero en el envío en curso y en el detalle del viaje.
+
+### TG-513 · Avisos que vuelven a salir sin leer, y palabras partidas en Ganancias
+
+- **Gravedad:** menor.
+- **Jira:** [TG-513](https://edua56621636.atlassian.net/browse/TG-513).
+- **Dónde:** emulador Android 15, conductor con #2224 `a36387316`, respuestas inventadas, 2027-01-02.
+- **Avisos:** en «No leídas», tocar «Marcar todo leído» y antes de medio segundo «Todas». Las filas salen sin leer y el botón reaparece, 3 de 4 vueltas con un servidor que tarda medio segundo. Quedaron leídas en el servidor: la lista pedida antes llega después y pisa lo marcado (`apps/driver/app/notifications/index.tsx`). El pasajero vuelve a preguntar en ese caso (`askAfterReads`), visto en el código y sin probar.
+- **Ganancias:** a 320 puntos de ancho y 200 % se parten «Cobraste», «Comisión» y «Semana», y «0% vs período anterior» llega al borde de la tarjeta.
+- **Volver a probar:** los dos toques seguidos con el servidor a medio segundo, y Ganancias a 320 y 200 %.
+
+### TG-514 · La sombra de la tarjeta del saldo se corta arriba
+
+- **Gravedad:** menor, solo visual.
+- **Jira:** [TG-514](https://edua56621636.atlassian.net/browse/TG-514), con captura.
+- **Dónde:** emulador Android 15, 360 × 800, pasajero con `master` `a158b75f4`, tema claro, 2027-01-01.
+- **Qué pasa:** la sombra naranja rodea la tarjeta por los lados y por abajo, y arriba termina en una línea recta.
+- **Volver a probar:** abrir TriciCoin sin deslizar y mirar el borde de arriba de «Saldo disponible».
+
+## Before round A · Last Android pass of #2224 (2027-01-02)
+
+Android 15 emulator with the development apps, both bundled from `a36387316`. Rides, messages, notices and balances were simulated answers.
+
+- **Rider summary** at 360 × 640 and 200 % text: on a first ride the total stays in view after the greeting changes. «Dar propina · 250 TriciCoin» fits above the keyboard, and the line «Califica a tu conductor» goes to the stars and leaves.
+- **Mis viajes** redraws from 100 to 200 % and back with the app open.
+- **Driver chat:** 150 messages open in 3 to 4 s (about 29 s before `a41dde08f`), and 22 messages in 3, 4 and 11 s (13, 24 and 13 s before). A new message shows within 1 or 2 s. Going up in the 150 does not jump, and a new message takes the reader down.
+- **Driver notices:** with a slow «Marcar todo leído» and «Todas» opened meanwhile, the list stays and ends read.
+- **Driver earnings:** the name of the daily goal stays in its card at 194 and 200 %, and at 320.
+- **Seen in `241d01bb6`, not repeated:** TG-510 and TG-511, the bell with 70 notices, the driver assistant after «No me sirvió» and «Ahora no», and the rider chat with 150 messages.
+- **Not checked:** touching the summary before the greeting arrives, searching «reparto bahia» again without a connection, and the notice of an approved sport motorcycle that goes back to review.
 
 ## Before round A · Driver legal fallback · TG-12, item 13 (2026-12-20)
 
