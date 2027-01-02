@@ -49,7 +49,7 @@ export type RiderAssistantAction =
 
 export interface AssistantAnswer<Action = AssistantAction> {
   text: string;
-  /** The same without what it says about the button below, for when there is none: the card was sent or left aside,
+  /** The same without what it says about the button or the price below, for when there is none: the card was sent or left aside,
    *  or the answer is an old one. Empty when it said nothing else; absent when it does not talk about a button. */
   withoutButton?: string;
   mood: AssistantMood;

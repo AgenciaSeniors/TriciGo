@@ -267,6 +267,7 @@ AS $function$
                             WHEN 'cancellation_fee' THEN p_ride.cancellation_fee_cup
                             WHEN 'estimated' THEN GREATEST(p_ride.estimated_fare_cup - COALESCE(p_ride.discount_amount_cup, 0), 0) ELSE 0 END,
     'payment', p_ride.payment_method,
+    'split', COALESCE(p_ride.is_split, false),
     'canceledBy', CASE WHEN p_ride.status <> 'canceled' OR p_ride.canceled_by IS NULL THEN NULL
                        WHEN p_ride.canceled_by = p_ride.customer_id THEN 'you'
                        WHEN p_ride.canceled_by = (SELECT dp.user_id FROM public.driver_profiles dp WHERE dp.id = p_ride.driver_id) THEN 'driver'

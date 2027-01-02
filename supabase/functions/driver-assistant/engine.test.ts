@@ -469,12 +469,13 @@ describe('a reading of the account', () => {
 });
 
 describe('the answer that it chooses', () => {
-  it.each([['drivers', TOOLS], ['passengers', RIDER_TOOLS]] as const)('says first what is asked, and that is for nobody to read (%s)', async (_who, tools) => {
+  // Passengers report nothing of somebody else here, so they are not asked about it.
+  it.each([['drivers', TOOLS, ['pide', 'reporte', 'frases']], ['passengers', RIDER_TOOLS, ['pide', 'frases']]] as const)('says first what is asked, and that is for nobody to read (%s)', async (_who, tools, first) => {
     const { parameters } = (tools as readonly { function: { name: string; parameters: { properties: object; required: string[] } } }[]).map((tool) => tool.function).find(({ name }) => name === 'responder')!;
     // In this order: it writes one after the other, and chooses better after saying what is asked.
-    expect(Object.keys(parameters.properties).slice(0, 3)).toEqual(['pide', 'reporte', 'frases']);
+    expect(Object.keys(parameters.properties).slice(0, first.length)).toEqual(first);
     // Without "datos" it said "the data of your account is below", and not which: the trip that they asked about was not there.
-    expect(parameters.required).toEqual(['pide', 'reporte', 'frases', 'datos', 'accion']);
+    expect(parameters.required).toEqual([...first, 'datos', 'accion']);
   });
   it('and it is not in the answer', async () => {
     const { result } = await run([answer({ pide: 'algo que nadie lee: le pagan 5000', frases: ['comision.1'] })]);

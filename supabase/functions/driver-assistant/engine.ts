@@ -442,7 +442,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     const said = (some: Sentence[]) => some.map(({ text }) => (/[.!?…]["”»)]?$/.test(text) ? text : `${text}.`)).join(' ');
     return {
       text: said(chosen),
-      ...(chosen.some((sentence) => sentence.button) ? { withoutButton: said(chosen.filter((sentence) => !sentence.button)) } : null),
+      ...(chosen.some((sentence) => sentence.button || sentence.quote) ? { withoutButton: said(chosen.filter((sentence) => !sentence.button && !sentence.quote)) } : null),
       mood: feeling,
       facts: facts.filter((fact) => promised.has(fact.id) || room-- > 0),
       // The app knows it by its id, and puts the number of the police next to it.

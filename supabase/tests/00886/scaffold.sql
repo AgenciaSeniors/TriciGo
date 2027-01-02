@@ -3,7 +3,7 @@ ALTER TABLE public.rides
   ADD COLUMN estimated_fare_cup integer NOT NULL DEFAULT 0, ADD COLUMN discount_amount_cup integer NOT NULL DEFAULT 0,
   ADD COLUMN cancellation_fee_cup integer NOT NULL DEFAULT 0, ADD COLUMN cancellation_reason text, ADD COLUMN cancellation_reason_code text,
   ADD COLUMN is_scheduled boolean DEFAULT false, ADD COLUMN scheduled_at timestamptz, ADD COLUMN scheduled_notified boolean DEFAULT false,
-  ADD COLUMN requester_rides_along boolean NOT NULL DEFAULT true,
+  ADD COLUMN requester_rides_along boolean NOT NULL DEFAULT true, ADD COLUMN is_split boolean DEFAULT false,
   ALTER COLUMN pickup_location DROP NOT NULL;      -- the trips of these checks have none: nothing here reads it
 -- As 00872 answers: here, of every shipment of a business, who asked for it has left.
 CREATE TABLE public.business_holds (ride_id uuid PRIMARY KEY);

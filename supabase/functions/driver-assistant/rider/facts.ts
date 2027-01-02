@@ -2,7 +2,7 @@
 // same field, and the sentences are ours). Only the fields read below exist for the assistant. No place
 // and no person: assistant_my_rides (00886) does not send them, and the app draws the route of a trip
 // with the passenger's own session.
-import { Builder, formatNumber, list, movementName, number, object, triciCoin, when, type Data, type Reading } from '../facts.ts';
+import { Builder, dated, formatNumber, list, movementName, number, object, triciCoin, when, type Data, type Reading } from '../facts.ts';
 import { text, type Text } from '../phrases.ts';
 import type { AccountTool, Locale } from '../types.ts';
 
@@ -65,12 +65,19 @@ export const REASONS: Record<string, Text> = {
   auto_canceled_no_drivers_after_5min: text('Ningún conductor tomó el viaje', 'No driver took the ride', 'Nenhum motorista aceitou a viagem'),
   admin_cancel: text('Cancelado por el equipo de TriciGo', 'Canceled by the TriciGo team', 'Cancelada pela equipe da TriciGo'),
   company_no_longer_pays: text('La empresa dejó de pagar el viaje', 'The company stopped paying for the ride', 'A empresa deixou de pagar a viagem'),
+  business_canceled: text('El negocio canceló el envío', 'The business canceled the shipment', 'O negócio cancelou o envio'),
+  business_search_expired: text('Ningún conductor tomó el envío a tiempo', 'No driver took the shipment in time', 'Nenhum motorista aceitou o envio a tempo'),
+  scheduled_price_rose: text('Cancelado porque subió el precio del viaje programado', 'Canceled because the scheduled ride price increased', 'Cancelado porque o preço da viagem agendada subiu'),
   rider_canceled: text('Cancelado por el pasajero', 'Canceled by the passenger', 'Cancelada pelo passageiro'),
   moto_deportiva_fallback: text('Se cambió a Moto', 'Switched to Moto', 'Trocada por Moto'),
   delivery_details_failed: text('No se pudieron guardar los datos del envío', 'The delivery details could not be saved', 'Não foi possível salvar os dados da entrega'),
   passenger_no_show: text('El pasajero no apareció', 'The passenger did not show up', 'O passageiro não apareceu'),
   user_canceled: text('Cancelado por el pasajero', 'Canceled by the passenger', 'Cancelada pelo passageiro'),
 };
+
+/** The amount in the currency the passenger app says it in: formatRideAmount (TG-102), which Deno cannot import. A test compares them. */
+const rideAmount = (ride: Data, amount: number): string =>
+  ride.payment === 'tricicoin' && ride.split !== true ? triciCoin(amount) : `${formatNumber(amount)} CUP`;
 
 function rides(data: Data, locale: Locale): Reading {
   const out = new Builder(locale);
@@ -93,7 +100,7 @@ function rides(data: Data, locale: Locale): Reading {
     out.add(id, text(`${name.es} · ${date}`, `${name.en} · ${date}`, `${name.pt} · ${date}`), [
       VEHICLES[String(ride.vehicle)]?.[locale],
       planned ? null : by ? `${status} ${by}` : status,
-      amount !== null && ride.charge !== 'not_charged' && `${formatNumber(amount)} CUP${estimated ? { es: ' (estimado)', en: ' (estimate)', pt: ' (estimado)' }[locale] : ''}`,
+      amount !== null && ride.charge !== 'not_charged' && `${rideAmount(ride, amount)}${estimated ? { es: ' (estimado)', en: ' (estimate)', pt: ' (estimado)' }[locale] : ''}`,
       ride.charge === 'charged' && PAID[String(ride.payment)]?.[locale],
     ].filter(Boolean).join(' · '));
     if (out.rides[id]) out.facts.at(-1)!.rideId = out.rides[id];
@@ -139,7 +146,7 @@ function rides(data: Data, locale: Locale): Reading {
       : text('no se cobró nada', 'nothing was charged', 'nada foi cobrado');
     out.say(text(`El viaje del ${date} ${who.es}, y ${paid.es}.`, `The trip of ${date}: ${who.en}, and ${paid.en}.`, `A viagem de ${date} ${who.pt}, e ${paid.pt}.`), id, ...(reason ? [`motivo_${id}`] : []));
   });
-  out.notes.push(`Los viajes van del más nuevo al más viejo: A son los que están en curso, P los programados y V los que terminaron. Para abrir uno, acción "abrir_viaje"; para una queja de uno, "ticket". Di cuál en "viaje": ${Object.keys(out.rides).join(', ')}.`);
+  out.notes.push(`Los viajes van del más nuevo al más viejo: A son los que están en curso, P los programados y V los que terminaron. Para abrir uno, acción "abrir_viaje"; para una queja de uno, "ticket". Di cuál en "viaje": ${Object.keys(out.rides).join(', ')}.${dated('V', finished)}`);
   return out;
 }
 
@@ -172,6 +179,7 @@ function wallet(data: Data, locale: Locale): Reading {
     out.say(text('Todavía no tienes movimientos.', 'You have no activity yet.', 'Você ainda não tem movimentos.'));
     return out;
   }
+  if (dated('M', movements)) out.notes.push(dated('M', movements).trim());
   out.say(text('Abajo están tus últimos movimientos.', 'Your last movements are below.', 'Abaixo estão seus últimos movimentos.'), ...ids);
   out.needing({ points: true });
   // Who asks for one is usually missing one: the button of a person is there.

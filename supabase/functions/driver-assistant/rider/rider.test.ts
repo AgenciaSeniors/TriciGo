@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatRideAmount } from '../../../../packages/utils/src/currency';
 import { buildGuides, RIDER_OUTPUT } from '../../../../scripts/assistant/guides.mjs';
 import { runTurn, type TurnInput } from '../engine.ts';
 import { GREETINGS, LIGHT, sentences } from '../phrases.ts';
@@ -116,6 +117,10 @@ describe('the words of the passenger app', () => {
       for (const locale of LOCALES) expect(text[locale], id).not.toMatch(/\b(dos|tres|cuatro|seis|two|three|four|six|dois|três|quatro|seis) (personas|pasajeros|people|passengers|pessoas|passageiros)\b/i);
     }
   });
+  it('the price of a scheduled ride is an estimate: nobody is promised that it stays (00868)', async () => {
+    const { result } = await run([answer({ frases: ['programado'] })], {}, { question: '¿Me sube el precio del viaje que programé si llueve?' });
+    expect(result.answer).toMatchObject({ text: 'El precio de un viaje programado es un estimado: lo calculamos de nuevo cuando empezamos a buscar conductor y, si sube mucho, te avisamos y puedes cancelar gratis.', action: null });
+  });
   it('nobody is told about the driver app, except who asks to work', () => {
     for (const [id, { text }] of Object.entries(RIDER_PHRASES)) if (id !== 'ser_conductor') expect(text.es).not.toMatch(/comisión|conectarte|en línea|solicitud/i);
   });
@@ -182,7 +187,11 @@ describe('the trips', () => {
   it('a finished one says what was charged, and how', async () => {
     const data = rides({ finished: [ride(), ride({ id: '2', at: '2026-12-22T15:00:00Z', payment: 'tricicoin', amount: 900, vehicle: 'moto_standard', delivery: true }), ride({ id: '3', payment: 'mixed', status: 'disputed' })] });
     const shown = await told('mis_viajes', data, 'tus últimos viajes');
-    expect(shown.facts).toEqual(['Viaje · 23 dic, 18:40: Triciclo · Terminado · 2,463 CUP · En efectivo', 'Envío · 22 dic, 11:00: Moto · Terminado · 900 CUP · Con TriciCoin', 'Viaje · 23 dic, 18:40: Triciclo · En revisión · 2,463 CUP · Una parte con TriciCoin']);
+    expect(shown.facts).toEqual(['Viaje · 23 dic, 18:40: Triciclo · Terminado · 2,463 CUP · En efectivo', 'Envío · 22 dic, 11:00: Moto · Terminado · 900 TriciCoin · Con TriciCoin', 'Viaje · 23 dic, 18:40: Triciclo · En revisión · 2,463 CUP · Una parte con TriciCoin']);
+  });
+  it.each(['cash', 'tricicoin', 'mixed', 'corporate'].flatMap((payment) => [false, true].map((split) => [payment, split] as const)))('%s, split %s: the amount is in the currency of the app', async (payment, split) => {
+    const shown = await told('mis_viajes', rides({ finished: [ride({ payment, split, amount: 4308 })] }), 'tus últimos viajes');
+    expect(shown.facts[0]).toContain(` · ${formatRideAmount({ payment_method: payment, is_split: split }, 4308)} · `);
   });
   it('one that is going on, and one for somebody else', async () => {
     const data = rides({ active: [ride({ id: 'a', status: 'driver_en_route', charge: 'estimated', amount: 800 }), ride({ id: 'b', status: 'searching', charge: 'estimated', forOther: true, amount: 700 })] });
@@ -193,6 +202,15 @@ describe('the trips', () => {
   it('the scheduled ones', async () => {
     expect((await told('mis_viajes', rides({ scheduled: [ride({ status: 'searching', scheduled: true, charge: 'estimated', amount: 3000, at: '2026-12-29T10:00:00Z' })] }), 'próximo viaje programado')).facts)
       .toEqual(['Viaje programado · 29 dic, 6:00: Triciclo · 3,000 CUP (estimado)']);
+  });
+  it('the model is told of what day is each one that ended, and each movement: "the one of yesterday"', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T15:00:00Z'), toFake: ['Date'] });
+    const notes = async (tool: AccountTool, data: unknown) => given((await run([{ toolCalls: [call(tool)] }, answer({ frases: ['no_se'] })], { [tool]: data })).requests).notas.join(' ');
+    const trips = await notes('mis_viajes', rides({ finished: [ride(), ride({ id: '2', at: '2026-12-22T15:00:00Z' })], scheduled: [ride({ id: 'p', at: '2026-12-29T10:00:00Z' })] }));
+    const movements = await notes('mi_saldo', { balanceTriciCoin: 5, movements: [{ kind: 'recharge', amountTriciCoin: 5, at: '2026-12-24T14:00:00Z' }] });
+    vi.useRealTimers();
+    expect(trips).toContain('De qué día es cada uno: V1 ayer, V2 hace 2 días.');
+    expect(movements).toContain('De qué día es cada uno: M1 hoy.');
   });
   it('who never traveled', async () => {
     const { requests } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['C1'] })], { mis_viajes: rides() });
@@ -258,6 +276,11 @@ describe('what is offered under the answer', () => {
     expect(result.answer!.facts[0]).toMatchObject({ id: 'V1', rideId: '11111111-1111-4111-8111-111111111111' });
     expect(JSON.stringify(requests)).not.toContain('11111111-1111-4111-8111-111111111111');
   });
+  it('about somebody else: nothing of this account goes with the ticket, whatever trip the model chose', async () => {
+    const { result } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['solo_tu_cuenta', 'abajo'], datos: ['V1'], accion: 'ticket', viaje: 'V1' })], data, { question: 'Mi hija tuvo un problema en su viaje' });
+    expect(result.answer).toMatchObject({ text: `${RIDER_PHRASES.solo_tu_cuenta!.text.es} ${RIDER_PHRASES.equipo!.text.es}`, action: { type: 'ticket' }, facts: [] });
+    expect(result.answer!.action).not.toHaveProperty('rideId');
+  });
   it('a complaint has a way to a person, and the trip next to it', async () => {
     const { result } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['reclamo'], accion: 'abrir_viaje', viaje: 'V1' })], data);
     expect(result.answer).toMatchObject({ action: { type: 'ride' }, facts: [{ id: 'V1' }] });
@@ -274,6 +297,11 @@ describe('a quote', () => {
   it('fills in only what the passenger wrote', async () => {
     const shown = await quote({ desde: 'mi casa', hasta: 'Parque Central', cuando: '2026-12-29T05:00' }, '¿Cuánto cuesta ir de mi casa al parque central el martes a las 5 de la mañana?');
     expect(shown).toMatchObject({ text: RIDER_PHRASES.cotizo!.text.es, action: { type: 'quote', from: 'casa', to: 'Parque Central', when: '2026-12-29T05:00', unclear: [] } });
+  });
+  it('an old answer does not talk about a price that is no longer under it', async () => {
+    expect((await quote({ hasta: 'Regla' }, 'cuanto sale a Regla')).withoutButton).toBe('');
+    const { result } = await run([answer({ frases: ['cotizo', 'precio_app'], accion: 'cotizar', hasta: 'Regla' })], {}, { question: 'cuanto sale a Regla si llueve' });
+    expect(result.answer!.withoutButton).toBe(RIDER_PHRASES.precio_app!.text.es);
   });
   it.each([
     [{ desde: 'el Vedado', hasta: 'La Habana Vieja' }, 'precio del vedado a habana vieja', { from: 'Vedado', to: 'Habana Vieja', unclear: [] }],
