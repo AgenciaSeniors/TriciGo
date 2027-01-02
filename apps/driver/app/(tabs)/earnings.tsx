@@ -331,7 +331,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                   <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', marginRight: 4 }}>
                     {trend.symbol}
                   </Text>
-                  <Text style={{ flexShrink: 1, color: trend.ink, fontSize: 12, fontWeight: '700', ...TABULAR }}>
+                  <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', flexShrink: 1, ...TABULAR }}>
                     {Math.abs(trendPct)}% {t('earnings.vs_prev_period', { defaultValue: 'vs período anterior' })}
                   </Text>
                 </View>
