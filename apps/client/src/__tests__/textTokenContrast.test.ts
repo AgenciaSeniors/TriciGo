@@ -6,13 +6,14 @@
 // the light themes sat at 1.8–4.2:1 (`#6B7F8F`, `#A9B4BC`, `#94A3B8`,
 // `neutral-400` in `<Text color="tertiary">` and the input placeholder).
 //
-// Light tokens must reach 4.5:1 on every light surface of their palette.
-// Dark tokens are TG-101's: the ones that already pass must keep passing, and
-// the ones that do not are listed in DARK_KNOWN_BELOW_AA with today's worst
-// value as a floor, so nothing here makes them worse.
+// Every token must reach 4.5:1 on every surface it is drawn on. The legacy dark
+// greys (`darkColors.text`, `<Text>` in dark) are drawn on the navy of TG-101,
+// not on the old surfaces of their own palette, which no screen paints (TG-7).
+// The two that stay below AA belong to palettes nobody uses: NOBODY_USES, which
+// is checked against the source of the apps.
 // ============================================================
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -119,11 +120,19 @@ const textComponentLightSurfaces = {
   neutral50: presetColors.neutral['50']!,
   neutral100: presetColors.neutral['100']!,
 };
-const textComponentDarkSurfaces = {
-  ...darkColors.background,
-  cubanPaper: cubanDark.bg.paper,
-  cubanElev1: cubanDark.bg.elev1,
-  cubanElev2: cubanDark.bg.elev2,
+const navy = { cubanPaper: cubanDark.bg.paper, cubanElev1: cubanDark.bg.elev1, cubanElev2: cubanDark.bg.elev2 };
+/** The tinted boxes that hold `<Text color="tertiary">`, over the page and over a sheet. */
+const onNavy = (name: string, tint: string, alpha: number) => ({
+  [`${name} on paper`]: blend(tint, alpha, navy.cubanPaper),
+  [`${name} on elev1`]: blend(tint, alpha, navy.cubanElev1),
+});
+const textComponentDarkSurfaces: Record<string, string> = {
+  ...navy,
+  ...onNavy('long search notice', colors.brand.orange, 0.08),
+  ...onNavy('driver without GPS', colors.error.DEFAULT, 0.12),
+  ...onNavy('proposal of support', colors.primary[900], 0.2),
+  // dark:bg-orange-950/30, Tailwind's own orange.
+  ...onNavy('unread notice', '#431407', 0.3),
 };
 
 // ---------- the cases ----------
@@ -166,7 +175,7 @@ const DARK: TextCase[] = [
     elev1: presetColors['cuban-dark'].elev1!,
     elev2: presetColors['cuban-dark'].elev2!,
   }),
-  ...cases('darkColors.text', darkColors.text, darkColors.background, ['inverse', 'accent']),
+  ...cases('darkColors.text', darkColors.text, textComponentDarkSurfaces, ['inverse', 'accent']),
   ...cases('driverDarkColors.text', driverDarkColors.text, driverDarkColors.background, ['inverse', 'accent']),
   ...cases('driverMapDarkColors.text', driverMapDarkColors.text, driverMapDarkColors.background, ['inverse', 'accent']),
   ...cases('midnightEmberMap.text', midnightEmberMap.text, midnightEmberMap.bg, ['inverse', 'onAccent']),
@@ -178,15 +187,24 @@ const DARK: TextCase[] = [
 ];
 
 /**
- * Dark tokens below AA today (TG-101 owns dark surfaces). The number is the
- * worst ratio measured on 2026-12-09: a change may raise it, never lower it.
+ * Below AA, with the worst ratio measured on 2026-12-09, and nobody reads them: no screen uses these palettes.
+ * The test under «dark theme grey text» fails the day one does.
  */
-const DARK_KNOWN_BELOW_AA: Record<string, number> = {
-  'darkColors.text.tertiary': 4.29,
+const NOBODY_USES: Record<string, number> = {
   'driverDarkColors.text.tertiary': 2.9,
   'driverMapDarkColors.text.tertiary': 2.6,
-  '<Text color="tertiary"> dark': 4.29,
 };
+
+/** What no screen may use: the two palettes above, and the old dark surfaces the legacy greys are too faint on. */
+const RETIRED = /\b(?:driverDarkColors|driverMapDarkColors)\b|\bdarkColors\.(?:background|card|hover)\b|\bcolors\.surface\.(?:elevated|pressed)\b|#252540\b/gi;
+
+function appSources(dir: string): string[] {
+  return readdirSync(join(REPO, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return entry.name === '__tests__' || entry.name === 'node_modules' ? [] : appSources(path);
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+}
 
 describe('contrast()', () => {
   it('matches the WCAG reference values', () => {
@@ -225,16 +243,23 @@ describe('light theme grey text reaches AA (TG-100)', () => {
   });
 });
 
-describe('dark theme grey text does not get worse', () => {
+describe('dark theme grey text reaches AA where it is drawn', () => {
   it.each(DARK.map((c) => [c.token, c] as const))('%s', (_name, c) => {
     const w = worst(c);
-    const floor = DARK_KNOWN_BELOW_AA[c.token] ?? AA;
+    const floor = NOBODY_USES[c.token] ?? AA;
     expect(w.ratio, `${c.token} ${c.fg} on ${w.surface} ${c.surfaces[w.surface]}`).toBeGreaterThanOrEqual(floor - 0.005);
   });
 
   it('lists only real tokens as known exceptions', () => {
     const tokens = new Set(DARK.map((c) => c.token));
-    for (const name of Object.keys(DARK_KNOWN_BELOW_AA)) expect(tokens, name).toContain(name);
+    for (const name of Object.keys(NOBODY_USES)) expect(tokens, name).toContain(name);
+  });
+
+  it('no screen uses the palettes of those exceptions, nor the old dark surfaces', () => {
+    const files = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'packages/ui/src'].flatMap(appSources);
+    expect(files.length).toBeGreaterThan(500); // the scan found the files
+    const uses = files.flatMap((path) => [...readFileSync(join(REPO, path), 'utf8').matchAll(RETIRED)].map((m) => `${path}: ${m[0]}`));
+    expect(uses).toEqual([]);
   });
 });
 
@@ -354,6 +379,7 @@ describe('TG-100 error text reaches AA in both themes', () => {
     driverScreenSunken: midnightEmberScreen.bg.sunken,
   };
   const darkBase: Record<string, string> = {
+    ...darkColors.background,
     ...textComponentDarkSurfaces,
     neutral900: presetColors.neutral['900']!,
     neutral950: presetColors.neutral['950']!,
