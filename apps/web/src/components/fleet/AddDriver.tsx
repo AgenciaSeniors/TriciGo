@@ -28,9 +28,11 @@ const ID = 'fleet-new-driver';
  * is optional and goes after the driver is saved: if it fails the driver stays
  * in the list and the photo is sent again from there, never the driver.
  */
-export function AddDriver({ fleet, onCancel, onAdded }: {
+export function AddDriver({ fleet, onCancel, onFailed, onAdded }: {
   fleet: DriverFleet;
   onCancel: () => void;
+  /** It is not known to be saved: with the answer lost it can be in the list already. */
+  onFailed: () => void;
   /** `licenseFailure` is what to say of a licence that was not saved. */
   onAdded: (outcome: { licenseFailure: string | null }) => void;
 }) {
@@ -76,6 +78,7 @@ export function AddDriver({ fleet, onCancel, onAdded }: {
         console.error('Driver not added to the fleet:', err);
         setFailure(t(fleetFailure(err, 'fleet.add_driver_failed').textKey));
         setSaving(false);
+        onFailed();
         return;
       }
       let licenseFailure: string | null = null;

@@ -72,6 +72,7 @@ export function useFleet(userId: string | null) {
       owned.change((now) => (now.fleet ? { ...now, fleet: { ...now.fleet, members: next(now.fleet.members) } } : now));
       void owned.reload();
     },
+    reloadMemberships: memberships.reload,
     /** The person left that fleet. */
     left: (memberId: string) => {
       memberships.change((now) => now.filter((m) => m.member_id !== memberId));

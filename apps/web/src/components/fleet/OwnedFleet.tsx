@@ -130,6 +130,7 @@ function Drivers({ owned: { fleet, account, members }, sends, readAgain, changeD
           <AddDriver
             fleet={fleet}
             onCancel={() => { setAdding(false); say(null); }}
+            onFailed={() => { void readAgain(); }}
             onAdded={({ licenseFailure }) => {
               setAdding(false);
               say(licenseFailure ? { tone: 'error', text: licenseFailure } : { tone: 'success', text: t('fleet.add_driver_done') });

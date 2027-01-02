@@ -447,13 +447,13 @@ describe('/profile/fleet, the request', () => {
     expect(drivers.map((d) => d.driver_name)).toEqual(['Luis Gómez', 'Marta Ruiz']);
   });
 
-  it('F02: a fleet that takes the person in does not take away what they were writing', async () => {
+  it.each(['fleet-request-name', 'fleet-request-tax', 'fleet-driver-0-name'])('F02: a fleet that takes the person in does not take away what they wrote in %s', async (id) => {
     await open(text('request_intro'));
-    await typeInto(field('fleet-request-name'), 'TaxiHabana');
+    await typeInto(field(id), 'TaxiHabana');
     memberships = { [ANA.id]: [membership(21)] };
     await tabComesBack();
     await waitFor(() => expect(screenText()).toContain('Flota 21'));
-    expect(field('fleet-request-name').value).toBe('TaxiHabana');
+    expect(field(id).value).toBe('TaxiHabana');
     expect(queryAllButtons(text('start_own_fleet'))).toHaveLength(0);
   });
 
@@ -683,6 +683,29 @@ describe('/profile/fleet, the drivers of its owner', () => {
     await waitFor(() => expect(row('Luis Gómez').textContent).toContain(text('license_attached')));
   });
 
+  it('with the answer lost, the driver shows in the list and is not invited twice', async () => {
+    owns();
+    await open(text('members_empty'));
+    await fillDriver();
+    lost['POST fleet_members'] = 1;
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_failed')));
+    await waitFor(() => expect(row('Luis Gómez')).toBeTruthy());
+
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_exists')));
+    expect(drivers).toHaveLength(1);
+  });
+
+  it('with the answer of an invitation lost, the list says that the driver is in review', async () => {
+    owns([driver(12, 'Marta Ruiz', { status: 'rejected', rejected_reason: 'La licencia está vencida' })]);
+    await open('Marta Ruiz');
+    lost['POST fleet_members'] = 1;
+    await press(inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))!);
+    await waitFor(() => expect(row('Marta Ruiz').textContent).toContain(text('member_status.pending_review')));
+    expect(inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))).toBeUndefined();
+  });
+
   it('a licence that did not upload leaves the driver in the list, and only the photo is sent again', async () => {
     owns();
     backend.onFunction('storage-upload', () => json({ error: 'upload_failed', reason: 'boom' }, { status: 500 }));
@@ -720,8 +743,12 @@ describe('/profile/fleet, the drivers of its owner', () => {
     expect(queryAllButtons(page('remove_photo'))).toHaveLength(0);
 
     await pickPhoto(input());
-    await press(getButton(page('remove_photo')));
+    const remove = getButton(page('remove_photo'));
+    remove.focus();
+    await press(remove);
     expect(screenText()).not.toContain('licencia de Luis.png');
+    // The button left with the photo: the focus stays where the photo is picked.
+    expect(document.activeElement!.contains(input())).toBe(true);
     expect(document.activeElement).not.toBe(document.body);
     await press(getButton(text('add_driver')));
     await waitFor(() => expect(screenText()).toContain(text('add_driver_done')));
@@ -1005,6 +1032,17 @@ describe('/profile/fleet, who drives for somebody else', () => {
     await press(inDialog(text('leave_fleet')));
     await waitFor(() => expect(screenText()).toContain(text('error_leave_failed')));
     expect(screenText()).toContain('Flota 21');
+  });
+
+  it('with the answer lost, a fleet that was left goes, and nothing says that it could not be left', async () => {
+    memberships = { [ANA.id]: [membership(21), membership(22)] };
+    lost['POST leave_fleet'] = 1;
+    await open('Flota 21');
+    await press(getButton(text('leave_fleet_for', { name: 'Flota 21' })));
+    await press(inDialog(text('leave_fleet')));
+    await waitFor(() => expect(screenText()).not.toContain('Flota 21'));
+    expect(screenText()).toContain('Flota 22');
+    expect(screenText()).not.toContain(text('error_leave_failed'));
   });
 
   it('is in Portuguese when Portuguese is chosen', async () => {

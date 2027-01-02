@@ -17,8 +17,8 @@ import { LicensePicker } from './LicensePicker';
 import { readLicensePhoto } from './licensePhoto';
 import { TONES } from './tones';
 
-/** After one of these the list on the page is old. */
-const READ_AGAIN: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed'];
+/** The server answered that the list on the page is old: it is read again before saying so. */
+const OLD_LIST: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', 'exists'];
 
 /** What a message says and how: `error` is read out at once. */
 export interface Said { tone: 'success' | 'error'; text: string }
@@ -51,7 +51,9 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
       console.error('Fleet action failed:', err);
       const { kind, textKey } = fleetFailure(err, otherwise);
       const failed: Said = { tone: 'error', text: t(textKey) };
-      if (READ_AGAIN.includes(kind)) await readAgain();
+      // Any other failure can be an answer that was lost after the server did it, and the list is what tells.
+      const read = readAgain();
+      if (OLD_LIST.includes(kind)) await read;
       if (kind === 'not_removed') onSaid(failed);
       else setSaid(failed);
     } finally {

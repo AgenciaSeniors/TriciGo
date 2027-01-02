@@ -73,6 +73,7 @@ function AccountFleet({ userId }: { userId: string | null }) {
             setLeft(true);
             title.current?.focus();
           }}
+          onFailed={() => { void fleet.reloadMemberships(); }}
         />
       )}
       {canStartOwnFleet(view) && !ownForm && !request.started && !fleet.sent && (
@@ -83,9 +84,12 @@ function AccountFleet({ userId }: { userId: string | null }) {
 
       {fleet.sent === 'reading' && !ownerFleet && <WebSkeletonRows count={3} />}
       {fleet.sent === 'unread' && !ownerFleet && (
-        <StateMessage tone="error" icon="warning" title={t('corporate_request.result_title_pending')} description={t('corporate_request.result_status_unavailable')}>
-          <Button busy={fleet.busy} onClick={fleet.retry}>{t('corporate_request.result_refresh')}</Button>
-        </StateMessage>
+        // It arrived, so it is not an error: what is missing is to see it.
+        <div role="status">
+          <StateMessage icon="clock" title={t('corporate_request.result_title_pending')} description={t('corporate_request.result_status_unavailable')}>
+            <Button busy={fleet.busy} onClick={fleet.retry}>{t('corporate_request.result_refresh')}</Button>
+          </StateMessage>
+        </div>
       )}
       <ShownFleet fleet={ownerFleet?.fleet ?? null} />
       {ownerFleet && (

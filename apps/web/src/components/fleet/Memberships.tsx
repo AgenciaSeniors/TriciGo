@@ -15,15 +15,17 @@ import styles from '@/components/ui/ui.module.css';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 
 /** The fleets of other people this account drives for, one row each. */
-export function Memberships({ memberships, onLeft }: {
+export function Memberships({ memberships, onLeft, onFailed }: {
   memberships: FleetMembership[];
   /** The page says it: the row, and with the last one the whole group, is gone. */
   onLeft: (memberId: string) => void;
+  /** It is not known: with the answer lost, the person can be out already. */
+  onFailed: () => void;
 }) {
   const { t } = useTranslation('web');
   const { confirm, dialog } = useConfirmDialog();
   const [leaving, setLeaving] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const oneAtATime = useOneAtATime();
   const several = memberships.length > 1;
 
@@ -35,14 +37,15 @@ export function Memberships({ memberships, onLeft }: {
       destructive: true,
     });
     if (!sure) return;
-    setFailed(false);
+    setFailed(null);
     setLeaving(memberId);
     try {
       await fleetService.leaveFleet(memberId);
       onLeft(memberId);
     } catch (err) {
       console.error('Fleet not left:', err);
-      setFailed(true);
+      setFailed(memberId);
+      onFailed();
     } finally {
       setLeaving(null);
     }
@@ -85,7 +88,7 @@ export function Memberships({ memberships, onLeft }: {
           );
         })}
       </List>
-      {failed && <FormMessage tone="error">{t('fleet.error_leave_failed')}</FormMessage>}
+      {memberships.some((m) => m.member_id === failed) && <FormMessage tone="error">{t('fleet.error_leave_failed')}</FormMessage>}
     </Group>
   );
 }
