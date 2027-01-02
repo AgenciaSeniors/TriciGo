@@ -172,17 +172,50 @@ scp ops/squid/fail2ban/jail-squid-auth.conf   root@187.77.214.236:/etc/fail2ban/
 ssh root@187.77.214.236 'fail2ban-client reload && fail2ban-client status tricigo-squid-auth'
 ```
 
-### 6. proxy-health EF + secret + cron
+### 6. The two firewalls (and how to close the port)
+
+The VPS has **two** firewalls, and 13128 has to be open in both: `ufw`, and
+`firewalld`, which came with the hosting panel in February 2026. `ufw` let the
+port through and `firewalld` rejected it, so no phone could open the tunnel
+until 2027-01-02, while the watchdog said `ok`: it goes through `127.0.0.1`,
+which no firewall looks at.
+
+```sh
+# what each one lets in (read only)
+ssh root@187.77.214.236 'ufw status verbose; firewall-cmd --get-active-zones; firewall-cmd --list-all'
+# from any other machine, never from the VPS: 407 means it is open and asks for a credential
+curl -s -o /dev/null -w '%{http_connect}\n' --max-time 10 -x http://187.77.214.236:13128 https://secure.mobilpay.ro/
+```
+
+Going back, i.e. closing the tunnel to everybody. Turn it off for the apps
+first, or they keep trying a closed port:
+
+```sh
+# 1. platform_config.netopia_proxy_enabled = false (the outside check then says 'off' and sends no email)
+# 2. take the port out of the zone that --list-all showed it in
+ssh root@187.77.214.236 'firewall-cmd --permanent --remove-port=13128/tcp && firewall-cmd --reload'
+# 3. the curl above must answer 000
+```
+
+If `--list-all` shows the port in a rich rule or a service instead of in
+`ports:`, remove it there. Each of these needs Eduardo's OK.
+
+### 7. proxy-health EF + secret + cron
 
 ```sh
 # secret (shared with the VPS env file above)
 supabase secrets set PROXY_HEALTH_SECRET=<random-hex> --project-ref lqaufszburqvlslpcuac
-# deploy (from a temp dir with a minimal config.toml — the repo config.toml drifts)
+# deploy (from a temp dir with a minimal config.toml — the repo config.toml drifts).
+# It is NOT one file: it goes with _shared/service-key.ts and _shared/netopia-tunnel-probe.ts
 npx supabase functions deploy proxy-health --project-ref lqaufszburqvlslpcuac
 # migration 00475 seeds the config keys + schedules the edge-side probe cron
 ```
 
-### 7. Rotate the static htpasswd cred (Track 3a)
+The outside check reads the same secrets as `mint-netopia-proxy-credential`
+(`NETOPIA_PROXY_HMAC_SECRET`, and `NETOPIA_PROXY_HOST` / `_PORT` if they are
+set), so there is no new secret.
+
+### 8. Rotate the static htpasswd cred (Track 3a)
 
 The app never sends the static cred (it uses only the ephemeral HMAC). Rotate it
 so the standing credential on a money-path proxy is fresh, and store the new pass
@@ -222,7 +255,8 @@ blips (2026-07-21 NETOPIA 502s) also emailed immediately.
 | `netopia_proxy_health_squid` | vps-watchdog | CONNECT tunnel :13128 → NETOPIA card page |
 | `netopia_proxy_health_npproxy` | vps-watchdog | nginx `/np-proxy/` → NETOPIA `/pay/` |
 | `netopia_proxy_health_edge` | edge-probe (pg_cron) | `/np-proxy/` fetched from the Supabase edge |
-| `netopia_proxy_health` | EF (rollup) | worst-of the three (back-compat) |
+| `netopia_proxy_health_tunnel_public` | edge-probe (pg_cron) | CONNECT tunnel :13128 from the internet, at the address and with the credential the apps get (2027-01) |
+| `netopia_proxy_health` | EF (rollup) | worst-of all of them (back-compat) |
 
 Each layer also has `_since` (episode start) and `_alerted` (down email sent).
 `netopia_proxy_watchdog_last_at` = last vps-watchdog report of any kind.
@@ -236,6 +270,32 @@ all (`NP_PROXY_SECRET` unset in `/etc/tricigo/proxy-health.env`, or
 `/etc/squid/hmac_secret` missing/empty — squid's auth helper reads that same
 file, so real checkouts are likely 407ing too). HTTP code `-` in the
 journal/report means exactly that: the probe never ran.
+
+**The tunnel from outside** (`tunnel_public`, TG-491): `proxy-health?probe=1`
+opens a TCP connection to the address `mint-netopia-proxy-credential` gives the
+apps, asks `CONNECT secure.mobilpay.ro:443` with a token it signs itself, reads
+the first line and hangs up. No card page is loaded. The email shows the answer
+under «Túnel desde internet» (`tunnel_http` in `netopia_proxy_health_detail`, which holds the last report of
+either writer: look at the one whose `source` is `edge-probe`):
+
+| Answer | State | What it means |
+|---|---|---|
+| `200` | `ok` | phones can get in |
+| `407` | `config` | the secret in Supabase and `/etc/squid/hmac_secret` are not the same, or the clock of the VPS is ahead |
+| `403` | `config` | a rule of `squid.conf` (or its connection limits) refuses it |
+| `5xx` | `upstream` | squid is reachable and cannot reach NETOPIA |
+| `000` | `down` | the port does not open: see «The two firewalls» |
+| `timeout` / `closed` / `other` | `down` | it opened, and squid said nothing (or NETOPIA says nothing to it), hung up, or it is not squid |
+| `-` | `config` | `NETOPIA_PROXY_HMAC_SECRET` is missing in Supabase; nothing was tried |
+
+- It is `off`, without emails, while `netopia_proxy_enabled` is not `true`.
+- It stays quiet when another layer already tells the same incident: Supabase
+  does not reach the VPS at all (`edge`), or a live watchdog has `squid` as not ok.
+- It does not see what happens inside a phone, nor NETOPIA hanging after the
+  tunnel is open: that one is the `squid` layer.
+- It leaves about 288 `CONNECT secure.mobilpay.ro:443` a day in squid's
+  `access.log`, from addresses of Supabase. They are not payments: leave them out
+  when counting the tunnels of the phones.
 
 **Debounce**: a layer must be continuously non-ok for
 `platform_config.netopia_proxy_alert_after_s` (default 600 s ≈ 3 probe cycles)

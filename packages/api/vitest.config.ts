@@ -69,6 +69,9 @@ export default defineConfig({
       '../../supabase/functions/auto-admin/*.test.ts',
       // mint-netopia-proxy-credential (TG-47): session, per-account limit and short-lived HMAC credential.
       '../../supabase/functions/mint-netopia-proxy-credential/*.test.ts',
+      // proxy-health (TG-491): the payment tunnel tried from outside; the handler runs next to the one that
+      // gives the apps their credential, so that both keep saying the same address and the same token.
+      '../../supabase/functions/proxy-health/*.test.ts',
       // send-sms-otp, verify-otp and link-phone: daily OTP budgets per number.
       // supabase-js, the rate limiter and the D7 sender replaced with vi.mock.
       '../../supabase/functions/send-sms-otp/*.test.ts',
