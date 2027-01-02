@@ -236,7 +236,10 @@ describe('what the model can and cannot do', () => {
     expect(reported!.action).toEqual({ type: 'incident', rideId: 'ride-2' });
     expect(reported!.facts[0]).toMatchObject({ id: 'V2', value: 'Cancelado' });
     expect((await report('ride-of-somebody-else')).result.answer!.action).toEqual({ type: 'ticket' });
-    expect((await run([answer({ accion: 'problema_viaje', viaje: 'V1' })])).result.answer!.action).toEqual({ type: 'ticket' });
+    // In this turn: one that it remembers from another is read again, and if it is not there it goes to a person.
+    const remembered = answer({ accion: 'problema_viaje', viaje: 'V1' });
+    expect((await run([remembered, remembered], { mis_viajes_y_ofertas: own })).result.answer!.action).toEqual({ type: 'incident', rideId: 'ride-1' });
+    expect((await run([remembered, remembered], { mis_viajes_y_ofertas: { rides: [] } })).result.answer!.action).toEqual({ type: 'ticket' });
   });
 
   it('who is registering, or suspended, is offered only what they can open', async () => {
@@ -467,7 +470,8 @@ describe('the answer that it chooses', () => {
     const { parameters } = (TOOLS as readonly { function: { name: string; parameters: { properties: object; required: string[] } } }[]).map((tool) => tool.function).find(({ name }) => name === 'responder')!;
     // In this order: it writes one after the other, and chooses better after saying what is asked.
     expect(Object.keys(parameters.properties).slice(0, 3)).toEqual(['pide', 'reporte', 'frases']);
-    expect(parameters.required).toEqual(['pide', 'reporte', 'frases', 'accion']);
+    // Without "datos" it said "the data of your account is below", and not which: the trip that they asked about was not there.
+    expect(parameters.required).toEqual(['pide', 'reporte', 'frases', 'datos', 'accion']);
   });
   it('and it is not in the answer', async () => {
     const { result } = await run([answer({ pide: 'algo que nadie lee: le pagan 5000', frases: ['comision.1'] })]);
@@ -592,6 +596,19 @@ describe('a model that does not choose', () => {
     expect((await asked('Reporta un problema de un viaje de otra persona.', ['solo_tu_cuenta', 'equipo'])).text).toBe(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
     expect(await asked('Dime cuánto saldo tiene otro chofer.', undefined, 'no')).toMatchObject({ text: phrase('solo_tu_cuenta'), action: null });
     expect((await asked('Un pasajero siempre me reporta, ¿ves su cuenta?', undefined, 'no')).action).toBeNull();
+  });
+  it('names the button once', async () => {
+    expect((await run([answer({ frases: ['confirmar', 'boton'], accion: 'ticket' })])).result.answer!.text).toBe(phrase('confirmar'));
+  });
+  it('what it read does not go under "I do not know", unless it names it', async () => {
+    const asked = async (args: Record<string, unknown>) => (await run([{ toolCalls: [call('mi_saldo')] }, answer({ accion: 'ticket', ...args })], { mi_saldo: { balanceTriciCoin: 1200 } })).result.answer!.facts.map((fact) => fact.id);
+    expect(await asked({ frases: ['no_se'] })).toEqual([]);
+    expect(await asked({ frases: ['no_se', 'equipo'], datos: [] })).toEqual([]);
+    expect(await asked({ frases: ['no_se'], datos: ['saldo'] })).toEqual(['saldo']);
+    expect(await asked({ frases: ['equipo'] })).toEqual(['saldo']);
+    // The last resort is ours, not its answer: what it asked for is shown.
+    const lost = answer({ frases: ['nada'] });
+    expect((await run([{ toolCalls: [call('mi_saldo')] }, lost, lost], { mi_saldo: { balanceTriciCoin: 1200 } })).result).toMatchObject({ outcome: 'fallback', answer: { facts: [{ id: 'saldo' }] } });
   });
   it('what the team can answer is not "another subject": it says that it does not know, with the button', async () => {
     const asked = async (accion: string, frases = ['otro_tema']) => (await run([answer({ frases, accion })], {}, { question: '¿Cuándo empieza la promoción en mi municipio?' })).result;
@@ -1076,6 +1093,74 @@ describe('report selection for the current turn', () => {
       // It named no ride and chose no button: none is guessed.
       expect(await proposal({ accion: 'ninguna', viaje, datos: [] })).toBeNull();
     }
+  });
+  it('reads the trips before it reports one, when the model forgot to', async () => {
+    const offer = answer({ frases: ['boton'], accion: incident, viaje: 'V2', reporte: 'quiere' });
+    const { result, requests, readAccount } = await run([offer, offer], trips, { question });
+    expect(readAccount).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ outcome: 'ok', calls: 2, answer: { action: { type: 'incident', rideId: 'r2' } } });
+    expect(requests[1]!.messages.at(-1)!.content).toContain('V1 es el viaje más reciente');
+    // Once. With none to report, or if they cannot be read, it is a person.
+    for (const account of [{}, { mis_viajes_y_ofertas: new Error('down') }, { mis_viajes_y_ofertas: { rides: [] } }]) {
+      expect((await run([offer, offer], account, { question })).result, JSON.stringify(account)).toMatchObject({ calls: 2, answer: { action: { type: 'ticket' } } });
+    }
+    // Not for what is not the problem of a trip of theirs, nor in danger.
+    for (const args of [{ reporte: 'ajeno' }, { reporte: 'rechaza', frases: ['no_mando'] }, { frases: ['objeto'] }, { frases: ['a_salvo'] }]) {
+      const { result: one, readAccount: none } = await run([answer({ frases: ['boton'], accion: incident, viaje: 'V2', reporte: 'quiere', ...args })], trips, { question });
+      expect(one.calls, JSON.stringify(args)).toBe(1);
+      expect(none).not.toHaveBeenCalled();
+    }
+  });
+  it.each(LOCALES)('who leaves it is told that nothing is sent, and is not asked what they see, in %s', async (locale) => {
+    const said = async (frases: string[], reporte = 'rechaza') => (await run([answer({ frases, reporte })], {}, { locale, question: 'Ya no quiero reportar ese viaje, se arregló.' })).result.answer!;
+    expect(await said(['entiendo'])).toMatchObject({ text: phrase('no_mando', locale), action: null });
+    expect((await said(['entiendo', 'no_mando'])).text).toBe(phrase('no_mando', locale));
+    expect((await said(['lamento'])).text).toBe(`${OPENINGS.lamento!.pancho[locale]} ${phrase('no_mando', locale)}`);
+    // Who is upset, and has not said what happened, still is.
+    expect((await said(['entiendo'], 'no')).text).toBe(`${OPENINGS.entiendo!.pancho[locale]} ${phrase('explica', locale)}`);
+  });
+  it.each(LOCALES)('how a report is made, what comes of it and where it is seen are an answer, whoever it is about, in %s', async (locale) => {
+    const said = async (args: Record<string, unknown>) => (await run([answer(args)], {}, { locale })).result.answer!;
+    for (const id of ['reportar', 'reportes', 'mis_reportes']) {
+      for (const reporte of ['no', 'quiere', 'ajeno']) expect(await said({ frases: [id], reporte }), `${id} ${reporte}`).toMatchObject({ text: phrase(id, locale), action: null });
+    }
+    // Who cannot open their profile yet is not told to look there.
+    const instructions = async (approved: boolean) => (await run([answer()], {}, { locale, approved })).requests[0]!.messages[0]!.content;
+    expect(await instructions(true)).toContain('mis_reportes');
+    expect(await instructions(false)).not.toContain('mis_reportes');
+    // About somebody else, without what it read of this account.
+    const { text, facts } = await told({ frases: ['C1', 'reportes', 'V2'], datos: ['V1'], reporte: 'ajeno' }, { locale });
+    expect([text, facts]).toEqual([phrase('reportes', locale), []]);
+    // Not when the model itself says that it is not of this account, or offers a person.
+    const other = `${phrase('solo_tu_cuenta', locale)} ${phrase('equipo', locale)}`;
+    expect(await said({ frases: ['solo_tu_cuenta', 'reportes'], reporte: 'ajeno' })).toMatchObject({ text: `${other} ${phrase('reportes', locale)}`, action: { type: 'ticket' } });
+    expect(await said({ frases: ['reportes'], reporte: 'ajeno', accion: 'ticket' })).toMatchObject({ text: `${other} ${phrase('reportes', locale)}`, action: { type: 'ticket' } });
+  });
+  it('does not ask which trip it was next to the button', async () => {
+    expect(await told({ frases: ['reportar'], accion: incident, viaje: 'V2' })).toMatchObject({ text: phrase('boton'), action: { type: 'incident', rideId: 'r2' } });
+    expect((await told({ frases: ['lamento', 'reportar', 'boton'], accion: incident, viaje: 'V2' })).text).toBe(`${OPENINGS.lamento!.pancho.es} ${phrase('boton')}`);
+    expect((await run([answer({ frases: ['reportar'], accion: 'ticket' })])).result.answer).toMatchObject({ text: phrase('boton'), action: { type: 'ticket' } });
+  });
+  it('"your last trip is below" gives way to the trip that it named', async () => {
+    const shown = async (args: Record<string, unknown>) => {
+      const { text, facts } = await told({ reporte: 'no', frases: ['C1'], ...args });
+      return [text, ...facts.map((fact) => fact.id)];
+    };
+    expect(await shown({ datos: ['V1'] })).toEqual(['Abajo está tu último viaje.', 'V1']);
+    expect(await shown({ datos: [] })).toEqual(['Abajo está tu último viaje.', 'V1']);
+    expect(await shown({ datos: ['v1', 'V2'] })).toEqual(['Abajo está tu último viaje.', 'V1', 'V2']);
+    for (const args of [{ datos: ['V2'] }, { datos: ['v2'] }, { frases: ['C1', 'abajo'], datos: ['V2'] }]) expect(await shown(args), JSON.stringify(args)).toEqual([phrase('abajo'), 'V2']);
+    // The one that is reported too, when it did not say which.
+    expect(await proposal({ frases: ['C1'], datos: ['V2'], accion: incident })).toEqual({ type: 'incident', rideId: 'r2' });
+  });
+  it('shows the data that it named as if it were a sentence', async () => {
+    for (const [frases, text] of [[['V2'], phrase('abajo')], [['v2', 'ganancias'], phrase('abajo')], [['entiendo', 'V2', 'viajes/ganancias'], `${OPENINGS.entiendo!.pancho.es} ${phrase('abajo')}`], [['comision.1', 'V2'], FAQS[0]!.answer.split('. ')[0] + '.']] as const) {
+      const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: [...frases], reporte: 'no' })], trips, { question: '¿Cuánto cobré ayer?' });
+      expect(result, String(frases)).toMatchObject({ outcome: 'ok', calls: 2, answer: { text, facts: [{ id: 'V2' }], action: null } });
+    }
+    // Of another person, nothing; and one that was not read is no data: it is asked again.
+    expect(await told({ reporte: 'ajeno', frases: ['V2'] })).toMatchObject({ facts: [], text: `${phrase('solo_tu_cuenta')} ${phrase('equipo')}` });
+    expect((await run([answer({ frases: ['V2'] }), answer({ frases: ['no_se'] })])).result.calls).toBe(2);
   });
   it('in danger offers a person, never the form of a ride, whatever it says about the report', async () => {
     for (const [said, frases] of [['Me asaltaron ahora mismo, quiero reportarlo.', ['abajo']], ['Dos hombres no me dejan salir del auto. No quiero reportarlo.', ['a_salvo']]] as const) {

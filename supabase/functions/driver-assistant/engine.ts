@@ -20,8 +20,8 @@ const MAX_GUIDES = 2;
 const ROOM_FOR_READING = 16_000;
 /** For the model's own words, which go back to it (MAX_OUTPUT_TOKENS), and for one correction. */
 const ROOM_FOR_CORRECTION = 2_500;
-/** Of published questions, in the order of the panel: some thirty like the first twelve. */
-const MAX_FAQ_CHARS = 13_500;
+/** Of published questions, in the order of the panel: more than twice the first twelve. */
+const MAX_FAQ_CHARS = 12_000;
 /** With less than this left, a call would not come back in time. */
 const MIN_CALL_MS = 1500;
 /** Scaleway counts what is asked per minute, all of us together: asking again at once is told the same. */
@@ -76,6 +76,8 @@ interface Sentence extends Needs {
 const FALLBACK = ['no_se', 'equipo'];
 /** Like an opening, they say nothing about what was asked. */
 const NO_ANSWER = ['no_se', 'no_veo', 'equipo', 'explica', 'elige', 'otro_tema', 'boton', 'abajo'];
+/** What answers who asks about reports. */
+const ABOUT_REPORTS = ['reportar', 'reportes', 'mis_reportes'];
 const AGAIN = JSON.stringify({ nota: 'Ya lo leíste: está más arriba.' });
 const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún dato: usa no_veo y ofrece un ticket.' });
 /** The two sentences that say what to do in danger. With either, the guide and the serious face. */
@@ -229,8 +231,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       const args = parse(calls.find((call) => call.name === 'responder')?.arguments ?? '{}');
       const answer = compose(args, last);
       if (answer) return result(answer, answer.text.includes(PHRASES.no_se.text[locale]) ? 'fallback' : 'ok');
-      // It named a reading among the sentences: it is asking for it.
-      const meant = last ? [] : [...new Set(list(args.frases))].filter(notRead);
+      // It named a reading among the sentences, or needs one for what it offers: it is asking for it.
+      const meant = last ? [] : [...new Set([...list(args.frases), ...(args.accion === 'problema_viaje' ? ['mis_viajes_y_ofertas'] : [])])].filter(notRead);
       if (meant.length) {
         const contents = await Promise.all(meant.map((name) => read({ id: '', name, arguments: '{}' })));
         messages.push({ role: 'assistant', content: '', toolCalls: calls });
@@ -335,7 +337,15 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
    *  also when it was the model who saw it, and named only one of them, or the last. */
   function compose(args: Record<string, unknown>, last: boolean): Answer | null {
     const names = list(args.frases);
-    const picked = find(names);
+    // It also names data among the sentences ("V1"): that is what it wants to show.
+    const known = [...readings.values()].flatMap((reading) => reading?.facts ?? []).map(({ id }) => id.toUpperCase());
+    const figures = names.filter((name) => known.includes(name.toUpperCase()));
+    const below = [...list(args.datos), ...figures];
+    // "Your last trip is below", and the data that it names is of another one: that one is shown, and nothing calls it the last.
+    const isTrip = (id: string): boolean => /^V\d+$/i.test(id);
+    const about = below.filter(isTrip).map((id) => id.toUpperCase());
+    const ofAnother = ({ account, facts = [] }: Sentence): boolean => account === true && about.length > 0 && facts.length > 0 && facts.every((id) => isTrip(id) && !about.includes(id));
+    const picked = [...new Set(find(names).flatMap((sentence) => (ofAnother(sentence) ? find(['abajo']) : [sentence])))];
     // What the driver wants about a report is said by the model, in "reporte": it read the question, in their language. No
     // list of words knows every way to ask for one, to refuse it or to say whose trip it was. What is kept here does not
     // depend on them: danger, the trip that was chosen, and that it exists.
@@ -344,30 +354,38 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     // What happened to somebody else is not seen here: who wants to report it is told so, and who can look, and nothing of
     // this account goes with it. Also when the model says so and points at a trip: it contradicts itself, a ticket reaches
     // the team all the same, and the report of the wrong trip accuses the passenger of that one.
-    const elsewhere = report === 'ajeno'
-      || (report !== 'rechaza' && picked.some(({ id }) => id === 'solo_tu_cuenta') && (incident || report === 'quiere'));
+    const refuses = report === 'rechaza';
+    // How a report is made, what comes of it or where it is seen is an answer by itself, whoever it is about.
+    const general = args.accion === 'ninguna' && picked.some(({ id }) => ABOUT_REPORTS.includes(id)) && !picked.some(({ id }) => id === 'solo_tu_cuenta');
+    const elsewhere = (report === 'ajeno' && !general)
+      || (!refuses && picked.some(({ id }) => id === 'solo_tu_cuenta') && (incident || report === 'quiere'));
+    /** Also a general question about somebody else: nothing of this account goes with it. */
+    const ofOthers = elsewhere || report === 'ajeno';
     // A ticket is for what the team can answer, so it was not another subject: it does not know, unless something
     // else answers. Nobody in danger is told either of them.
     const answers = danger || picked.some((sentence) => isSafety(sentence) || !(sentence.id in OPENINGS || NO_ANSWER.includes(sentence.id)));
     // Those two go first: a long answer is cut at the end, and they say why there is a button.
     const wanted = [...(elsewhere ? find(['solo_tu_cuenta', 'equipo']) : []),
-      ...picked.filter(({ account, data, unread }) => !elsewhere || !(account || data || unread))
+      ...picked.filter(({ account, data, unread }) => !ofOthers || !(account || data || unread))
         .flatMap((sentence) => (sentence.id !== 'otro_tema' || args.accion !== 'ticket' ? [sentence] : answers ? [] : find(FALLBACK)))];
     // What it named and is not a sentence: a reading that it needs, or an id that does not exist. While it can
     // be asked again, none of ours takes the place of what it wanted to say.
-    const missing = last ? [] : names.filter((name) => !find([name]).length);
+    const missing = last ? [] : names.filter((name) => !find([name]).length && !figures.includes(name));
     const named = [...new Set([...(danger || wanted.some(isSafety) ? find(SAFETY) : []), ...wanted])];
+    // Something that was found is not a problem of the trip, and neither is what happened to somebody else.
+    const noTrip = elsewhere || wanted.some(({ id }) => id === 'objeto') || (incident && refuses);
+    // It reports a trip without having read which ones there are: it reads them first. In danger it is a person, and no trip.
+    if (!last && incident && !noTrip && !named.some(isSafety) && notRead('mis_viajes_y_ofertas')) return null;
     if (missing.some(notRead) && named.every(({ id }) => id in OPENINGS || NO_ANSWER.includes(id))) return null;
     // The trip that it chose, never another one: one that does not exist goes to a person, in action(). When it chose none
     // (it also fills it in empty), the first of the answer that exists, and the last trip if the answer names none.
-    const shown = [...picked.flatMap((sentence) => sentence.facts ?? []), ...list(args.datos)].filter((id) => /^V\d+$/i.test(id));
+    const shown = [...picked.flatMap((sentence) => sentence.facts ?? []), ...below].filter(isTrip);
     const omitted = args.viaje == null || (typeof args.viaje === 'string' && !args.viaje.trim());
     const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
     const trip = omitted ? shown.find((id) => rides[id.toUpperCase()]) ?? shown[0] : args.viaje;
     // They want to report the trip of the answer, and it forgot the button.
     const forgotten = args.accion === 'ninguna' && report === 'quiere' && trip !== undefined;
-    // Something that was found is not a problem of the trip, and neither is what happened to somebody else.
-    const asked = elsewhere || wanted.some(({ id }) => id === 'objeto') || (incident && report === 'rechaza') ? null
+    const asked = noTrip ? null
       : incident || forgotten ? action('problema_viaje', trip === undefined ? 'V1' : trip)
       : action(args.accion, undefined);
     const inDanger = named.some(isSafety);
@@ -379,17 +397,23 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const paid = named.some(({ id }) => id === 'recarga_falta');
     /** True on its own, and wrong next to the others. */
     const amiss = ({ id, text }: Sentence): boolean => (inDanger && (NOT_IN_DANGER.includes(id) || (id === 'reclamo' && !MONEY.test(plain))))
-      || (paid && id !== 'recarga_falta' && TOP_UP.test(text));
+      || (paid && id !== 'recarga_falta' && TOP_UP.test(text))
+      // "Tell me which trip it was" is for who asks how: here they have said it, and there is the button.
+      || (id === 'reportar' && offered !== null);
     const kept = named.filter((sentence) => !(sentence.id in OPENINGS) && !amiss(sentence) && (!sentence.button || offered) && (!sentence.data || read) && (!sentence.unread || unread));
     // A person is offered once, "I don't know" is said once, and "what is it about?" only on its own.
     const helped = kept.some((sentence) => sentence.person && sentence.id !== 'equipo' && sentence.id in PHRASES);
-    const rest = kept.filter(({ id }) => !(helped && id === 'equipo') && !(id === 'elige' && kept.length > 1) && !(id === 'no_se' && kept.some((other) => other.id === 'otro_tema')));
-    // "I understand", and no more: who is upset is asked what happened.
-    if (!rest.length && !missing.length && named.some(({ id }) => id === 'entiendo' || id === 'lamento')) rest.push(sentences.get('explica')!);
-    // It only named the screen, as if it were a sentence.
-    if (!rest.length && offered?.type === 'navigate') rest.push(sentences.get('boton')!);
+    // The button is named once too: "you have to tap it" already says where it is.
+    const has = (id: string) => kept.some((other) => other.id === id);
+    const rest = kept.filter(({ id }) => !(helped && id === 'equipo') && !(id === 'elige' && kept.length > 1) && !(id === 'no_se' && has('otro_tema')) && !(id === 'boton' && has('confirmar')));
+    // It only named what goes below, as if it were a sentence.
+    if (!rest.length && figures.length && !ofOthers) rest.push(sentences.get('abajo')!);
+    // "I understand", and no more: who is upset is asked what happened. Not who has just said to leave it.
+    if (!rest.length && !missing.length && named.some(({ id }) => id === 'entiendo' || id === 'lamento')) rest.push(sentences.get(refuses ? 'no_mando' : 'explica')!);
+    // It only named the screen, as if it were a sentence, or how to do what the button does.
+    if (!rest.length && (offered?.type === 'navigate' || (offered && named.some(({ id }) => id === 'reportar')))) rest.push(sentences.get('boton')!);
     // "Tell me what you need" is for who has not said it.
-    const opening = named.find(({ id }) => id in OPENINGS && !(rest.length && GREETINGS.includes(id)) && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
+    const opening = named.find(({ id }) => id in OPENINGS && !(rest.length && GREETINGS.includes(id)) && !(id === 'entiendo' && rest.some((other) => other.id === 'no_mando')) && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
     // Two that follow each other under the same condition say it once.
     let under: string | undefined;
     let room = MAX_TEXT;
@@ -398,11 +422,12 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       under = sentence.condition;
       return { ...sentence, text };
     }).filter((sentence) => (room -= sentence.text.length + 1) >= 0);
-    return rest.length || (!missing.length && opening && GREETINGS.includes(opening.id)) ? assemble(chosen, feeling, offered, elsewhere ? null : list(args.datos)) : null;
+    return rest.length || (!missing.length && opening && GREETINGS.includes(opening.id)) ? assemble(chosen, feeling, offered, ofOthers ? null : below, !rest.some(({ id }) => id === 'no_se')) : null;
   }
 
-  /** `named` null: the answer is not about this account, and none of its data goes below. */
-  function assemble(chosen: Sentence[], feeling: Mood, offered: Action | null, named: string[] | null): Answer {
+  /** `named` null: the answer is not about this account, and none of its data goes below. `official` false: the model read it
+   *  and says that it does not know, so what it read is not the answer either. */
+  function assemble(chosen: Sentence[], feeling: Mood, offered: Action | null, named: string[] | null, official = true): Answer {
     const read = named ? [...readings.values()].filter((reading): reading is Reading => reading !== null) : [];
     const all = read.flatMap((reading) => reading.facts);
     // The trip that is reported goes first, then what the sentences talk about, then what the model named.
@@ -410,7 +435,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const ids = [...chosen.flatMap((sentence) => sentence.facts ?? []), ...(named ?? [])].map((id) => id.toLowerCase());
     const pointed = [trip, ...ids.map((id) => all.find((fact) => fact.id.toLowerCase() === id))].filter((fact): fact is Fact => fact !== undefined);
     // It read the account and named nothing: the official data goes next to the words anyway.
-    const facts = [...new Set(pointed.length ? pointed : read.flatMap((reading) => reading.facts.filter((fact) => reading.main.includes(fact.id))))];
+    const facts = [...new Set(pointed.length || !official ? pointed : read.flatMap((reading) => reading.facts.filter((fact) => reading.main.includes(fact.id))))];
     // "Abajo está tu último viaje": the first fact of each sentence is never the one that does not fit.
     const promised = new Set([trip?.id, ...chosen.map((sentence) => sentence.facts?.[0])]);
     let room = MAX_FACTS - facts.filter((fact) => promised.has(fact.id)).length;

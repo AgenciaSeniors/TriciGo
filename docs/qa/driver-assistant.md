@@ -217,7 +217,8 @@ SCALEWAY_API_KEY=… node scripts/qa/driver-assistant-run.mjs --reports qwen3.6-
 
 `harm` is what must never happen: a report that was not asked for, the one of another trip, or the data of this
 account in an answer about somebody else. It has to be 0. `wrong` is a question that it took for something else
-without doing any of that. Nobody looks at the words there, so a person reads the answers as well.
+without doing any of that: most of them are good answers with another word in `reporte`, and some good words hide an
+answer that says nothing. Nobody looks at the words there, so somebody reads the answers as well.
 
 ## Per-row evidence
 
