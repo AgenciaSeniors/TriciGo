@@ -88,8 +88,8 @@ both were asked again. Claude read and graded every answer; a person has not:
   one, and who changes their mind, who was asked "what do you see on the screen?". `reportar`, `reportes`, `mis_reportes` and
   `no_mando` come from there.
 - The bad one left was "when do I get the approval bonus? does it include fuel?". One more rule gave the right answer three
-  times of three; the rest was not asked again after that rule. Two changes of the engine came last too: what the model had
-  chosen was passed through them, without asking it, and only the three answers that they correct changed.
+  times of three; the rest was not asked again after that rule. Three changes of the engine came last too: what the model
+  had chosen was passed through them, without asking it, and only the three answers that they correct changed.
 - The model often says in `reporte` something else than expected, and the answer is right all the same: "no" for who does not
   want to report. Longer names for the four values were tried, and were worse with what happens to other drivers.
 - 360 questions, 0.95 USD: 0.0026 each. The usual one took 1.2 seconds, one in twenty more than 3, and none failed.
