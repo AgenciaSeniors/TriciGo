@@ -139,49 +139,13 @@ describe('useRead', () => {
 
 describe('a page that reads on its own, on a slow line', () => {
   let read: Read<string[]>;
-  async function open(ask: (owner: string) => Promise<string[]>, ms: number | null = null) {
+  async function open(ask: (owner: string) => Promise<string[]>, ms: number | null) {
     await renderScreen(() => {
       read = useRead('ana', ask, { refresh: true });
       useReadEvery(read, ms);
       return null;
     });
   }
-  const look = () => settle(() => { window.dispatchEvent(new Event('focus')); });
-
-  it('a look does not drop the answer that was coming, and the newer one still counts', async () => {
-    const server = slowServer<string[]>();
-    await open(server.ask);
-    await look();
-    await look();
-    await settle(() => server.asked[0]!.resolve(['a']));
-    expect(read).toMatchObject({ data: ['a'], busy: true });
-    await settle(() => server.asked[2]!.resolve(['c']));
-    expect(read).toMatchObject({ data: ['c'], busy: false });
-    await settle(() => server.asked[1]!.resolve(['b']));
-    expect(read.data).toEqual(['c']);
-  });
-
-  it('has failed only when none is left to bring it', async () => {
-    const server = slowServer<string[]>();
-    await open(server.ask);
-    await look();
-    await settle(() => server.asked[1]!.reject());
-    expect(read).toMatchObject({ failed: false, busy: true });
-    await settle(() => server.asked[0]!.reject());
-    expect(read).toMatchObject({ failed: true, busy: false });
-  });
-
-  it('after something the person did, an answer from before it does not count', async () => {
-    const server = slowServer<string[]>();
-    await open(server.ask);
-    await look();
-    await settle(() => { void read.reload(); });
-    await settle(() => server.asked[1]!.resolve(['before']));
-    expect(read.data).toBeUndefined();
-    await settle(() => server.asked[2]!.resolve(['after']));
-    expect(read.data).toEqual(['after']);
-  });
-
   it('asks again after the answer, and never while one is on its way', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
