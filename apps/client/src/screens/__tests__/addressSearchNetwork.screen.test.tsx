@@ -195,6 +195,44 @@ describe('a place written by its whole name, from Havana', () => {
     await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
     expect(queryAllByText('Reparto Bahía')).toHaveLength(1);
   });
+
+  // The provider can call our place by another name: on the saved rows alone, nothing told that it was the one.
+  it.each([0, 1, 2])('stays too when the provider names it otherwise, with %i matching recents', async (count) => {
+    const hotel = { latitude: 23.1433, longitude: -82.3806 };
+    const google = [{ source: 'google', place_name: 'Hotel Nacional', address: 'Calle 21 y O, Vedado, La Habana', ...hotel, specificity: 0.5, category: 'lodging' }];
+    const near = ['Bar', 'Cabaret', 'Cafetería', 'Galería', 'Jardines', 'Piscina', 'Tienda', 'Taxi'].map((kind, i) => ({
+      name: `${kind} del Hotel Nacional de Cuba`, address: `Calle ${i + 1}, La Habana`, latitude: 23.1352 + i * 0.002, longitude: -82.3597 + i * 0.002, category: 'other',
+    }));
+    backend.onFunction('search-places-google', () => (connected ? json({ data: google }) : noInternet()));
+    backend.onPath(`${RPC}search_pois_smart`, () => (connected
+      ? json([{ name: 'Hotel Nacional de Cuba', address: 'Vedado, La Habana', ...hotel, category: 'hotel' }, ...near]) : noInternet()));
+    const others = ['Varadero', 'Holguín'].map((city, i) => ({
+      address: `Hotel Nacional de Cuba ${city}`, latitude: 22.15 - i, longitude: -80.45 + i, timestamp: i,
+    }));
+    await openSearch({ recentAddresses: others.slice(0, count) });
+    await search('hotel nacional de cuba');
+    await waitFor(() => getByText(near[0]!.name), 4000);
+    expect(queryAllByText('Hotel Nacional')).toHaveLength(1);
+
+    connected = false;
+    clearPoiCaches();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'hotel nacional de cuba');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(queryAllByText('Hotel Nacional')).toHaveLength(1);
+  });
+
+  it('in the rows an older version saved, without the mark, it is told by its name', async () => {
+    const saved = ['Bahia', 'BAHIA Rooftop', 'Cafe Bahia', 'Bar Bahia', 'Hostal Bahia', 'Reparto Bahia'].map((displayName, i) => ({
+      displayName, address: `Calle ${i + 1}, La Habana`, latitude: 23.136 + i * 0.003, longitude: -82.36 + i * 0.003, provider: 'supabase' as const,
+    }));
+    await setCachedResults('reparto bahia', saved, { latitude: 23.1352, longitude: -82.3597 });
+    connected = false;
+    await openSearch({ recentAddresses: recents });
+    await typeInto(getField(FIELD), 'reparto bahia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(queryAllByText('Reparto Bahia')).toHaveLength(1);
+  });
 });
 
 describe('an answer that arrives late', () => {

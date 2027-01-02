@@ -940,6 +940,12 @@ export interface AddressSearchResult {
    */
   needsResolution?: boolean;
   /**
+   * The place that the rider wrote by its whole name (`placeWrittenByName`). It travels with the row
+   * to the results saved for later: a provider can name that place otherwise, and its name alone did
+   * not tell it there.
+   */
+  writtenByName?: true;
+  /**
    * The row is a ZONE (neighbourhood / municipality / province) from an
    * external provider, not a place — see `isZoneLevelResult`. Measured in
    * prod: 13 % of dropoffs were a bare zone committed at its centroid. A zone
