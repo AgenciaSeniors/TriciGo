@@ -69,7 +69,6 @@ beforeEach(async () => {
     : emptyRestResponse(req)));
   await backend.signIn(RIDER);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
-  localStorage.setItem('tricigo_payment_method', 'cash');
   refreshMotoDeportivaStatus({ status: 'available', waiting: false });
 });
 

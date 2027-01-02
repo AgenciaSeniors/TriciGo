@@ -21,6 +21,7 @@ vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; chil
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 import RideDetailPage from '@/app/rides/[id]/page';
+import { wasRideSharedByRider } from '@/lib/rideShare';
 import { travelerTexts } from '@/__tests__/helpers/travelerWords';
 
 const web = (key: string, options = {}) => tr(key, { ns: 'web', ...options });
@@ -86,6 +87,23 @@ describe('web /rides/[id]', () => {
       await waitFor(() => expect(screenText()).toContain(rider(name)));
       expect(screenText()).not.toContain(rider(other));
     });
+
+  // The app's detail has it too (TG-18). The link of a ride that ended only says that it ended.
+  it.each([['in_progress', 1], ['completed', 0], ['canceled', 0]])('sends the link and the code of a delivery to whoever receives it, in %s: %d button', async (status, buttons) => {
+    Object.assign(ride, { status, ride_mode: 'cargo', share_token: 'a1b2c3d4e5f6a1b2c3d4e5f6' });
+    backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () => json([{ ride_id: RIDE_ID, recipient_name: 'Ana Pérez', delivery_otp: '4821' }]));
+    const share = vi.fn(async (_data: ShareData) => undefined);
+    vi.stubGlobal('navigator', { share });
+    await open();
+    await waitFor(() => expect(screenText()).toContain('Ana Pérez'));
+    const found = queryAllButtons(web('track.delivery_share_link_and_code'));
+    expect(found).toHaveLength(buttons);
+    if (!found[0]) return;
+    await press(found[0]);
+    expect(share.mock.calls[0]![0].text).toMatch(/track\/share\/a1b2c3d4e5f6a1b2c3d4e5f6[^]*4821/);
+    // «Dejar de compartir» of /track/[id] and of Seguridad knows it by this.
+    expect(wasRideSharedByRider(RIDE_ID)).toBe(true);
+  });
 
   it('shows what the driver was told about the pickup', async () => {
     await open();

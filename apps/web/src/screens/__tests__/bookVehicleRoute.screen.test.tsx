@@ -77,7 +77,6 @@ beforeEach(async () => {
     pickup: { label: 'Camilo Cienfuegos', address: 'Habana del Este', latitude: 23.15941, longitude: -82.32786 },
     dropoff: { label: 'Coppelia', address: 'Calle 23 y L', latitude: 23.13933, longitude: -82.38238 },
   }));
-  localStorage.setItem('tricigo_payment_method', 'cash');
 });
 
 it('keeps the selected vehicle and its stop-price error while another vehicle has a price, then retries', async () => {

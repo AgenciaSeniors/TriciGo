@@ -258,7 +258,7 @@ describe('somebody else travels', () => {
 });
 
 describe('«Cambiar a Moto» on a ride for somebody else', () => {
-  const fromTrack = (owner: string) => withDraft({ serviceType: 'moto_standard', owner, guest: { name: 'María Pérez' } });
+  const fromTrack = (owner: string) => withDraft({ serviceType: 'moto_standard', owner, guest: { name: 'María Pérez' }, paymentMethod: 'cash' });
 
   it.each([[true], [false]])('is still for them, and asks only for the phone (switch on: %s)', async (on) => {
     guestRides = on;
@@ -271,8 +271,8 @@ describe('«Cambiar a Moto» on a ride for somebody else', () => {
     expect(posted()).toHaveLength(0);
   });
 
-  it('is still for them with the split payment that this browser remembers', async () => {
-    localStorage.setItem('tricigo_payment_method', 'mixed');
+  it('is still for them, paid as the ride it replaces, with a split payment in Settings', async () => {
+    backend.onPath('/rest/v1/customer_profiles', (req) => restRowsResponse(req, [{ id: 'cp1', user_id: RIDER.id, default_payment_method: 'mixed' }]));
     fromTrack(RIDER.id);
     await openWithPrice();
     await waitFor(() => expect(summary()).toEqual([guest('ride_for', { name: 'María Pérez' }), book('payment_cash')]), WAIT_MS);

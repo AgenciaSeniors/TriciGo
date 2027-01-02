@@ -91,16 +91,13 @@ Para Web Push y flotas, ver [TG-18](#tg-18-rider-parity). Los viajes programados
 
 | Función | Web | App | Comentario |
 |---|---|---|---|
-| Pedir un viaje a cargo de la empresa | Selector «Cobrar a» en `/book` | No se puede: `profile/corporate` muestra y administra la cuenta, pero nada la elige al pedir | Falta en la app |
-| Recibo y propina de un viaje ya terminado | `/track/[id]` y `/rides/[id]`, en cualquier momento | Solo en la pantalla del final (`RideCompleteView`) | En la app, quien la cierra ya no los tiene |
-| Cancelar con el viaje en curso | Hasta que el conductor llega a la recogida | También durante el viaje | |
-| Hablar con el conductor | WhatsApp y chat | Llamada y chat | |
-| Método de pago por defecto | Se guarda, pero `/book` empieza con el último usado en ese navegador o con efectivo | Se usa al pedir | Falta en la web |
-| Resultado de una recarga con tarjeta | Sigue preguntando después de un rechazo | Se detiene en el primer rechazo | Falta en la app |
+| Recibo y propina de un viaje ya terminado | `/track/[id]` y `/rides/[id]`, en cualquier momento | Solo en la pantalla del final (`RideCompleteView`) | En la app, quien la cierra ya no los tiene (TG-515) |
+| Hablar con el conductor | Llamada, WhatsApp y chat | Llamada y chat | |
+| Resultado de una recarga con tarjeta | Sigue preguntando después de un rechazo | Se detiene en el primer rechazo | Falta en la app (TG-515) |
 | Marcar como de emergencia un contacto ya guardado | Sí | Solo al agregarlo | |
 | SOS | Un toque y una confirmación | Mantener presionado 2 segundos | |
 | Filtros del historial | Estado, servicio, pago, fechas y «Corporativo» | Estado, servicio y pago | |
-| Preferencias de viaje | En el menú del perfil siempre y, con el interruptor prendido, también en `/book`; apagado, la página dice «Próximamente» | Ninguna pantalla abre `profile/ride-preferences`; las ya guardadas sí van con el viaje | Falta una entrada en la app |
+| Preferencias de viaje | En el menú del perfil siempre y, con el interruptor prendido, también en `/book`; apagado, la página dice «Próximamente» | Ninguna pantalla abre `profile/ride-preferences`; las ya guardadas sí van con el viaje | Falta una entrada en la app (TG-515) |
 | Aviso de cookies y analítica | `CookieConsent` (PostHog solo con «Aceptar») | Sin aviso: PostHog arranca con la app | Solo la web pregunta |
 | Lista de comprobantes de recarga | `/wallet/receipts` («Ver recibos») | Botón «Comprobante» en cada recarga que ya tiene su PDF | Mismo dato, otra forma |
 | Recarga para otra persona (diáspora) | `/recargar` | No hay; el aviso de pago desde Cuba abre `/recargar` en el navegador | Solo web |

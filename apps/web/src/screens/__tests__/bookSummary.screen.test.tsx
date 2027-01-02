@@ -88,7 +88,6 @@ beforeEach(async () => {
   });
   await backend.signIn(RIDER);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
-  localStorage.setItem('tricigo_payment_method', 'cash');
 });
 
 afterEach(() => {

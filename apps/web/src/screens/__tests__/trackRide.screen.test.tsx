@@ -127,9 +127,9 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('canceling on /track/[id]', () => {
-  async function openDialog() {
+  async function openDialog(button = rider('ride.cancel_ride')) {
     await renderScreen(TrackRidePage);
-    await press(await waitFor(() => getButton(rider('ride.cancel_ride'))));
+    await press(await waitFor(() => getButton(button)));
   }
 
   it('asks why, says what it does to the rating and sends the reason picked', async () => {
@@ -230,6 +230,48 @@ describe('canceling on /track/[id]', () => {
     expect(screenText()).not.toContain(web('track.cancel_failed'));
     expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
     expect(events.trackRideCanceled).not.toHaveBeenCalled();
+  });
+
+  it('during the trip asks the same, and says what it does to the rating (TG-18)', async () => {
+    row = ride({ status: 'in_progress' });
+    await openDialog();
+    expect(screenText()).not.toContain(rider('ride.cancel_driver_coming'));
+    expect(screenText()).not.toContain(rider('ride.cancel_driver_waiting'));
+    await pick(rider('ride.cancel_reason_changed_plans'));
+    await waitFor(() => expect(screenText()).toContain('★ 4.8 → ★ 4.5'));
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(calls('/rest/v1/rpc/cancel_ride')[0]?.body).toMatchObject({ p_reason: 'changed_plans', p_expected_status: 'in_progress', p_expected_penalized: true });
+  });
+
+  it('does not blame the connection when the parcel of a business is on board', async () => {
+    row = ride({ status: 'in_progress', ride_mode: 'cargo' });
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ error: 'parcel_on_board', status: 'in_progress' }));
+    await openDialog(rider('delivery_trip.cancel'));
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(screenText()).toContain(web('business_shipment.error.picked_up')));
+    expect(screenText()).not.toContain(web('track.cancel_failed'));
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
+  });
+
+  it.each(['arrived_at_destination', 'completed'])('is not offered in %s', async (status) => {
+    row = ride({ status });
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain('Hotel Nacional'));
+    await flush();
+    expect(queryAllButtons(rider('ride.cancel_ride'))).toHaveLength(0);
+  });
+
+  it('«Cambiar a Moto» takes the payment of the ride to /book, whatever Settings says', async () => {
+    sessionStorage.clear();
+    row = ride({ status: 'searching', driver_id: null, service_type: 'moto_deportiva', payment_method: 'mixed', wallet_ratio: 0.3,
+      created_at: new Date(Date.now() - 150_000).toISOString() });
+    await renderScreen(TrackRidePage);
+    await press(await waitFor(() => getButton(web('moto_deportiva.fallback_cta'))));
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/book'));
+    expect(JSON.parse(sessionStorage.getItem('tricigo_book_draft')!)).toMatchObject({ serviceType: 'moto_standard', paymentMethod: 'mixed', walletRatio: 0.3 });
   });
 
   it('while searching only asks to confirm', async () => {

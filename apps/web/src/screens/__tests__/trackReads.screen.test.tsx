@@ -300,9 +300,18 @@ describe('the ride moves on with the question to cancel open', () => {
     expect(server.posts('/rest/v1/rpc/cancel_ride')).toHaveLength(0);
   });
 
-  it('the trip starts: it says that it is too late, with nothing to confirm', async () => {
+  it('the trip starts: it says so, and asks again about a trip under way', async () => {
     await ask({ status: 'arrived_at_pickup' });
     await move({ status: 'in_progress' });
+    await waitFor(() => expect(dialog()?.textContent).toContain(web('track.cancel_too_late')));
+    await press(getButton(web('track.cancel_ask_again')));
+    expect(dialog()?.textContent).toContain(rider('ride.cancel_reason_label'));
+    expect(server.posts('/rest/v1/rpc/cancel_ride')).toHaveLength(0);
+  });
+
+  it('the trip arrives: it says that it is too late, with nothing to confirm', async () => {
+    await ask({ status: 'in_progress' });
+    await move({ status: 'arrived_at_destination' });
     await waitFor(() => expect(dialog()?.textContent).toContain(web('track.cancel_too_late')));
     expect(queryAllButtons(web('track.cancel_ask_again'))).toHaveLength(0);
     await press(getButton(rider('ride.cancel_go_back')));

@@ -21,6 +21,7 @@ import { RateDriverCard } from '@/components/RateDriverCard';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { rememberRideShared } from '@/lib/rideShare';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -30,6 +31,7 @@ import { isWaitingForItsTime } from '@tricigo/utils';
 import { Wordmark } from '@/components/ui/Wordmark';
 import { DriverCard } from '../../track/DriverCard';
 import { RouteCard } from '../../track/RouteCard';
+import { DeliveryShareButton } from '../../track/[id]/DeliveryShareButton';
 import { AlertIcon, BackIcon, ChatIcon, CheckIcon, MailIcon, ReceiptIcon, SearchIcon } from '../../track/icons';
 import '../../track/[id]/track.css';
 import '../rides.css';
@@ -438,6 +440,10 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                       <div key={label} className="track-row"><dt>{label}</dt><dd>{value}</dd></div>
                     ))}
                   </dl>
+                  {/* While it is on its way, as in the app: for whoever receives it. */}
+                  {cargo.delivery_otp && ride.share_token && !STATUS_TONES[ride.status] && (
+                    <DeliveryShareButton shareToken={ride.share_token} otp={cargo.delivery_otp} onShared={() => rememberRideShared(ride.id)} />
+                  )}
                   {(cargo.pickup_photo_url || cargo.delivery_photo_url) && (
                     <div className="track-photos">
                       {cargo.pickup_photo_url && (

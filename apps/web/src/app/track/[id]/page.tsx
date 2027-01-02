@@ -70,8 +70,8 @@ function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<st
   return t('web:track.seen_hours_ago', { hours: Math.floor(diffMin / 60), defaultValue: 'hace {{hours}}h' });
 }
 
-/** The server takes a rider's cancel in these (and the app offers it in the same ones). */
-const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'];
+/** The server takes a rider's cancel in these, and the app offers it in the same ones. */
+const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'];
 
 /** The stops of a trip are read again this often, whatever Realtime says. */
 const STOPS_READ_MS = 15_000;
@@ -850,6 +850,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
         // The page never knew the passenger's phone: /book asks for it again.
         owner: userId,
         guest: guest.isGuest ? { name: guest.name ?? '' } : undefined,
+        paymentMethod: ride.payment_method,
+        walletRatio: ride.wallet_ratio,
       }));
     } catch { /* storage unavailable: book opens empty */ }
     router.push('/book');
@@ -1453,7 +1455,6 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 </div>
               )}
               <TripShareStatus shared={tripShare.tripShared} guestRide={guest.isGuest} revoking={tripShare.revoking} onRevoke={tripShare.revoke} />
-              {/* Also with the driver at the pickup: the server takes it and the app offers it. */}
               {CANCELABLE_STATUSES.includes(ride.status) && (
                 <button
                   type="button"

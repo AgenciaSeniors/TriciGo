@@ -67,7 +67,6 @@ beforeEach(async () => {
   localStorage.setItem('tricigo_recent_addresses', JSON.stringify([
     { address: 'Calle O e/ 21 y 23, Vedado', place_name: 'Hotel Nacional', latitude: 23.1436, longitude: -82.3815 },
   ]));
-  localStorage.setItem('tricigo_payment_method', 'cash');
 });
 
 afterEach(async () => {
