@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse, refundRateLimit, type RateLimitSource } from '../_shared/rate-limiter.ts';
 import { resolveDemoOtp } from '../_shared/demo-otp.ts';
-import { sendSms, smsChainFor } from '../_shared/sms.ts';
+import { ROUTES_READ_TIMEOUT_MS, sendSms, smsChainFor } from '../_shared/sms.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { configFlag } from '../_shared/fx-sync-outcome.ts';
 import {
@@ -87,15 +87,18 @@ interface ActiveCode {
   attempts: number;
   created_at: string;
   expires_at: string;
+  /** The provider that accepted the last SMS with this code (00881). Null or missing: not known. */
+  sent_through?: string | null;
 }
 
 // The code verify_cuba_otp would check now: newest unverified, unexpired row.
 // Any error → null, so the cooldown lets the send through and a new code is issued.
+// Every column: before 00881 there is no sent_through, and naming it would be one of those errors.
 async function latestActiveCode(supabase: ServiceClient, phone: string): Promise<ActiveCode | null> {
   try {
     const { data, error } = await supabase
       .from('otp_codes')
-      .select('id, code, attempts, created_at, expires_at')
+      .select('*')
       .eq('phone', phone)
       .is('verified_at', null)
       .gt('expires_at', new Date().toISOString())
@@ -110,6 +113,23 @@ async function latestActiveCode(supabase: ServiceClient, phone: string): Promise
   } catch (e) {
     console.warn('[send-sms-otp] could not read the current code, sending:', e instanceof Error ? e.message : String(e));
     return null;
+  }
+}
+
+// Writes down which provider accepted the code, next to the code (TG-152): the next resend goes
+// through another one. Not read from sms_deliveries, where a notice or a campaign to the same number
+// looks the same as a code once D7's receipt replaced its raw_dlr. The SMS already went out: a write
+// that fails or is slow is logged, and the next resend goes by what was written before, if anything.
+async function rememberProvider(supabase: ServiceClient, codeId: string, provider: string): Promise<void> {
+  try {
+    const { error } = await supabase
+      .from('otp_codes')
+      .update({ sent_through: provider })
+      .eq('id', codeId)
+      .abortSignal(AbortSignal.timeout(ROUTES_READ_TIMEOUT_MS));
+    if (error) console.warn('[send-sms-otp] could not write down who sent the code:', error.message);
+  } catch (e) {
+    console.warn('[send-sms-otp] could not write down who sent the code:', e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -392,7 +412,13 @@ Deno.serve(async (req) => {
     }
 
     // ── The providers for this number (_shared/sms.ts, platform_config.sms_routes) ──
-    const smsChain = await smsChainFor(normalizedPhone, { db: supabase });
+    // A live code means that this is a resend: whoever asks again probably did not get the SMS, so
+    // the provider that accepted it is tried after the others.
+    const lastProvider = current?.sent_through ?? undefined;
+    const smsChain = await smsChainFor(normalizedPhone, { db: supabase, lastProvider });
+    if (lastProvider) {
+      console.log(`[send-sms-otp] resend: the code went out through ${lastProvider}, now ${smsChain[0]?.name} goes first`);
+    }
     if (!smsChain.some((p) => p.configured())) {
       console.error('[send-sms-otp] no SMS provider of this number is configured');
       await refundOtpBudget();
@@ -415,6 +441,7 @@ Deno.serve(async (req) => {
     // that fails is logged, and the retry may then be held back for the 60 s cooldown.
     const newExpiry = new Date(Date.now() + OTP_TTL_MS).toISOString();
     let code: string | null = null;
+    let codeId: string | undefined;
     let undoExpiry: (() => Promise<void>) | null = null;
 
     if (current && canRepeatCode(current, Date.now())) {
@@ -430,6 +457,7 @@ Deno.serve(async (req) => {
           console.warn('[send-sms-otp] could not repeat the current code, issuing a new one:', repeatError.message);
         } else if (Array.isArray(repeated) && repeated.length === 1) {
           code = current.code;
+          codeId = current.id;
           const previousExpiry = current.expires_at;
           undoExpiry = async () => {
             const { error } = await supabase.from('otp_codes').update({ expires_at: previousExpiry }).eq('id', current.id);
@@ -458,6 +486,7 @@ Deno.serve(async (req) => {
         );
       }
       const insertedId = (inserted as { id?: string } | null)?.id;
+      codeId = insertedId;
       // A code no provider sent stays valid (a provider may still deliver it late),
       // but its expiry moves to just outside the cooldown, so the retry sends.
       undoExpiry = insertedId
@@ -497,6 +526,7 @@ Deno.serve(async (req) => {
       );
     }
 
+    if (codeId && result.provider) await rememberProvider(supabase, codeId, result.provider);
     return sentResponse();
   } catch (err) {
     console.error('send-sms-otp error:', err);
