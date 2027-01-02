@@ -19,6 +19,13 @@ export const SITE_SHARE_IMAGE = {
 /** What the root layout adds to a page's title. */
 export const TITLE_TEMPLATE = '%s | TriciGo';
 
+export const RECHARGE_PAGE = {
+  title: 'Recargar desde el exterior para viajes en Cuba',
+  description:
+    'Recarga la billetera TriciGo de un familiar en Cuba desde el exterior. Verifica su teléfono y su nombre. El saldo sirve para pagar viajes y no crea una reserva.',
+  url: 'https://tricigo.com/recargar',
+} as const;
+
 /** For pages that only make sense with a session, a code or a token in the URL. */
 export const NO_INDEX = { index: false, follow: false } as const;
 

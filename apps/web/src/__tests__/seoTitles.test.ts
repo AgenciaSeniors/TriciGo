@@ -59,7 +59,8 @@ describe('web page titles', () => {
   // TG-50. /recargar is a client page with no metadata of its own, so its tab
   // and its Google result showed the home page's title.
   it('/recargar has its own title and canonical', () => {
-    expect(recargarLayout.title).toBe('Recargar billetera');
+    expect(recargarLayout.title).toBe('Recargar desde el exterior para viajes en Cuba');
+    expect(recargarLayout.description).toContain('teléfono');
     expect(recargarLayout.alternates?.canonical).toBe('https://tricigo.com/recargar');
   });
 });

@@ -96,20 +96,21 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "plaza_de_la_revolucion": {
-    "metaDescription": "De El Vedado y La Rampa a la Universidad o la Plaza: viajes en triciclo, moto y auto en Plaza de la Revolución, La Habana, con precio en CUP por adelantado.",
-    "intro": "En Plaza de la Revolución, el corazón institucional de La Habana, TriciGo te conecta con triciclo, moto, auto o mensajería desde la app. Desde El Vedado y La Rampa hasta la propia Plaza, pides tu viaje y ves el precio en CUP antes de confirmar.",
+    "guide": { "title": "Taxi en El Vedado y Plaza de la Revolución", "heading": "Puntos de recogida en El Vedado" },
+    "metaDescription": "Pide un taxi en El Vedado, La Habana. Ubica la recogida en La Rampa o cerca de la Universidad y consulta el estimado en CUP con TriciGo.",
+    "intro": "El Vedado forma parte del municipio Plaza de la Revolución. Para pedir un carro, una moto o un triciclo, indica la calle y la esquina donde vas a esperar. El nombre del barrio por sí solo abarca muchas cuadras.",
     "faqs": [
       {
-        "q": "¿Cómo pido un triciclo o una moto en Plaza de la Revolución?",
-        "a": "Abre la app de TriciGo, marca tu punto de recogida y tu destino dentro de Plaza de la Revolución, por ejemplo en El Vedado o cerca de La Rampa (calle 23), y elige triciclo o moto. Verás el precio estimado en CUP antes de confirmar y, una vez asignado un conductor verificado, podrás seguir su llegada en el mapa en vivo. La disponibilidad se despliega por zonas: consulta disponibilidad en la app para ver qué vehículos operan cerca de ti en ese momento."
+        "q": "¿Dónde espero si estoy en La Rampa?",
+        "a": "Busca la calle 23 en el mapa y ubica la intersección más cercana. Si estás en 23 y L, comprueba en qué esquina te encuentras y marca tu acera para que el conductor sepa de qué lado recogerte."
       },
       {
-        "q": "¿TriciGo es una alternativa al almendrón por La Rampa y el Vedado?",
-        "a": "Sí. Mientras el almendrón circula por línea y solo te sirve si tu ruta coincide, con TriciGo marcas tu origen y destino exactos (del Hotel Nacional al Malecón, de la Universidad de La Habana a la propia Plaza) y ves la tarifa en CUP antes de pedir, sin esperar en la calle ni depender de la ruta fija. Puedes elegir triciclo, moto o auto según el trayecto; el servicio se despliega por zonas, así que consulta disponibilidad en la app antes de confirmar."
+        "q": "¿Cómo indico la salida de la Universidad de La Habana?",
+        "a": "Si bajas por la escalinata, marca el punto a nivel de la calle San Lázaro. Si sales por otra puerta, ajusta el punto a esa salida antes de solicitar el viaje."
       },
       {
-        "q": "¿Cuánto cuesta pedir un taxi o triciclo en Plaza de la Revolución y cómo se paga?",
-        "a": "El estimado en CUP depende de la hora, el vehículo, la distancia y la duración del viaje, tanto dentro de Plaza de la Revolución como hacia otros municipios. Puedes consultarlo antes de confirmar. La espera adicional puede aumentar el total. Puedes pagar en efectivo o con TriciCoin."
+        "q": "¿Cómo consulto el precio desde El Vedado hasta otro municipio?",
+        "a": "Si vas a Miramar, marca la dirección exacta y comprueba que figure en Playa. Elige el vehículo para ver el precio estimado en CUP antes de confirmar. El precio depende de la hora y del recorrido. Si la espera supera los minutos incluidos, el total puede aumentar."
       }
     ]
   },

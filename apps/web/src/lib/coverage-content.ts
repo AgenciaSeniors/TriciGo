@@ -26,12 +26,13 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     ],
   },
   la_habana: {
-    metaDescription: "Pide triciclo, moto, auto o mensajería en La Habana con TriciGo. Precio claro antes de confirmar, seguimiento en vivo y conductores verificados. Paga en CUP.",
-    intro: "TriciGo conecta a quienes se mueven por La Habana con conductores verificados de triciclo, moto y auto. Pide tu viaje desde la app, conoce el precio antes de confirmar y sigue tu recorrido en tiempo real.",
+    guide: { title: "Taxi en La Habana en auto, moto o triciclo", heading: "Cómo elegir tu viaje en La Habana" },
+    metaDescription: "Pide un taxi en La Habana con TriciGo. Compara auto, moto y triciclo, marca la recogida y consulta el precio estimado en CUP antes de confirmar.",
+    intro: "¿Vas de Centro Habana a Miramar o te mueves por el Vedado? Pide tu viaje desde la app de TriciGo. Marca la salida y el destino para ver los vehículos disponibles y el precio estimado en CUP.",
     faqs: [
-      { q: "¿Cómo pido un triciclo en La Habana?", a: "Abre la app de TriciGo, escribe tu punto de recogida y tu destino dentro de La Habana, y elige el triciclo como tipo de vehículo. Verás el precio estimado antes de confirmar. Una vez aceptado, sigues al conductor en el mapa en tiempo real hasta que llega por ti." },
-      { q: "¿En qué municipios de La Habana está disponible TriciGo?", a: "TriciGo se despliega por zonas en la provincia, con presencia en municipios como Habana Vieja, Centro Habana, Plaza de la Revolución, Playa, Diez de Octubre y otros. La cobertura crece a medida que TriciGo llega a más áreas. Consulta la disponibilidad en la app según tu ubicación." },
-      { q: "¿Cuánto cuesta un viaje en La Habana?", a: "En La Habana, el estimado en CUP depende de la hora, el vehículo, la distancia y la duración del trayecto. Lo ves antes de confirmar. Si el conductor tiene que esperar más del tiempo sin costo, se suma un cargo por espera. Puedes pagar en efectivo o con créditos TriciCoin desde la misma app." },
+      { q: "¿Qué vehículo me conviene para moverme por La Habana?", a: "Si vas solo con una mochila, compara la moto con el triciclo. Para salir con otras personas o llevar maletas, consulta Auto y Confort. La disponibilidad depende de la zona y la hora." },
+      { q: "¿Dónde marco la recogida si salgo de Centro Habana?", a: "Si estás en San Rafael y sales por un tramo peatonal, camina hasta una esquina accesible al vehículo. Marca el lado de la calle donde vas a esperar y revisa el cruce antes de confirmar." },
+      { q: "¿Cuánto cuesta un taxi entre dos municipios de La Habana?", a: "Marca la salida y el destino para comparar el precio estimado en CUP de cada vehículo. El mínimo por horario es una referencia. La distancia y la duración influyen en el precio. La espera adicional y el mal tiempo pueden aumentar el importe." },
     ],
   },
   mayabeque: {

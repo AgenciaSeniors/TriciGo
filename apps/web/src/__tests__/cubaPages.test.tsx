@@ -543,8 +543,10 @@ describe('transport pages: prices and copy (TG-129 part 2)', () => {
     expect(html).toContain(`href="${AIRPORT.hubPath}"`);
   });
 
-  it('puts the seven distinct local guides before the fare schedule, even when prices fail', async () => {
+  it('puts the nine distinct local guides before the fare schedule, even when prices fail', async () => {
     const guides = new Map([
+      ['/transporte/la-habana', 'Centro Habana'],
+      ['/transporte/la-habana/plaza-de-la-revolucion', 'La Rampa'],
       ['/transporte/isla-de-la-juventud', 'Nueva Gerona'],
       ['/transporte/mayabeque/san-jose-de-las-lajas', 'Universidad Agraria'],
       ['/transporte/villa-clara/santa-clara', 'Parque Vidal'],
