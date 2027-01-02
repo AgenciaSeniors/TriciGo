@@ -176,6 +176,10 @@ describe('create-netopia-recharge-intent handler', () => {
     expect(JSON.stringify(logs.mock.calls)).not.toContain('3055550123');
     logs.mockRestore();
   });
+  it('sends a Cuban landline', async () => {
+    expect((await call({ payer_phone: '+53 7 555 0123' })).status).toBe(200);
+    expect(JSON.parse(String(net.mock.calls[0][1]!.body)).order.billing.phone).toBe('+5375550123');
+  });
   it.each([undefined, null, '', '3055550123', '+1305', '66123456', '+130555501234567', 'abc', 13055550123, ['+13055550123']])('goes on without a phone when the payer sent %j', async payer_phone => {
     expect((await call({ payer_phone })).status).toBe(200);
     expect(JSON.parse(String(net.mock.calls[0][1]!.body)).order.billing.phone).toBe('');

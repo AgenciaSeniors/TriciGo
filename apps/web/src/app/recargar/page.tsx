@@ -10,19 +10,12 @@ import {
   RECHARGE_FEE_MIN_USD,
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
-  isValidContactPhone,
-  normalizeContactPhone,
 } from '@tricigo/utils';
+import { typedPhone } from '@tricigo/utils/cardCountry';
 import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
 import { CardCountrySelect } from '@/components/CardCountrySelect';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
-
-/** The payer's phone, or null without the + and the code: eight digits of Panama would become a Cuban number. */
-function phoneWithCode(raw: string): string | null {
-  const phone = raw.trim().startsWith('+') && isValidContactPhone(raw) ? normalizeContactPhone(raw) : '';
-  return phone && phone.length <= 15 ? phone : null; // NETOPIA's page takes no more
-}
 
 type Recipient = { found: boolean; fullName?: string };
 type ReturnStatus = 'ok' | 'cancel' | 'processing' | null;
@@ -212,7 +205,7 @@ export default function RechargePage() {
     amount: amountProblem ? t(`recharge.error_amount_${amountProblem}`, { ...LIMITS }) : null,
     name: payerName.trim().length >= 2 ? null : t('recharge.error_name'),
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? null : t('recharge.error_email'),
-    tel: asksPhone && !phoneWithCode(payerPhone) ? t('recharge.error_payer_phone') : null,
+    tel: asksPhone && !typedPhone(payerPhone) ? t('recharge.error_payer_phone') : null,
     country: cardCountry ? null : t('common:wallet.card_country_required'),
   };
   // Leaving an empty field says nothing; trying to pay says everything.
@@ -238,7 +231,7 @@ export default function RechargePage() {
       const { data, error: efErr } = await getSupabaseClient().functions.invoke(`create-${provider}-recharge-intent`, {
         body: {
           phone: canonicalPhone(phone), amount_usd: amountUsd, payer_email: email, payer_name: payerName.trim(), billing_country: cardCountry,
-          ...(asksPhone && { payer_phone: phoneWithCode(payerPhone) }),
+          ...(asksPhone && { payer_phone: typedPhone(payerPhone) }),
         },
       });
       // Prefer the server's own message. On a non-2xx it lives in the Response

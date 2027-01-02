@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BILLING_COUNTRIES, type CountryLanguage, billingCountry, countryOfPhone } from './billingCountry';
 
+export { typedPhone } from './billingCountry';
+
 export interface CardCountryOption {
   /** What createRechargeIntent sends. */
   code: string;

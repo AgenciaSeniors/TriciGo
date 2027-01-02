@@ -589,13 +589,23 @@ describe('/recargar', { timeout: 30_000 }, () => {
     await fill();
     await selectOption(country(), 'US');
     // The third is a mobile of Panama, which would become a Cuban one; the last has more digits than NETOPIA takes.
-    for (const wrong of ['', '305 555 0123', '6612 3456', '+1 305', '+1 305 555 0123 4567']) {
+    for (const wrong of ['', '305 555 0123', '6612 3456', '+1 305', '+53 7 555 012', '+1 305 555 0123 4567']) {
       await typeInto(getField('Tu teléfono'), wrong);
       await press(getButton('Realizar pago'));
       expect(screenText()).toContain('Escribe tu número con el + y el código de tu país');
       expect(document.activeElement).toBe(getField('Tu teléfono'));
     }
     expect(sent()).toHaveLength(0);
+  });
+
+  // The rule of a contact leaves Cuban landlines out, because it has to get an SMS. This one does not.
+  it.each([['+53 7 555 0123', '+5375550123'], ['+53 5555 0100', '+5355550100'], ['+507 6612-3456', '+50766123456']])('pays with %s', async (typed, phone) => {
+    await fill();
+    await selectOption(country(), 'US');
+    await typeInto(getField('Tu teléfono'), typed);
+    await press(getButton('Realizar pago'));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]!.body).toMatchObject({ payer_phone: phone });
   });
 
   it('does not ask for it when Stripe takes the payment', async () => {

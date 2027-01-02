@@ -22,7 +22,8 @@ import { sanitizePayerName } from '../_shared/sanitize.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
-import { keptAnswer, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry, typedPhone } from '../_shared/netopia-billing.ts';
+import { typedPhone } from '../_shared/billing-country.ts';
+import { keptAnswer, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
 import { rechargeRecipient, RECIPIENT_UNAVAILABLE_DETAIL } from '../_shared/recharge-recipient.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);

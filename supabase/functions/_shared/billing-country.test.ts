@@ -3,7 +3,7 @@
 // answer against the other, so a country in only one of them would be a payment nobody can start.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BILLING_COUNTRIES, billingCountry, countryOfPhone } from './billing-country';
+import { BILLING_COUNTRIES, billingCountry, countryOfPhone, typedPhone } from './billing-country';
 
 const text = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 /** Everything after the comment each copy starts with. */
@@ -81,4 +81,21 @@ describe('the country of a phone', () => {
       if (country !== null) expect(billingCountry(country), String(prefix)).not.toBeNull();
     }
   });
+});
+
+// /recargar does not pay without it, so what it refuses leaves somebody without paying. Both sides read this copy's twin.
+describe('the phone of who pays', () => {
+  it.each([
+    ['+53 7 555 0123', '+5375550123'], ['+53 (32) 29-1234', '+5332291234'], // landlines of Havana and Camagüey
+    ['+53 5555 0100', '+5355550100'], ['+53 6344 5566', '+5363445566'],
+    ['+1 (305) 555-0123', '+13055550123'], ['+507 6612 3456', '+50766123456'], ['+50051234', '+50051234'], ['+34 600.000.001', '+34600000001'],
+  ])('%s is sent as %s', (raw, phone) => expect(typedPhone(raw)).toBe(phone));
+  it.each([
+    // No code: eight digits of Panama are not a Cuban mobile.
+    '', '7 555 0123', '5555 0100', '6612 3456', '305 555 0123', '5355550100', '0053 7 555 0123',
+    // Not whole, or not a number of Cuba.
+    '+', '+53', '+53 7 555 012', '+53 5555 010', '+53 7 555 01234', '+53 1234 5678', '+1 305', '+0 305 555 0123',
+    // Longer than NETOPIA's page takes, or not a phone.
+    '+1 305 555 0123 4567', '+1 305 555 O123', null, undefined, 13055550123, ['+13055550123'],
+  ])('%j is not one', (raw) => expect(typedPhone(raw)).toBeNull());
 });

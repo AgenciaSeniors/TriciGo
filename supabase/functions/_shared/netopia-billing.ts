@@ -75,16 +75,6 @@ export function confirmedPhone(user: { phone?: string | null; phone_confirmed_at
 }
 
 /**
- * The phone that whoever pays on /recargar wrote, in E.164, or null. NETOPIA's page asks the person for a phone
- * when none comes (seen in the sandbox, 2027-01-02), so one that is not valid goes empty and the payment goes on.
- * With the plus, 15 characters at most: that page takes no more.
- */
-export function typedPhone(raw: unknown): string | null {
-  const phone = typeof raw === 'string' ? raw.replace(/[\s().-]/g, '') : '';
-  return /^\+[1-9]\d{7,13}$/.test(phone) ? phone : null;
-}
-
-/**
  * What NETOPIA answered, as it can be kept. The row of the payment is read by whoever gets the recharge, who is not
  * always who pays. The phone and the email of who pays go out first and then comes the cut: the other way round, the
  * cut can leave a piece of them. Whatever NETOPIA sends, it never throws: the payment still has to be closed.
