@@ -60,6 +60,7 @@ export const ROUTES = [
   '/profile/devices',
   '/profile/edit',
   '/profile/emergency-contact',
+  '/profile/fleet',
   '/profile/help',
   '/profile/recurring-rides',
   '/profile/referral',

@@ -10,6 +10,7 @@
 import React from 'react';
 import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FleetDashboard } from '@tricigo/ui/fleet/FleetDashboard';
 import { useFleetScreen } from '@tricigo/ui/fleet/useFleetScreen';
 import { useTranslation } from '@tricigo/i18n';
@@ -33,6 +34,7 @@ export default function FleetScreen() {
       userId={userId}
       // Empty when the session has none (Google or Apple): the form asks for it.
       ownerPhone={authUser?.phone ?? ''}
+      requestStore={AsyncStorage}
       screenBg="cuban"
       onBack={() => router.back()}
       onAddDriver={(fleet) =>

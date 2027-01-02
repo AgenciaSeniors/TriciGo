@@ -9,6 +9,7 @@
 import React from 'react';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FleetDashboard } from '@tricigo/ui/fleet/FleetDashboard';
 import { useFleetScreen } from '@tricigo/ui/fleet/useFleetScreen';
 import { useTranslation } from '@tricigo/i18n';
@@ -32,6 +33,7 @@ export default function CorporateScreen() {
       screen={screen}
       userId={userId}
       ownerPhone={authUser?.phone ?? ''}
+      requestStore={AsyncStorage}
       onBack={() => router.back()}
       onAddDriver={(fleet) =>
         router.push({

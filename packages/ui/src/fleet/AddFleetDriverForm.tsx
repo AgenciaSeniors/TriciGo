@@ -11,7 +11,7 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View, useColorScheme } from 'react-native';
 import { cubanDark, cubanLight, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
-import { fleetService } from '@tricigo/api';
+import { fleetService, newCorporateRequestId } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
   addDriverFailure,
@@ -68,6 +68,8 @@ export function AddFleetDriverForm({
   const [errors, setErrors] = useState<FleetMemberFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // One invitation, however many times it is sent: after a lost answer, the same one is corrected.
+  const [invitationId] = useState(newCorporateRequestId);
   // The licence is optional: it is picked here and uploaded once the driver is saved.
   const [license, setLicense] = useState<PickedLicense | null>(null);
 
@@ -107,14 +109,18 @@ export function AddFleetDriverForm({
     // the same driver twice.
     let saved: { id: string };
     try {
-      saved = await fleetService.addMember(fleetId, parsed.member);
+      saved = await fleetService.addMember(fleetId, parsed.member, invitationId);
     } catch (err) {
-      const message =
-        addDriverFailure(err) === 'exists'
-          ? t('fleet.add_driver_exists', { defaultValue: 'Ese teléfono ya está en tu flota.' })
-          : t('fleet.add_driver_failed', {
-              defaultValue: 'No se pudo agregar al conductor. Revisa tu conexión e inténtalo de nuevo.',
-            });
+      const kind = addDriverFailure(err);
+      const message = kind === 'exists'
+        ? t('fleet.add_driver_exists', { defaultValue: 'Ese teléfono ya está en tu flota.' })
+        : kind === 'reviewed'
+          ? t('fleet.error_reviewed')
+          : kind === 'changed'
+            ? t('fleet.error_changed')
+            : t('fleet.add_driver_failed', {
+                defaultValue: 'No se pudo agregar al conductor. Revisa tu conexión e inténtalo de nuevo.',
+              });
       setSubmitError(message);
       announce(message);
       setSubmitting(false);
@@ -125,6 +131,7 @@ export function AddFleetDriverForm({
     if (license) {
       try {
         await fleetService.uploadMemberLicenseFromUri({
+          fleet: { id: fleetId },
           fleet_member_id: saved.id,
           corporate_account_id: corporateAccountId,
           uri: license.uri,
@@ -175,6 +182,7 @@ export function AddFleetDriverForm({
             </Text>
 
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_name', { defaultValue: 'Nombre completo *' })}
               value={form.name}
               onChangeText={setField('name')}
@@ -182,6 +190,7 @@ export function AddFleetDriverForm({
               accessibilityHint={errorTexts.name}
             />
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_phone', { defaultValue: 'Teléfono *' })}
               value={form.phone}
               onChangeText={setField('phone')}
@@ -191,6 +200,7 @@ export function AddFleetDriverForm({
               accessibilityHint={errorTexts.phone}
             />
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_email', { defaultValue: 'Correo electrónico' })}
               value={form.email}
               onChangeText={setField('email')}
@@ -198,11 +208,13 @@ export function AddFleetDriverForm({
               autoCapitalize="none"
             />
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_license', { defaultValue: 'Nº de licencia' })}
               value={form.license}
               onChangeText={setField('license')}
             />
             <Input
+              editable={!submitting}
               label={t('fleet.add_driver_id_number', { defaultValue: 'Carné de identidad' })}
               value={form.idNumber}
               onChangeText={setField('idNumber')}

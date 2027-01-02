@@ -12,7 +12,7 @@ import React, { useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import type { CorporateAccountStatus, FleetInviteSend, FleetMember } from '@tricigo/types';
+import type { CorporateAccountStatus, DriverFleet, FleetInviteSend, FleetMember } from '@tricigo/types';
 import {
   fleetActionFailure,
   fleetMemberActions,
@@ -44,8 +44,8 @@ interface Props {
   /** The invitation SMS sent for this fleet; null when the read failed. */
   sends: FleetInviteSend[] | null;
   fleetStatus: CorporateAccountStatus;
-  /** Where licence files are stored: the company of the fleet. */
-  corporateAccountId: string;
+  /** The fleet as the list shows it: nothing is taken out of, or added to, another version of it. */
+  fleet: DriverFleet;
   onPickLicense: FleetLicensePicker;
   onNotify: FleetNotify;
   /** Something changed on the server (or the list turned out to be stale): read it again. */
@@ -64,7 +64,7 @@ const STATUS_LABELS: Record<string, { labelKey: string; defaultLabel: string }> 
 
 // What to do after a failure, besides telling the owner: the list or the
 // sends the owner saw were out of date.
-const FAILURES_THAT_RELOAD: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed'];
+const FAILURES_THAT_RELOAD: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', 'exists', 'changed'];
 
 function ActionButton({
   label,
@@ -114,7 +114,7 @@ export function FleetMembersList({
   members,
   sends,
   fleetStatus,
-  corporateAccountId,
+  fleet,
   onPickLicense,
   onNotify,
   onChanged,
@@ -140,12 +140,14 @@ export function FleetMembersList({
       case 'reviewed':
         return t('fleet.error_reviewed', {
           defaultValue:
-            'TriciGo ya revisó a este conductor y la licencia no se puede cambiar. Quítalo e invítalo de nuevo si hace falta.',
+            'TriciGo ya revisó a este conductor y ya no se puede cambiar. Quítalo e invítalo de nuevo si hace falta.',
         });
       case 'not_removed':
         return t('fleet.error_not_removed', {
           defaultValue: 'No se pudo quitar al conductor. Actualizamos la lista; inténtalo de nuevo.',
         });
+      case 'changed':
+        return t('fleet.error_changed');
       case 'exists':
         return t('fleet.add_driver_exists', { defaultValue: 'Ese teléfono ya está en tu flota.' });
       default:
@@ -203,7 +205,7 @@ export function FleetMembersList({
           style: 'destructive',
           onPress: () => {
             void run(member, async () => {
-              await fleetService.removeMember(member.id);
+              await fleetService.removeMember(fleet, member.id);
               return t('fleet.removed_done', { defaultValue: 'Conductor quitado' });
             });
           },
@@ -239,8 +241,9 @@ export function FleetMembersList({
             const picked = await onPickLicense();
             if (!picked) return null;
             await fleetService.uploadMemberLicenseFromUri({
+              fleet,
               fleet_member_id: member.id,
-              corporate_account_id: corporateAccountId,
+              corporate_account_id: fleet.corporate_account_id,
               uri: picked.uri,
               file_name: picked.file_name,
               mime_type: picked.mime_type,

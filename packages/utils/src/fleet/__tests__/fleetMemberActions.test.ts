@@ -220,6 +220,7 @@ describe('fleetActionFailure', () => {
     ['FLEET_MEMBER_NOT_REMOVED', 'not_removed'],
     ['FLEET_MEMBER_EXISTS', 'exists'],
     ['FLEET_NOT_UPDATED', 'not_updated'],
+    ['FLEET_REQUEST_ALREADY_SENT', 'already_sent'],
   ] as const)('%s is %s', (code, kind) => {
     expect(fleetActionFailure(coded(code))).toBe(kind);
   });

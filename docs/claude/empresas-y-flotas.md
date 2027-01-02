@@ -17,6 +17,18 @@
 
 **Si hay que volver a tocar `tg_fleet_members_protect`:** partir del cuerpo vivo (`pg_get_functiondef`), no del texto de la 00435, que en prod no tiene los comentarios de git. Cuerpos conocidos: el previo a la 00600 (md5 `8b0d07af…`) y el de la 00600 (`2b65b4b8…`). La 00600 se niega a reemplazar un cuerpo que no conoce; conviene que la próxima migración haga lo mismo. Ensayo: `supabase/tests/00600/run.sh`. Si la 00598 está en el checkout, o si se pasa `M598=<ruta>`, también corre la prueba combinada en los dos órdenes.
 
+### Flotas: la solicitud y cada cambio del dueño se guardan enteros, una vez y en orden (00885, TG-18)
+
+Las apps y la web guardaban una solicitud en tres llamadas (empresa, flota, conductores) y después adivinaban por las filas qué había llegado. Cinco rondas de la revisión cruzada de #2229 encontraron lo mismo con otra forma: una respuesta perdida o un pedido que llega tarde.
+- **`submit_fleet_request`** guarda todo en una transacción. El id de la solicitud se guarda en el teléfono o en el navegador antes de enviar (`createFleetRequestSubmission`), y lo que llegó no se vuelve a escribir nunca: responde `sent`, `sent_before` (llegó con otros datos, o la persona ya tiene una flota que no fue rechazada) u `over` (rechazada: la siguiente lleva otro id). **Una persona tiene una flota a la vez.**
+- **`change_fleet`** hace todo lo demás: los datos de la flota (con el nombre de su empresa), invitar o corregir a un conductor, la foto de su licencia y quitarlo.
+- **`driver_fleets.last_change` es la versión de la flota, con sus conductores.** Cada cambio lleva su propio id y las versiones sobre las que se hizo; se escribe solo si la flota sigue en una de ellas, y entonces su id pasa a ser la versión. Una copia vieja que llega tarde siempre está sobre una versión vieja: no escribe nada y responde `changed`.
+- **El servicio recuerda qué versiones conoce** (`changeFleet` en `fleet.service.ts`): la que leyó y cada cambio que mandó, haya tenido respuesta o no. Un cambio hecho desde otro lado da `FLEET_CHANGED`. Lo que depende de lo que muestra la pantalla (los datos, quitar a un conductor, su foto) manda la versión que se ve (`fleet`) y se rechaza hasta que la pantalla muestre la de ahora; el formulario de datos toma entonces lo nuevo y conserva lo escrito (`rebaseFleetEditForm`).
+- **Una escritura nueva del dueño sobre una flota va por `change_fleet`**, nunca directo a las tablas. Lo que escriben directo las apps instaladas (1.8.1) y el panel también cambia la versión (`tg_fleet_written`); una revisión de TriciGo no.
+- **Salir de una flota dos veces es salir una** (`leave_fleet`): antes, la copia tardía sacaba al conductor también de la invitación nueva. Cuerpo tras 00885: `4c23e499…`.
+- **Un límite conocido que puede deshacer lo que hizo una persona no se anota: se cierra.** La copia tardía estaba escrita como límite en el PR y fue el bloqueo de la ronda siguiente.
+- **Sin la 00885 los formularios no guardan nada y lo dicen:** va antes del merge. Qué pasa con cada operación que llega tarde: `docs/features/fleet.md`. Ensayo: `supabase/tests/00885/run.sh`, que corre los casos tardíos otra vez sin la comparación de versiones y exige que fallen. **Estado:** sin aplicar en prod.
+
 ### Fleet membership 3-way gate (corporate)
 
 **Verificado en migraciones 00336 + 00337.**

@@ -110,6 +110,8 @@ export type FleetActionFailure =
   | 'not_removed'
   | 'exists'
   | 'not_updated'
+  | 'already_sent'
+  | 'changed'
   | 'failed';
 
 const FAILURE_BY_CODE: Record<string, FleetActionFailure> = {
@@ -120,6 +122,8 @@ const FAILURE_BY_CODE: Record<string, FleetActionFailure> = {
   FLEET_MEMBER_NOT_REMOVED: 'not_removed',
   FLEET_MEMBER_EXISTS: 'exists',
   FLEET_NOT_UPDATED: 'not_updated',
+  FLEET_REQUEST_ALREADY_SENT: 'already_sent',
+  FLEET_CHANGED: 'changed',
 };
 
 /**

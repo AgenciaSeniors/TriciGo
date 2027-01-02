@@ -8,7 +8,7 @@ La regla es que la web (tricigo.com) y la app del pasajero hagan lo mismo; cada 
 
 ## TG-18 rider parity
 
-Checked the rider app and web code on 2026-12-23 at `master` `7eba0610`. Nine features have an implementation on both platforms (1, 3–5, 7–10 and 12). Web Push ([plan](superpowers/plans/2026-12-20-tg18-web-push.md)) was added on 2027-01-01 and waits for its keys. Fleet management ([plan](superpowers/plans/2026-12-19-tg18-web-fleet.md)) is in scope but missing from the web. Trip insurance is excluded.
+Checked the rider app and web code on 2026-12-23 at `master` `7eba0610`. Nine features have an implementation on both platforms (1, 3–5, 7–10 and 12). Two were added on 2027-01-01: Web Push ([plan](superpowers/plans/2026-12-20-tg18-web-push.md)), which waits for its keys, and fleet management (11, [plan](superpowers/plans/2026-12-19-tg18-web-fleet.md)). Trip insurance is excluded.
 
 | # | Capability | What the code does | Remaining work or verification |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Checked the rider app and web code on 2026-12-23 at `master` `7eba0610`. Nine fe
 | 8 | Safety and support | [Web Safety](../apps/web/src/app/profile/safety/page.tsx) opens `/support` with `ride_issue` and the active ride when available. The form checks ownership. App Safety opens Help with the same category and a safety subject. | Check the ticket category and linked ride in QA. Confirm signed-out WhatsApp and email destinations without sending a message. |
 | 9 | Route traveled | Both ride detail maps use `buildRideDetailRoute` for recorded GPS points. Web keeps the planned route if the trail is unavailable. | Test trips with and without GPS data. Switch rides while a read is pending. The previous trail must disappear. |
 | 10 | FAQ search | [Web Help](../apps/web/src/app/profile/help/page.tsx) has nine questions and [public Support](../apps/web/src/app/support/SupportHelp.tsx) has twelve. Both search [questions and answers](../apps/web/src/lib/support-faq.ts) without requiring accents, including prices and promo codes. [Rider Help](../apps/client/app/profile/help.tsx) has ten questions including the same two topics. | On a signed-out browser, search for the price, try a query with no results, then find the promo code without reloading. Check that the answer distinguishes **Aplicar** after an estimate from an eligible automatic signup code. Check shared links, language changes and lost-item guidance on devices. |
-| 11 | Fleet management | Approved for this release. The app has `profile/fleet`, `profile/add-fleet-driver` and `profile/edit-fleet`. Shared [fleet services](../packages/api/src/services/fleet.service.ts) exist. Web corporate accounts do not provide a fleet dashboard. | Add the profile entry and `/profile/fleet` for requests, owner and member views, invitations and editing. Check permissions, request states, retries, stale responses and duplicate submissions. |
+| 11 | Fleet management | `/profile/fleet`, from the profile menu: the request, its state and that of each driver, adding, inviting again, the licence photo, editing, and leaving a fleet. Same [service](../packages/api/src/services/fleet.service.ts) and rules (`@tricigo/utils/fleet`) as the app's `profile/fleet`, `profile/add-fleet-driver` and `profile/edit-fleet`. | Integrated round of TG-14: a real photo from Chrome Android and Safari iPhone. |
 | 12 | Driver count and email consent | Web (`useRideOfferStats`, `RideStatusCard`) and app read `getRideOfferStats` and use the [shared search rules](../packages/utils/src/searchWait.ts): the larger of pending offers and active reviewers, never zero, and help from 45 seconds only while online with no driver reviewing. Web `MarketingConsentPrompt` and app `MarketingConsentSheet` ask about email campaigns. Both settings screens use `authService.setMarketingOptIn`. | Check reconnects and consent persistence on a physical device. |
 
 This source audit does not verify device behavior or TG-14 acceptance. Record results for desktop Chrome, Android Chrome and iPhone Safari separately, identifying emulators, simulators and physical devices.
@@ -53,6 +53,7 @@ This source audit does not verify device behavior or TG-14 acceptance. Record re
 | Referidos y promos por enlace | `/profile/referral`, `/refer/[code]`, `/promo/[code]` | `profile/referral`, `refer/[code]`, `promo/[code]` |
 | Lugares guardados, dispositivos, usuarios bloqueados | `/profile/saved-locations`, `/profile/devices`, `/profile/blocked-users` | `profile/saved-locations`, `profile/devices`, `profile/blocked-users` |
 | Cuenta de empresa: solicitud, empleados, políticas, saldo y recarga, facturación y reportes | `/profile/corporate`, y la solicitud pública `/empresas/registro` | `profile/corporate` |
+| Flota de conductores: solicitud, conductores, foto de la licencia, editar y salir | `/profile/fleet`, en el menú del perfil | `profile/fleet`, `profile/add-fleet-driver`, `profile/edit-fleet`, desde Corporativo |
 | Soporte: ayuda, tickets y su conversación | `/support`, `/support/[ticketId]`, `/profile/help` | `profile/help`, `profile/ticket-detail` |
 | Notificaciones dentro de la app | `/notifications`, siempre en el menú | `notifications/`; la campana sale con `notification_center_enabled` (prendido) |
 | Confirmar el correo | Aviso en `/profile` y `/profile/edit`; el enlace abre `/auth/email-confirmed` | `EmailConfirmRow` en el perfil |
@@ -87,7 +88,7 @@ Valor en producción al 2026-12-23. Los de `feature_flags` se cambian en Ajustes
 
 ## Diferencias que existen hoy
 
-Para Web Push y flotas, ver [TG-18](#tg-18-rider-parity). Los viajes programados están en la tabla de interruptores.
+Para Web Push, ver [TG-18](#tg-18-rider-parity). Los viajes programados están en la tabla de interruptores.
 
 | Función | Web | App | Comentario |
 |---|---|---|---|

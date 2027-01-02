@@ -171,6 +171,7 @@ export function noticePath(category: string | undefined, data: Record<string, un
   const ticket = type === 'support_ticket' ? id('ticket_id') : null;
   if (ticket) return `/support/${ticket}`;
   if (type === 'business_invitation') return '/profile/corporate';
+  if (type === 'fleet_update') return '/profile/fleet';
   const ride = id('ride_id');
   if (data.event === 'dispute_opened') return ride && data.respondent === 'rider' ? `/rides/${ride}` : INBOX;
   if (ride) return `${category === 'chat' ? '/chat' : '/track'}/${ride}`;

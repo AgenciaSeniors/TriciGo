@@ -31,6 +31,7 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Text, type TextProps } from '@tricigo/ui/Text';
 import { FleetEditForm, type FleetEditFormProps } from '@tricigo/ui/fleet/FleetEditForm';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FleetRequestForm } from '@tricigo/ui/fleet/FleetRequestForm';
 import { HistoryFilters } from '@tricigo/ui/HistoryFilters';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
@@ -272,7 +273,7 @@ const FLEET: DriverFleet = {
   operating_hours_end: '22:00:00',
   notes: null,
   created_at: '2026-12-01T12:00:00Z',
-  updated_at: '2026-12-01T12:00:00Z',
+  updated_at: '2026-12-01T12:00:00Z', last_change: 'v1',
 };
 
 function renderFleetEdit() {
@@ -284,7 +285,7 @@ function renderFleetEdit() {
 }
 
 function renderFleetRequest() {
-  return renderScreen(FleetRequestForm, { ownerUserId: 'owner', ownerPhone: '', onSubmitted: () => undefined });
+  return renderScreen(FleetRequestForm, { ownerUserId: 'owner', ownerPhone: '', requestStore: AsyncStorage, onSubmitted: () => undefined });
 }
 
 // The vehicle types that are not chosen: FLEET has the tricycle, a new request none.

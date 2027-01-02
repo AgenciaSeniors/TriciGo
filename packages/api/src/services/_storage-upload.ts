@@ -60,9 +60,9 @@ export function storageSafeFileName(name: string): string {
  * WHY FormData with the RN file descriptor `{ uri, name, type }`:
  * on React Native `fetch(uri)` does NOT support the `file://`/`content://`/`ph://`
  * schemes, so `await fetch(uri).blob()` throws "Network request failed". FormData
- * with the descriptor is the canonical RN-safe path. (Web callers that already
- * hold a Blob — e.g. the web avatar crop — invoke the EF directly with the Blob
- * instead of going through this helper.)
+ * with the descriptor is the canonical RN-safe path. (A web page holds a Blob:
+ * uploadFileFromBlob below. The avatar crop and the dispute evidence still
+ * invoke the EF directly.)
  *
  * Callers are otherwise unchanged: they still build the storagePath, then call
  * `getPublicUrl` (pure client-side) and write their own DB row via PostgREST
@@ -142,17 +142,32 @@ export function uploadFailureKind(err: unknown): UploadFailureKind | null {
 /** Marks an error as a transient timeout/network failure worth retrying. */
 class UploadTransientError extends UploadFailedError {}
 
-export async function uploadFileFromUri(
+export function uploadFileFromUri(bucket: string, storagePath: string, uri: string, opts: UploadOptions): Promise<void> {
+  const file = { uri, name: opts.fileName, type: opts.mimeType ?? 'image/jpeg' } as unknown as Blob;
+  return uploadFile(bucket, storagePath, (form) => form.append('file', file), opts);
+}
+
+/**
+ * uploadFileFromUri for a browser, which already holds the bytes: the same
+ * timeout, the same retry and the same errors. For the web pages (TG-18).
+ */
+export function uploadFileFromBlob(bucket: string, storagePath: string, blob: Blob, opts: UploadOptions): Promise<void> {
+  return uploadFile(bucket, storagePath, (form) => form.append('file', blob, opts.fileName), opts);
+}
+
+interface UploadOptions {
+  fileName: string;
+  mimeType?: string;
+  /** No default: a retry reuses the path, so without upsert it fails with
+   *  409 when the first attempt did land. */
+  upsert: boolean;
+}
+
+async function uploadFile(
   bucket: string,
   storagePath: string,
-  uri: string,
-  opts: {
-    fileName: string;
-    mimeType?: string;
-    /** No default: a retry reuses the path, so without upsert it fails with
-     *  409 when the first attempt did land. */
-    upsert: boolean;
-  },
+  appendFile: (form: FormData) => void,
+  opts: UploadOptions,
 ): Promise<void> {
   const supabase = getSupabaseClient();
 
@@ -160,11 +175,7 @@ export async function uploadFileFromUri(
   for (let attempt = 1; attempt <= UPLOAD_MAX_ATTEMPTS; attempt++) {
     // Rebuild FormData per attempt — a FormData body can only be consumed once.
     const formData = new FormData();
-    formData.append('file', {
-      uri,
-      name: opts.fileName,
-      type: opts.mimeType ?? 'image/jpeg',
-    } as unknown as Blob);
+    appendFile(formData);
     formData.append('bucket', bucket);
     formData.append('path', storagePath);
     formData.append('upsert', String(opts.upsert));

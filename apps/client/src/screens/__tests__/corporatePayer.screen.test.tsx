@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { cubaTimeZone } from '@tricigo/utils/date';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -215,7 +216,12 @@ describe('who pays the ride', { timeout: 30_000 }, () => {
 });
 
 describe('why the company would not pay, before asking', { timeout: 30_000 }, () => {
-  const cuba = (minutes: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit' }).format(new Date(Date.now() + minutes * 60_000));
+  // Cuba's own clock, as the app reads it. With America/Havana, an hour behind since November 2026, the
+  // hours of "an hour each side of now" ended at this very minute, and a case failed when it changed.
+  const cuba = (minutes: number) => {
+    const at = new Date(Date.now() + minutes * 60_000);
+    return new Intl.DateTimeFormat('en-GB', { timeZone: cubaTimeZone(at), hour: '2-digit', minute: '2-digit' }).format(at);
+  };
 
   it.each<[string, () => Partial<Company>, () => string]>([
     ['a vehicle it does not pay', () => ({ allowed_service_types: ['auto_standard', 'triciclo_cargo'] }), () => 'Hostal Vista no paga viajes en Triciclo. Paga: Auto, Mensajería.'],

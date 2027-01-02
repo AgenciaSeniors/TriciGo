@@ -3,7 +3,8 @@
 // Opened from the owner dashboard. The fleet comes from useFleetScreen
 // (the route passes the same hook result as the dashboard) and the
 // fields start from it once, so a reload while the owner types never
-// overwrites what they wrote. The checks are in
+// overwrites what they wrote. Only when the fleet was changed from
+// somewhere else, what they did not touch follows it. The checks are in
 // packages/utils/src/fleet/fleetEditForm.ts; fleetService.updateFleet
 // writes, and a 0-row answer is an error there, never a silent success.
 // ============================================================
@@ -18,6 +19,7 @@ import {
   fleetEditErrorTexts,
   fleetEditFormFromFleet,
   parseFleetEditForm,
+  rebaseFleetEditForm,
   type FleetEditFormErrors,
   type FleetEditFormValues,
 } from '@tricigo/utils/fleet/fleetEditForm';
@@ -76,11 +78,13 @@ function FleetEditFields({
   fleet,
   onSaved,
   onBack,
+  reload,
   screenBg,
 }: {
   fleet: DriverFleet;
   onBack: () => void;
   onSaved: () => void;
+  reload: FleetScreen['reload'];
   screenBg?: ScreenProps['bg'];
 }) {
   const { t } = useTranslation('driver');
@@ -88,10 +92,19 @@ function FleetEditFields({
   const isDark = useColorScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
-  const [form, setForm] = useState<FleetEditFormValues>(() => fleetEditFormFromFleet(fleet));
+  // What the owner is correcting: what changed after it is not written over.
+  const [shown, setShown] = useState(fleet);
+  const [behind, setBehind] = useState(false);
+  const [form, setForm] = useState<FleetEditFormValues>(() => fleetEditFormFromFleet(shown));
   const [errors, setErrors] = useState<FleetEditFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  if (behind && fleet.last_change !== shown.last_change) {
+    setBehind(false);
+    setShown(fleet);
+    setForm(rebaseFleetEditForm(form, shown, fleet));
+  }
 
   const setField = (field: Exclude<keyof FleetEditFormValues, 'vehicleTypes'>) => (value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -100,6 +113,7 @@ function FleetEditFields({
   };
 
   const toggleVehicleType = (id: string) => {
+    if (saving) return;
     setForm((prev) => ({
       ...prev,
       vehicleTypes: prev.vehicleTypes.includes(id)
@@ -123,11 +137,13 @@ function FleetEditFields({
     setSubmitError(null);
     setSaving(true);
     try {
-      await fleetService.updateFleet(fleet, parsed.patch);
+      await fleetService.updateFleet(shown, parsed.patch);
       onSaved();
     } catch (err) {
-      const message =
-        fleetActionFailure(err) === 'not_updated'
+      const kind = fleetActionFailure(err);
+      const message = kind === 'changed'
+        ? t('fleet.error_changed')
+        : kind === 'not_updated'
           ? t('fleet.edit_not_updated', {
               defaultValue: 'No se pudieron guardar los cambios. Vuelve a la lista, actualízala e inténtalo de nuevo.',
             })
@@ -136,6 +152,10 @@ function FleetEditFields({
             });
       setSubmitError(message);
       announce(message);
+      if (kind === 'changed') {
+        setBehind(true);
+        void reload();
+      }
     } finally {
       setSaving(false);
     }
@@ -168,6 +188,7 @@ function FleetEditFields({
 
             <Card variant="outlined" padding="lg" className="mb-3">
               <Input
+                editable={!saving}
                 label={t('fleet.request_fleet_name', { defaultValue: 'Nombre de la flota *' })}
                 value={form.name}
                 onChangeText={setField('name')}
@@ -176,6 +197,7 @@ function FleetEditFields({
               />
               <View className="h-3" />
               <Input
+                editable={!saving}
                 label={t('fleet.request_city', { defaultValue: 'Ciudad / municipio principal *' })}
                 value={form.city}
                 onChangeText={setField('city')}
@@ -204,6 +226,7 @@ function FleetEditFields({
               )}
               <View className="h-3" />
               <Input
+                editable={!saving}
                 label={t('fleet.request_vehicle_count', { defaultValue: 'Cantidad estimada' })}
                 value={form.vehicleCount}
                 onChangeText={setField('vehicleCount')}
@@ -213,6 +236,7 @@ function FleetEditFields({
               />
               <View className="h-3" />
               <Input
+                editable={!saving}
                 label={t('fleet.request_zones', { defaultValue: 'Zonas que cubren (separadas por coma)' })}
                 value={form.zones}
                 onChangeText={setField('zones')}
@@ -227,6 +251,7 @@ function FleetEditFields({
               <View className="flex-row items-start gap-2 mb-3">
                 <View className="flex-1">
                   <Input
+                    editable={!saving}
                     value={form.hoursStart}
                     onChangeText={setField('hoursStart')}
                     placeholder="06:00"
@@ -237,6 +262,7 @@ function FleetEditFields({
                 <Text variant="body" color="secondary" className="mt-3">—</Text>
                 <View className="flex-1">
                   <Input
+                    editable={!saving}
                     value={form.hoursEnd}
                     onChangeText={setField('hoursEnd')}
                     placeholder="22:00"
@@ -246,6 +272,7 @@ function FleetEditFields({
                 </View>
               </View>
               <Input
+                editable={!saving}
                 label={t('fleet.request_rides_per_day', { defaultValue: 'Viajes estimados por día (por vehículo)' })}
                 value={form.ridesPerDay}
                 onChangeText={setField('ridesPerDay')}
@@ -285,7 +312,7 @@ export function FleetEditForm({ screen, onBack, onSaved, screenBg }: FleetEditFo
 
   // Keyed by the fleet, and rendered once it exists, so the fields start from it.
   if (fleet) {
-    return <FleetEditFields key={fleet.id} fleet={fleet} onBack={onBack} onSaved={onSaved} screenBg={screenBg} />;
+    return <FleetEditFields key={fleet.id} fleet={fleet} onBack={onBack} onSaved={onSaved} reload={reload} screenBg={screenBg} />;
   }
 
   return (
