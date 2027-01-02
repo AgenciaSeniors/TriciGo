@@ -1,0 +1,186 @@
+diff --git a/android/src/main/cpp/NativeProxy.cpp b/android/src/main/cpp/NativeProxy.cpp
+index 239e03a..49c4483 100644
+--- a/android/src/main/cpp/NativeProxy.cpp
++++ b/android/src/main/cpp/NativeProxy.cpp
+@@ -2,6 +2,7 @@
+ #include <react/fabric/Binding.h>
+ #include <react/renderer/scheduler/Scheduler.h>
+ 
++#include <memory>
+ #include <string>
+ 
+ #include "NativeProxy.h"
+@@ -11,6 +12,17 @@ using namespace react;
+ 
+ namespace rnscreens {
+ 
++namespace {
++// One listener for the whole process, made once by the runtime. `initialize()` and `onHostResume()`
++// reach `nativeAddMutationsListener` from two threads: each made its own, and the member kept the
++// pointer of one with the owner of the other. React Native then called freed memory.
++// Backport of software-mansion/react-native-screens#4413 (4.28.0).
++const std::shared_ptr<RNSScreenRemovalListener> &removalListener() {
++  static const auto listener = std::make_shared<RNSScreenRemovalListener>();
++  return listener;
++}
++} // namespace
++
+ NativeProxy::NativeProxy(jni::alias_ref<NativeProxy::javaobject> jThis)
+     : javaPart_(jni::make_global(jThis)) {}
+ 
+@@ -32,13 +44,14 @@ void NativeProxy::nativeAddMutationsListener(
+   auto uiManager =
+       fabricUIManager->getBinding()->getScheduler()->getUIManager();
+ 
+-  if (!screenRemovalListener_) {
+-    screenRemovalListener_ =
+-        std::make_shared<RNSScreenRemovalListener>([this](int tag) {
++  {
++    std::lock_guard<std::mutex> lock(installMutex_);
++    removalListenerToken_ =
++        removalListener()->setListener([javaPart = javaPart_](int tag) {
+           static const auto method =
+-              javaPart_->getClass()->getMethod<void(jint)>(
++              javaPart->getClass()->getMethod<void(jint)>(
+                   "notifyScreenRemoved");
+-          method(javaPart_, tag);
++          method(javaPart, tag);
+         });
+   }
+ 
+@@ -79,7 +92,7 @@ void NativeProxy::addMountingCoordinatorIfNeeded(
+       });
+ 
+   if (!wasRegistered) {
+-    coordinator->setMountingOverrideDelegate(screenRemovalListener_);
++    coordinator->setMountingOverrideDelegate(removalListener());
+     coordinatorsWithMountingOverrides_.push_back(coordinator);
+   }
+ }
+@@ -90,6 +103,8 @@ jni::local_ref<NativeProxy::jhybriddata> NativeProxy::initHybrid(
+ }
+ 
+ void NativeProxy::invalidateNative() {
++  std::lock_guard<std::mutex> lock(installMutex_);
++  removalListener()->clearListener(removalListenerToken_);
+   javaPart_ = nullptr;
+ }
+ 
+diff --git a/android/src/main/cpp/NativeProxy.h b/android/src/main/cpp/NativeProxy.h
+index c4dbb12..9030908 100644
+--- a/android/src/main/cpp/NativeProxy.h
++++ b/android/src/main/cpp/NativeProxy.h
+@@ -4,6 +4,7 @@
+ #include <react/fabric/JFabricUIManager.h>
+ #include "RNSScreenRemovalListener.h"
+ 
++#include <cstdint>
+ #include <mutex>
+ #include <string>
+ 
+@@ -13,7 +14,6 @@ using namespace facebook::jni;
+ 
+ class NativeProxy : public jni::HybridClass<NativeProxy> {
+  public:
+-  std::shared_ptr<RNSScreenRemovalListener> screenRemovalListener_;
+   std::vector<std::weak_ptr<const facebook::react::MountingCoordinator>>
+       coordinatorsWithMountingOverrides_;
+   static auto constexpr kJavaDescriptor =
+@@ -27,6 +27,8 @@ class NativeProxy : public jni::HybridClass<NativeProxy> {
+   jni::global_ref<NativeProxy::javaobject> javaPart_;
+ 
+   std::mutex coordinatorsMutex_;
++  std::mutex installMutex_;
++  uint64_t removalListenerToken_{0};
+ 
+   explicit NativeProxy(jni::alias_ref<NativeProxy::javaobject> jThis);
+ 
+diff --git a/cpp/RNSScreenRemovalListener.cpp b/cpp/RNSScreenRemovalListener.cpp
+index 50dee1e..ad55416 100644
+--- a/cpp/RNSScreenRemovalListener.cpp
++++ b/cpp/RNSScreenRemovalListener.cpp
+@@ -1,12 +1,39 @@
+ #include "RNSScreenRemovalListener.h"
+ #include <react/renderer/mounting/ShadowViewMutation.h>
++#include <utility>
+ using namespace facebook::react;
+ 
++uint64_t RNSScreenRemovalListener::setListener(
++    std::function<void(int)> &&listener) {
++  std::lock_guard<std::mutex> lock(listenerMutex_);
++  listenerFunction_ = std::move(listener);
++  return ++currentToken_;
++}
++
++void RNSScreenRemovalListener::clearListener(uint64_t token) {
++  std::lock_guard<std::mutex> lock(listenerMutex_);
++  // An older proxy must not clear the listener of the one that replaced it.
++  if (token == currentToken_) {
++    listenerFunction_ = nullptr;
++  }
++}
++
+ std::optional<MountingTransaction> RNSScreenRemovalListener::pullTransaction(
+     SurfaceId surfaceId,
+     MountingTransaction::Number transactionNumber,
+     const TransactionTelemetry &telemetry,
+     ShadowViewMutationList mutations) const {
++  std::function<void(int)> listener;
++  {
++    std::lock_guard<std::mutex> lock(listenerMutex_);
++    listener = listenerFunction_;
++  }
++
++  if (!listener) {
++    return MountingTransaction{
++        surfaceId, transactionNumber, std::move(mutations), telemetry};
++  }
++
+   for (const ShadowViewMutation &mutation : mutations) {
+     // When using RNSModalScreen on Android it should be added here.
+     if (mutation.type == ShadowViewMutation::Type::Remove &&
+@@ -16,7 +43,7 @@ std::optional<MountingTransaction> RNSScreenRemovalListener::pullTransaction(
+       // We call the listener function even if this screen has not been owned
+       // by RNSScreenStack as since RN 0.78 we do not have enough information
+       // here. This final filter is applied later in NativeProxy.
+-      listenerFunction_(mutation.oldChildShadowView.tag);
++      listener(mutation.oldChildShadowView.tag);
+     }
+   }
+ 
+diff --git a/cpp/RNSScreenRemovalListener.h b/cpp/RNSScreenRemovalListener.h
+index 5bf6629..2facccd 100644
+--- a/cpp/RNSScreenRemovalListener.h
++++ b/cpp/RNSScreenRemovalListener.h
+@@ -4,12 +4,18 @@
+ #include <react/renderer/mounting/MountingOverrideDelegate.h>
+ #include <react/renderer/mounting/ShadowView.h>
+ 
++#include <cstdint>
++#include <functional>
++#include <mutex>
++
+ using namespace facebook::react;
+ 
+ struct RNSScreenRemovalListener : public MountingOverrideDelegate {
+-  std::function<void(int)> listenerFunction_;
+-  RNSScreenRemovalListener(std::function<void(int)> &&listenerFunction_)
+-      : listenerFunction_(std::move(listenerFunction_)) {}
++  RNSScreenRemovalListener() = default;
++
++  /// Returns the token that `clearListener` needs.
++  uint64_t setListener(std::function<void(int)> &&listener);
++  void clearListener(uint64_t token);
+ 
+   bool shouldOverridePullTransaction() const override;
+   std::optional<MountingTransaction> pullTransaction(
+@@ -17,4 +23,9 @@ struct RNSScreenRemovalListener : public MountingOverrideDelegate {
+       MountingTransaction::Number number,
+       const TransactionTelemetry &telemetry,
+       ShadowViewMutationList mutations) const override;
++
++ private:
++  mutable std::mutex listenerMutex_;
++  std::function<void(int)> listenerFunction_;
++  uint64_t currentToken_{0};
+ };
