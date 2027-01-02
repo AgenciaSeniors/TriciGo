@@ -131,12 +131,16 @@ async function applyReceipt(args: Record<string, unknown>) {
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
-    rpc: async (fn: string, args?: Record<string, unknown>) => {
-      if (fn === 'apply_d7_sms_receipt') return applyReceipt(args ?? {});
-      db.rpcCalls.push({ fn, args: args ?? {} });
-      if (db.rpcError) return { data: null, error: db.rpcError };
-      if (fn === 'sms_credit_alert_due') return { data: db.due, error: null };
-      return { data: { alerted: true }, error: null };
+    rpc: (fn: string, args?: Record<string, unknown>) => {
+      // A login code that D7 could not deliver: process-digits-dlr/rescue.test.ts.
+      if (fn === 'claim_login_code_rescue') return { abortSignal: async () => ({ data: { claimed: false, reason: 'not_a_failed_code' }, error: null }) };
+      return (async () => {
+        if (fn === 'apply_d7_sms_receipt') return applyReceipt(args ?? {});
+        db.rpcCalls.push({ fn, args: args ?? {} });
+        if (db.rpcError) return { data: null, error: db.rpcError };
+        if (fn === 'sms_credit_alert_due') return { data: db.due, error: null };
+        return { data: { alerted: true }, error: null };
+      })();
     },
     from: (name: string) => {
       throw new Error(`the webhook went to the table ${name} by itself`);

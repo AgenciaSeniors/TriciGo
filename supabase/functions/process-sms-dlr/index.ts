@@ -2,7 +2,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { fetchD7Balance } from '../_shared/d7-balance.ts';
 import { rateLimit } from '../_shared/rate-limiter.ts';
-import { receiptStatus, storeD7Receipt } from '../_shared/d7-receipt.ts';
+import { receiptRank, receiptStatus, storeD7Receipt } from '../_shared/d7-receipt.ts';
+import { rescueInBackground } from '../_shared/login-code-rescue.ts';
 
 // ============================================================
 // process-sms-dlr — Receives delivery receipt webhooks from
@@ -25,6 +26,9 @@ import { receiptStatus, storeD7Receipt } from '../_shared/d7-receipt.ts';
 // Answers 200 OK only when the receipt was stored, or needs nothing
 // stored. One that could not be stored, after a second try, gets a 500:
 // the answer after which a sender posts again.
+//
+// A login code that could not be delivered goes out again through the
+// other provider (_shared/login-code-rescue.ts, 00887), after the answer.
 //
 // The receipt carries the recipient's phone: nothing here logs the
 // payload, and a text that came from outside is logged without numbers.
@@ -169,6 +173,9 @@ Deno.serve(async (req) => {
     console.log(
       `[process-sms-dlr] ${ridForLog} keep=${stored.status} ignored=${status} raw="${rawForLog}" (out-of-order DLR)`,
     );
+  }
+  if (stored.outcome !== 'other_provider' && receiptRank(stored.status) === receiptRank('failed')) {
+    rescueInBackground(supabase, requestId, `[process-sms-dlr] ${ridForLog}`);
   }
   return new Response('OK', { status: 200 });
 });

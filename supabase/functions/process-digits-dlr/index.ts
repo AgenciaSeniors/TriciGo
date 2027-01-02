@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { digitsSignature } from '../_shared/digits-auth.ts';
 import { scrubDigitsText } from '../_shared/digits-scrub.ts';
-import { rescueLoginCode } from '../_shared/login-code-rescue.ts';
+import { rescueInBackground } from '../_shared/login-code-rescue.ts';
 
 // ============================================================
 // process-digits-dlr: the delivery receipts of Digits Cloud (TG-152).
@@ -37,9 +37,6 @@ const MAX_BODY_BYTES = 16_384;
 const ROW_WAIT_MS = 2_000;
 /** For each look at the database: two and the wait are 8 of their 10 seconds. */
 const STORE_TIMEOUT_MS = 3_000;
-
-// Supabase Edge runtime: keeps the isolate alive until the promise settles.
-declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 /** Same time whatever the first different character is. */
 function sameText(a: string, b: string): boolean {
@@ -133,13 +130,7 @@ Deno.serve(async (req) => {
       return new Response('Not recorded yet', { status: 503 });
     }
     console.log(`[process-digits-dlr] ${id} status=${status} -> ${data.outcome}${data.status ? ` (${data.status})` : ''}`);
-    if (data.status === 'un_delivered') {
-      const rescue = rescueLoginCode(supabase, messageId).then(
-        (outcome) => console.log(`[process-digits-dlr] ${id} sent again: ${outcome}`),
-        (e) => console.error(`[process-digits-dlr] ${id} not sent again:`, (e as Error).message),
-      );
-      if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(rescue);
-    }
+    if (data.status === 'un_delivered') rescueInBackground(supabase, messageId, `[process-digits-dlr] ${id}`);
     return new Response('OK', { status: 200 });
   } catch (e) {
     console.error(`[process-digits-dlr] ${id} not stored:`, (e as Error).name);

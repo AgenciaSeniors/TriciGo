@@ -91,7 +91,7 @@ if [ "$MIG" != none ]; then
   refuses "N1 refuses to end with a function open to clients" "a client can execute" "/^REVOKE ALL ON FUNCTION public.claim_login_code_rescue/d"
   refuses "N2 refuses to end without the GRANT of service_role" "service_role cannot execute" "s/^GRANT \(EXECUTE ON FUNCTION public.record_login_code_rescue.*\) TO service_role;/REVOKE \1 FROM service_role;/"
   refuses "N3 refuses to end as SECURITY DEFINER" "must not be SECURITY DEFINER" "s/^ LANGUAGE plpgsql/ LANGUAGE plpgsql SECURITY DEFINER/"
-  refuses "N4 refuses a rescue that can be repeated" "the rescue answered" "s/AND c.rescued_from IS NULL/AND true/"
+  refuses "N4 refuses a rescue that can be repeated" "the rescue answered" "s/IF v_code.failed_through IS NOT NULL THEN/IF false THEN/"
 
   # N5: a copy with Windows line endings (pasted into the SQL Editor) passes the same checks.
   fresh "${MAIN}_crlf"; sed 's/$/\r/' "$MIG" > "$OUT/crlf.sql"

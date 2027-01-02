@@ -54,8 +54,8 @@ interface ActiveCode {
   expires_at: string;
   /** The provider that accepted the last SMS with this code (00881). Null or missing: not known. */
   sent_through?: string | null;
-  /** The provider that said it could not deliver this code, which then went out through another one (00887). */
-  rescued_from?: string | null;
+  /** The last provider that said it could not deliver this code (00887). Null or missing: none has. */
+  failed_through?: string | null;
 }
 
 // The code verify_cuba_otp would check now: newest unverified, unexpired row.
@@ -380,12 +380,12 @@ Deno.serve(async (req) => {
 
     // ── The providers for this number (_shared/sms.ts, platform_config.sms_routes) ──
     // A live code means that this is a resend: whoever asks again probably did not get the SMS, so
-    // the provider that accepted it is tried after the others. After a rescue (00887) it is the one
-    // that said that it could not deliver.
-    const lastProvider = current?.rescued_from ?? current?.sent_through ?? undefined;
+    // the provider that accepted it is tried after the others. If one said that it could not deliver
+    // it (00887), it is that one.
+    const lastProvider = current?.failed_through ?? current?.sent_through ?? undefined;
     const smsChain = await smsChainFor(normalizedPhone, { db: supabase, lastProvider });
     if (lastProvider) {
-      console.log(`[send-sms-otp] resend: the code went out through ${lastProvider}, now ${smsChain[0]?.name} goes first`);
+      console.log(`[send-sms-otp] resend: the code did not arrive through ${lastProvider}, now ${smsChain[0]?.name} goes first`);
     }
     if (!smsChain.some((p) => p.configured())) {
       console.error('[send-sms-otp] no SMS provider of this number is configured');

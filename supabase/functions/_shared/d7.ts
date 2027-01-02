@@ -52,6 +52,8 @@ export async function sendSmsViaD7(
     eventType?: string;
     dataCoding?: 'text' | 'unicode';
     signal?: AbortSignal;
+    /** Which otp_codes row the SMS carries: sms_deliveries.code_ref (00887). D7's receipt replaces raw_dlr. */
+    codeRef?: { id: string; expires_at: string };
     /** Called as soon as D7 accepted, before the sms_deliveries row is written (sms.ts stops its clock here). */
     onAccepted?: (result: D7SendResult) => void;
   },
@@ -122,6 +124,7 @@ export async function sendSmsViaD7(
         status: 'sent',
         sent_at: new Date().toISOString(),
         raw_dlr: { initial_send_response: result, event_type: opts?.eventType ?? null },
+        ...(opts.codeRef ? { code_ref: opts.codeRef } : {}),
       });
       const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;
       if (trackError) {

@@ -1,23 +1,43 @@
 -- Checks of 00887. What does not hold goes to rehearsal._t_fail. Everything runs as the service role, as
--- process-digits-dlr does, with the receipts stored by the real apply_digits_sms_receipt.
+-- the two webhooks do, with the receipts stored by the real apply_digits_sms_receipt and apply_d7_sms_receipt.
 CREATE OR REPLACE FUNCTION pg_temp.fail(p_name text, p_detail text DEFAULT NULL) RETURNS void
 LANGUAGE sql AS $$ INSERT INTO rehearsal._t_fail VALUES (p_name, p_detail) $$;
 
--- A code texted p_ago ago and the SMS of Digits that carried it, as send-sms-otp and digits.ts write them.
-CREATE OR REPLACE FUNCTION rehearsal.texted(p_id text, p_phone text, p_ago interval DEFAULT '20 seconds') RETURNS uuid
+-- The SMS of a code, as digits.ts and d7.ts write it: what it carried, with the expiry the code has now.
+CREATE OR REPLACE FUNCTION rehearsal.sms(p_id text, p_code uuid, p_provider text) RETURNS void
+LANGUAGE sql AS $$
+  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at, raw_dlr, code_ref)
+  SELECT p_id, c.phone, p_provider, 'sent', now(), '{"initial_send_response": {"reference": "tg-1"}, "event_type": "otp"}',
+         jsonb_build_object('id', c.id, 'expires_at', to_char(c.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+    FROM public.otp_codes c WHERE c.id = p_code;
+$$;
+-- A code texted p_ago ago, and its SMS.
+CREATE OR REPLACE FUNCTION rehearsal.texted(p_id text, p_phone text, p_provider text DEFAULT 'digits', p_ago interval DEFAULT '20 seconds') RETURNS uuid
 LANGUAGE plpgsql AS $$
-DECLARE v_code uuid; v_expiry timestamptz := date_trunc('milliseconds', now() - p_ago + interval '10 minutes');
+DECLARE v_code uuid;
 BEGIN
   INSERT INTO public.otp_codes (phone, code, created_at, expires_at, sent_through)
-  VALUES (p_phone, '246802', now() - p_ago, v_expiry, 'digits') RETURNING id INTO v_code;
-  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at, raw_dlr)
-  VALUES (p_id, p_phone, 'digits', 'sent', now() - p_ago, jsonb_build_object(
-    'initial_send_response', '{"reference": "tg-1"}'::jsonb, 'event_type', 'otp',
-    'code', jsonb_build_object('id', v_code, 'expires_at', to_char(v_expiry AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))));
+  VALUES (p_phone, '246802', now() - p_ago, date_trunc('milliseconds', now() - p_ago + interval '10 minutes'), p_provider) RETURNING id INTO v_code;
+  PERFORM rehearsal.sms(p_id, v_code, p_provider);
   RETURN v_code;
 END $$;
+-- The person asks again and p_provider takes it: send-sms-otp moves the expiry before the SMS goes out.
+CREATE OR REPLACE FUNCTION rehearsal.texted_again(p_id text, p_code uuid, p_provider text) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE public.otp_codes SET expires_at = expires_at + interval '61 seconds', sent_through = p_provider WHERE id = p_code;
+  PERFORM rehearsal.sms(p_id, p_code, p_provider);
+END $$;
+-- The receipt of the provider of that SMS that says it did not arrive.
 CREATE OR REPLACE FUNCTION rehearsal.failed(p_id text, p_status integer DEFAULT 6) RETURNS void
-LANGUAGE sql AS $$ SELECT public.apply_digits_sms_receipt(p_id, p_status, '2027-01-02T12:05:23.886307600Z', jsonb_build_object('status', p_status)) $$;
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF (SELECT provider FROM public.sms_deliveries WHERE request_id = p_id) = 'd7' THEN
+    PERFORM public.apply_d7_sms_receipt(p_id, 'un_delivered', '{"status": "un_delivered"}');
+  ELSE
+    PERFORM public.apply_digits_sms_receipt(p_id, p_status, '2027-01-02T12:05:23.886307600Z', jsonb_build_object('status', p_status));
+  END IF;
+END $$;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA rehearsal TO service_role;
 
 DO $t$
@@ -27,6 +47,8 @@ DECLARE
   v_before timestamptz;
   v_row    record;
   v_case   record;
+  v_way    record;
+  v_phone  text;
 BEGIN
   IF to_regprocedure('public.claim_login_code_rescue(text)') IS NULL THEN
     PERFORM pg_temp.fail('A1 a code that could not be delivered can go out again');
@@ -34,40 +56,47 @@ BEGIN
   END IF;
   SET LOCAL ROLE service_role;
 
-  v_code := rehearsal.texted('a', '+5355510001');
-  PERFORM rehearsal.failed('a');
-  SELECT expires_at INTO v_before FROM public.otp_codes WHERE id = v_code;
-  v_got := public.claim_login_code_rescue('a');
-  IF NOT (v_got ->> 'claimed')::boolean OR v_got ->> 'code' <> '246802' OR v_got ->> 'phone' <> '+5355510001'
-     OR (v_got ->> 'expires_at')::timestamptz IS DISTINCT FROM v_before THEN
-    PERFORM pg_temp.fail('A1 a code that could not be delivered can go out again', v_got - 'code' #>> '{}');
-  END IF;
-  IF (public.claim_login_code_rescue('a') ->> 'claimed')::boolean THEN
-    PERFORM pg_temp.fail('A2 once, although the receipt comes again');
-  END IF;
-  PERFORM public.record_login_code_rescue('a', 'sent', 'd7');
-  SELECT c.rescued_from, c.sent_through, c.expires_at, c.attempts, d.status, d.raw_dlr INTO v_row
-    FROM public.otp_codes c, public.sms_deliveries d WHERE c.id = v_code AND d.request_id = 'a';
-  IF v_row.rescued_from IS DISTINCT FROM 'digits' OR v_row.sent_through IS DISTINCT FROM 'd7' THEN
-    PERFORM pg_temp.fail('A3 the code says who could not and who sent it', v_row.rescued_from || ' ' || v_row.sent_through);
-  END IF;
-  IF v_row.expires_at IS DISTINCT FROM v_before OR v_row.attempts <> 0 THEN
-    PERFORM pg_temp.fail('A4 its 60 seconds, its expiry and its attempts stay');
-  END IF;
-  IF v_row.raw_dlr #>> '{rescue,outcome}' IS DISTINCT FROM 'sent' OR v_row.raw_dlr #>> '{rescue,provider}' IS DISTINCT FROM 'd7'
-     OR v_row.status <> 'un_delivered' OR NOT v_row.raw_dlr ?& ARRAY['receipt', 'code', 'initial_send_response'] THEN
-    PERFORM pg_temp.fail('A5 the SMS that failed keeps what it said, and says what happened', v_row.raw_dlr::text);
-  END IF;
-  IF v_row.raw_dlr::text LIKE '%246802%' THEN
-    PERFORM pg_temp.fail('A6 the row of the SMS does not carry the code');
-  END IF;
+  -- The same in both directions.
+  FOR v_way IN SELECT * FROM (VALUES ('digits', 'd7', '+5355510001'), ('d7', 'digits', '+5355510002')) AS w(failed, other, phone) LOOP
+    v_code := rehearsal.texted('a-' || v_way.failed, v_way.phone, v_way.failed);
+    PERFORM rehearsal.failed('a-' || v_way.failed);
+    SELECT expires_at INTO v_before FROM public.otp_codes WHERE id = v_code;
+    v_got := public.claim_login_code_rescue('a-' || v_way.failed);
+    IF NOT (v_got ->> 'claimed')::boolean OR v_got ->> 'code' <> '246802' OR v_got ->> 'phone' <> v_way.phone
+       OR v_got ->> 'provider' <> v_way.failed OR (v_got ->> 'id')::uuid <> v_code
+       OR (v_got ->> 'expires_at')::timestamptz IS DISTINCT FROM v_before THEN
+      PERFORM pg_temp.fail('A1 a code that could not be delivered can go out again', v_way.failed || ' ' || (v_got - 'code' #>> '{}'));
+    END IF;
+    IF (public.claim_login_code_rescue('a-' || v_way.failed) ->> 'claimed')::boolean THEN
+      PERFORM pg_temp.fail('A2 once, although the receipt comes again', v_way.failed);
+    END IF;
+    PERFORM public.record_login_code_rescue('a-' || v_way.failed, 'sent', v_way.other);
+    SELECT c.failed_through, c.sent_through, c.expires_at, c.attempts, d.status, d.raw_dlr, d.code_ref INTO v_row
+      FROM public.otp_codes c, public.sms_deliveries d WHERE c.id = v_code AND d.request_id = 'a-' || v_way.failed;
+    IF v_row.failed_through IS DISTINCT FROM v_way.failed OR v_row.sent_through IS DISTINCT FROM v_way.other THEN
+      PERFORM pg_temp.fail('A3 the code says who could not and who sent it', v_way.failed);
+    END IF;
+    IF v_row.expires_at IS DISTINCT FROM v_before OR v_row.attempts <> 0 THEN
+      PERFORM pg_temp.fail('A4 its 60 seconds, its expiry and its attempts stay', v_way.failed);
+    END IF;
+    IF v_row.code_ref #>> '{rescue,outcome}' IS DISTINCT FROM 'sent' OR v_row.code_ref #>> '{rescue,provider}' IS DISTINCT FROM v_way.other
+       OR v_row.status <> 'un_delivered' OR (v_row.code_ref ->> 'id')::uuid IS DISTINCT FROM v_code THEN
+      PERFORM pg_temp.fail('A5 the SMS that failed says what happened', v_way.failed || ' ' || v_row.code_ref::text);
+    END IF;
+    IF (v_row.raw_dlr::text || v_row.code_ref::text) LIKE '%246802%' THEN
+      PERFORM pg_temp.fail('A6 the row of the SMS does not carry the code', v_way.failed);
+    END IF;
 
-  -- Another SMS of the same code that fails too: the code already had its rescue.
-  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, raw_dlr)
-  SELECT 'a2', recipient, 'digits', 'un_delivered', raw_dlr - 'rescue' FROM public.sms_deliveries WHERE request_id = 'a';
-  IF (public.claim_login_code_rescue('a2') ->> 'claimed')::boolean THEN
-    PERFORM pg_temp.fail('A7 one for each code, not for each SMS');
-  END IF;
+    -- The second provider fails it too: nobody is left to try, and the next SMS goes back to the first.
+    PERFORM rehearsal.sms('a2-' || v_way.failed, v_code, v_way.other);
+    PERFORM rehearsal.failed('a2-' || v_way.failed);
+    IF (public.claim_login_code_rescue('a2-' || v_way.failed) ->> 'claimed')::boolean THEN
+      PERFORM pg_temp.fail('A7 one for each code, not for each SMS', v_way.failed);
+    END IF;
+    IF (SELECT failed_through FROM public.otp_codes WHERE id = v_code) IS DISTINCT FROM v_way.other THEN
+      PERFORM pg_temp.fail('A8 the code says who failed last', v_way.failed);
+    END IF;
+  END LOOP;
 
   -- Each of these changes one thing of a code that could go out again.
   FOR v_case IN SELECT * FROM (VALUES
@@ -77,29 +106,29 @@ BEGIN
     ('B4 not if the number has a later code',    'INSERT INTO public.otp_codes (phone, code, expires_at) VALUES ($1, ''135791'', now() + interval ''10 minutes'')'),
     ('B5 not if a later code was used',          'INSERT INTO public.otp_codes (phone, code, expires_at, verified_at) VALUES ($1, ''135791'', now() + interval ''10 minutes'', now())'),
     ('B6 not one of another number',             'UPDATE public.otp_codes SET phone = ''+5355519999'' WHERE phone = $1'),
-    ('B7 not a notice of a ride',                'UPDATE public.sms_deliveries SET raw_dlr = jsonb_set(raw_dlr, ''{event_type}'', ''"accepted"'') WHERE recipient = $1'),
-    ('B8 not an SMS that does not say its code', 'UPDATE public.sms_deliveries SET raw_dlr = raw_dlr - ''code'' WHERE recipient = $1'),
-    ('B9 not an SMS of D7',                      'UPDATE public.sms_deliveries SET provider = ''d7'' WHERE recipient = $1'),
-    ('B10 not one that arrived',                 'UPDATE public.sms_deliveries SET status = ''delivered'' WHERE recipient = $1'),
-    ('B11 not one that is still on its way',     'UPDATE public.sms_deliveries SET status = ''sent'' WHERE recipient = $1')
+    ('B7 not an SMS that carried no code',       'UPDATE public.sms_deliveries SET code_ref = NULL WHERE recipient = $1'),
+    ('B8 not one that arrived',                  'UPDATE public.sms_deliveries SET status = ''delivered'' WHERE recipient = $1'),
+    ('B9 not one that is still on its way',      'UPDATE public.sms_deliveries SET status = ''sent'' WHERE recipient = $1'),
+    ('B10 not one that nobody knows about',      'UPDATE public.sms_deliveries SET status = ''unknown'' WHERE recipient = $1')
   ) AS c(name, change) LOOP
-    PERFORM rehearsal.texted(v_case.name, '+53555' || lpad(hashtext(v_case.name)::text, 12, '0'));
+    v_phone := '+53555' || lpad(hashtext(v_case.name)::text, 12, '0');
+    PERFORM rehearsal.texted(v_case.name, v_phone);
     PERFORM rehearsal.failed(v_case.name);
-    EXECUTE v_case.change USING '+53555' || lpad(hashtext(v_case.name)::text, 12, '0');
+    EXECUTE v_case.change USING v_phone;
     v_got := public.claim_login_code_rescue(v_case.name);
     IF (v_got ->> 'claimed')::boolean THEN PERFORM pg_temp.fail(v_case.name); END IF;
-    IF EXISTS (SELECT 1 FROM public.sms_deliveries WHERE request_id = v_case.name AND raw_dlr ? 'rescue') THEN
-      PERFORM pg_temp.fail(v_case.name || ', and nothing is written');
+    IF EXISTS (SELECT 1 FROM public.sms_deliveries WHERE request_id = v_case.name AND code_ref ? 'rescue') THEN
+      PERFORM pg_temp.fail(v_case.name || ', and no rescue is written');
     END IF;
   END LOOP;
 
-  PERFORM rehearsal.texted('late', '+5355510003', '5 minutes 1 second');
+  PERFORM rehearsal.texted('late', '+5355510003', p_ago => '5 minutes 1 second');
   PERFORM rehearsal.failed('late');
-  IF (public.claim_login_code_rescue('late') ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B12 not with less than five minutes left'); END IF;
-  PERFORM rehearsal.texted('intime', '+5355510004', '4 minutes');
+  IF (public.claim_login_code_rescue('late') ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B11 not with less than five minutes left'); END IF;
+  PERFORM rehearsal.texted('intime', '+5355510004', p_ago => '4 minutes');
   PERFORM rehearsal.failed('intime', 3);
-  IF NOT (public.claim_login_code_rescue('intime') ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B13 one that the carrier refused, with six minutes left, goes'); END IF;
-  IF (public.claim_login_code_rescue('nobody') ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B14 not an SMS that is not there'); END IF;
+  IF NOT (public.claim_login_code_rescue('intime') ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B12 one that the carrier refused, with six minutes left, goes'); END IF;
+  IF (public.claim_login_code_rescue('nobody') ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B13 not an SMS that is not there'); END IF;
 
   -- The person asked again between the claim and the end of the rescue: that send says who took it.
   v_code := rehearsal.texted('c', '+5355510005');
@@ -112,9 +141,32 @@ BEGIN
   PERFORM rehearsal.failed('d');
   PERFORM public.claim_login_code_rescue('d');
   PERFORM public.record_login_code_rescue('d', 'no_provider');
-  IF (SELECT c.sent_through || ' ' || (d.raw_dlr #>> '{rescue,outcome}') FROM public.otp_codes c, public.sms_deliveries d
+  IF (SELECT c.sent_through || ' ' || (d.code_ref #>> '{rescue,outcome}') FROM public.otp_codes c, public.sms_deliveries d
        WHERE c.id = v_code AND d.request_id = 'd') IS DISTINCT FROM 'digits no_provider' THEN
     PERFORM pg_temp.fail('C2 one that was not sent is written down, and the code keeps who sent it');
+  END IF;
+
+  -- E: D7 first, and it says nothing. The person asks again, and that SMS, through Digits, fails.
+  v_code := rehearsal.texted('e1', '+5355510007', 'd7', '70 seconds');
+  PERFORM rehearsal.texted_again('e2', v_code, 'digits');
+  PERFORM rehearsal.failed('e2');
+  v_got := public.claim_login_code_rescue('e2');
+  IF NOT (v_got ->> 'claimed')::boolean OR v_got ->> 'provider' <> 'digits' THEN
+    PERFORM pg_temp.fail('E1 the SMS that the person asked for again is rescued too', v_got ->> 'reason');
+  END IF;
+  -- The first SMS fails once the second one has gone: nothing else goes out, and the code knows.
+  v_code := rehearsal.texted('e3', '+5355510008', 'd7', '70 seconds');
+  PERFORM rehearsal.texted_again('e4', v_code, 'digits');
+  PERFORM rehearsal.failed('e3');
+  v_got := public.claim_login_code_rescue('e3');
+  IF (v_got ->> 'claimed')::boolean OR (SELECT failed_through FROM public.otp_codes WHERE id = v_code) IS DISTINCT FROM 'd7' THEN
+    PERFORM pg_temp.fail('E2 a failure that comes late sends nothing and is remembered', v_got ->> 'reason');
+  END IF;
+
+  -- D7 can say later that it did arrive, and its receipt replaces raw_dlr: what happened stays.
+  PERFORM public.apply_d7_sms_receipt('a-d7', 'delivered', '{"status": "delivered"}');
+  IF (SELECT status || ' ' || (code_ref #>> '{rescue,outcome}') FROM public.sms_deliveries WHERE request_id = 'a-d7') IS DISTINCT FROM 'delivered sent' THEN
+    PERFORM pg_temp.fail('E3 a later receipt does not erase the rescue');
   END IF;
   RESET ROLE;
 END
@@ -126,7 +178,7 @@ DECLARE v_role text; v_call text;
 BEGIN
   IF to_regprocedure('public.claim_login_code_rescue(text)') IS NULL THEN RETURN; END IF;
   FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
-    FOREACH v_call IN ARRAY ARRAY['public.claim_login_code_rescue(''a'')', 'public.record_login_code_rescue(''a'', ''sent'', ''d7'')'] LOOP
+    FOREACH v_call IN ARRAY ARRAY['public.claim_login_code_rescue(''a-d7'')', 'public.record_login_code_rescue(''a-d7'', ''sent'', ''d7'')'] LOOP
       BEGIN
         EXECUTE format('SET LOCAL ROLE %I', v_role);
         EXECUTE 'SELECT ' || v_call;
