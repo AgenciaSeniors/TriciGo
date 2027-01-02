@@ -4086,7 +4086,7 @@
     "return_confirm": "Request the return",
     "return_done": "Return requested. It starts within a minute.",
     "support": "Move to support",
-    "support_text": "The business loses its half hour to decide and the parcel is in the hands of the team.",
+    "support_text": "The team takes charge of the parcel. If the business had half an hour to decide, it keeps it: until that ends, a return needs its yes.",
     "support_on_board_text": "Do it if the driver told you some other way that they cannot deliver it. The team takes over the parcel, in Undelivered parcels, and the driver gets a notice with what you write.",
     "on_ride": "Parcel of the business",
     "on_ride_text": "The driver has it and reported no problem in the app. If they told you some other way that they cannot deliver it, pass it to support.",

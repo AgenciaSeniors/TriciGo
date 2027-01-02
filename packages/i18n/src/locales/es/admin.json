@@ -4086,7 +4086,7 @@
     "return_confirm": "Pedir la devolución",
     "return_done": "Devolución pedida. Empieza en un minuto.",
     "support": "Pasar a soporte",
-    "support_text": "El negocio deja de tener la media hora para decidir y el paquete queda en manos del equipo.",
+    "support_text": "El paquete queda en manos del equipo. Si el negocio tenía media hora para decidir, la conserva: hasta que termine, la vuelta necesita su sí.",
     "support_on_board_text": "Hazlo si el conductor te dijo por otro medio que no puede entregarlo. El paquete queda en manos del equipo, en Paquetes sin entregar, y el conductor recibe un aviso con lo que le escribas.",
     "on_ride": "Paquete del negocio",
     "on_ride_text": "El conductor lo lleva y no avisó de ningún problema en la app. Si te dijo por otro medio que no puede entregarlo, pásalo a soporte.",

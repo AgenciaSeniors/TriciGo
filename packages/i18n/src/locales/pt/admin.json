@@ -4086,7 +4086,7 @@
     "return_confirm": "Pedir a devolução",
     "return_done": "Devolução pedida. Começa em um minuto.",
     "support": "Passar para o suporte",
-    "support_text": "O negócio perde a meia hora para decidir e o pacote fica com a equipe.",
+    "support_text": "O pacote fica com a equipe. Se o negócio tinha meia hora para decidir, continua com ela: até o fim desse prazo, a devolução precisa do sim dele.",
     "support_on_board_text": "Faça isso se o motorista disse por outro meio que não pode entregar. O pacote fica com a equipe, em Pacotes sem entregar, e o motorista recebe um aviso com o que você escrever.",
     "on_ride": "Pacote do negócio",
     "on_ride_text": "O motorista está com ele e não avisou nenhum problema no app. Se disse por outro meio que não pode entregar, passe para o suporte.",
