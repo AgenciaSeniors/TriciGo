@@ -44,6 +44,7 @@ beforeEach(() => {
     if (req.path.includes('/get_admin_dashboard_metrics')) return json([{ active_rides: 21, online_with_signal: 9, commission_today: 235, drivers_to_review: 5, total_rides_today: 38 }]);
     if (req.path.includes('/get_driver_utilization')) return json([{ online: 9, busy: 4, idle: 5, offline: 7 }]);
     if (req.path.includes('/get_product_failures')) return json({ placesNotFound: [], pushReach: { ridersReachable: 8, ridersActive: 9, driversReachable: 9, driversActive: 10 }, pushOutcomes: [], appVersions: [], failedPayments: [] });
+    if (req.path.includes('/admin_rides_by_province')) return json({ rides: [], drivers: [] });
     if (req.path.includes('/admin_launch_pulse')) return json({ generated_at: '2026-12-15T15:00:00Z', weeks: [], now: { users: 10, users_with_push: 3, drivers_approved: 4, drivers_approved_with_push: 1 } });
     return json([]);
   });

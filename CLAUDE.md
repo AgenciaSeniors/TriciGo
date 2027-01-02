@@ -3534,6 +3534,15 @@ Un canal **público** de Realtime no pasa por ninguna regla: cualquiera con sesi
 - **Un conteo que no se pudo leer se muestra como una raya, nunca como 0.** Antes de aplicar la 00737, las columnas nuevas faltan y `parseDashboardMetrics` no usa las viejas.
 - **Una cola nueva** se suma a `waitingQueues` (`components/dashboard/waitingQueues.ts`), que usan el inicio y la campana y que esconde las páginas que el rol no abre. Su lista lee el filtro del enlace con `useUrlFilter`.
 
+### Viajes y reportes por provincia (00880, TG-33)
+
+- **La provincia de un viaje es la de su recogida**, con la regla de las campañas (00798): el polígono de nivel 4 de `cuba_admin_areas` que cubre el punto, el de menor id en un límite, y `unknown` («Sin provincia») fuera de las 16. Es el código ISO (`CU-04` es Matanzas; los pares están en `cuba-geo.ts`). Tiene un solo lugar: `panel_rides.pickup_province`, que también leen `panel_ride_search` y el reporte. Nunca `cities` ni `rides.city_id`, que son rectángulos y dejan provincias afuera.
+- **Se calcula al leer; en `rides` no se guarda nada.** Medido en prod con 729 viajes: 0,07 ms por viaje, 53 ms por página de la lista, porque la vista la calcula para todos los viajes que pasan los demás filtros. Con unos 20.000 viajes (1,5 s) conviene guardarla en una columna. El inicio del panel, que se relee cada 30 segundos, no la pide.
+- **`admin_rides_by_province(desde, hasta)`** es la tabla de `/reports`: pedidos, completados y cancelados sin conductor por provincia de recogida, sin cuentas de prueba, como los gráficos.
+- **Los conductores activos cuentan en la provincia de su perfil,** la misma del filtro de `/drivers`, no donde están: se conectaron al menos una vez en el período (`driver_online_hourly`, 00621, y el registro de latidos para la hora en curso). Si el período empieza antes de ese registro salen como «—».
+- «Sin provincia» va siempre al final de la tabla, también en cero.
+- Ensayo: `supabase/tests/00880/run.sh`. **Estado:** sin aplicar en prod; va antes del merge.
+
 ### Acciones del panel: aprobar a la vista, lo destructivo en «Más acciones» (TG-140, #1465)
 
 - **Aprobar está a la vista** en `/drivers/[id]` (botón principal; si está apagado, dice debajo cuántos documentos faltan) y en `/pois/submissions`. Rechazar, suspender, bloquear, eliminar y desactivar van en el menú «Más acciones» (`apps/admin/src/components/ui/ActionsMenu.tsx`).

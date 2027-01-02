@@ -648,6 +648,11 @@
     "approve_missing_docs": "Missing documents: {{done}} of {{total}} verified"
   },
   "rides": {
+    "col_province": "Province",
+    "csv_col_province": "Pickup province",
+    "filter_by_province_aria": "Filter by pickup province",
+    "all_provinces": "All provinces",
+    "province_none": "No province",
     "type_bicicleta": "Bicycle",
     "sort_estimated_fare": "Sort by estimated fare",
     "type_moto_deportiva": "Moto Deportiva",
@@ -1333,6 +1338,16 @@
     "mode_rearmed": "Reactivated"
   },
   "reports": {
+    "province_title": "Rides by province",
+    "province_hint": "Requests count in the province of the pickup. Active drivers are the ones who were online at least once in the period, in the province of their profile. Without test accounts.",
+    "province_col": "Province",
+    "province_requested": "Requests",
+    "province_completed": "Completed",
+    "province_without_driver": "Canceled without a driver",
+    "province_active_drivers": "Active drivers",
+    "province_drivers_unknown": "There is no record of connections for the whole period.",
+    "province_empty_title": "No requests and no drivers",
+    "province_empty_body": "Nobody requested a ride or connected in this period.",
     "title": "Operational reports",
     "section_operations": "Operations",
     "section_finance": "Finance / TriciCoin",

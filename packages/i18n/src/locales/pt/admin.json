@@ -648,6 +648,11 @@
     "approve_missing_docs": "Faltam documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "col_province": "Província",
+    "csv_col_province": "Província de embarque",
+    "filter_by_province_aria": "Filtrar por província de embarque",
+    "all_provinces": "Todas as províncias",
+    "province_none": "Sem província",
     "type_bicicleta": "Bicicleta",
     "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
@@ -1333,6 +1338,16 @@
     "mode_rearmed": "Reativada"
   },
   "reports": {
+    "province_title": "Viagens por província",
+    "province_hint": "Os pedidos contam na província do embarque. Os motoristas ativos são os que se conectaram pelo menos uma vez no período, na província do seu perfil. Sem contas de teste.",
+    "province_col": "Província",
+    "province_requested": "Pedidos",
+    "province_completed": "Concluídos",
+    "province_without_driver": "Cancelados sem motorista",
+    "province_active_drivers": "Motoristas ativos",
+    "province_drivers_unknown": "Não há registro de conexões de todo o período.",
+    "province_empty_title": "Sem pedidos nem motoristas",
+    "province_empty_body": "Ninguém pediu uma viagem nem se conectou neste período.",
     "title": "Relatórios operacionais",
     "section_operations": "Operações",
     "section_finance": "Finanças / TriciCoin",
