@@ -12,7 +12,7 @@ Ejemplo: `translateNetopiaError`:
 
 Las dos copias reconocen los mismos mensajes: uno nuevo se suma en las dos.
 
-**Lo que lee quien intentó pagar (TG-491):** un `failed` no es el final, NETOPIA puede confirmarlo después. Ningún texto dice «no se hizo el cobro» ni pide pagar otra vez enseguida; la pantalla agrega `wallet.before_paying_again`. El motivo por el que un pago no se pudo abrir lo da un código (`RECHARGE_TIMEOUT`, `RECHARGE_LIMIT`, `RECHARGE_RATE_UNAVAILABLE`, `RECHARGE_NOT_STARTED`) que traduce `getErrorMessage(err, t)`: el texto del servidor va solo al registro.
+**Lo que lee quien intentó pagar (TG-491):** un `failed` no es el final, NETOPIA puede confirmarlo después. Ningún texto dice «no se hizo el cobro» ni pide pagar otra vez enseguida; la pantalla empieza por `wallet.before_paying_again`, porque con letra grande se corta el final. El motivo por el que un pago no se pudo abrir lo da un código (`RECHARGE_TIMEOUT`, `RECHARGE_LIMIT`, `RECHARGE_RATE_UNAVAILABLE`, `RECHARGE_COMPANY_NOT_ALLOWED`, `RECHARGE_NOT_STARTED`) que traduce `getErrorMessage(err, t)`: el texto del servidor va solo al registro.
 
 **La ventana de pago es oscura, así que pone blancos los íconos de la barra de estado antes de abrirse.** En Android, React Native copia ese color al `Modal` una sola vez, cuando lo crea (`ReactModalHostView.updateSystemAppearance`): cambiarlo con la ventana abierta no hace nada.
 
