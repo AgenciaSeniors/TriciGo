@@ -17,6 +17,20 @@ $$;
 CREATE FUNCTION pg_temp.emails() RETURNS TABLE (subject text, html text) LANGUAGE sql AS
 $$ SELECT body->>'subject', body->>'template' FROM net.http_request_queue ORDER BY id $$;
 
+-- ── 0: who sent the code ─────────────────────────────────────────────────────────────
+DO $t$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'otp_codes'
+                  AND column_name = 'sent_through' AND data_type = 'text' AND is_nullable = 'YES' AND column_default IS NULL) THEN
+    PERFORM pg_temp.fail('O1 a code can say who sent it, and one of before says nothing');
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.otp_codes'::regclass)
+     OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.otp_codes'::regclass) THEN
+    PERFORM pg_temp.fail('O2 the codes stay closed to the clients');
+  END IF;
+END
+$t$;
+
 -- ── A: the settings ──────────────────────────────────────────────────────────────────
 DO $t$
 BEGIN

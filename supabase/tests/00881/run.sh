@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Rehearsal of 00881 (the watch of the login codes looks at every Cuban number), from supabase/tests/_template.
-#   supabase/tests/00881/run.sh none                                                   -> must FAIL (exit 1)
-#   supabase/tests/00881/run.sh supabase/migrations/00881_sms_login_watch_all_cuba.sql -> must PASS: migration twice + tests,
+# Rehearsal of 00881 (who sent a login code, and the watch of the codes over every Cuban number), from supabase/tests/_template.
+#   supabase/tests/00881/run.sh none                                                          -> must FAIL (exit 1)
+#   supabase/tests/00881/run.sh supabase/migrations/00881_login_codes_provider_and_watch.sql -> must PASS: migration twice + tests,
 #     a CRLF copy with the same tests, and a body that it does not know.
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).

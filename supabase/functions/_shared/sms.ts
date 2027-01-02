@@ -312,7 +312,7 @@ export interface SmsChainOptions {
   /** The registry. Tests pass their own. */
   providers?: Readonly<Record<string, SmsProvider>>;
   /**
-   * A resend: the provider the last SMS to this number went out through. The others are tried before
+   * A resend: the provider that accepted the code before. The others are tried before
    * it, except for the numbers of D7_DOES_NOT_DELIVER. Only with the table read from `db`.
    */
   lastProvider?: string;
