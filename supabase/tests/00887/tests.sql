@@ -98,6 +98,15 @@ BEGIN
     IF (SELECT failed_through FROM public.otp_codes WHERE id = v_code) IS DISTINCT FROM v_way.other THEN
       PERFORM pg_temp.fail('A8 the code says who failed last', v_way.failed);
     END IF;
+    -- The receipt of the first one comes again: it is not a new failure.
+    PERFORM rehearsal.failed('a-' || v_way.failed);
+    v_got := public.claim_login_code_rescue('a-' || v_way.failed);
+    IF (v_got ->> 'claimed')::boolean OR (SELECT failed_through FROM public.otp_codes WHERE id = v_code) IS DISTINCT FROM v_way.other THEN
+      PERFORM pg_temp.fail('A9 a receipt that is repeated does not change who failed last', v_way.failed || ' ' || v_got::text);
+    END IF;
+    IF (SELECT code_ref #>> '{rescue,outcome}' FROM public.sms_deliveries WHERE request_id = 'a-' || v_way.failed) IS DISTINCT FROM 'sent' THEN
+      PERFORM pg_temp.fail('A10 nor what was written down', v_way.failed);
+    END IF;
   END LOOP;
 
   -- Each of these changes one thing of a code that could go out again.
@@ -164,6 +173,33 @@ BEGIN
   IF (v_got ->> 'claimed')::boolean OR (SELECT failed_through FROM public.otp_codes WHERE id = v_code) IS DISTINCT FROM 'd7' THEN
     PERFORM pg_temp.fail('E2 a failure that comes late sends nothing and is remembered', v_got ->> 'reason');
   END IF;
+
+  -- H: a receipt of D7 comes before its SMS is written down, and makes the row itself (00810). The INSERT of the
+  -- SMS then finds it there, and _shared/sms-delivery-row.ts adds only what it carried.
+  FOR v_case IN SELECT * FROM (VALUES ('sent'), ('un_delivered')) AS c(first) LOOP
+    v_phone := CASE v_case.first WHEN 'sent' THEN '+5355510011' ELSE '+5355510012' END;
+    v_code := rehearsal.texted('h-' || v_case.first, v_phone, 'd7');
+    DELETE FROM public.sms_deliveries WHERE request_id = 'h-' || v_case.first;
+    PERFORM public.apply_d7_sms_receipt('h-' || v_case.first, v_case.first, jsonb_build_object('status', v_case.first, 'n', 'first'));
+    IF (public.claim_login_code_rescue('h-' || v_case.first) ->> 'claimed')::boolean THEN
+      PERFORM pg_temp.fail('H1 nobody knows yet which code it carried', v_case.first);
+    END IF;
+    BEGIN
+      PERFORM rehearsal.sms('h-' || v_case.first, v_code, 'd7');
+      PERFORM pg_temp.fail('H2 the INSERT finds the row of the receipt', v_case.first);
+    EXCEPTION WHEN unique_violation THEN
+      UPDATE public.sms_deliveries d
+         SET recipient = c.phone, code_ref = jsonb_build_object('id', c.id, 'expires_at', to_char(c.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+        FROM public.otp_codes c WHERE d.request_id = 'h-' || v_case.first AND d.code_ref IS NULL AND c.id = v_code;
+    END;
+    SELECT d.status, d.raw_dlr ->> 'n' AS n INTO v_row FROM public.sms_deliveries d WHERE d.request_id = 'h-' || v_case.first;
+    IF v_row.status <> v_case.first OR v_row.n IS DISTINCT FROM 'first' THEN PERFORM pg_temp.fail('H3 what the receipt wrote stays', v_case.first); END IF;
+    IF v_case.first = 'sent' THEN PERFORM rehearsal.failed('h-sent'); END IF;
+    v_got := public.claim_login_code_rescue('h-' || v_case.first);
+    IF NOT (v_got ->> 'claimed')::boolean OR (public.claim_login_code_rescue('h-' || v_case.first) ->> 'claimed')::boolean THEN
+      PERFORM pg_temp.fail('H4 and its failure gives the code, once', v_case.first || ' ' || v_got::text);
+    END IF;
+  END LOOP;
 
   -- D7 can say later that it did arrive, and its receipt replaces raw_dlr: what happened stays.
   PERFORM public.apply_d7_sms_receipt('a-d7', 'delivered', '{"status": "delivered"}');

@@ -15,7 +15,8 @@
 --      that is not that of the SMS means that a later SMS has started and no other is needed. With less than
 --      five minutes left it is too late. Only the first failure of a code gives it: after the second one
 --      there is no provider left that has not failed it. Either way the code says who failed last, and the
---      next SMS that the person asks for tries that one at the end.
+--      next SMS that the person asks for tries that one at the end. A receipt that comes again is not a
+--      failure: each SMS counts once (code_ref.failed_at).
 --   C. record_login_code_rescue(request id, outcome, provider): what happened, in code_ref.rescue of the
 --      SMS that failed (the row of otp_codes goes away in two hours), and in sent_through.
 --   D. check_sms_delivery_rate() counts the failures of each provider apart. It counted them together, and
@@ -28,9 +29,9 @@
 -- The limits of money (the day of the number, the pause switch, the credit of D7) are in
 -- _shared/login-code-rescue.ts.
 --
--- ORDER, not optional: this first, then send-sms-otp, process-digits-dlr and process-sms-dlr. The new
--- send-sms-otp names code_ref when it writes the SMS: without the column the SMS still goes out, but its
--- row, and with it its receipt, is lost. An SMS sent before that deploy is not rescued.
+-- ORDER: this first, then send-sms-otp, process-digits-dlr and process-sms-dlr. In any other order nothing is
+-- lost and nothing is rescued: without the column each SMS leaves its row as before, after a second try and a
+-- line in the log (_shared/sms-delivery-row.ts). An SMS sent before that deploy is not rescued.
 -- TO GO BACK: deploy the functions of before. Nothing here has to be undone.
 --
 -- Needs 00810 (the scale of the statuses), 00869 (whose check_sms_delivery_rate this replaces) and 00881. Rehearsal: supabase/tests/00887/run.sh
@@ -43,7 +44,7 @@ ALTER TABLE public.sms_deliveries ADD COLUMN IF NOT EXISTS code_ref jsonb;
 ALTER TABLE public.otp_codes ADD COLUMN IF NOT EXISTS failed_through text;
 RESET lock_timeout;
 COMMENT ON COLUMN public.sms_deliveries.code_ref IS
-  '00887: the login code that this SMS carried, {id, expires_at}: its otp_codes row and the expiry that this send gave it, never the code. rescue: what happened when it was sent again through another provider. Null: not a login code, or sent before 00887.';
+  '00887: the login code that this SMS carried, {id, expires_at}: its otp_codes row and the expiry that this send gave it, never the code. failed_at: when it was known that it did not arrive. rescue: what happened when it was sent again through another provider. Null: not a login code, or sent before 00887.';
 COMMENT ON COLUMN public.otp_codes.failed_through IS
   '00887: the last provider that said it could not deliver this code. The next SMS with it tries that provider at the end. Null: none has said so.';
 
@@ -58,16 +59,21 @@ DECLARE
   v_sms  record;
   v_code record;
 BEGIN
-  SELECT d.recipient, d.provider, (d.code_ref ->> 'id')::uuid AS code_id, (d.code_ref ->> 'expires_at')::timestamptz AS expires_at
-    INTO v_sms
-    FROM public.sms_deliveries d
-   WHERE d.request_id = p_request_id AND d.code_ref IS NOT NULL
-     AND public._d7_receipt_rank(d.status) = public._d7_receipt_rank('failed');
+  -- Each SMS fails once. A receipt that is repeated, or that waited here for another one, changes nothing: not
+  -- even who failed last, which by then can be the other provider.
+  UPDATE public.sms_deliveries d
+     SET code_ref = d.code_ref || jsonb_build_object('failed_at', now())
+   WHERE d.request_id = p_request_id AND d.code_ref IS NOT NULL AND NOT d.code_ref ? 'failed_at'
+     AND public._d7_receipt_rank(d.status) = public._d7_receipt_rank('failed')
+  RETURNING d.recipient, d.provider, (d.code_ref ->> 'id')::uuid AS code_id, (d.code_ref ->> 'expires_at')::timestamptz AS expires_at
+    INTO v_sms;
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('claimed', false, 'reason', 'not_a_failed_code');
+    RETURN jsonb_build_object('claimed', false, 'reason',
+      CASE WHEN EXISTS (SELECT 1 FROM public.sms_deliveries d WHERE d.request_id = p_request_id AND d.code_ref ? 'failed_at')
+           THEN 'repeated' ELSE 'not_a_failed_code' END);
   END IF;
 
-  -- Two receipts at once, or a receipt and a resend: the second waits for the row and sees what it says then.
+  -- A receipt and a resend at once: the second waits for the row and sees what it says then.
   SELECT c.* INTO v_code
     FROM public.otp_codes c
    WHERE c.id = v_sms.code_id AND c.phone = v_sms.recipient
@@ -340,7 +346,7 @@ BEGIN
       FROM public.otp_codes c, public.sms_deliveries d WHERE c.phone = '00887-selftest' AND d.request_id = '00887-selftest';
     RAISE EXCEPTION USING ERRCODE = 'P0887', MESSAGE = '00887: self-test done';
   EXCEPTION WHEN SQLSTATE 'P0887' THEN
-    IF v_got IS DISTINCT FROM ARRAY['000000', 'not_the_first_failure', 'd7', 'digits', 'sent'] THEN
+    IF v_got IS DISTINCT FROM ARRAY['000000', 'repeated', 'd7', 'digits', 'sent'] THEN
       RAISE EXCEPTION '00887: the rescue answered %', v_got;
     END IF;
   END;

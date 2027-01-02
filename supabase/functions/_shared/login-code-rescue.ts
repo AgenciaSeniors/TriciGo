@@ -26,6 +26,12 @@ import { rateLimit, refundRateLimit, type RateLimitSource } from './rate-limiter
 import { rescueProviderFor, sendSms } from './sms.ts';
 
 const DB_TIMEOUT_MS = 5_000;
+/**
+ * When to look again for the code of a failure that came before its SMS was written down (00810 makes that
+ * row with what the receipt says). The send adds the code when it finds the row (_shared/sms-delivery-row.ts):
+ * it takes 0.1 s, and 4 s at most in the 414 notices of 120 days.
+ */
+const EARLY_WAITS_MS = [2_000, 5_000, 10_000];
 
 // Supabase Edge runtime: keeps the isolate alive until the promise settles.
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
@@ -42,9 +48,12 @@ interface Claim {
   expires_at: string;
 }
 
-/** Starts the rescue and returns at once: the webhook answers its provider without waiting for an SMS. */
-export function rescueInBackground(db: SupabaseClient, requestId: string, label: string): void {
-  const rescue = rescueLoginCode(db, requestId).then(
+/**
+ * Starts the rescue and returns at once: the webhook answers its provider without waiting for an SMS.
+ * `early`: this receipt made the row of the SMS, so which code it carried is still to come.
+ */
+export function rescueInBackground(db: SupabaseClient, requestId: string, label: string, early = false): void {
+  const rescue = rescueWhenKnown(db, requestId, early ? EARLY_WAITS_MS : []).then(
     (outcome) => {
       // Any other SMS that failed: nothing to say.
       if (outcome !== 'not_a_failed_code') console.log(`${label} rescue of its code: ${outcome}`);
@@ -52,6 +61,16 @@ export function rescueInBackground(db: SupabaseClient, requestId: string, label:
     (e) => console.error(`${label} rescue of its code:`, (e as Error).message),
   );
   if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(rescue);
+}
+
+async function rescueWhenKnown(db: SupabaseClient, requestId: string, waits: readonly number[]): Promise<string> {
+  let outcome = await rescueLoginCode(db, requestId);
+  for (const ms of waits) {
+    if (outcome !== 'not_a_failed_code') break;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    outcome = await rescueLoginCode(db, requestId);
+  }
+  return outcome;
 }
 
 /** Sends the code of this failed SMS again if it can. Answers what happened, for the log. */
