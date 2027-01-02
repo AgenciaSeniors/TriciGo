@@ -475,15 +475,19 @@ export function capSearchResults<
 ): T[] {
   const capped = ranked.slice(0, cap);
   if (!localRows || cap <= 0) return capped;
-  const plain = (text: string | undefined) => stripAccents((text ?? '').toLowerCase()).trim().replace(/\s+/g, ' ');
-  const written = plain(query);
-  const named = written !== '' && !categoryQueryCategories(query);
-  const keep = national ? localRows : localRows.filter((l) => named && plain(asReceived(l).place_name) === written);
-  const same = (r: T, l: L) =>
-    (r as unknown) === (l as unknown) ||
-    (r.place_name === l.place_name && r.latitude === l.latitude && r.longitude === l.longitude);
-  const standsFor = (l: L): T | undefined => {
-    const itself = ranked.find((r) => same(r, l));
+  const match = national ? firstShown(ranked, localRows) : placeWrittenByName(ranked, localRows, query);
+  if (!match || capped.includes(match)) return capped;
+  return [...capped.slice(0, Math.max(0, cap - 1)), match];
+}
+
+type PlaceRow = { place_name?: string; address?: string; latitude: number; longitude: number; received?: ReceivedText };
+
+/** The row of `ranked` for the first of our rows that is still in it, itself or through the row that absorbed it. */
+function firstShown<T extends PlaceRow>(ranked: ReadonlyArray<T>, localRows: ReadonlyArray<PlaceRow>): T | undefined {
+  for (const l of localRows) {
+    const itself = ranked.find((r) =>
+      (r as unknown) === (l as unknown) ||
+      (r.place_name === l.place_name && r.latitude === l.latitude && r.longitude === l.longitude));
     if (itself) return itself;
     let best: T | undefined;
     let bestMeters = Infinity;
@@ -495,15 +499,25 @@ export function capSearchResults<
         bestMeters = meters;
       }
     }
-    return best;
-  };
-  for (const local of keep) {
-    const match = standsFor(local);
-    if (!match) continue; // dropped by a filter: try the next one
-    if (capped.includes(match)) return capped;
-    return [...capped.slice(0, Math.max(0, cap - 1)), match];
+    if (best) return best; // else dropped by a filter: the next one
   }
-  return capped;
+  return undefined;
+}
+
+/**
+ * The row of `ranked` for the place of ours whose whole name is what the rider
+ * wrote, if there is one (see `capSearchResults`). The list with history also
+ * asks: counted inside the same length, two recents pushed that row out again.
+ */
+export function placeWrittenByName<T extends PlaceRow>(
+  ranked: ReadonlyArray<T>,
+  localRows: ReadonlyArray<PlaceRow> | null | undefined,
+  query: string,
+): T | undefined {
+  const plain = (text: string | undefined) => stripAccents((text ?? '').toLowerCase()).trim().replace(/\s+/g, ' ');
+  const written = plain(query);
+  if (!localRows || written === '' || categoryQueryCategories(query)) return undefined;
+  return firstShown(ranked, localRows.filter((l) => plain(asReceived(l).place_name) === written));
 }
 
 const GENERIC_PIN = '📍';

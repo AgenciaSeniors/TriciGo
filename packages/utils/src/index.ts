@@ -113,6 +113,7 @@ export {
   scoreSearchResult,
   rankSearchResults,
   capSearchResults,
+  placeWrittenByName,
   searchResultEmoji,
   searchResultA11yLabel,
   shouldEnrichResult,
