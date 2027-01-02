@@ -15,6 +15,7 @@
     "./BrandToast": "./src/BrandToast.tsx",
     "./Button": "./src/Button.tsx",
     "./Card": "./src/Card.tsx",
+    "./CardCountry": "./src/CardCountry.tsx",
     "./DriverCard": "./src/DriverCard.tsx",
     "./driverCardText": "./src/driverCardText.ts",
     "./ETABadge": "./src/ETABadge.tsx",

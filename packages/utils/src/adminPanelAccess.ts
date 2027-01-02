@@ -66,6 +66,8 @@ export const OPERATOR_ROUTES: readonly string[] = [
   '/rides',
   '/support',
   '/incidents',
+  // 00873 (TG-447): parcels of the businesses that could not be delivered (parcels.act).
+  '/undelivered-parcels',
   '/disputes',
   '/lost-found',
   '/drivers',
@@ -211,6 +213,8 @@ export type PanelCapability =
   | 'audit.read'
   /** Declare rain by hand for a few hours, or turn it off (00775, set_manual_rain_surge). */
   | 'weather.rain'
+  /** Decide about a parcel of a business that could not be delivered: bring it back, keep it, write to the driver (00873). */
+  | 'parcels.act'
   /** Write the questions of the driver's Help, which the assistant answers with (00800). */
   | 'help.write';
 
@@ -222,7 +226,8 @@ const MARKETING_CAPABILITIES: readonly PanelCapability[] = ['tickets.act', 'prom
  * finished signing up (00672), and works support, cases, account blocks, moderation and a push to
  * one person (00673), writes to people whose ride found no driver (00674), and reviews each
  * driver's vehicles with drivers.review (00745), declares rain when the automatic weather
- * surcharge misses it (00775), and writes the questions of the driver's Help (00800).
+ * surcharge misses it (00775), decides about undelivered parcels (00873), and writes the
+ * questions of the driver's Help (00800).
  * Refunds stay with admins: the operator proposes one.
  */
 const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
@@ -238,6 +243,7 @@ const OPERATOR_CAPABILITIES: readonly PanelCapability[] = [
   'push.one',
   'riders.outreach',
   'weather.rain',
+  'parcels.act',
   'help.write',
 ];
 

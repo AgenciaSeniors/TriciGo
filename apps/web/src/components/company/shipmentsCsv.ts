@@ -1,6 +1,6 @@
-import type { BusinessShipment } from '@tricigo/api';
+import type { BusinessShipment, ParcelStateRow } from '@tricigo/api';
 import { cancellationReasonText, csvCell, TRICICOIN_NAME, utcIsoToHavanaLocal } from '@tricigo/utils';
-import { SHIPMENT_STATES } from './shipmentStates';
+import { inList, shipmentBadge } from './shopParcel';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -12,7 +12,8 @@ const cubanTime = (iso: string | null) => (iso ? utcIsoToHavanaLocal(iso).replac
  * list separator of its computer: a semicolon in Spanish and in Portuguese, where a comma would leave all in one
  * column. The mark at the start is what makes it read the accents.
  */
-export function shipmentsCsv(rows: readonly BusinessShipment[], { t, language, charges, shownAddress }: {
+export function shipmentsCsv(rows: readonly BusinessShipment[], { parcels, t, language, charges, shownAddress }: {
+  parcels: ReadonlyMap<string, ParcelStateRow>;
   t: Translate;
   language: string;
   /** What was charged is only for who manages the business. */
@@ -23,8 +24,8 @@ export function shipmentsCsv(rows: readonly BusinessShipment[], { t, language, c
     [t('web:business_shipments.reference'), t('web:business_shipments.requested_at'), t('web:business_shipments.state'), t('web:business_shipments.requested_by'), t('web:business_shipments.followed_by'), t('web:business_shipments.branch'), t('web:business_shipments.destination'), t('web:business_shipments.recipient'), `${t('web:business_shipments.price')} (${TRICICOIN_NAME})`,
       ...(charges ? [`${t('web:business_shipments.charged')} (${TRICICOIN_NAME})`, `${t('web:business_shipments.extra')} (${TRICICOIN_NAME})`] : []), t('web:business_shipments.ended_at'), t('web:business_shipments.reason')],
     ...rows.map((row) => [
-      shipmentReference(row.ride_id), cubanTime(row.requested_at), t(SHIPMENT_STATES[row.status]?.textKey ?? 'web:business_shipments.unknown'),
-      row.requested_by_name, row.requester_left ? row.followed_by_name : '', row.pickup_name, shownAddress(row.dropoff_address ?? ''), row.recipient_name, row.state === 'canceled' ? '' : row.fare_cup,
+      shipmentReference(row.ride_id), cubanTime(row.requested_at), t(`web:${shipmentBadge(row.status, inList(parcels, row.ride_id)).textKey}`),
+      row.requested_by_name, row.requester_left ? row.followed_by_name : '', row.pickup_name, shownAddress(row.dropoff_address ?? ''), row.recipient_name, row.state === 'canceled' || row.pickup_id === null ? '' : row.fare_cup,
       ...(charges ? [row.charged_cup, row.extra_cup] : []), cubanTime(row.completed_at ?? row.canceled_at),
       row.state === 'canceled' ? cancellationReasonText(row.cancellation_reason, t) : '',
     ]),

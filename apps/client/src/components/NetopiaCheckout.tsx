@@ -14,14 +14,17 @@
  * Usage:
  *   const { present, checkoutElement } = useNetopiaCheckout();
  *   ...
- *   await present({ url: redirectUrl, returnUrlBase: RETURN_URL_BASE, intentId, amountUsd });
+ *   await present({ account: userId, url: redirectUrl, returnUrlBase: RETURN_URL_BASE, intentId, amountUsd });
  *   ...
  *   return (<>{...screen}{checkoutElement}</>);
  *
  * present() resolves when the hosted page redirects back to the return URL
  * (success path) or the user closes the sheet. The caller ALWAYS polls the
  * intent afterwards (the DB is the source of truth) — exactly like the
- * WebBrowser flow it replaces.
+ * WebBrowser flow it replaces. The one exception is 'abandoned': another
+ * account signed in, or the screen that asked for the payment is gone. The page
+ * is closed, or never opens, and the caller says nothing more of that payment.
+ * The server follows it on its own.
  *
  * Fallback (additive, low-risk): when the proxy can't/shouldn't be used —
  * flag `netopia_proxy_enabled` off, iOS < 17 (no WKWebsiteDataStore
@@ -57,9 +60,12 @@ import { paymentService } from '@tricigo/api';
 import { colors, cubanDark } from '@tricigo/theme';
 import { triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
+import { useAuthStore } from '@/stores/auth.store';
 import WebViewProxy from '../../modules/webview-proxy';
 
 type PresentArgs = {
+  /** Who started the payment, read before asking the server for it: somebody else can sign in while it answers. */
+  account: string;
   url: string;
   returnUrlBase: string;
   intentId: string;
@@ -71,7 +77,7 @@ type PresentArgs = {
    *  no flash after. */
   onOpen?: () => void;
 };
-type Outcome = 'returned' | 'closed';
+type Outcome = 'returned' | 'closed' | 'abandoned';
 
 const APP_SCHEMES = ['tricigo://', 'tricigo-driver://'];
 
@@ -116,6 +122,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     username: string;
     password: string;
     amountUsd?: number;
+    account?: string;
   } | null>(null);
   // Presentational state for the checkout chrome (does not affect payment flow).
   const [loading, setLoading] = useState(false);
@@ -135,14 +142,15 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // ephemeral token authenticates to both proxies (same hmac_secret).
   const fallbackRef = useRef<{ host: string; port: number; user: string | null; pass: string | null } | null>(null);
   const triedFallbackRef = useRef(false);
-
-  // Safety net: if the screen unmounts mid-checkout, drop the process-wide
-  // Android proxy override so it can't leak into other WebViews.
-  useEffect(() => {
-    return () => {
-      WebViewProxy.clearProxyOverride().catch(() => {});
-    };
-  }, []);
+  // The page belongs to the account that asked for it, and to the screen (TG-493).
+  const account = useAuthStore((s) => s.user?.id);
+  const mountedRef = useRef(false);
+  const isStill = (id: string) => mountedRef.current && useAuthStore.getState().user?.id === id;
+  /** The attempt whose browser is open. */
+  const browserOpenRef = useRef<number | null>(null);
+  // Each present() is an attempt. What an earlier one was still waiting for (the proxy, the browser) can end after another
+  // account opened its own: it touches nothing of that one.
+  const attemptRef = useRef(0);
 
   const settle = useCallback((o: Outcome) => {
     if (settledRef.current) return;
@@ -154,6 +162,54 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     r?.(o);
   }, []);
 
+  // The page goes away, whether it was open, in the browser or still being
+  // prepared (present() asks again after each wait).
+  const abandon = useCallback(() => {
+    prewarmRef.current = null;
+    if (browserOpenRef.current !== null) {
+      try {
+        WebBrowser.dismissAuthSession();
+      } catch {
+        /* not on every Android: that browser closes when its app comes back */
+      }
+    }
+    if (resolverRef.current) settle('abandoned');
+  }, [settle]);
+
+  // The screen is gone. Without a payment open, the process-wide Android proxy
+  // override is dropped all the same, so it can't leak into other WebViews.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abandon();
+      WebViewProxy.clearProxyOverride().catch(() => {});
+    };
+  }, [abandon]);
+
+  // Another account signed in.
+  const accountRef = useRef(account);
+  useEffect(() => {
+    if (accountRef.current === account) return;
+    accountRef.current = account;
+    abandon();
+  }, [account, abandon]);
+
+  const openBrowser = useCallback(
+    async (attempt: number, { account: owner, url, returnUrlBase, intentId }: PresentArgs): Promise<Outcome> => {
+      const dismissUrl = `${returnUrlBase}?intent=${encodeURIComponent(intentId)}`;
+      browserOpenRef.current = attempt;
+      try {
+        const res = await WebBrowser.openAuthSessionAsync(url, dismissUrl);
+        if (!isStill(owner)) return 'abandoned';
+        return res.type === 'success' ? 'returned' : 'closed';
+      } finally {
+        if (browserOpenRef.current === attempt) browserOpenRef.current = null;
+      }
+    },
+    [],
+  );
+
   // Universal recovery: the proxied page failed to load (a proxy 407 the WebView
   // couldn't answer, squid down, TLS error, or a flagged-IP fallthrough). Don't
   // strand the user on a broken page — clear the proxy and retry THIS checkout
@@ -162,32 +218,22 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   const handleLoadFailure = useCallback(async () => {
     if (settledRef.current) return;
     settledRef.current = true;
-    await WebViewProxy.clearProxyOverride().catch(() => {});
-    setActive(null);
     const resolve = resolverRef.current;
     resolverRef.current = null;
+    const attempt = attemptRef.current;
     const args = argsRef.current;
-    let outcome: Outcome = 'closed';
-    if (args) {
+    setActive(null);  // before the wait: after it, the page can be the one of another attempt
+    await WebViewProxy.clearProxyOverride().catch(() => {});
+    let outcome: Outcome = args && isStill(args.account) && attemptRef.current === attempt ? 'closed' : 'abandoned';
+    if (args && outcome === 'closed') {
       try {
-        const dismissUrl = `${args.returnUrlBase}?intent=${encodeURIComponent(args.intentId)}`;
-        const res = await WebBrowser.openAuthSessionAsync(args.url, dismissUrl);
-        outcome = res.type === 'success' ? 'returned' : 'closed';
+        outcome = await openBrowser(attempt, args);
       } catch {
         /* swallow — the caller polls the intent regardless */
       }
     }
     resolve?.(outcome);
-  }, []);
-
-  const fallbackToBrowser = useCallback(
-    async (url: string, returnUrlBase: string, intentId: string): Promise<Outcome> => {
-      const dismissUrl = `${returnUrlBase}?intent=${encodeURIComponent(intentId)}`;
-      const res = await WebBrowser.openAuthSessionAsync(url, dismissUrl);
-      return res.type === 'success' ? 'returned' : 'closed';
-    },
-    [],
-  );
+  }, [openBrowser]);
 
   // Resolve the proxy config + mint the ephemeral token — the two slow,
   // EF-bound steps. Factored out so prewarm() can run them in parallel with the
@@ -260,23 +306,27 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // can't leak it.
   const prewarmRef = useRef<Awaited<ReturnType<typeof resolveProxyCreds>> | null>(null);
   const prewarm = useCallback(async () => {
-    try {
-      prewarmRef.current = await resolveProxyCreds();
-    } catch {
-      prewarmRef.current = null;
-    }
+    const id = useAuthStore.getState().user?.id;
+    const setup = await resolveProxyCreds().catch(() => null);
+    // Asked for by an account that is gone: the one of now has its own.
+    if (id && isStill(id)) prewarmRef.current = setup;
   }, [resolveProxyCreds]);
 
   const present = useCallback(
-    async ({ url, returnUrlBase, intentId, amountUsd, onOpen }: PresentArgs): Promise<Outcome> => {
+    async (args: PresentArgs): Promise<Outcome> => {
+      const { account: owner, url, returnUrlBase, amountUsd, onOpen } = args;
+      if (!isStill(owner)) return 'abandoned';
+      const attempt = ++attemptRef.current;
+      const isMine = () => isStill(owner) && attemptRef.current === attempt;
       // Use the prewarmed result if a call site kicked it off in parallel with
       // the intent creation; otherwise resolve it inline now.
       const setup = prewarmRef.current ?? (await resolveProxyCreds());
       prewarmRef.current = null;
+      if (!isMine()) return 'abandoned';
 
       if (!setup.ok) {
         onOpen?.();
-        return fallbackToBrowser(url, returnUrlBase, intentId);
+        return openBrowser(attempt, args);
       }
 
       // Set the process-wide proxy BEFORE mounting the WebView so the first
@@ -290,12 +340,18 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
       } catch {
         // Could not set the proxy → don't load un-proxied (a flagged IP would
         // 403); fall back to the system browser instead.
+        if (!isMine()) return 'abandoned';
         onOpen?.();
-        return fallbackToBrowser(url, returnUrlBase, intentId);
+        return openBrowser(attempt, args);
+      }
+      if (!isMine()) {
+        // With another attempt after this one, the proxy is the one of that attempt.
+        if (attemptRef.current === attempt) WebViewProxy.clearProxyOverride().catch(() => {});
+        return 'abandoned';
       }
 
       returnBaseRef.current = returnUrlBase;
-      argsRef.current = { url, returnUrlBase, intentId };
+      argsRef.current = args;
       settledRef.current = false;
       // Track 4b: arm the fallback proxy (dormant unless configured). Reused
       // creds — the ephemeral token authenticates to both proxy hosts.
@@ -313,10 +369,10 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
         // signal the caller to drop its "preparing payment" overlay so the two
         // hand off seamlessly (both show the same loader).
         onOpen?.();
-        setActive({ url, username: setup.user ?? '', password: setup.pass ?? '', amountUsd });
+        setActive({ url, username: setup.user ?? '', password: setup.pass ?? '', amountUsd, account: owner });
       });
     },
-    [fallbackToBrowser, resolveProxyCreds],
+    [openBrowser, resolveProxyCreds],
   );
 
   const isReturnUrl = useCallback((u: string): boolean => {
@@ -366,6 +422,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // Closing mid-payment (the page is up, the user may be entering their card)
   // should confirm; during loading/error there's nothing to lose, close directly.
   const requestClose = useCallback(() => {
+    const asked = resolverRef.current;
     if (!loading && !error) {
       Alert.alert(
         t('checkout.cancel_title', { defaultValue: 'Cancelar el pago' }),
@@ -375,7 +432,8 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
           {
             text: t('checkout.cancel_confirm', { defaultValue: 'Cancelar pago' }),
             style: 'destructive',
-            onPress: () => settle('closed'),
+            // The question can outlive its payment: then it closes nothing.
+            onPress: () => { if (resolverRef.current === asked) settle('closed'); },
           },
         ],
       );
@@ -384,7 +442,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     }
   }, [loading, error, settle, t]);
 
-  const checkoutElement = active ? (
+  const checkoutElement = active && active.account === account ? (
     <Modal
       visible
       animationType="slide"
@@ -474,9 +532,10 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
                 setError(false);
                 setLoading(true);
                 setProgress(0);
+                const attempt = attemptRef.current;
                 WebViewProxy.setProxyOverride(fb.host, fb.port, fb.user, fb.pass)
-                  .then(() => webRef.current?.reload())
-                  .catch(() => { setLoading(false); setError(true); });
+                  .then(() => { if (attemptRef.current === attempt) webRef.current?.reload(); })
+                  .catch(() => { if (attemptRef.current === attempt) { setLoading(false); setError(true); } });
                 return;
               }
               // Track 2b: classify so the error card gives the right next step.

@@ -1,0 +1,16 @@
+yes|https://fcm.googleapis.com/fcm/send/dQw4w9:APA91b-made_up
+yes|https://fcm.googleapis.com/wp/made-up
+yes|https://updates.push.services.mozilla.com/wpush/v2/made-up
+yes|https://web.push.apple.com/made-up
+yes|https://wns2-bl2p.notify.windows.com/w/?token=made%2bup
+no|http://fcm.googleapis.com/fcm/send/made-up
+no|https://fcm.googleapis.com:8443/fcm/send/made-up
+no|https://someone@fcm.googleapis.com/fcm/send/made-up
+no|https://fcm.googleapis.com.evil.example/fcm/send/made-up
+no|https://evil.example/fcm.googleapis.com/made-up
+no|https://evilpush.apple.com/made-up
+no|https://storage.googleapis.com/made-up
+no|https://169.254.169.254/latest/meta-data
+no|https://localhost/made-up
+no|ftp://web.push.apple.com/made-up
+no|not an address

@@ -6,17 +6,20 @@ import { useRef, useCallback } from 'react';
  *
  * @param callback - The function to debounce
  * @param delayMs - Cooldown window in milliseconds (default: 1000ms)
+ * @param who - Whose press it is, e.g. the account: the press of somebody else does not count for them
  */
 export function useDebouncePress(
   callback: () => void | Promise<void>,
   delayMs = 1000,
+  who?: string | null,
 ): () => void {
-  const lastPressRef = useRef(0);
+  const lastPressRef = useRef<{ at: number; who?: string | null }>({ at: 0 });
 
   return useCallback(() => {
     const now = Date.now();
-    if (now - lastPressRef.current < delayMs) return;
-    lastPressRef.current = now;
+    const last = lastPressRef.current;
+    if (last.who === who && now - last.at < delayMs) return;
+    lastPressRef.current = { at: now, who };
     callback();
-  }, [callback, delayMs]);
+  }, [callback, delayMs, who]);
 }

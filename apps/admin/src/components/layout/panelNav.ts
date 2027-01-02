@@ -37,6 +37,7 @@ import {
   MessagesSquare,
   Newspaper,
   PackageSearch,
+  PackageX,
   PhoneMissed,
   Ban,
   Receipt,
@@ -97,6 +98,8 @@ export const PANEL_NAV: PanelNavGroup[] = [
       { href: '/support', labelKey: 'sidebar.support', icon: Headphones },
       { href: '/assistant', labelKey: 'sidebar.assistant', icon: MessagesSquare },
       { href: '/incidents', labelKey: 'sidebar.incidents', icon: AlertTriangle },
+      // 00873: the parcels of the businesses that could not be delivered.
+      { href: '/undelivered-parcels', labelKey: 'sidebar.undelivered_parcels', icon: PackageX },
       { href: '/cancellations', labelKey: 'sidebar.cancellations', icon: ShieldAlert },
       { href: '/disputes', labelKey: 'sidebar.disputes', icon: Scale, flag: 'formal_disputes_enabled' },
       { href: '/lost-found', labelKey: 'sidebar.lost_found', icon: PackageSearch, flag: 'lost_and_found_enabled' },

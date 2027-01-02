@@ -156,6 +156,20 @@ describe('driver recharge: CUP for each amount', () => {
     expect(note && getComputedStyle(note).color).toBe(darkPageTertiary);
   });
 
+  // An iPhone in Spanish writes the decimals with a comma: the button stayed off and nothing said why.
+  it('a comma is a decimal point, and «25,000» is not 25', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(500)]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 10,000 CUP'), WAIT);
+
+    await typeInto(getField(AMOUNT_FIELD), '20,50');
+    expect(screenText()).toContain(estimate('10,250 CUP'));
+
+    await typeInto(getField(AMOUNT_FIELD), '25,000');
+    expect(screenText()).not.toContain(ESTIMATE_PREFIX());
+    expect(screenText()).not.toContain('Pagarás');
+  });
+
   it('an amount the server would refuse (below $20) gets no CUP', async () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
     await renderScreen(RechargeScreen);
