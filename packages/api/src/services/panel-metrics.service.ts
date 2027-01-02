@@ -1,7 +1,8 @@
-import { havanaDayRangeUtc, havanaHourOf, utcIsoToHavanaLocal } from '@tricigo/utils';
+import { havanaDayRangeUtc, havanaHourOf, provinceIsoFromValue, utcIsoToHavanaLocal } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { serverNowMs } from '../serverClock';
 import { AppError } from '../errors';
+import { PICKUP_PROVINCE_UNKNOWN } from './campaign.service';
 import { missingTestAccountColumn } from './_test-accounts';
 
 export type MetricPeriodSelection = 1 | 7 | 30 | 90 | 'last-week';
@@ -118,7 +119,78 @@ function forecast(daily: ReportDay[]): ReportForecastDay[] {
   }));
 }
 
+/** One province of the table of /reports (00880). */
+export interface ProvinceReportRow {
+  /** ISO code (CU-04 is Matanzas), or PICKUP_PROVINCE_UNKNOWN. */
+  province: string;
+  /** Rides requested in the period with their pickup there, by real customers. */
+  requested: number;
+  completed: number;
+  /** Canceled while nobody had the ride. */
+  withoutDriver: number;
+  /** Drivers with that province in their profile who were online at least once; null when not known. */
+  activeDrivers: number | null;
+}
+
+/** The province report on the schema before 00880: the page says it is not available yet. */
+export const PROVINCE_REPORT_UNAVAILABLE = 'PROVINCE_REPORT_UNAVAILABLE';
+
+/**
+ * What admin_rides_by_province() returns, as rows: most requested first and «no province» always last,
+ * also at zero, so a ride outside the 16 provinces is never left out in silence. No rows at all when
+ * nobody asked for a ride nor connected. Anything that is not the expected answer throws: a number
+ * that could not be read is never a zero.
+ */
+export function parseProvinceReport(raw: unknown): ProvinceReportRow[] {
+  const report = raw as { rides?: unknown; drivers?: unknown } | null;
+  if (!report || !Array.isArray(report.rides) || !(report.drivers === null || Array.isArray(report.drivers))) {
+    throw new Error('Province report unavailable');
+  }
+  const count = (value: unknown): number => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('Province report unavailable');
+    return value;
+  };
+  const driversKnown = report.drivers !== null;
+  const rows = new Map<string, ProvinceReportRow>();
+  const row = (province: string): ProvinceReportRow => {
+    const found = rows.get(province)
+      ?? { province, requested: 0, completed: 0, withoutDriver: 0, activeDrivers: driversKnown ? 0 : null };
+    rows.set(province, found);
+    return found;
+  };
+  for (const ride of report.rides as Record<string, unknown>[]) {
+    if (typeof ride?.province !== 'string') throw new Error('Province report unavailable');
+    const target = row(ride.province);
+    target.requested += count(ride.requested);
+    target.completed += count(ride.completed);
+    target.withoutDriver += count(ride.without_driver);
+  }
+  for (const driver of (report.drivers ?? []) as Record<string, unknown>[]) {
+    // The profile keeps the option the app saves ('matanzas'); none, or any other text, is not known.
+    const target = row(provinceIsoFromValue(typeof driver?.province === 'string' ? driver.province : null) ?? PICKUP_PROVINCE_UNKNOWN);
+    target.activeDrivers = (target.activeDrivers ?? 0) + count(driver?.active);
+  }
+  if (rows.size === 0 && driversKnown) return [];
+  const unknown = row(PICKUP_PROVINCE_UNKNOWN);
+  rows.delete(PICKUP_PROVINCE_UNKNOWN);
+  return [
+    ...[...rows.values()].sort((a, b) => b.requested - a.requested
+      || (b.activeDrivers ?? 0) - (a.activeDrivers ?? 0) || (a.province < b.province ? -1 : 1)),
+    unknown,
+  ];
+}
+
 export const panelMetricsService = {
+  /** Rides and active drivers of the period by province, counted by the server (00880). */
+  async getProvinceReport(period: MetricPeriodBounds): Promise<ProvinceReportRow[]> {
+    const { data, error } = await getSupabaseClient().rpc('admin_rides_by_province', { p_from: period.start, p_to: period.end });
+    if (error) {
+      if (error.code === 'PGRST202') throw new AppError('The report by province is not available yet', PROVINCE_REPORT_UNAVAILABLE, 409);
+      throw error;
+    }
+    return parseProvinceReport(data);
+  },
+
   /** Recorded acceptance is a separate cohort, not a later stage of today's creations. */
   async getFunnel(period: MetricPeriodBounds): Promise<PanelFunnel> {
     const client = getSupabaseClient();

@@ -8,6 +8,7 @@ import type { User } from '@supabase/supabase-js';
 import { keptRequest } from '@/components/company/shipmentRequest';
 import { pendingProfileStep, rememberReturnTo } from '@/lib/loginReturn';
 import { restoreSavedWebLanguage } from '@/lib/webLanguage';
+import { useWebPushOwner } from '@/lib/webPush';
 
 // Initialize i18n synchronously at module load. The resources are bundled JSON
 // (no async backend), so the very first render — on the SERVER and on the
@@ -42,6 +43,8 @@ export function useAuth() {
 function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // The notices of this browser go with the session they were turned on in (TG-18).
+  useWebPushOwner();
 
   useEffect(() => {
     // Use the shared API client so session is consistent with @tricigo/api services

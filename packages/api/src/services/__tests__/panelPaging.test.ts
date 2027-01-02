@@ -390,3 +390,31 @@ it('falls back to address and code search, marked limited, only when the search 
   await expect(panel.getRidesPage({ ...options, filters: { search: 'x' } })).rejects.toMatchObject({ code: '42501' });
   expect(from).toHaveBeenCalledTimes(5);
 });
+
+it('filters by the province of the pickup on rows and count, in the list and in a text search', async () => {
+  const queries = [response(), response([], 3), response(), response([], 3)];
+  await panel.getRidesPage({ ...options, filters: { province: 'CU-04' } });
+  await panel.getRidesTotal({ province: 'CU-04' });
+  await panel.getRidesPage({ ...options, filters: { province: 'unknown', search: 'Luz', tests: 'hide' } });
+  await panel.getRidesTotal({ province: 'unknown', search: 'Luz', tests: 'hide' });
+  expect(from.mock.calls.flat()).toEqual(['panel_rides', 'panel_rides', 'panel_ride_search', 'panel_ride_search']);
+  for (const q of queries.slice(0, 2)) expect(q.eq.mock.calls).toEqual([['pickup_province', 'CU-04']]);
+  for (const q of queries.slice(2)) expect(q.eq.mock.calls).toEqual([['customer_is_test', false], ['pickup_province', 'unknown']]);
+  expect((queries[2]!.select.mock.calls[0]![0] as string).split(',')).toContain('pickup_province');
+  const all = response();
+  await panel.getRidesPage({ ...options, filters: { province: '' } });
+  expect(all.eq).not.toHaveBeenCalled();
+});
+
+it('before 00880 a search still answers, without the province, and filtering by it is an error and not an empty list', async () => {
+  const missing = { code: '42703', message: 'column panel_ride_search.pickup_province does not exist' };
+  response([], null, missing);
+  const again = response([{ id: 'r1' }]);
+  expect((await panel.getRidesPage({ ...options, filters: { search: 'Luz' } })).rows).toEqual([{ id: 'r1' }]);
+  const columns = (again.select.mock.calls[0]![0] as string).split(',');
+  expect(columns).not.toContain('pickup_province');
+  expect(columns).toContain('customer_is_test');
+  response([], null, missing);
+  await expect(panel.getRidesPage({ ...options, filters: { search: 'Luz', province: 'CU-04' } })).rejects.toMatchObject({ code: '42703' });
+  expect(from).toHaveBeenCalledTimes(3);
+});

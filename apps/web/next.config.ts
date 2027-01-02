@@ -184,6 +184,15 @@ const nextConfig: NextConfig = {
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(self)' },
         ],
       },
+      // The worker of the browser notices (TG-18). A browser looks for a new
+      // version by itself; no copy in between may hand it an old one.
+      {
+        source: '/push-sw.js',
+        headers: [
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+        ],
+      },
       // BUG-202: Android Digital Asset Links + iOS Universal Links files
       // must be served with the correct Content-Type for autoVerify to work.
       // Files live at apps/web/public/.well-known/{assetlinks.json,apple-app-site-association}.

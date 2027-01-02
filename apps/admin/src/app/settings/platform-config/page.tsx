@@ -209,6 +209,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   business_search_minutes: { type: 'number', helpKey: 'platform_config.business_search_minutes_help' },
   reactivation_push_after_s: { type: 'number', helpKey: 'platform_config.reactivation_push_after_s_help' },
   reactivation_push_cooldown_s: { type: 'number', helpKey: 'platform_config.reactivation_push_cooldown_s_help' },
+  reactivation_push_radius_km: { type: 'number', helpKey: 'platform_config.reactivation_push_radius_km_help' },  // 00877
   reactivation_push_enabled: { type: 'text', helpKey: 'panel_texts.reactivation_push_enabled_help' },
 
   // ── Auto-offline por inactividad (00527) ──
