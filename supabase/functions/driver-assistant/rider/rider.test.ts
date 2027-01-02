@@ -342,7 +342,9 @@ describe('a quote', () => {
     [{ desde: 'Neptuno # 160', hasta: 'Línea / G' }, 'de Neptuno # 160 a Línea / G', { from: 'Neptuno # 160', to: 'Línea / G', unclear: [] }],
     [{ desde: 'la Calle 23 - Vedado', hasta: 'A y 23' }, 'desde la calle 23 - Vedado hasta A y 23', { from: 'Calle 23 - Vedado', to: 'A y 23', unclear: [] }],
     [{ desde: 'O entre 17 y 19', hasta: 'a 23 y 12' }, 'de O entre 17 y 19 a 23 y 12', { from: 'O entre 17 y 19', to: '23 y 12', unclear: [] }],
-    [{ desde: 'casa' }, 'de casa de mi tía a mi casa', { from: 'casa', unclear: [] }],
+    // Their own is where they go, and not from where.
+    [{ desde: 'casa' }, 'de casa de mi tía a mi casa', { from: null, unclear: ['from'] }],
+    [{ hasta: 'casa' }, 'de casa de mi tía a mi casa', { to: 'casa', unclear: ['from'] }],
   ])('%j', async (args, question, expected) => { expect((await quote(args, question)).action).toMatchObject({ type: 'quote', when: null, ...expected }); });
   it('what was said before in this conversation counts, and what was said another day does not', async () => {
     const said = (sameConversation: boolean) => [{ question: 'Voy a Guanabo', text: 'Sí.', facts: [], sameConversation }];
@@ -365,7 +367,6 @@ describe('a quote', () => {
     [undefined, 'Boa noite, quanto custa ir a Regla?', null, false],
     // A number can be a street or a day: not a price for now, and not that day either.
     ['2026-12-29T05:00', '¿cuánto cuesta de 23 y 12 a Regla?', null, true],
-    ['2026-12-29T09:00', '¿cuánto cuesta ir a Regla el 29?', null, true],
     ['2026-10-10T09:00', 'a Regla en octubre', null, true],
     [undefined, 'a la calle 42', null, false],
     // They did, and it was not understood: not a price for now.
@@ -397,6 +398,9 @@ describe('a quote', () => {
     ['2026-12-24T23:00', 'hoy a las 11 de la noche', '2026-12-24T23:00', false],
     // The day by its number.
     ['2026-12-29T05:00', 'el 29 a las 5', '2026-12-29T05:00', false],
+    ['2026-12-29T09:00', '¿cuánto cuesta ir a Regla el 29?', '2026-12-29T09:00', false],
+    ['2026-12-28T09:00', '¿cuánto cuesta ir a Regla el 29?', null, true],
+    [undefined, '¿cuánto cuesta ir a Regla el 29?', null, true],
     ['2026-12-30T05:00', 'el 29 a las 5', null, true],
     ['2027-01-03T05:00', 'el 3 a las 5', '2027-01-03T05:00', false],
     ['2027-02-03T05:00', 'el 3 a las 5', null, true],

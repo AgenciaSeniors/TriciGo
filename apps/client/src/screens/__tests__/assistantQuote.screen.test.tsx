@@ -14,7 +14,7 @@ import { getButton, getField, press, queryAllButtons, renderScreen, screenText, 
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
-import { clearPoiCaches, scheduleToField } from '@tricigo/utils';
+import { clearPoiCaches, formatScheduledAt, scheduleToField } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { pickupNeedsConfirmation } from '@/lib/positionReading';
@@ -48,6 +48,7 @@ let action: RiderAssistantAction;
 let weather: { multiplier: number; source: string; pop?: number; potential_multiplier?: number };
 let now: number;
 const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const schedule = () => document.querySelector<HTMLElement>(`[role="switch"][aria-label="${note('toggle')}"]`)!;
 const see = (id: string) => waitFor(() => { const el = byId(id); if (!el) throw new Error(`no ${id} in: ${screenText()}`); return el; });
 const rated = () => backend.requests.filter((request) => request.path.startsWith('/rest/v1/rpc/rate_assistant_turn')).map((request) => request.body);
 const quote = async (changes: Partial<Extract<RiderAssistantAction, { type: 'quote' }>> = {}) => {
@@ -189,6 +190,34 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     await press(getButton(tr('quote_for_now')));
     await vehicle('Moto', '700 CUP');
     expect(screenText()).not.toContain(tr('quote_when_unclear'));
+  });
+  // Nobody can foresee every way to say a trip: what was understood is in the card, in words, and each part can be changed.
+  it('says from where, to where and that it is for now, before any price, and each one can be changed', async () => {
+    await quote();
+    await vehicle('Moto', '700 CUP');
+    const shown = [HOME.address, WORK.address, tr('quote_now'), '700 CUP'].map((words) => screenText().indexOf(words));
+    expect(shown).not.toContain(-1);
+    expect([...shown].sort((a, b) => a - b)).toEqual(shown);
+    getButton(new RegExp(`^${tr('quote_from')}: `));
+    getButton(new RegExp(`^${tr('quote_to')}: `));
+    await press(schedule());
+    await waitFor(() => expect(screenText()).not.toContain(tr('quote_now')));
+    expect(screenText()).toContain('hora de Cuba.');
+    await press(schedule());
+    await waitFor(() => expect(screenText()).toContain(tr('quote_now')));
+  });
+  it('with an hour it says the day and the hour instead, and never both', async () => {
+    const at = Math.ceil((now + 2 * DAY) / 60_000) * 60_000;
+    await quote({ when: cuba(at) });
+    await waitFor(() => expect(screenText()).toContain(tr('quote_when', { when: formatScheduledAt(new Date(at), 'es') })));
+    expect(screenText()).not.toContain(tr('quote_now'));
+  });
+  it('and while the hour is asked it does not say that it is for now', async () => {
+    await quote({ unclear: ['when'] });
+    await waitFor(() => expect(screenText()).toContain(tr('quote_when_unclear')));
+    expect(screenText()).not.toContain(tr('quote_now'));
+    await press(getButton(tr('quote_for_now')));
+    await waitFor(() => expect(screenText()).toContain(tr('quote_now')));
   });
   it('without the permission of the location nobody is asked for it', async () => {
     setLocationPermission('denied');
@@ -431,6 +460,20 @@ describe('where nothing can be scheduled', () => {
     expect(screenText()).not.toContain(tr('quote_when_unclear'));
     await press(getButton(tr('quote_for_now')));
     await vehicle('Moto', '700 CUP');
+    expect(screenText()).toContain(tr('quote_now'));
+    vi.useRealTimers();
+  });
+  it('an hour that was understood has a price that is only an idea, and can be changed to now', async () => {
+    flag = false;
+    vi.useFakeTimers({ now: Date.now() + 2 * 3_600_000, toFake: ['Date'] });
+    const at = Math.ceil((Date.now() + DAY) / 60_000) * 60_000;
+    await quote({ when: cuba(at) });
+    await waitFor(() => expect(screenText()).toContain(tr('quote_when', { when: formatScheduledAt(new Date(at), 'es') })));
+    await waitFor(() => expect(screenText()).toContain(tr('quote_estimate')));
+    expect(queryAllButtons(/CUP/)).toEqual([]);
+    await press(getButton(tr('quote_for_now')));
+    await vehicle('Moto', '700 CUP');
+    expect(screenText()).toContain(tr('quote_now'));
     vi.useRealTimers();
   });
 });

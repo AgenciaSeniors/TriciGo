@@ -27,12 +27,30 @@ the price of a trip.
 
 The model says from where, to where and when. A place is kept only if its words are in what the passenger
 wrote in that conversation, and an hour only if they named one, it exists and it is the one that they wrote
-(`rider/quote.ts`, `rider/hour.ts`): with "mañana a las 8 de la noche", five in the morning is asked again. "A las 8"
-can be two hours, and the model chooses; "antes de las 8", "sobre las 8" and "de 5 a 8" are as wide as they say.
+(`rider/quote.ts`, `rider/hour.ts`): with "mañana a las 8 de la noche", five in the morning is asked again. The hour and
+the day are always read, in figures or in words, also when the model says nothing of them: with "a las ocho" and no
+`cuando`, the card asks. "A las 8" can be eight in the morning or at night, and the model chooses. Of two hours in a
+message ("a las 5 o a las 8") nobody knows which, and the card asks.
 
 What is said later takes the place of what was said before, and the rest stays. For each of the four (from, to, the day and
 the hour) the last message that names it decides, and "no, mejor…" inside a message counts as another one. If the model
-brings the old one, or leaves out what nobody changed, the card asks (`rider/ends.ts` for the places). What they
+brings the old one, or leaves out what nobody changed, the card asks. For the places, `rider/ends.ts` does not look for
+the ways to correct one, which never end: it knows the ordinary words of a passenger ("quiero", "cuánto demora",
+"somos 4"), and what is left over in a later message is a place that has to be in what the model passes. It counts
+when it has a word of its role ("a", "desde", "estoy en"), or when the message says little else ("Guanabo entonces"). A
+word that is missing in those lists makes the card ask once more, and never gives a wrong price in silence.
+
+No rule reads everything, so the card always says in words, before the prices, what it understood: from where, to where,
+and "Para ahora" or the day and the hour, and each one can be changed there. That is what covers what the code cannot
+read: a place with no word of its role inside a longer comment ("los niños prefieren el acuario"), or an hour that is
+only a difference ("adelántalo 1 hora").
+
+Measured with two hundred conversations at a time (100 where nothing changes and 100 where something does, with the old
+value), written by somebody who had not seen the code, on 2027-01-02: the last time it asked in 8 of the 100 ordinary
+ones, and 12 of the 100 changes were not asked. Before these rules, on the same ones: 24 and 47. To change the lists or
+the limit of words, write new conversations first: on the ones already known the numbers are always better.
+
+What they
 said and cannot be used goes in `unclear`, and the card asks for it: empty means that nothing was said, and only
 then it takes where they are and now. The card
 (`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched and

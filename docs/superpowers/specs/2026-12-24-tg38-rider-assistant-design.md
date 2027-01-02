@@ -178,7 +178,8 @@ under the answer.
   typed in, and the passenger picks the row: a place is never chosen for them. The model is told the day
   and the hour in Cuba; a date that is not real, is not the day or the hour that was named or is past is not
   used, and the card asks for it: "a las 5 de la mañana", said at night, is not now. No date, or one less than 30
-  minutes away, means now. Everything can be changed in the card, and the price follows.
+  minutes away, means now. The card says in words what was understood, before the prices: from where, to where and
+  "Para ahora" or the day and the hour. Everything can be changed in the card, and the price follows.
 - **The price** comes from `rideService.getLocalFareEstimate`, for the four vehicles of the booking
   screen, with `scheduled_at` when there is one. It is not copied anywhere. It is the price before
   promotions, and the card says so when the account has one.

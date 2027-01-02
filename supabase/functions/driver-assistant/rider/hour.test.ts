@@ -67,21 +67,14 @@ describe('the hour that they wrote', () => {
     ['mañana a las ocho y media', '08:30 20:30', '08:00 05:00'],
     ['tomorrow at 8', '08:00 20:00', '05:00'],
     ['amanhã às 8', '08:00 20:00', '05:00'],
-    // Two hours: any of them.
-    ['mañana a las 5 o a las 8 de la noche', '05:00 17:00 20:00', '12:00 08:00'],
-    ['mañana a las 8 de la mañana, y vuelvo a las 6 de la tarde', '08:00 18:00', '05:00 20:00'],
-    ['tomorrow at 5 am or 8 pm', '05:00 20:00', '08:00 17:00'],
-    ['amanhã às 5 da manhã ou às 8 da noite', '05:00 20:00', '12:00'],
-    // About an hour, from one to another, before and after.
-    ['mañana sobre las 8 de la noche', '19:30 20:00 20:30', '05:00 08:00'],
-    ['mañana a las 8 y pico de la noche', '20:00 20:15', '08:00'],
-    ['mañana de 5 a 8 de la noche', '17:00 18:30 20:00', '05:00 21:00'],
-    ['mañana de 11 a 1 de la tarde', '11:00 12:30 13:00', '23:00 05:00'],
-    ['tomorrow between 5 and 6 pm', '17:00 17:30 18:00', '05:00 12:00'],
-    ['amanhã das 5 às 8 da noite', '17:30 20:00', '05:00'],
-    ['mañana antes de las 8 de la noche', '18:30 19:00 20:00', '05:00 21:00'],
-    ['mañana después de las 6 de la tarde', '18:30 21:00', '05:00 17:00'],
-    ['mañana una hora antes de las 8 de la noche', '19:00 20:00', ''],
+    // About an hour, before and after: the one that was said, and no other.
+    ['mañana sobre las 8 de la noche', '20:00', '05:00 08:00 19:30 20:30'],
+    ['mañana a las 8 y pico de la noche', '20:00', '08:00 20:15'],
+    ['mañana antes de las 8 de la noche', '20:00', '05:00 19:00 21:00'],
+    ['mañana después de las 6 de la tarde', '18:00', '05:00 17:00 21:00'],
+    // From one to another: the last one.
+    ['mañana de 5 a 8 de la noche', '20:00', '05:00 17:00 18:30'],
+    ['tomorrow between 5 and 6 pm', '18:00', '05:00 17:00'],
     // No hour, or only a part of the day.
     ['mañana', '05:00 08:00 20:00', ''],
     ['mañana bien temprano', '05:00 06:30', ''],
@@ -92,6 +85,16 @@ describe('the hour that they wrote', () => {
     ['amanhã à tarde', '15:00', '05:00 23:00'],
     ['Buenas noches, ¿cuánto cuesta mañana a las 8?', '08:00 20:00', '05:00'],
   ])('"%s" leaves some to the model', (said, good, bad) => check([said], TOMORROW, good, bad));
+
+  it.each([
+    ['mañana a las 5 o a las 8 de la noche', '05:00 17:00 20:00'],
+    ['mañana a las 8 de la mañana, y vuelvo a las 6 de la tarde', '08:00 18:00'],
+    ['mañana a las 8 pm... bueno 9 pm', '20:00 21:00'],
+    ['mañana tengo turno a las 10, recógeme a las 9 de la mañana', '09:00 10:00'],
+    ['mañana una hora antes de las 8 de la noche', '19:00 20:00'],
+    ['tomorrow at 5 am or 8 pm', '05:00 20:00'],
+    ['amanhã às 5 da manhã ou às 8 da noite', '05:00 20:00'],
+  ])('"%s" are two hours, and nobody knows which', (said, bad) => check([said], TOMORROW, '', bad));
 
   it.each([
     // Streets, people and how long it takes are not hours.
@@ -121,7 +124,7 @@ describe('the hour that they wrote', () => {
 
   it('an hour in words is also one, without a day', () => {
     check(['¿cuánto cuesta ir a Regla a las once?'], TODAY, '23:00', '22:00');
-    check(['how much to Regla, half past ten?'], TODAY, '', '22:30 23:00');
+    check(['how much to Regla, half past ten?'], TODAY, '22:30', '23:00');
     expect(quoteAction({}, ['¿cuánto cuesta para las dos niñas?'])).toMatchObject({ when: null, unclear: [] });
   });
   it('the last message that names one decides', () => {

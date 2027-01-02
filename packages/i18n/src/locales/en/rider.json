@@ -1566,6 +1566,7 @@
     "quote_when_now_only": "Rides cannot be scheduled from here yet: you can only see the price for now.",
     "quote_for_now": "It is for now",
     "quote_point": "It is approximate: it can change when you confirm the exact point on the map.",
+    "quote_now": "For now",
     "quote_when": "For {{when}}, Cuba time.",
     "quote_loading": "Working out the price…",
     "quote_failed": "We could not work out the price. Check your connection.",

@@ -1566,6 +1566,7 @@
     "quote_when_now_only": "Ainda não é possível agendar uma viagem por aqui: você só pode ver o preço de agora.",
     "quote_for_now": "É para agora",
     "quote_point": "É aproximado: pode mudar quando você confirmar o ponto exato no mapa.",
+    "quote_now": "Para agora",
     "quote_when": "Para {{when}}, horário de Cuba.",
     "quote_loading": "Calculando o preço…",
     "quote_failed": "Não conseguimos calcular o preço. Verifique a conexão.",
