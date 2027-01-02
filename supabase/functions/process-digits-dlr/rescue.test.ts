@@ -224,7 +224,7 @@ describe('a login code that D7 could not deliver', () => {
     it('goes out once, as soon as its row says which code it carried', async () => {
       db.claim = [unknown, unknown, db.claim];
       expect(await d7Receipt('un_delivered')).toBe(200);
-      await vi.advanceTimersByTimeAsync(20_000); await settled();
+      await vi.advanceTimersByTimeAsync(7_000); await settled();
       expect(calls('claim_login_code_rescue')).toHaveLength(3);
       expect(sentTo()).toHaveLength(1);
       expect(recorded()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits' }]);
@@ -377,7 +377,8 @@ describe('a notice that its provider could not deliver', () => {
       db.notice = [{ claimed: false, reason: 'not_written_yet' }, { ...(db.notice as object), provider: 'd7' }];
       fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ success: true, data: { id: 'digits-1' } }), { status: 200 }));
       expect(await d7Receipt('un_delivered')).toBe(200);
-      await vi.advanceTimersByTimeAsync(60_000); await settled();
+      // Up to the second look and no more: the time limit of the send runs on this clock too.
+      await vi.advanceTimersByTimeAsync(2_000); await settled();
       expect(calls('claim_notice_rescue')).toHaveLength(2);
       expect(written()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits', p_new_request_id: 'digits-1' }]);
     } finally { vi.useRealTimers(); }

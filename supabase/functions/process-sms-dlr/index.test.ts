@@ -132,8 +132,9 @@ async function applyReceipt(args: Record<string, unknown>) {
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
     rpc: (fn: string, args?: Record<string, unknown>) => {
-      // A login code that D7 could not deliver: process-digits-dlr/rescue.test.ts.
+      // A login code or a notice that D7 could not deliver: process-digits-dlr/rescue.test.ts.
       if (fn === 'claim_login_code_rescue') return { abortSignal: async () => ({ data: { claimed: false, reason: 'not_a_failed_code' }, error: null }) };
+      if (fn === 'claim_notice_rescue') return { abortSignal: async () => ({ data: { claimed: false, reason: 'not_one_of_these' }, error: null }) };
       return (async () => {
         if (fn === 'apply_d7_sms_receipt') return applyReceipt(args ?? {});
         db.rpcCalls.push({ fn, args: args ?? {} });
