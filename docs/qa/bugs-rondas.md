@@ -99,8 +99,8 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | verificado (TG-43) |
 | R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | verificado (TG-43) |
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | verificado (TG-43) |
-| TG-510 | Pasajero | Buscar destino | Con el GPS en La Habana, «reparto bahia» no muestra el Reparto Bahía, que nuestra búsqueda devuelve primero a 5,1 km | arreglado (#2224) |
-| TG-511 | Pasajero | Envío en curso y detalle | «Toca para copiar», debajo del código de entrega, sale cortado: se lee «Toca para» | arreglado (#2224) |
+| TG-510 | Pasajero | Buscar destino | Con el GPS en La Habana, «reparto bahia» no muestra el Reparto Bahía, que nuestra búsqueda devuelve primero a 5,1 km | verificado (TG-43) |
+| TG-511 | Pasajero | Envío en curso y detalle | «Toca para copiar», debajo del código de entrega, sale cortado: se lee «Toca para» | verificado (TG-43) |
 | TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | arreglado (#1645) |
 
 ## Before round A · Footer downloads · TG-14 item 1 (2026-12-18)
@@ -195,7 +195,7 @@ Driver 1.8.1, base `7eba0610`, made-up backend that answers as the server of tod
 - **Retest, with 00783 and 2.0.0 on both phones.** Confirm with the driver's app in the background, and open it: the
   notice comes once, the sheet says it and the button leads again.
 - Captures: [states](arrival-wait/states.png), [whole screens](arrival-wait/screens.png).
-- **Verified on 2027-01-01 (TG-43)** on the Android 14 emulator, 360 × 800, normal text, driver with `master` `a158b75f4`,
+- **Verified on 2027-01-01 (TG-43)** on the Android 15 emulator, 360 × 800, normal text, driver with `master` `a158b75f4`,
   simulated ride and server answers. 260 m from the pin, the title and the wait both say 690 m, which is the route. With the
   pin out at sea, both say 494 m. «Llamar al pasajero» opens the dialer with the number. As the server of today, with the app
   in front, the notice comes once and the wait goes. As 00783, with the app coming back from the background, the notice
@@ -746,7 +746,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para arreglar:** el rescate tiene que contar también la fila de Google que absorbió a nuestra mejor fila, o mirar `poiResults` antes de la deduplicación.
 - **Arreglado en #1265:** si nuestra mejor fila desapareció en la deduplicación, `capSearchResults` deja a la vista la fila más cercana que es el mismo lugar, con la regla con que deduplica `dedupeSearchResults` (ahora `isSameSearchPlace`, compartida). La app nativa le pasa sus filas de antes de la deduplicación, como ya hacían la web y la versión web de la app. Lo cubre `packages/utils/src/__tests__/qaRound7.test.ts`, que repite la búsqueda con las filas reales.
 - **Probado en el teléfono con el código de la rama (GPS real en Foz do Iguaçu):** "reparto bahia", en el buscador de destino (dos veces) y en el de recogida, muestra como sexta fila "Reparto Bahía · Reparto Antonio Güiteras, La Habana", el lugar de Habana del Este, en lugar de "El Bahía". Al tocarla abre "Es una zona amplia — ajusta el pin al lugar exacto". La fila de Google en Camagüey sigue primera.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: con el GPS en Foz do Iguaçu, «reparto bahia» muestra «Reparto Bahía · Reparto Antonio Güiteras, La Habana» en los buscadores de destino y de recogida; al tocarla pide ajustar el pin. La fila de Camagüey sigue primera entre los resultados. Con el GPS en La Habana el barrio no sale: es TG-510.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: con el GPS en Foz do Iguaçu, «reparto bahia» muestra «Reparto Bahía · Reparto Antonio Güiteras, La Habana» en los buscadores de destino y de recogida; al tocarla pide ajustar el pin. La fila de Camagüey sigue primera entre los resultados. Con el GPS en La Habana el barrio no sale: es TG-510.
 
 ### TG-408 · Search history pushes Havana out of the final list
 
@@ -761,7 +761,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
   - “Usar mi ubicación” that answered after the rider picked another place replaced that place.
   - The completions of a street (“Infanta e/ …”) shared one React key, so rows of the previous street stayed on the list.
 - **Retest of these** in airplane mode: search twice for the same words, first online. Turn the network back on and check that the list refreshes by itself. On a slow network, type one place, change it to another and check that the first one never comes back.
-- **Verified on 2027-01-01 (TG-43)** on the Android 14 emulator, 360 × 800, normal text, rider with `master` `a158b75f4`, simulated data: with the GPS in Foz do Iguaçu and two matching recents, both recents and the Havana row are on the list, in the destination and the pickup search, with the keyboard open. Selecting Havana asks to adjust the pin. From a Cuban origin the neighborhood is missing, with or without history: TG-510. Not retested: the network cases found while reviewing the fix.
+- **Verified on 2027-01-01 (TG-43)** on the Android 15 emulator, 360 × 800, normal text, rider with `master` `a158b75f4`, simulated data: with the GPS in Foz do Iguaçu and two matching recents, both recents and the Havana row are on the list, in the destination and the pickup search, with the keyboard open. Selecting Havana asks to adjust the pin. From a Cuban origin the neighborhood is missing, with or without history: TG-510. Not retested: the network cases found while reviewing the fix.
 
 ### R6-02 · Direcciones con la ciudad repetida
 
@@ -844,7 +844,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Probado en el emulador con el código de la rama:**
   - Con los dos teclados de Android deshabilitados (`adb shell ime disable …`), abrir el buscador da tres `onRequestShow` (el primer `focus()` y los dos reintentos) y ningún `onRequestHide`. Con la primera versión salía uno solo.
   - Con Metro armando un paquete (la PC cargada), en 7 aperturas válidas los reintentos corrieron mientras el teclado todavía no aparecía, y en las 7 el teclado terminó abierto, sin ningún pedido de cerrarlo. Con el código anterior, en las mismas condiciones, se cerró en 4 de 6.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: seis aperturas en frío del buscador de destino, con `mInputShown=true` a los 6 s en las seis. No se probó «Agregar parada» con el teléfono cargado.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: seis aperturas en frío del buscador de destino, con `mInputShown=true` a los 6 s en las seis. No se probó «Agregar parada» con el teléfono cargado.
 
 ### R7-02 · Un lugar del historial sale dos veces en la búsqueda
 
@@ -855,7 +855,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Volver a probar:** con un lugar del historial que también devuelva la búsqueda, buscarlo y mirar con `dump` si sale dos veces y cuál tiene emoji.
 - **Arreglado en #1269:** la selección de filas de `AddressSearchInput` pasó a `selectSearchRows` (`apps/client/src/lib/searchRowSelection.ts`). Una fila del historial y un resultado son el mismo lugar si están a menos de 100 m y tienen el mismo nombre (normalizado, el historial hasta su primera coma), y la fila del historial sale solo mientras su resultado está a la vista, así el lugar aparece una vez y nunca desaparece. La superposición de palabras ya no junta "Bar 21" con "Bar 23". **Probado en el emulador:** "Hotel Nacional" muestra "Hotel Nacional de Cuba" una vez, como resultado, sin la fila de recientes.
 - **Probado en el teléfono con el código de #1269, antes del merge (Samsung, cuenta de María, GPS real en Foz do Iguaçu):** "el capitolio" en el buscador de destino muestra "Capitolio Nacional de Cuba." una sola vez, en tercer lugar, como resultado (🏛️, sin el reloj del historial). La lista completa: "El Capitolio · 8M58+G4, Baire", "El Capitolio · Paseo de Marti", "Capitolio Nacional de Cuba. · 66 Cienfuegos", "El Café" y "Capitolio Residences". La primera no es un duplicado: es un negocio real de Baire (20.309, −76.335 en `google_places_cache`), que aparece porque sin GPS en Cuba la búsqueda cubre todo el país.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: con «El Capitolio» y «Hotel Nacional de Cuba» en los recientes, cada uno sale una sola vez al buscarlo.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: con «El Capitolio» y «Hotel Nacional de Cuba» en los recientes, cada uno sale una sola vez al buscarlo.
 
 ### R8-01 · Billetera, Recargar, Regalo y el detalle del viaje siguen en español en inglés y portugués
 
@@ -886,7 +886,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Volver a probar:** abrir TriciCoin en el emulador de 360×800 y deslizar hacia arriba; leer los límites de la lista con `uiautomator dump` (el `ScrollView` del historial tiene que ocupar casi toda la pantalla, o la pantalla entera tiene que desplazarse).
 - **Evidencia:** capturas antes y después de deslizar desde tres puntos distintos, iguales; y la lista de `[28,1317][692,1384]`.
 - **Arreglado en #1269:** la tarjeta del saldo, las acciones, "Este mes" y los filtros pasaron a ser el encabezado de la lista (`ListHeaderComponent`). **Probado en el emulador:** al deslizar, el encabezado sube y el historial ocupa la pantalla.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: el historial se desliza con el saldo y se ven los 12 movimientos, hasta el último.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: el historial se desliza con el saldo y se ven los 12 movimientos, hasta el último.
 
 ### R8-03 · Los filtros "Tipo de servicio" y "Método de pago" de Mis viajes se abren vacíos
 
@@ -898,7 +898,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Volver a probar:** Mis viajes → Filtros → "Tipo de servicio", y una captura.
 - **Evidencia:** capturas con "Service type ⌃" y "Payment method ⌃" abiertos y sin opciones; `dump --all` sin ningún `menuitem`.
 - **Arreglado en #1269:** las opciones del filtro abierto se muestran debajo de la fila de filtros, no en un menú recortado (`HistoryFilters`, también en el historial del conductor). La lista de servicios es la de hoy (Triciclo, Moto, Moto Deportiva, Auto, Confort, Mensajería), "Mensajería" busca los envíos por `ride_mode` y "Mixto" se sumó a los pagos. **Probado en el emulador:** las dos listas se abren, "Moto" filtra y "Delivery" (en inglés) encontró un envío cancelado del 21/11.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: los dos filtros abren sus opciones sin recorte. Los servicios son los siete activos en producción, y «Moto» deja solo viajes en moto.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: los dos filtros abren sus opciones sin recorte. Los servicios son los siete activos en producción, y «Moto» deja solo viajes en moto.
 
 ### R8-04 · Con más de $500, "Pagar con tarjeta" no hace nada visible
 
@@ -922,7 +922,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Volver a probar:** abrir las dos preguntas y leerlas con `dump`.
 - **De paso:** la respuesta 4 dice que se recarga "con tarjeta o transferencias" (en la app solo hay tarjeta), y la 10 manda a "Perfil > Configuración" (la pantalla se llama "Ajustes").
 - **Arreglado en #1269:** las respuestas 3 y 5 dicen la regla de `cancel_ride` sin fijar minutos (la ventana depende del servicio: 120 s, 180 s en Mensajería) y mandan a la hoja de cancelar, que avisa si cuenta. La 4 ya no menciona transferencias, y la pantalla de ajustes se titula "Configuración", como la fila que la abre. **Probado en el emulador.**
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: las dos respuestas dicen la regla actual y ninguna promete cancelar sin que cuente.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: las dos respuestas dicen la regla actual y ninguna promete cancelar sin que cuente.
 
 ### R8-06 · "Método de pago predeterminado" cambia con cada toque
 
@@ -947,7 +947,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Esperado:** un brillo que se desvanece sin bordes.
 - **Volver a probar:** captura del inicio y de TriciCoin en tema claro, y mirar la tarjeta del saldo.
 - **Arreglado en #1269:** en el inicio, 16 anillos concéntricos muy tenues en vez del bloque plano (sin dependencias nuevas en `packages/ui`); en la billetera, el degradado cubre toda la tarjeta. **Probado en el emulador:** con el contraste aumentado no se ve ningún borde ni escalón.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: sin rectángulos en el inicio ni en TriciCoin, en tema claro, tampoco con el contraste de la captura aumentado.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: sin rectángulos en el inicio ni en TriciCoin, en tema claro, tampoco con el contraste de la captura aumentado.
 
 ### R8-08 · Con el viaje en curso, el chat ofrece "Ya salgo" y "Espera un momento"
 
@@ -960,7 +960,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Esperado:** las respuestas de espera solo antes de la recogida. Con el viaje en curso, otras (por ejemplo, "Gracias").
 - **Volver a probar:** abrir el chat con el viaje aceptado y después en curso, y hacer `dump`.
 - **Arreglado en #1269:** `getQuickRepliesForRole(rol, estado)` saca las respuestas de antes de la recogida cuando el viaje está en curso, en el destino o cerrado. Lo pasan el chat del pasajero, el del conductor y el de la web (que lee el estado cada 20 s). **Probado en el emulador** con QA Moto: aceptado, "5 minutos más", "Ya salgo" y "Espera un momento"; en curso, solo "¡Gracias!".
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: aceptado y en la recogida, «5 minutos más», «Ya salgo» y «Espera un momento»; en curso, solo «¡Gracias!». Con la lectura del viaje demorada 15 s y otro viaje en memoria (el caso de TG-449), solo «¡Gracias!» durante la espera y después.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: aceptado y en la recogida, «5 minutos más», «Ya salgo» y «Espera un momento»; en curso, solo «¡Gracias!». Con la lectura del viaje demorada 15 s y otro viaje en memoria (el caso de TG-449), solo «¡Gracias!» durante la espera y después.
 
 ### R8-09 · El aviso de la parada dice CUP y "según la ruta real", y se cobra el estimado
 
@@ -969,7 +969,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Esperado:** el recargo en la moneda del viaje, y un texto que diga lo que pasa: se suma ese monto al precio acordado.
 - **Volver a probar:** agregar una parada en un viaje en curso, leer la confirmación con `dump` y comparar el cobro final con el estimado más el recargo.
 - **Arreglado en #1269:** el recargo sale en TRC si el viaje se paga con TriciCoin, y la nota dice "Este monto se suma a la tarifa del viaje." Si el cálculo falla, la hoja lo dice en vez de mostrar "+0". En la app y la web. **Probado en el emulador:** Coppelia en un viaje en curso con TriciCoin muestra "+403 TRC" y la nota nueva.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: en un viaje en curso con TriciCoin, «+403 TriciCoin» y «Este monto se suma a la tarifa del viaje.». No se comparó con un cobro real. Las pantallas de la división dicen CUP a propósito.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: en un viaje en curso con TriciCoin, «+403 TriciCoin» y «Este monto se suma a la tarifa del viaje.». No se comparó con un cobro real. Las pantallas de la división dicen CUP a propósito.
 
 ### R8-10 · "Viaje completado · Pago: $2.974 CUP"
 
@@ -996,7 +996,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Arreglado en #1273:** el botón y `FareSplitSheet` pasaron a `RideActiveView`, en una tarjeta debajo de la tarifa, y se borró el bloque de `ReviewingView`. Decide `canInviteToSplit` (`packages/utils/src/fareSplit.ts`): viaje con TriciCoin en `searching`, `accepted`, `driver_en_route` o `arrived_at_pickup`, lo mismo que acepta `split_insert`. La tarjeta muestra "Tu parte" (`requesterShareTrc`) y cada invitado con "Aceptado" o "Pendiente" y su parte; cuando el viaje empieza quedan a la vista, sin el botón, y la hoja se cierra sola. La lista se vuelve a leer con cada cambio de estado del viaje, así una invitación rechazada no queda como "Pendiente". Mientras busca chofer se ve `SearchingView`, que no tiene la tarjeta: el botón aparece desde que un chofer acepta. Si el viaje arranca justo cuando se invita, la hoja dice "El viaje ya empezó: ya no puedes invitar a nadie a dividir." en vez de "Error". Los números de otros países siguen sin poder invitarse (queda para decidir). Sin probar en un teléfono todavía.
 - **Volver a probar:** pedir un viaje con TriciCoin, que QA Auto lo acepte por SQL (`accept_ride_v2`) y buscar el botón en cada estado. En las pantallas del viaje `dump` falla: captura.
 - **Para seguir la prueba,** la invitación se creó por SQL como la pasajera, igual que `rideService.createSplitInvite` (`is_split = true` y una fila en `ride_splits`), y QA Pasajero la aceptó por SQL. El servidor le puso 50 %.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: «Dividir tarifa» aparece en un viaje con TriciCoin aceptado y en la recogida; en curso y en efectivo, no. Se abrió la hoja y no se invitó a nadie. La hoja muestra la tarifa en CUP a propósito, en la app y en la web: no es un error.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: «Dividir tarifa» aparece en un viaje con TriciCoin aceptado y en la recogida; en curso y en efectivo, no. Se abrió la hoja y no se invitó a nadie. La hoja muestra la tarifa en CUP a propósito, en la app y en la web: no es un error.
 
 ### R9-02 · Viaje dividido con un invitado sin saldo: el resumen dice otra cosa que el cobro
 
@@ -1035,7 +1035,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Arreglado en #1277:** las dos pestañas nativas vuelven a leer sus datos al recibir el foco y al volver la app al frente, sin tapar la pantalla, y releen todas las páginas que ya muestran. Una respuesta vieja que llega tarde no pisa una más nueva. De paso se arregló "Cargar más" de la billetera, que pedía la página equivocada, y deslizar en Mis viajes ya no vacía "VIAJES PROGRAMADOS". Lo cubre `apps/client/src/__tests__/tabsRefreshOnFocus.test.ts`.
 - **Volver a probar:** con TriciCoin abierta, mandar un regalo, volver y leer el saldo con `dump`. Comparar con `SELECT balance FROM wallet_accounts WHERE user_id = '<cuenta>' AND account_type = 'customer_cash'`. Con Mis viajes abierta, terminar o cancelar un viaje y volver.
 - **Evidencia:** TriciCoin `#28 "5,594 TC"` con la base en 5794 y el inicio en `SALDO DISPONIBLE, 5,794, TC`, dos veces.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: al volver a la pestaña cambian el saldo, el historial y Mis viajes, sin deslizar.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: al volver a la pestaña cambian el saldo, el historial y Mis viajes, sin deslizar.
 
 ### R9-04 · En un teléfono con la hora puesta a mano, las horas que calcula la app salen una hora adelantadas
 
@@ -1079,7 +1079,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Probado en el Samsung con el código de `fix/qa-r9-05` (envío `afecddad`, María, QA Auto por SQL, efectivo):** en curso, "En camino · 4/5" (después de la revisión de zona, ese paso dice "Paquete en camino" para que no se confunda con el 2/5), "Tu paquete va en camino" y "Llega ~1:29 p. m."; en el destino, "Entregando · 5/5" y "Tu paquete llegó al destino"; las notificaciones locales "Tu paquete va en camino · El conductor recogió tu paquete y va al destino." y "Tu paquete llegó al destino · El conductor está entregando tu paquete"; al terminar, "Paquete entregado", la tarjeta "Entrega" con "Entregado a QA Destinatario", "Código confirmado a las 13:21" y la foto, y "¿Cómo fue el envío con QA?"; en Mis viajes, "Hoy · Envío" y "ENTREGADO", y el detalle con la misma tarjeta. El aviso de proximidad de la app no saltó con las posiciones puestas por SQL; su texto lo cubre `proximityMessage.test.ts`.
 - **El servidor, en #1279 (00702, aplicada en producción el 2026-11-23):** `notify_ride_status_change` y `check_proximity_notification` miran `ride_mode`. En un envío, el remitente recibe "Tu paquete va en camino", "Tu paquete está por llegar", "Tu paquete llegó al destino" y "Paquete entregado · Pago: … ¡Gracias por enviar con TriciGo!". "Conductor asignado", "Viaje cancelado", los avisos cerca de la recogida y los push del conductor no cambian. Probado en producción, en un bloque revertido, con QA Pasajero y QA Moto: un envío completo da esos textos, y un viaje de pasajero da los mismos de antes.
 - **Falta:** el OTA del pasajero (los textos de la app llegan con él), y el SMS de "Viaje completado" y el aviso a los contactos de confianza al terminar un envío, que siguen hablando de un viaje (en una sesión aparte).
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: en camino, en destino y «Paquete entregado», con a quién, a qué hora y la foto, al terminar y en el detalle. No se probaron las notificaciones. Aparte, «Toca para copiar» sale cortado: TG-511.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: en camino, en destino y «Paquete entregado», con a quién, a qué hora y la foto, al terminar y en el detalle. No se probaron las notificaciones. Aparte, «Toca para copiar» sale cortado: TG-511.
 
 ### R9-06 · Formulario del envío: vehículos, categorías y "Nombre" fijos en español
 
@@ -1090,7 +1090,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Arreglado en #1277:** los vehículos usan las claves de `service_type`, y las categorías y el campo del destinatario tienen claves `delivery.*` nuevas en es, en y pt.
 - **Volver a probar:** con la app en `en` y en `pt`, `dump` del formulario de Mensajería.
 - **Evidencia:** `#91 "Moto"`, `#93 "Triciclo"`, `#100 "Nombre"`, `#106 "Documentos"` y `#110 "Paquete pequeño"`, junto a `#89 "Delivery vehicle"` y `#102 "Category"`.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: el formulario entero en inglés y en portugués.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: el formulario entero en inglés y en portugués.
 
 ### R9-07 · Lector de pantalla: la categoría elegida del envío no se anuncia
 
@@ -1100,7 +1100,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Esperado:** la categoría elegida con `selected="true"`, como el vehículo (R6-03 lo arregló para el servicio y el pago).
 - **Arreglado en #1277:** las categorías son botones con estado de seleccionado, como los vehículos.
 - **Volver a probar:** elegir una categoría y buscar su nodo en `adb shell uiautomator dump`.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: la categoría tocada queda con `selected="true"`, y solo esa.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: la categoría tocada queda con `selected="true"`, y solo esa.
 
 ### R9-08 · "Feature not available" en inglés en objeto perdido y disputa
 
@@ -1110,7 +1110,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Esperado:** el texto en el idioma de la app.
 - **Arreglado en #1277:** las dos pantallas usan `common:errors.feature_unavailable`.
 - **Volver a probar:** los dos `am start` y `dump`.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: objeto perdido y disputa, con las dos funciones apagadas, en español, inglés y portugués, con el botón de soporte.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: objeto perdido y disputa, con las dos funciones apagadas, en español, inglés y portugués, con el botón de soporte.
 
 ### R9-09 · Un regalo recibido no aparece en el historial de quien lo recibe
 
@@ -1121,28 +1121,30 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
 - **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; en la app que trae #1546, en TriciCoin → Regalos.
 - **Arreglado:** la política no cambió. El historial ya no lee `ledger_transactions`: lee `get_my_wallet_movements` (00778, #1546) y, si no está, `get_my_wallet_transactions` (00729, #1405). Las dos devuelven todo movimiento de la propia billetera, lo haya creado quien lo haya creado, con la nota del regalo. También salen los ajustes por tipo de cambio, en Ajustes. Comprobado el 2026-12-25 en el código, con el ensayo de la 00778 (un regalo recibido, con su nota) y las dos funciones presentes en producción; falta verlo en un teléfono. Una app anterior a #1405 sigue leyendo la tabla.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: un regalo recibido sale en el historial con su nota. Aparte, `get_my_wallet_movements`, leída en producción como QA Pasajero, devuelve sus tres regalos recibidos.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: un regalo recibido sale en el historial con su nota. Aparte, `get_my_wallet_movements`, leída en producción como QA Pasajero, devuelve sus tres regalos recibidos.
 
 ### TG-510 · Desde La Habana, «reparto bahia» no muestra el Reparto Bahía
 
 - **Gravedad:** media. Se puede marcar el punto en el mapa.
 - **Jira:** [TG-510](https://edua56621636.atlassian.net/browse/TG-510).
-- **Al volver a probar TG-43, 2027-01-01.** Emulador Android 14, pasajero con `master` `a158b75f4`, GPS en El Capitolio. Tres de tres veces: dos sin historial y una con dos recientes.
+- **Al volver a probar TG-43, 2027-01-01.** Emulador Android 15, pasajero con `master` `a158b75f4`, GPS en El Capitolio. Tres de tres veces: dos sin historial y una con dos recientes.
 - **Qué pasa:** salen Hostal Morro_Bahia, BAHIA Rooftop, Bahia, «Reparto» (una calle de Plaza), Restaurante La Bahia y Policlínico del Bahía. El barrio no está, aunque `search_pois_smart` con ese punto lo devuelve primero, a 5,1 km, y la app lo muestra al buscar «reparto electrico».
 - **Causa:** `capSearchResults` (`packages/utils/src/addressSearch.ts`) rescata nuestra mejor fila solo en la búsqueda nacional. Con origen en Cuba corta en 6. Sin comprobar: que la deje afuera la resta de las zonas, como en R6-01, y si cambió con #2193.
 - **Alcance:** desde el mismo punto salen bien reparto eléctrico, Alamar, Santos Suárez, Casino Deportivo y reparto Flores.
 - **Esperado:** «Reparto Bahia, Habana del Este» en la lista.
 - **Volver a probar:** con el GPS en El Capitolio, buscar «reparto bahia» en los buscadores de destino y de recogida, sin historial y con dos recientes que coincidan.
+- **Arreglado en #2224. Verificado el 2027-01-02 (TG-43)** en el emulador Android 15, pasajero con esa rama (`241d01bb6`), GPS en El Capitolio: el barrio sale en los buscadores de destino y de recogida, sexto sin recientes que coincidan y octavo con dos.
 
 ### TG-511 · «Toca para copiar» sale cortado en un envío
 
 - **Gravedad:** menor.
 - **Jira:** [TG-511](https://edua56621636.atlassian.net/browse/TG-511).
-- **Al volver a probar TG-43, 2027-01-01.** Emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4`, envío inventado.
+- **Al volver a probar TG-43, 2027-01-01.** Emulador Android 15, 360 × 800, letra normal, pasajero con `master` `a158b75f4`, envío inventado.
 - **Qué pasa:** debajo del código de entrega se lee «Toca para». Pasó en las cuatro aperturas del envío y en la del detalle del viaje. El lector de pantalla tiene el texto entero. Tocarlo copia el código y avisa «Código copiado».
 - **Dónde:** `delivery.tap_to_copy` en `RideActiveView.tsx` y en `app/ride/[id].tsx`. La causa exacta está sin comprobar, y no se probó en un teléfono real ni en iPhone.
 - **Esperado:** «Toca para copiar» completo.
 - **Volver a probar:** abrir un envío con conductor, bajar a «Comparte con el destinatario» y sacar una captura, porque `dump` muestra el texto entero. Repetirlo en el detalle del viaje.
+- **Arreglado en #2224. Verificado el 2027-01-01 (TG-43)** en el emulador Android 15, 360 × 800, letra normal, pasajero con esa rama (`241d01bb6`): el texto sale entero en el envío en curso y en el detalle del viaje.
 
 ## Before round A · Driver legal fallback · TG-12, item 13 (2026-12-20)
 
@@ -1172,7 +1174,7 @@ Before and after: [pages](driver-round/pages.png), [large text and dark theme](d
 The same white strips are in 12 more driver pages (vehicles, trusted contacts, documents, gift,
 settings, safety, referral, help, edit profile, edit vehicle, devices, cargo settings): not fixed here.
 
-**Verified on 2027-01-01 (TG-43)** on the Android 14 emulator, driver with `master` `a158b75f4`, simulated session, articles
+**Verified on 2027-01-01 (TG-43)** on the Android 15 emulator, driver with `master` `a158b75f4`, simulated session, articles
 and legal text. 360 × 800 with normal text, plus Acerca de and the 404 page at 320 dp and 200 %. The legal text starts at the
 page margin, 20 dp. Without internet, Términos shows «Reintentar» in black on orange, and the button loads the document once
 the connection is back. A dark theme saved on the phone leaves the pages light.
