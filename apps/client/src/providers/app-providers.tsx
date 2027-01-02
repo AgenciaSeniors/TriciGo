@@ -21,6 +21,7 @@ import { useDeepLinkHandler } from '@/hooks/useDeepLinkHandler';
 import { useAuthStore } from '@/stores/auth.store';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { resumeProfileLanguage } from '@/lib/profilePreferences';
+import '@/lib/riderCharacter';
 import { applyStartupLanguage, bootI18n } from '@/lib/i18nStartup';
 import { isOnlineFromNetInfo, netInfoReachabilityConfig } from '@/lib/connectivity';
 

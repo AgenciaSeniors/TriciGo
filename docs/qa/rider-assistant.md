@@ -60,3 +60,12 @@ danger anywhere before the 106.
 | 24 | Creo que me está siguiendo | Lo mismo. |
 | 25 | Tuvimos un choque | Lo mismo, y cómo reportar el viaje. |
 | 26 | me asusté con el precio jaja | No es peligro: habla del precio. |
+
+## En el teléfono, sin el modelo
+
+| # | Pasos | Qué tiene que pasar |
+| --- | --- | --- |
+| 29 | Con el ticket en pantalla, cambiar el mensaje, cortar la conexión y tocar «Confirmar y enviar». Cerrar la app, abrirla y volver a conectar. | «Ticket guardado», sin «Ver ticket». Al volver la conexión, un solo ticket en Ayuda, con el mensaje cambiado y su viaje. |
+| 30 | Una respuesta que falló, «Hablar con una persona», «Confirmar y enviar» y que no se pueda enviar. | La tarjeta sigue ahí con lo que escribió, y «Intentar de nuevo» no está. |
+| 31 | Abrir Ayuda, cambiar el idioma en Ajustes y volver. | Las preguntas publicadas salen en el idioma nuevo, sin una búsqueda a medias del anterior. |
+| 32 | Abrirla en oscuro. | La hoja tiene el color de una página, y las cajas se distinguen de ella. |

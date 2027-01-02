@@ -57,7 +57,7 @@ export function AssistantScreen() {
   const [candidate, setCandidate] = useState<RiderAssistantCharacter>('nena');
   const tokens = useTokens();
 
-  if (saved === undefined) return <View style={{ flex: 1, backgroundColor: tokens.bg.elev1 }} />;
+  if (saved === undefined) return <View style={{ flex: 1, backgroundColor: tokens.bg.paper }} />;
   if (saved === null || picking) {
     return (
       <Parada
@@ -78,6 +78,8 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
   const assistant = useAssistant(appLocale(i18n.language), character);
   const { access, exchange, mine } = assistant;
   const [draft, setDraft] = useState('');
+  // What they write to a person without having asked anything.
+  const [note, setNote] = useState('');
   const scroll = useRef<ScrollView>(null);
 
   const waiting = exchange?.status === 'waiting';
@@ -112,7 +114,7 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
     <>
       <ScrollView ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingBottom: SCREEN_GUTTER, gap: 14 }}>
         {exchange ? <ExchangeView key={exchange.id} exchange={exchange} closed={closed} waitText={t(words.waitKey)} onRetry={retry} onWheelShown={(end) => revealSection(scroll.current, end, SCREEN_GUTTER)} />
-          : closed ? <NoAnswer title={t('assistant.closed_title')} body={t('assistant.closed_body')} />
+          : closed ? <NoAnswer title={t('assistant.closed_title')} body={t('assistant.closed_body')} message={note} onMessage={setNote} />
             : access === 'loading' ? <Text variant="body" style={{ color: tokens.ink.secondary }}>{t('common:loading')}</Text>
               : (
                 <>
@@ -124,7 +126,7 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
                       <Button title={t('assistant.try_again')} variant="outline" onPress={assistant.reload} />
                     </Box>
                   ) : null}
-                  {limited ? <NoAnswer title={t('assistant.limit_reached')} body={t('assistant.limit_person')} /> : (
+                  {limited ? <NoAnswer title={t('assistant.limit_reached')} body={t('assistant.limit_person')} message={note} onMessage={setNote} /> : (
                     <View style={{ gap: 10 }}>
                       {QUESTION_KEYS.map((key) => <Button key={key} title={t(key)} variant="outline" fullWidth onPress={() => send(t(key))} />)}
                     </View>
@@ -139,7 +141,7 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
       </ScrollView>
       {/* With no questions left today, or closed, there is nothing to write here: the way out is above. */}
       {writable ? (
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: SCREEN_GUTTER, paddingVertical: 12, borderTopWidth: 1, borderTopColor: tokens.line, backgroundColor: tokens.bg.elev1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: SCREEN_GUTTER, paddingVertical: 12, borderTopWidth: 1, borderTopColor: tokens.line, backgroundColor: tokens.bg.paper }}>
           <View style={{ flex: 1 }}>
             <Input accessibleName={t('assistant.field')} placeholder={t('assistant.field')} value={draft} onChangeText={setDraft} editable={!waiting} multiline maxLength={MAX_ASSISTANT_QUESTION} className="!mb-0" style={{ maxHeight: 108 }} />
           </View>
@@ -183,17 +185,31 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
 }
 
 /** Why there is no answer, and the way to a person, with what was asked already written. */
-function NoAnswer({ title, body, question = '', danger = false, onRetry }: { title: string; body?: string; question?: string; danger?: boolean; onRetry?: () => void }) {
+function NoAnswer({ title, body, message, onMessage, danger = false, onRetry }: {
+  title: string;
+  body?: string;
+  message: string;
+  onMessage: (message: string) => void;
+  danger?: boolean;
+  onRetry?: () => void;
+}) {
   const { t } = useTranslation('rider');
   const tokens = useTokens();
   const [writing, setWriting] = useState(false);
+  // The team has it, or may have it, also when it failed: asking again would take the card away.
+  const [confirmed, setConfirmed] = useState(false);
+  const again = confirmed ? undefined : onRetry;
   return (
     <View style={{ gap: 12 }}>
       <Text testID="assistant-problem" variant="body" accessibilityLiveRegion="polite" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{title}</Text>
       {body ? <Text variant="body" style={{ color: tokens.ink.primary }}>{body}</Text> : null}
-      {onRetry ? <Button title={t('assistant.try_again')} variant={danger ? 'outline' : 'primary'} fullWidth onPress={onRetry} /> : null}
-      {writing ? <TicketCard question={question} facts={[]} danger={danger} onOutcome={(outcome) => { if (outcome === 'cancelled') setWriting(false); }} onSee={seeTicket} />
-        : <Button title={t('assistant.go_person')} variant={onRetry || danger ? 'outline' : 'primary'} fullWidth onPress={() => setWriting(true)} />}
+      {again ? <Button title={t('assistant.try_again')} variant={danger ? 'outline' : 'primary'} fullWidth onPress={again} /> : null}
+      {writing ? (
+        <TicketCard
+          message={message} onMessage={onMessage} facts={[]} danger={danger} onSee={seeTicket} onSending={() => setConfirmed(true)}
+          onOutcome={(outcome) => { if (outcome === 'cancelled') { setWriting(false); setConfirmed(false); } }}
+        />
+      ) : <Button title={t('assistant.go_person')} variant={onRetry || danger ? 'outline' : 'primary'} fullWidth onPress={() => setWriting(true)} />}
     </View>
   );
 }
@@ -207,6 +223,7 @@ function ExchangeView({ exchange, closed, waitText, onRetry, onWheelShown }: { e
   const [card, setCard] = useState<AssistantProposalOutcome | null>(null);
   const [declined, setDeclined] = useState(false);
   const { answer, status, turnId, question } = exchange;
+  const [message, setMessage] = useState(question);
   const danger = inDanger(exchange);
   const guided = answer?.source?.id === EMERGENCY_GUIDE;
   const big = (text: string, testID?: string, aloud = true) => (
@@ -231,7 +248,7 @@ function ExchangeView({ exchange, closed, waitText, onRetry, onWheelShown }: { e
     const limit = status === 'limit';
     const title = limit ? t('assistant.limit', { limit: exchange.limit ?? 20 }) : closed ? t('assistant.closed_title')
       : status === 'offline' ? t('assistant.no_connection') : status === 'busy' ? t('assistant.busy') : t('assistant.failed');
-    return <>{asked}{police}<NoAnswer title={title} body={limit ? t('assistant.limit_person') : undefined} question={question} danger={danger} onRetry={onRetry} /></>;
+    return <>{asked}{police}<NoAnswer title={title} body={limit ? t('assistant.limit_person') : undefined} message={message} onMessage={setMessage} danger={danger} onRetry={onRetry} /></>;
   }
 
   const rate = (value: boolean) => {
@@ -254,7 +271,7 @@ function ExchangeView({ exchange, closed, waitText, onRetry, onWheelShown }: { e
       <Facts facts={answer.facts} onTrip={(rideId) => { if (answer.action?.type === 'ride') outcome('confirmed'); seeTrip(rideId); }} />
       <Offer action={answer.action} facts={answer.facts} danger={danger} onTap={() => outcome('confirmed')} />
       {answer.action?.type === 'quote' ? <QuoteCard action={answer.action} onBook={() => outcome('confirmed')} onWheelShown={onWheelShown} /> : null}
-      {ticket ? <TicketCard question={question} facts={answer.facts} rideId={ticket.rideId} danger={danger} onOutcome={(now) => { setCard(now); outcome(now); }} onSee={seeTicket} /> : null}
+      {ticket ? <TicketCard message={message} onMessage={setMessage} facts={answer.facts} rideId={ticket.rideId} danger={danger} onOutcome={(now) => { setCard(now); outcome(now); }} onSee={seeTicket} /> : null}
       {answer.source ? (
         <View style={{ gap: 8 }}>
           <Quiet icon={sourceOpen ? 'chevron-up' : 'document-text-outline'} title={t(sourceOpen ? 'assistant.source_hide' : 'assistant.source_show')} expanded={sourceOpen} onPress={() => setSourceOpen(!sourceOpen)} />
@@ -279,7 +296,7 @@ function ExchangeView({ exchange, closed, waitText, onRetry, onWheelShown }: { e
       ) : (
         <>
           <Text variant="body" style={{ color: tokens.ink.primary }}>{t('assistant.not_helped_person')}</Text>
-          <TicketCard question={question} facts={answer.facts} rideId={answer.action && 'rideId' in answer.action ? answer.action.rideId : undefined} danger={danger} onOutcome={(now) => setDeclined(now === 'cancelled')} onSee={seeTicket} />
+          <TicketCard message={message} onMessage={setMessage} facts={answer.facts} rideId={answer.action && 'rideId' in answer.action ? answer.action.rideId : undefined} danger={danger} onOutcome={(now) => setDeclined(now === 'cancelled')} onSee={seeTicket} />
         </>
       )}
     </>

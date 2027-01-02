@@ -23,6 +23,13 @@ app reads where each trip went with the passenger's own session.
 The actions are opening a screen, opening a trip, a ticket (written by the app after Confirm, once) and
 the price of a trip.
 
+A ticket goes through the queue of the app, as the drivers' (`sendCardTicketOrQueue`): it is on the phone before
+it is sent. Without a connection the card says "Ticket guardado", and it goes out later, once, with its trip and
+only with the session of who wrote it. If the server refuses it, the card says so and the same words go again with
+the same id. A card that was confirmed is not replaced by another, also when it failed, and who leaves the screen
+meanwhile gets a notice of how it ended. What the passenger wrote is still there if they close the card and open
+it again.
+
 ## The price of a trip
 
 The model says from where, to where and when. A place is kept only if its words are in what the passenger

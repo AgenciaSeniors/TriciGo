@@ -295,6 +295,103 @@ describe('the ticket of a card', () => {
   });
 });
 
+// The passenger's (TG-38, 00886). Review of #2238: it was sent straight, and the text and its id were lost with the screen.
+describe('the ticket of a card of the passenger app', () => {
+  const CARD = { id: '77777777-7777-4777-8777-777777777777', user_id: ANA, category: 'ride_issue' as const, subject: 'Problema con un viaje', description: 'Me cobró 500 de más', ride_id: RIDE };
+  const SENT = { p_id: CARD.id, p_category: 'ride_issue', p_subject: 'Problema con un viaje', p_text: 'Me cobró 500 de más', p_ride_id: RIDE };
+  const cards: typeof answer = ({ table, body }) => {
+    if (table !== 'send_rider_assistant_ticket') return reject();
+    const there = tickets.find((ticket) => ticket.p_id === body.p_id || (ticket.p_text === body.p_text && ticket.p_ride_id === body.p_ride_id));
+    if (!there) tickets.push(body);
+    return json((there ?? body).p_id);
+  };
+  beforeEach(() => { answer = cards; });
+
+  it('goes to their own function with its trip, and what comes back is the ticket that the server has', async () => {
+    const app = await start();
+    expect(await app.sendCardTicketOrQueue(CARD, 'rider')).toEqual({ delivery: 'sent', id: CARD.id });
+    expect(tickets).toEqual([SENT]);
+    expect(await app.sendCardTicketOrQueue({ ...CARD, id: DRIVER, description: 'Otra cosa', ride_id: undefined }, 'rider')).toEqual({ delivery: 'sent', id: DRIVER });
+    expect(tickets[1]).toMatchObject({ p_text: 'Otra cosa', p_ride_id: null });
+    expect(app.getPendingCount()).toBe(0);
+  });
+
+  it('written without a connection, outlives the app, and is one with its trip when the connection is back', async () => {
+    const storage = phone();
+    const before = await start(storage);
+    before.setOnlineStatus(false);
+    expect(await before.sendCardTicketOrQueue(CARD, 'rider')).toEqual({ delivery: 'queued', id: null });
+    expect(requests).toEqual([]);
+    vi.clearAllTimers();
+
+    const app = await start(storage);
+    await vi.advanceTimersByTimeAsync(3 * TICK);
+    expect(tickets).toEqual([SENT]);
+    expect([posts('send_rider_assistant_ticket'), app.getPendingCount(), storage.data.size]).toEqual([1, 0, 0]);
+  });
+
+  it('is on the phone before its first request, and is one when the app is closed meanwhile', async () => {
+    const storage = phone();
+    const before = await start(storage);
+    // The server takes it, and the answer never comes.
+    answer = (request) => { cards(request); return new Promise(() => {}) as never; };
+    void before.sendCardTicketOrQueue(CARD, 'rider');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(written(storage)).toContain('Me cobró 500 de más');
+    vi.clearAllTimers();
+
+    answer = cards;
+    const app = await start(storage);
+    await vi.advanceTimersByTimeAsync(5 * TICK);
+    expect(tickets).toEqual([SENT]);
+    expect([posts('send_rider_assistant_ticket'), app.getPendingCount(), storage.data.size]).toEqual([2, 0, 0]);
+  });
+
+  it('never goes out with the session of somebody else', async () => {
+    const storage = phone();
+    const before = await start(storage);
+    before.setOnlineStatus(false);
+    await before.sendCardTicketOrQueue(CARD, 'rider');
+    vi.clearAllTimers();
+
+    session = BETO;
+    const other = await start(storage, BETO);
+    await vi.advanceTimersByTimeAsync(5 * TICK);
+    expect([requests, other.getPendingCount(), other.getFailedMutations()]).toEqual([[], 0, []]);
+    vi.clearAllTimers();
+
+    session = ANA;
+    await start(storage);
+    await vi.advanceTimersByTimeAsync(3 * TICK);
+    expect(tickets).toEqual([SENT]);
+  });
+
+  it('a no reaches the card, which still has the words, and nothing waits', async () => {
+    answer = reject;
+    const app = await start();
+    await expect(app.sendCardTicketOrQueue(CARD, 'rider')).rejects.toMatchObject({ code: 'P0001' });
+    await vi.advanceTimersByTimeAsync(5 * TICK);
+    expect([app.getPendingCount(), posts('send_rider_assistant_ticket')]).toEqual([0, 1]);
+  });
+
+  it('one that waited and is refused for good is told, and can be tried again', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendCardTicketOrQueue(CARD, 'rider');
+    answer = reject;
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(60 * TICK);
+    expect(app.getFailedMutations()).toMatchObject([{ action: 'support.createTicket' }]);
+    expect(posts('send_rider_assistant_ticket')).toBe(3);
+
+    answer = cards;
+    await app.retryFailedMutation(app.getFailedMutations()[0]!.id);
+    await vi.advanceTimersByTimeAsync(3 * TICK);
+    expect(tickets).toEqual([SENT]);
+    expect(app.getFailedMutations()).toEqual([]);
+  });
+});
+
 describe('an answer that is lost', () => {
   it('opens one ticket when the first request was saved and only its answer got lost', async () => {
     const app = await start();

@@ -6,7 +6,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
+import { getPendingCount, initOfflineQueue, setOfflineQueueAccount, setOnlineStatus } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
 import type { RiderAssistantAnswer, User } from '@tricigo/types';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -54,6 +56,10 @@ beforeEach(async () => {
   useAuthStore.getState().setUser(RIDER);
   // Choosing who answers is assistantCharacters.screen.test.tsx.
   await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
+  // As the app starts: the queue that a ticket goes through (TG-334), with the connection of the phone.
+  await initOfflineQueue(AsyncStorage);
+  setOfflineQueueAccount(RIDER.id);
+  setOnlineStatus(true);
 });
 
 describe('the door in Help', () => {
@@ -129,6 +135,17 @@ describe('the questions of Help', () => {
     await press(getButton(question));
     await act(async () => arrive());
     await waitFor(() => expect(screenText()).toContain('La respuesta nueva.'));
+  });
+  // «Auditoría de frescura»: the screen is in front, and only the language changed.
+  it('are read again in the language that the passenger changes to', async () => {
+    backend.onPath(PUBLISHED, (request) => json((request.body as { p_locale: string }).p_locale === 'en'
+      ? [row('cancel', 'Am I charged for cancelling?', 'No, never.')] : [row('cancel', '¿Me cobran por cancelar?', 'No, nunca.')]));
+    await renderScreen(HelpScreen);
+    await waitFor(() => getButton('¿Me cobran por cancelar?'));
+    await act(async () => { await i18n.changeLanguage('en'); });
+    await waitFor(() => getButton('Am I charged for cancelling?'));
+    expect(queryAllButtons('¿Me cobran por cancelar?')).toEqual([]);
+    expect(rpc('get_rider_support_faqs').map(({ p_locale }) => p_locale)).toEqual(['es', 'en']);
   });
 });
 
@@ -235,14 +252,17 @@ describe('a ticket', () => {
     await press(getButton(tr('see_ticket')));
     expect(router.push).toHaveBeenCalledWith(`/profile/ticket-detail?ticketId=${rpc('send_rider_assistant_ticket')[0]!.p_id as string}`);
   });
-  it('one that nobody knows whether it arrived goes again with the same id', async () => {
+  it('one that the server refused says so, and the same words go again with the same id', async () => {
     let fails = 1;
-    backend.onPath('/rest/v1/rpc/send_rider_assistant_ticket', (request) => { if (fails-- > 0) throw new TypeError('Network request failed'); return json((request.body as { p_id: string }).p_id); });
+    backend.onPath('/rest/v1/rpc/send_rider_assistant_ticket', (request) => (fails-- > 0
+      ? json({ code: '42501', message: 'permission denied' }, { status: 403 }) : json((request.body as { p_id: string }).p_id)));
     backend.onFunction('driver-assistant', () => reply(TICKET));
     await show();
     await ask('Un cobro raro');
     await press(await waitFor(() => getButton(tr('card_confirm'))));
     await waitFor(() => expect(screenText()).toContain(tr('card_failed')));
+    // Nothing waits behind the back of who was told that it did not go.
+    expect(getPendingCount()).toBe(0);
     await press(getButton(tr('card_confirm')));
     await see('assistant-ticket-sent');
     const [first, second] = rpc('send_rider_assistant_ticket');
@@ -309,6 +329,128 @@ describe('a ticket', () => {
     expect(byId('assistant-ticket')).toBeNull();
     expect(byId('assistant-ticket-sent')).toBeTruthy();
   });
+  it('what the passenger wrote outlives the card', async () => {
+    backend.onFunction('driver-assistant', () => reply(TICKET));
+    await show();
+    await ask('El conductor me cobró de más');
+    await typeInto(await waitFor(() => getField(tr('card_message'))), 'Me cobró 500 de más');
+    await press(getButton(tr('card_cancel')));
+    await press(getButton(tr('not_helped')));
+    expect(getField(tr('card_message')).value).toBe('Me cobró 500 de más');
+  });
+});
+
+// Codex's review of #2238: it was sent straight, and what the passenger had written was lost with the screen.
+describe('a ticket is on the phone until the team has it', () => {
+  const LOST = () => { throw new TypeError('Network request failed'); };
+  type Sent = { p_id: string; p_text: string; p_ride_id: string | null };
+  /** The team: once per ticket, as 00886 does. `wire`: what happens to the answer of each request. */
+  const team = (wire: (nth: number) => void | Promise<void> = () => {}) => {
+    const rows: Sent[] = [];
+    let nth = 0;
+    backend.onPath('/rest/v1/rpc/send_rider_assistant_ticket', async (request) => {
+      const body = request.body as Sent;
+      if (!rows.some((row) => row.p_id === body.p_id)) rows.push(body);
+      await wire(++nth);
+      return json(body.p_id);
+    });
+    return rows;
+  };
+  let leave: () => Promise<void>;
+  /** The card of an answer about a trip, with the words of the passenger, confirmed. */
+  const confirm = async () => {
+    backend.onFunction('driver-assistant', () => reply({ action: { type: 'ticket', rideId: TRIP } }));
+    leave = (await renderScreen(AssistantRoute)).unmount;
+    await see('assistant-greeting');
+    await ask('El conductor me cobró de más');
+    await typeInto(await waitFor(() => getField(tr('card_message'))), 'Me cobró 500 de más');
+    await press(getButton(tr('card_confirm')));
+  };
+  /** The phone finds the network again. */
+  const back = () => act(async () => { setOnlineStatus(false); setOnlineStatus(true); });
+  const ONE = [expect.objectContaining({ p_text: 'Me cobró 500 de más', p_ride_id: TRIP })];
+  const QUEUED = `${text('offline_banner.ticket_queued', { ns: 'common' })}${text('offline_banner.queued_note', { ns: 'common' })}`;
+
+  it('without a connection it says that it is saved, and goes out once with its trip when it is back', async () => {
+    const rows = team();
+    setOnlineStatus(false);
+    await confirm();
+    expect((await see('assistant-ticket-sent')).textContent).toBe(QUEUED);
+    // There is nothing to open on the server yet, and it was confirmed.
+    expect(queryAllButtons(tr('see_ticket'))).toEqual([]);
+    expect(rpc('rate_assistant_turn')).toEqual([{ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'confirmed' }]);
+    expect([rows, getPendingCount()]).toEqual([[], 1]);
+    await back();
+    await waitFor(() => expect(rows).toEqual(ONE));
+    await waitFor(() => expect(getPendingCount()).toBe(0));
+  });
+  it('when only its answer was lost, the team has one', async () => {
+    const rows = team((nth) => { if (nth === 1) LOST(); });
+    await confirm();
+    expect((await see('assistant-ticket-sent')).textContent).toBe(QUEUED);
+    await back();
+    await waitFor(() => expect(rpc('send_rider_assistant_ticket')).toHaveLength(2));
+    await waitFor(() => expect(getPendingCount()).toBe(0));
+    expect(rows).toEqual(ONE);
+  });
+  it('the app starts again, and it goes out by itself', async () => {
+    const rows = team();
+    setOnlineStatus(false);
+    await confirm();
+    await see('assistant-ticket-sent');
+    await leave();
+    await initOfflineQueue(AsyncStorage);
+    expect(getPendingCount()).toBe(1);
+    await back();
+    await waitFor(() => expect(rows).toEqual(ONE));
+    await waitFor(() => expect(getPendingCount()).toBe(0));
+  });
+  it('on a phone that somebody else uses now, it waits for its owner', async () => {
+    const rows = team();
+    setOnlineStatus(false);
+    await confirm();
+    await see('assistant-ticket-sent');
+    await leave();
+    setOfflineQueueAccount(TRIP);
+    await back();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect([rows, getPendingCount()]).toEqual([[], 0]);
+    setOfflineQueueAccount(RIDER.id);
+    await back();
+    await waitFor(() => expect(rows).toEqual(ONE));
+    await waitFor(() => expect(getPendingCount()).toBe(0));
+  });
+
+  describe('the passenger goes somewhere else while it is on its way', () => {
+    let settle: { arrive: () => void; lose: () => void };
+    const leaving = async () => {
+      const rows = team((nth) => (nth === 1 ? new Promise<void>((resolve, reject) => { settle = { arrive: resolve, lose: () => reject(new TypeError('Network request failed')) }; }) : undefined));
+      await confirm();
+      await waitFor(() => expect(rows).toHaveLength(1));
+      // Before its first answer it is already on the phone.
+      const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(`@tricigo/offline-queue:${RIDER.id}:support.createTicket:`));
+      expect(keys).toHaveLength(1);
+      expect(await AsyncStorage.getItem(keys[0]!)).toContain('Me cobró 500 de más');
+      await leave();
+      expect(Toast.show).not.toHaveBeenCalled();
+      return rows;
+    };
+    it('a notice says that it arrived', async () => {
+      await leaving();
+      await act(async () => settle.arrive());
+      await waitFor(() => expect(Toast.show).toHaveBeenCalledWith({ type: 'success', text1: tr('sent_ticket'), text2: tr('sent_ticket_body') }));
+    });
+    it('or that it waits for a connection', async () => {
+      const rows = await leaving();
+      await act(async () => settle.lose());
+      await waitFor(() => expect(Toast.show).toHaveBeenCalledWith({ type: 'info', text1: text('offline_banner.ticket_queued', { ns: 'common' }), text2: text('offline_banner.queued_note', { ns: 'common' }) }));
+      expect(getPendingCount()).toBe(1);
+      await back();
+      await waitFor(() => expect(rpc('send_rider_assistant_ticket')).toHaveLength(2));
+      await waitFor(() => expect(getPendingCount()).toBe(0));
+      expect(rows).toEqual(ONE);
+    });
+  });
 });
 
 describe('danger', () => {
@@ -358,6 +500,24 @@ describe('when it cannot answer', () => {
     expect((await waitFor(() => getField(tr('card_message')))).value).toBe('¿Dónde está mi recarga?');
     await press(getButton(tr('card_confirm')));
     await see('assistant-ticket-sent');
+  });
+  // «Una tarjeta confirmada no se reemplaza por otra, tampoco si falló.»
+  it('asking again does not take away a ticket that was confirmed, nor if it failed', async () => {
+    backend.onFunction('driver-assistant', () => json({ status: 'unavailable' }));
+    backend.onPath('/rest/v1/rpc/send_rider_assistant_ticket', () => json({ code: '42501', message: 'permission denied' }, { status: 403 }));
+    await show();
+    await ask('¿Dónde está mi recarga?');
+    await press(await waitFor(() => getButton(tr('go_person'))));
+    expect(getButton(tr('try_again'))).toBeTruthy();
+    await typeInto(getField(tr('card_message')), 'Recargué 500 y no aparece');
+    await press(getButton(tr('card_confirm')));
+    await waitFor(() => expect(screenText()).toContain(tr('card_failed')));
+    expect(queryAllButtons(tr('try_again'))).toEqual([]);
+    // Left aside by the passenger, it can be asked again, and the words are still theirs.
+    await press(getButton(tr('card_cancel')));
+    expect(getButton(tr('try_again'))).toBeTruthy();
+    await press(getButton(tr('go_person')));
+    expect(getField(tr('card_message')).value).toBe('Recargué 500 y no aparece');
   });
   it('with no questions left today, the field is not there', async () => {
     open = mine({ remaining: 0 });

@@ -122,6 +122,9 @@ describe('next to the queue of tickets and ratings', () => {
   });
 
   it('deleting the account takes both off the phone, and leaves those of another account', async () => {
+    // Nor whom they talked to in La Parada (TG-38), though nobody opened it.
+    const character = (id: string) => `@tricigo/rider_assistant_character:${id}`;
+    await AsyncStorage.multiSet([[character(ME), 'nena'], [character(OTHER), 'yoel']]);
     await openOffline();
     await authService.deleteAccount();
     await enter(null);
@@ -130,6 +133,7 @@ describe('next to the queue of tickets and ratings', () => {
     expect(left).not.toMatch(/mio|mi-ticket/);
     expect(left).toContain('ajeno');
     expect(left).toContain('otro-ticket');
+    expect([await AsyncStorage.getItem(character(ME)), await AsyncStorage.getItem(character(OTHER))]).toEqual([null, 'yoel']);
     await network(true);
     await enter(OTHER);
     await vi.waitFor(() => expect([sent, tickets()]).toEqual([['ajeno'], ['otro-ticket']]), 4000);

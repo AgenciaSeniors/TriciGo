@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { riderAssistantService, useAssistantChat, type AssistantChat, type AssistantExchange } from '@tricigo/api';
 import type { AssistantLocale, MyRiderAssistant, RiderAssistantAction, RiderAssistantCharacter } from '@tricigo/types';
-import { isRiderCharacter } from '@tricigo/utils';
 import { newUuid } from '@/lib/device';
+import { readRiderCharacter, saveRiderCharacter } from '@/lib/riderCharacter';
 import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 type Mine = Extract<MyRiderAssistant, { available: true }>;
@@ -26,20 +25,17 @@ export function useAssistant(locale: AssistantLocale, character: RiderAssistantC
 /** Whom each account chose last on this phone. undefined while it is read, null for who chose nobody. */
 export function useRiderCharacter(userId: string | undefined): [RiderAssistantCharacter | null | undefined, (character: RiderAssistantCharacter) => void] {
   const [saved, setSaved] = useState<{ of: string; character: RiderAssistantCharacter | null }>();
-  const key = `@tricigo/rider_assistant_character:${userId}`;
   useEffect(() => {
     if (!userId) return;
     let current = true;
-    AsyncStorage.getItem(key).catch(() => null).then((character) => {
-      if (current) setSaved({ of: userId, character: isRiderCharacter(character) ? character : null });
-    });
+    void readRiderCharacter(userId).then((character) => { if (current) setSaved({ of: userId, character }); });
     return () => { current = false; };
-  }, [key, userId]);
+  }, [userId]);
   const choose = useCallback((character: RiderAssistantCharacter) => {
     if (!userId) return;
     setSaved({ of: userId, character });
-    AsyncStorage.setItem(key, character).catch(() => {});
-  }, [key, userId]);
+    saveRiderCharacter(userId, character);
+  }, [userId]);
   return [saved && saved.of === userId ? saved.character : undefined, choose];
 }
 

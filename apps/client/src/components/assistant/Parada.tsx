@@ -38,9 +38,9 @@ export function Parada({ cast, selected, onSelect, onTalk, onBack }: {
     };
   });
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: tokens.bg.elev1 }}>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: tokens.bg.paper }}>
       <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
-      <CharacterPicker characters={characters} street={cast.street} selected={selected} height={Math.min(height * 0.5, 420)} onSelect={onSelect} colors={{ sheet: tokens.bg.elev1, ink: tokens.ink.primary, inkSoft: tokens.ink.secondary }}>
+      <CharacterPicker characters={characters} street={cast.street} selected={selected} height={Math.min(height * 0.5, 420)} onSelect={onSelect} colors={{ sheet: tokens.bg.paper, ink: tokens.ink.primary, inkSoft: tokens.ink.secondary }}>
         <Button title={t('assistant.talk_to', { name: characters.find(({ id }) => id === selected)!.name })} size="lg" fullWidth onPress={onTalk} testID="assistant-talk" />
         <Text variant="bodySmall" style={{ color: tokens.ink.secondary, textAlign: 'center' }}>{t('assistant.picker_note')}</Text>
         <Quiet icon="call-outline" title={t('assistant.emergency')} onPress={callPolice} testID="assistant-emergency" />
@@ -81,14 +81,14 @@ export function CharacterScreen({ cast, character, chosen, talk, onBack, onChang
   });
   const stage = Math.round(fontScale >= 1.5 ? height * 0.26 : talk.asking ? Math.min(width * 0.8, height * 0.37) : Math.min(width * 0.94, height * 0.43));
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: tokens.bg.elev1 }}>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: tokens.bg.paper }}>
       <StatusBar barStyle={typing && dark ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
       <KeyboardAwareView>
         {/* Hidden and not removed: they do not arrive again when the keyboard closes. */}
         <View style={typing ? { height: 0, overflow: 'hidden' } : null}>
           <CharacterStage look={cast.looks[character]} mode={mode} height={stage} voice={voice} hidden={typing} onArrived={onArrived} colors={{ paper: tokens.bg.paper, ink: tokens.ink.primary }} label={t('assistant.picture_label', { name, about: t(WORDS[character].aboutKey), place })} />
         </View>
-        <View style={{ flex: 1, marginTop: typing ? insets.top : -SHEET_OVER, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', backgroundColor: tokens.bg.elev1 }}>
+        <View style={{ flex: 1, marginTop: typing ? insets.top : -SHEET_OVER, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', backgroundColor: tokens.bg.paper }}>
           {/* As in the driver app: with big letters "Cambiar" goes down a line and the name is never broken. While they
               write, the corner is of the way back, and the name does not keep the width that it had before. */}
           <View style={{ flexDirection: 'row', flexWrap: typing ? 'nowrap' : 'wrap', alignItems: 'center', columnGap: 10, paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, paddingBottom: 6 }}>

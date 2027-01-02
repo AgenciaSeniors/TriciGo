@@ -15,7 +15,8 @@ export const riderAssistantService = {
     askAssistant({ audience: 'rider', character }, question),
   rate: rateAssistantTurn,
 
-  /** What the passenger confirmed in the card, about one of their trips or none. Written once, as sendTicket of the drivers. */
+  /** What the passenger confirmed in the card, about one of their trips or none. Written once, as sendTicket of the
+   *  drivers, and sent as theirs: with sendCardTicketOrQueue, which keeps it on the phone when there is no connection. */
   async sendTicket(ticket: { id: string; category: TicketCategory; subject: string; text: string; rideId?: string }): Promise<string> {
     return storedCard(await readAssistant<string | null>('send_rider_assistant_ticket', {
       p_id: ticket.id, p_category: ticket.category, p_subject: ticket.subject, p_text: ticket.text, p_ride_id: ticket.rideId ?? null,
