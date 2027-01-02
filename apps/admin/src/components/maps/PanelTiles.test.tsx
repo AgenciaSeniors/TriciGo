@@ -208,6 +208,28 @@ describe('the ground of the maps of the panel', () => {
   });
 });
 
+// TG-33: the form of a new business opened on La Habana, with a pin already there.
+describe('a business without a point yet', () => {
+  // Codex on #2244: a fixed zoom cut both ends of the island in a narrow form. 256 is the height of the box.
+  it.each([320, 390, 960])('opens on all of Cuba without a pin in %i px, and the first tap says where it is', async (width) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(256);
+    await renderScreen(() => (
+      <ThemeProvider><PartnerPlacePicker latitude={null} longitude={null} radiusM={80} onChange={onChange} /></ThemeProvider>
+    ));
+    expect(map.getSize()).toMatchObject({ x: width, y: 256 });
+    for (const [place, at] of [
+      ['Cabo de San Antonio', [21.87, -84.95]], ['Punta de Maisí', [20.24, -74.13]],
+      ['Cayo Cruz del Padre', [23.28, -80.9]], ['Cabo Cruz', [19.83, -77.73]],
+    ] as [string, [number, number]][]) expect(map.getBounds().contains(at), place).toBe(true);
+    // And as close as that allows, not the whole world.
+    expect(map.getZoom()).toBe(width === 960 ? 6 : 5);
+    expect(document.querySelectorAll('path.leaflet-interactive')).toHaveLength(0);
+    await clickAt(document.querySelector('.leaflet-container')!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('guards', () => {
   const src = resolve(import.meta.dirname, '../..');
   // Windows lists `components\\maps`; the names below are written with `/`.

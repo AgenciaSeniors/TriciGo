@@ -26,7 +26,7 @@ Rebuild el APK tras el cambio (el flag es build-time, no runtime).
 
 | Componente | Comportamiento normal | Demo mode |
 |---|---|---|
-| Fallback del mapa (sin GPS) | La Habana (-82.37, 23.11) | Coords de la ciudad elegida |
+| Fallback del mapa (sin GPS) | Toda Cuba (`CUBA_CENTER`, TG-33) | Coords de la ciudad elegida |
 | Prefijo teléfono en login | `🇨🇺 +53` bloqueado | Picker Cuba/Brasil seleccionable |
 | Validación `isValidCubanPhone` | Estricta formato cubano | Acepta 7-15 dígitos cualquier país |
 | Normalización teléfono | `normalizeCubanPhone` | Usa el dial code elegido |

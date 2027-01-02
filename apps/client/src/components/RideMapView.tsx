@@ -26,7 +26,7 @@ import {
 } from '@tricigo/utils';
 import type { SearchingDriverPresence } from '@tricigo/types';
 import { useThemeStore } from '@/stores/theme.store';
-import { getMapFallbackCoordLngLat } from '@/config/demo';
+import { getMapFallbackCoordLngLat, getMapFallbackZoom } from '@/config/demo';
 import { ensureMapboxToken, getMapboxGL, toLngLat as toCoord } from '@/lib/mapbox';
 import { DROP_SIZE } from '@/lib/dropShape';
 import { computeBounds } from '@/lib/mapBounds';
@@ -167,7 +167,8 @@ export function nextFitPadding(
 
 // Fallback center: Havana by default, but switchable via EXPO_PUBLIC_DEMO_CITY
 // when the demo flag is on (see config/demo.ts + docs/DEMO_MODE.md).
-const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
+/** Without a position: the whole island, never a city that may not be theirs (TG-33). */
+const FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
 
 /** Auto re-engage delay (ms) after a user gesture pauses the follow. */
 const FOLLOW_RESUME_DELAY_MS = 8000;
@@ -567,7 +568,7 @@ function RideMapViewInner({
   }
 
   // Half the height of the earth at this latitude in points: how much one point of the screen is.
-  const metresPerPoint = (40_075_016.7 * Math.cos(((vehicleAt?.latitude ?? HAVANA_CENTER[1]) * Math.PI) / 180)) / (512 * 2 ** view.zoom);
+  const metresPerPoint = (40_075_016.7 * Math.cos(((vehicleAt?.latitude ?? FALLBACK_CENTER[1]) * Math.PI) / 180)) / (512 * 2 ** view.zoom);
 
   return (
     <View {...frame}>
@@ -600,7 +601,10 @@ function RideMapViewInner({
         <MapboxGL.Camera
           ref={cameraRef}
           key={`cam-${opening ? opening.map((n) => n.toFixed(4)).join(',') : 'fallback'}`}
-          defaultSettings={{ centerCoordinate: opening ?? (pickup ? toCoord(pickup) : HAVANA_CENTER), zoomLevel: 14 }}
+          defaultSettings={{
+            centerCoordinate: opening ?? (pickup ? toCoord(pickup) : FALLBACK_CENTER),
+            zoomLevel: opening || pickup ? 14 : getMapFallbackZoom(windowWidth),
+          }}
           {...cameraStop}
         />
 

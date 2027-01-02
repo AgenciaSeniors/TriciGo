@@ -1,6 +1,6 @@
 import { act, Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -186,27 +186,33 @@ describe('other web map slots (TG-153)', () => {
   });
 });
 
-// TG-126 (F25): the point the rider confirms on an untouched map is the point
-// the page describes. The map used to start in the middle of Cuba (21.5,
-// -79.5) while the page looked up La Habana, and "Confirmar recogida" sent the
-// middle of Cuba with La Habana's text.
+// TG-126 (F25): the point the rider confirms is the point the page describes.
+// The map used to start in the middle of Cuba (21.5, -79.5) while the page
+// looked up La Habana, and "Confirmar recogida" sent the middle of Cuba with La
+// Habana's text. TG-33: both open on the whole island now, which is no point.
 describe('/book map confirm (TG-126 F25)', { timeout: 30_000 }, () => {
-  const byHand = (center: [number, number]) => act(async () => theMap().moveByHand({ center }));
+  const byHand = (center: [number, number]) => act(async () => theMap().moveByHand({ center, zoom: 15 }));
   const confirm = () => getButton(bookText('confirm_pickup'));
 
-  it('an untouched map confirms the point it shows and describes', async () => {
+  it('an untouched map confirms nothing, and a closer one the point it shows and describes', async () => {
     const asked: Array<{ p_lat?: number; p_lng?: number }> = [];
     backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', (req) => {
       asked.push(req.body as { p_lat?: number; p_lng?: number });
       return json([{ main_street: 'Prado', cross_streets: ['Neptuno', 'Virtudes'], municipality: 'Centro Habana' }]);
     });
     await renderScreen(BookRoute);
-    expect(theMap().options.center).toEqual([-82.3666, 23.1136]);
-    expect(isDisabled(confirm())).toBe(true);
+    expect(theMap().options.center).toEqual([-79.5, 21.5]);
     await finishStyle();
+    expect(screenText()).toContain(bookText('map_come_closer'));
+    await new Promise((r) => setTimeout(r, 600));
+    await flush();
+    expect(isDisabled(confirm())).toBe(true);
+    // Nobody asks for the address of the middle of Cuba.
+    expect(asked.some((b) => b.p_lat === 21.5)).toBe(false);
+    await byHand([-82.3745, 23.1204]);
     await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
     // The page looked up the point the map shows (a late lookup of the previous test may also land here).
-    expect(asked.some((b) => b.p_lat === 23.1136 && b.p_lng === -82.3666)).toBe(true);
+    expect(asked.some((b) => b.p_lat === 23.1204 && b.p_lng === -82.3745)).toBe(true);
 
     await press(confirm());
     await pickAddress('dropoff_placeholder', 'hotel nac', DROPOFF);
@@ -220,7 +226,7 @@ describe('/book map confirm (TG-126 F25)', { timeout: 30_000 }, () => {
     await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`), 8000);
     const rides = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
     expect(rides).toHaveLength(1);
-    expect(rides[0]?.body).toMatchObject({ pickup_location: 'POINT(-82.3666 23.1136)' });
+    expect(rides[0]?.body).toMatchObject({ pickup_location: 'POINT(-82.3745 23.1204)' });
     expect(JSON.stringify(rides[0]?.body)).not.toContain('-79.5');
   });
 
@@ -228,6 +234,7 @@ describe('/book map confirm (TG-126 F25)', { timeout: 30_000 }, () => {
     backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
     await renderScreen(BookRoute);
     await finishStyle();
+    await byHand([-82.3666, 23.1136]);
     await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
 
     gl.holdMoves = true;

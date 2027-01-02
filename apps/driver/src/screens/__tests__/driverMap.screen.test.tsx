@@ -17,6 +17,8 @@ import { advance, getButton, getByText, press, queryAllButtons, renderScreen, sc
 import { tr } from '@tricigo/screen-test/i18n';
 import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from '@tricigo/utils/mapStyles';
 import {
+  CUBA_CENTER,
+  CUBA_DEFAULT_ZOOM,
   MAP_PICKUP_SIZE,
   MAP_ROUTE,
   MAP_THEME,
@@ -874,6 +876,14 @@ describe('the home map with its sheet', () => {
       expect(y, `under the header and over a sheet of ${paddingBottom}`).toBeCloseTo((84 + PHONE.height - paddingBottom) / 2);
       for (const key of ['centerCoordinate', 'bounds', 'zoomLevel']) expect(fakeMap.camera()).not.toHaveProperty(key);
     }
+  });
+
+  // TG-33: it opened on La Habana, for the drivers of every province.
+  it('without a position it opens on all of Cuba', async () => {
+    await renderMap({ driverLocation: null, vehicleType: 'moto', ...covered(314) });
+    const { centerCoordinate, zoomLevel } = fakeMap.camera().defaultSettings as { centerCoordinate: number[]; zoomLevel: number };
+    expect(centerCoordinate).toEqual([CUBA_CENTER.longitude, CUBA_CENTER.latitude]);
+    expect(zoomLevel).toBeLessThanOrEqual(CUBA_DEFAULT_ZOOM);
   });
 
   it('a sheet that moves while the map goes to the driver does not stop it half way', async () => {

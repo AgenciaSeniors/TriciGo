@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { AccessibilityInfo, View, Pressable, Animated, ActivityIndicator, StatusBar } from 'react-native';
+import { AccessibilityInfo, Dimensions, View, Pressable, Animated, ActivityIndicator, StatusBar } from 'react-native';
 import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
@@ -9,7 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
 import { SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
-import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, mapboxOrnaments, usablePosition } from '@tricigo/utils';
+import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, MIN_PICK_ZOOM, mapLabelLocale, mapboxOrnaments, usablePosition } from '@tricigo/utils';
 import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, selfPuck } from './map/mapPins';
 import { MapBase, MapFloors, MapVeil, useMapStyle } from './map/mapStyle';
 import { PlacesLayer } from './PlacesLayer';
@@ -17,7 +17,7 @@ import type { GeoPoint, MapThemeTokens, StructuredAddress } from '@tricigo/utils
 import { useTranslation } from '@tricigo/i18n';
 import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
-import { getMapFallbackCoordLngLat, getMapFallbackLatLng } from '@/config/demo';
+import { DEMO_MODE, getMapFallbackCoordLngLat, getMapFallbackLatLng, getMapFallbackZoom } from '@/config/demo';
 import { getMapboxGL, ensureMapboxToken } from '@/lib/mapbox';
 import { DROP_SIZE } from '@/lib/dropShape';
 import { isFinitePoint } from '@/lib/mapGeometry';
@@ -29,8 +29,8 @@ import { useAndroidBack } from '@/hooks/useAndroidBack';
 // Token before any MapView mounts — see the note in lib/mapbox.ts.
 ensureMapboxToken();
 
-// Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
-const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
+/** Without a position: the whole island, never a city that may not be theirs (TG-33). */
+const FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
 /** «Confirmar» with its words on one line. */
 const CONFIRM_BUTTON_HEIGHT = 56;
 
@@ -175,6 +175,15 @@ export function ConfirmLocationScreen({
   /** The last address that was written, with the point it is of: one is never read without the other. */
   const writtenRef = useRef<{ of: GeoPoint; display: ReturnType<typeof toDisplay> } | null>(null);
   const [isGeocoding, setIsGeocoding] = useState(false);
+  // Opened on the whole island, or taken that far by the rider: the pin covers several blocks, and nobody is
+  // picked up there (TG-33).
+  const [tooFar, setTooFar] = useState(!given && !DEMO_MODE);
+  /** The same, as the camera says it now: a confirmation that is waiting reads this one, not the one of its tap. */
+  const tooFarRef = useRef(tooFar);
+  const seenFrom = useCallback((far: boolean) => {
+    tooFarRef.current = far;
+    setTooFar(far);
+  }, []);
   // Confirm button is decoupled from geocoding — see handleConfirm.
   const [confirming, setConfirming] = useState(false);
   // As tall as it really is: a long label, or large letters, take two lines, and the logo goes above.
@@ -428,7 +437,7 @@ export function ConfirmLocationScreen({
   // (TG-355). It is not an answer until there is something to judge by: the map uncovered, with its
   // streets or, when they do not come, with the address or the place written above.
   const canJudge = confirmHint !== 'old_pickup' || (seen && (hasSettled || isReference(display)));
-  const canConfirm = map.ready && canJudge;
+  const canConfirm = map.ready && canJudge && !tooFar;
   // The answer came and it is no address, on a map without streets: until they come, the other way is said.
   const blind = map.ready && !canJudge && seen && !!display;
 
@@ -452,12 +461,12 @@ export function ConfirmLocationScreen({
 
   /**
    * What is sent is what is on screen when it is sent: the map of the tap, drawn, with the pin at rest on that
-   * point (a camera that only passes over it is on its way somewhere else) and, for an old pickup, something to judge it by. The waits of a confirmation give all of it time to
+   * point (a camera that only passes over it is on its way somewhere else), close enough to choose it (TG-33) and, for an old pickup, something to judge it by. The waits of a confirmation give all of it time to
    * change, so it is looked at again right before sending (Codex, seventh review).
    */
   const isOnScreen = (center: GeoPoint) => {
     const shown = shownRef.current;
-    if (shown.load !== load || !shown.ready || !placedRef.current || !rest.isStill()
+    if (shown.load !== load || !shown.ready || !placedRef.current || tooFarRef.current || !rest.isStill()
       || haversineDistance(centerRef.current, center) > STILL_M) return false;
     return confirmHint !== 'old_pickup'
       || (shown.seen && (isSamePlace(streetsAtRef.current, center) || isSamePlace(knownAtRef.current, center)));
@@ -487,7 +496,7 @@ export function ConfirmLocationScreen({
       if (!center || !mountedRef.current) return;
       const isStillThere = () => {
         const there = isOnScreen(center);
-        if (!there) Toast.show({ type: 'info', text1: t('ride.map_still_moving') });
+        if (!there) Toast.show({ type: 'info', text1: t(tooFarRef.current ? 'ride.map_come_closer' : 'ride.map_still_moving') });
         return there;
       };
       const send = (address: string) => {
@@ -552,7 +561,7 @@ export function ConfirmLocationScreen({
   const isPickup = mode === 'pickup';
   const confidence = pinConfidence(source);
   // Blind, the words are the ones over the button.
-  const showConfidence = !isGeocoding && !!display && !blind;
+  const showConfidence = !isGeocoding && !!display && !blind && !tooFar;
   // Neutral: green was 2.3:1 on the card, and orange 3.3:1. The words and the icon say which one it is.
   const noteColor = isDark ? darkColors.text.primary : colors.neutral[700];
 
@@ -561,7 +570,9 @@ export function ConfirmLocationScreen({
   const cachedFallback = useTwoStageUserCenter(!initialLocation);
   // Where the map opens. The phone may find the rider some seconds later, and another camera mounts there:
   // only while the map is still where it opened. Moved by the rider, it stays under the pin they left (TG-8).
-  const [opening, setOpening] = useState<[number, number]>(given ? [given.longitude, given.latitude] : HAVANA_CENTER);
+  const [opening, setOpening] = useState<[number, number]>(given ? [given.longitude, given.latitude] : FALLBACK_CENTER);
+  const openingZoom = (at: [number, number]) =>
+    at === FALLBACK_CENTER ? getMapFallbackZoom(Dimensions.get('window').width) : pickerZoomFor(!!seeded);
   useEffect(() => {
     if (!cachedFallback) return;
     setOpening((at) => {
@@ -569,13 +580,15 @@ export function ConfirmLocationScreen({
       return moved ? at : cachedFallback;
     });
   }, [cachedFallback]);
+  // That camera opens on the streets, before the map says its zoom.
+  useEffect(() => { if (opening !== FALLBACK_CENTER) seenFrom(false); }, [opening, seenFrom]);
   // A load builds the map again, and its camera opens where the pin was. Read once per camera, as Mapbox does:
   // a later render says nothing new about where it opened.
-  const openedRef = useRef<{ load: number; opening: [number, number]; at: [number, number] }>({ load, opening, at: opening });
-  if (openedRef.current.opening !== opening) openedRef.current = { load, opening, at: opening };
+  const openedRef = useRef<{ load: number; opening: [number, number]; at: [number, number]; zoom: number }>({ load, opening, at: opening, zoom: openingZoom(opening) });
+  if (openedRef.current.opening !== opening) openedRef.current = { load, opening, at: opening, zoom: openingZoom(opening) };
   else if (openedRef.current.load !== load) {
     const { longitude, latitude } = centerRef.current;
-    openedRef.current = { load, opening, at: placedRef.current ? [longitude, latitude] : opening };
+    openedRef.current = { load, opening, at: placedRef.current ? [longitude, latitude] : opening, zoom: tooFar ? openingZoom(opening) : pickerZoomFor(!!seeded) };
   }
 
   if (!MapboxGL) {
@@ -665,12 +678,14 @@ export function ConfirmLocationScreen({
         zoomEnabled={true}
         pitchEnabled={true}
         rotateEnabled={true}
-        onCameraChanged={(state?: { properties?: { center?: unknown } }) => {
+        onCameraChanged={(state?: { properties?: { center?: unknown; zoom?: unknown } }) => {
           setLifted(true);
           // The pin is over the middle the camera says now, also when it did not move (opening, a zoom). A
           // move that does not say where leaves "Confirmar" waiting for the map to say it, and the answers asked
           // before it are dropped (cross-review of #2074, rider-map-v4 B2, v5 B2 and B3).
           cameraMoveRef.current += 1;
+          const zoom = state?.properties?.zoom;
+          if (typeof zoom === 'number') seenFrom(zoom < MIN_PICK_ZOOM);
           const point = mapPoint(state?.properties?.center);
           rest.moved(point);
           if (point) centerRef.current = point;
@@ -682,13 +697,13 @@ export function ConfirmLocationScreen({
         {/* BUG-282 — key forces Camera remount when the rider's position resolves
             asynchronously (cachedFallback). defaultSettings only applies
             on first mount, so without the key change the camera would
-            stay glued to HAVANA_CENTER for the entire picker session. */}
+            stay glued to the whole island for the entire picker session. */}
         <MapboxGL.Camera
           ref={cameraRef}
           key={`cam-${opening[0].toFixed(4)},${opening[1].toFixed(4)}`}
           defaultSettings={{
             centerCoordinate: openedRef.current.at,
-            zoomLevel: pickerZoomFor(!!seeded),
+            zoomLevel: openedRef.current.zoom,
           }}
         />
 
@@ -794,7 +809,11 @@ export function ConfirmLocationScreen({
                   : t('ride.dropoff', { defaultValue: 'Destino' })}
           </Text>
           )}
-          {isGeocoding ? (
+          {tooFar ? (
+            <Text variant="bodySmall" numberOfLines={2}>
+              {t('ride.map_come_closer', { defaultValue: 'Acerca el mapa para elegir el punto' })}
+            </Text>
+          ) : isGeocoding ? (
             <Animated.View
               style={{
                 height: 14,

@@ -14,7 +14,11 @@ import {
   SPEED_PROFILES,
   adjustETAForVehicle,
   HAVANA_PRESETS,
+  CUBA_CENTER,
+  CUBA_DEFAULT_ZOOM,
+  cubaZoomFor,
   HAVANA_CENTER,
+  MIN_PICK_ZOOM,
   fetchRoute,
   clearRouteCache,
   smoothHeading,
@@ -391,6 +395,20 @@ describe('HAVANA_PRESETS', () => {
   it('all presets have unique labels', () => {
     const labels = HAVANA_PRESETS.map((p) => p.label);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+});
+
+// TG-33: what a map shows when nobody knows where the person is.
+describe('cubaZoomFor', () => {
+  const degreesSeen = (width: number) => (width * 360) / (512 * 2 ** cubaZoomFor(width));
+  it.each([320, 390, 768, 1280])('the whole island fits in a map of %i points', (width) => {
+    // From Cabo de San Antonio (-84.95) to Punta de Maisí (-74.13), seen from CUBA_CENTER.
+    expect(degreesSeen(width) / 2).toBeGreaterThan(-74.13 - CUBA_CENTER.longitude);
+    expect(CUBA_CENTER.longitude - degreesSeen(width) / 2).toBeLessThan(-84.95);
+  });
+  it('never comes closer than the view of the country, also without a width', () => {
+    for (const width of [0, NaN, 4000]) expect(cubaZoomFor(width)).toBeLessThanOrEqual(CUBA_DEFAULT_ZOOM);
+    expect(MIN_PICK_ZOOM).toBeGreaterThan(CUBA_DEFAULT_ZOOM);
   });
 });
 

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useCallback, useMemo } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Text } from '@tricigo/ui/Text';
-import { createMapboxWebMap, CUBA_CENTER, CUBA_DEFAULT_ZOOM, MAP_THEME, reverseGeocode, searchOriginInCuba } from '@tricigo/utils';
+import { createMapboxWebMap, CUBA_CENTER, cubaZoomFor, MAP_THEME, reverseGeocode, searchOriginInCuba } from '@tricigo/utils';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { recentPosition } from '@/lib/latestPosition';
 import { readCachedLocation } from '@/lib/userLocation';
@@ -50,7 +50,8 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   const first = frame[0]?.place;
   const recent = first ? null : searchOriginInCuba(recentPosition());
   const origin = first ?? recent ?? CUBA_CENTER;
-  const zoom = first ? 15 : recent ? 13 : CUBA_DEFAULT_ZOOM;
+  // Without a position, the whole island in the size the map has (TG-33).
+  const zoomNow = () => first ? 15 : recent ? 13 : cubaZoomFor(containerRef.current?.clientWidth ?? 0, height);
   const framedMap = useRef<{ map: mapboxgl.Map; key: string } | null>(null);
 
   // Initialize map
@@ -62,7 +63,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
       container: containerRef.current,
       style: styleURL,
       center: [origin.longitude, origin.latitude],
-      zoom,
+      zoom: zoomNow(),
     }, 'bottom-left');
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('load', () => map.resize());
@@ -160,7 +161,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
       map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration });
       return;
     }
-    if (!opening) map.flyTo({ center: [origin.longitude, origin.latitude], zoom, duration });
+    if (!opening) map.flyTo({ center: [origin.longitude, origin.latitude], zoom: zoomNow(), duration });
     if (first || recent) return;
 
     // A cached position is a camera hint only. Do not ask for GPS or let a

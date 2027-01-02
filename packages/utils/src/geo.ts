@@ -76,8 +76,27 @@ export const HAVANA_CENTER: GeoPoint = { latitude: 23.1136, longitude: -82.3666 
 /** Center of Cuba (used as default map center for all-Cuba view). */
 export const CUBA_CENTER: GeoPoint = { latitude: 21.5, longitude: -79.5 };
 
+/** The island and its keys, [south-west, north-east] as [latitude, longitude]: for a map that frames all of Cuba in the size it has. */
+export const CUBA_BOUNDS: [[number, number], [number, number]] = [[19.82, -84.96], [23.29, -74.12]];
+
 /** Default map zoom for Cuba-wide view */
 export const CUBA_DEFAULT_ZOOM = 7;
+
+/**
+ * The zoom that fits the island in a Mapbox map of this width (TG-33): on a phone, zoom 7 shows
+ * neither Havana nor Matanzas. From Cabo de San Antonio to Punta de Maisí there are 11 degrees, and
+ * from Cabo Cruz to the northern keys as many as 4 of longitude: a wide and low map says its height too.
+ */
+export function cubaZoomFor(widthPx: number, heightPx = Infinity): number {
+  const zoom = Math.log2((Math.min(widthPx / 12, heightPx / 4.2) * 360) / 512);
+  return Number.isFinite(zoom) ? Math.min(Math.max(zoom, 4), CUBA_DEFAULT_ZOOM) : CUBA_DEFAULT_ZOOM;
+}
+
+/**
+ * Farther than this, the pin of a map that is moved under it covers several blocks. Nobody is
+ * picked up there: the map has to come closer first (TG-33).
+ */
+export const MIN_PICK_ZOOM = 12;
 
 /**
  * Offset a coordinate by a random amount within the given radius.

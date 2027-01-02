@@ -4,8 +4,8 @@
 
 import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAP_ROUTE, MAP_THEME, mapStyleFor, type MapThemeName } from '@tricigo/utils';
-import { cleanupScreens, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { CUBA_CENTER, MAP_ROUTE, MAP_THEME, mapStyleFor, MIN_PICK_ZOOM, type MapThemeName } from '@tricigo/utils';
+import { cleanupScreens, getButton, isDisabled, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
@@ -194,6 +194,42 @@ describe('choosing an end (TG-8)', () => {
     expect(onConfirmLocation).toHaveBeenCalledOnce();
     const { latitude, longitude } = onConfirmLocation.mock.calls[0]![0];
     expect(theMap().project([longitude, latitude])).toEqual({ x: 390 / 2, y: 301 / 2 });
+  });
+
+  // TG-33: without a position it opened on La Habana, for a rider of any province.
+  it('opens on all of Cuba, and confirms nothing until the map comes closer', async () => {
+    const onMapCenterChange = vi.fn();
+    await open({ ...CHOOSING, onMapCenterChange });
+    expect(theMap().options.center).toEqual([CUBA_CENTER.longitude, CUBA_CENTER.latitude]);
+    expect(theMap().getZoom()).toBeLessThan(MIN_PICK_ZOOM);
+    const [far, tooFar] = onMapCenterChange.mock.lastCall!;
+    expect(tooFar).toBe(true);
+    const confirm = () => getButton(tr('book.confirm_pickup', { ns: 'web' }));
+    await change({ centerAddress: 'Ciego de Ávila', centerAddressPoint: far });
+    expect(isDisabled(confirm())).toBe(true);
+    expect(screenText()).toContain(tr('book.map_come_closer', { ns: 'web' }));
+    expect(screenText()).not.toContain('Ciego de Ávila');
+
+    await act(async () => theMap().moveByHand({ center: [-81.5783, 23.0467], zoom: 15 }));
+    const [near, stillFar] = onMapCenterChange.mock.lastCall!;
+    expect(stillFar).toBe(false);
+    await change({ centerAddress: 'Milanés e/ Ayuntamiento y Santa Teresa', centerAddressPoint: near });
+    expect(isDisabled(confirm())).toBe(false);
+  });
+
+  // Codex on #2244: its bounds were lower than a phone is tall, and Mapbox came closer until they filled it.
+  it.each([[320, 420], [390, 420], [668, 1000]])('shows both ends of Cuba in %i × %i, and up close it does not leave the country', async (width, height) => {
+    Object.assign(mapSize, { width, height });
+    await open(CHOOSING);
+    expect(inView([-84.95, 21.87]), 'Cabo de San Antonio').toBe(true);
+    expect(inView([-74.13, 20.24]), 'Punta de Maisí').toBe(true);
+
+    const miami = { lng: -80.19, lat: 25.77 };
+    await act(async () => theMap().moveByHand({ center: miami, zoom: 15 }));
+    expect(theMap().getCenter().lat).toBeLessThan(23.8);
+    await act(async () => theMap().moveByHand({ zoom: 4 }));
+    await act(async () => theMap().moveByHand({ zoom: 4 }));
+    expect(inView([-84.95, 21.87]) && inView([-74.13, 20.24]), 'all of it again, from up close').toBe(true);
   });
 
   it('a window that changes size is not the hand of the rider', async () => {

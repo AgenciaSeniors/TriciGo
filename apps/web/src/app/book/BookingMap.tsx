@@ -7,13 +7,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { MAP_ROUTE, type GeoPoint, type LocationPreset, type MapThemeName } from '@tricigo/utils';
+import { MAP_ROUTE, MIN_PICK_ZOOM, type GeoPoint, type LocationPreset, type MapThemeName } from '@tricigo/utils';
 import type { NearbyVehicle, ServiceTypeSlug } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n/web';
 import { MapStatus } from '@/components/MapStatus';
 import { MapThemeStyle } from '@/components/MapThemeStyle';
 import { MapUnavailable } from '@/components/MapUnavailable';
-import { DEMO_MODE, getMapFallbackCoordLngLat } from '@/config/demo';
+import { DEMO_MODE, getMapFallbackCoordLngLat, getMapFallbackZoom } from '@/config/demo';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { boundsOf, framePadding } from '@/lib/map/camera';
@@ -56,7 +56,8 @@ export interface BookingMapProps {
   /** TG-126 (F25): the map center that `centerAddress` was looked up for (also
    *  when the lookup failed). Confirming waits until it is the settled center. */
   centerAddressPoint?: { latitude: number; longitude: number } | null;
-  onMapCenterChange?: (center: { latitude: number; longitude: number }) => void;
+  /** `tooFar`: seen from so far that the center says nothing of where the rider is (TG-33). */
+  onMapCenterChange?: (center: { latitude: number; longitude: number }, tooFar: boolean) => void;
   /** The rider moved the map by hand (a gesture, not a fly): pending GPS fills stop (review round 1, B07). */
   onUserMove?: () => void;
 }
@@ -68,6 +69,11 @@ const STREET_ZOOM = 16;
 const MOVE_MS = 800;
 /** How far from the middle a chosen end is left, so the pin of the other one is not on top of it. */
 const ASIDE_PX = 88;
+
+/** Up close, the map does not leave the country. */
+const CUBA_EDGES: [[number, number], [number, number]] = [[-85.5, 19.5], [-73.5, 23.8]];
+/** From far away, the same width and room above and below: Mapbox comes closer until the bounds fill the box, and in the one of a phone, taller than the island, that left both ends of Cuba out (TG-33). */
+const CUBA_FROM_FAR: [[number, number], [number, number]] = [[-85.5, 0], [-73.5, 40]];
 
 /** Two map centers are the same point up to floating-point roundoff. */
 function samePoint(a: GeoPoint, b: GeoPoint): boolean {
@@ -102,16 +108,22 @@ export default function BookingMap({
   const [isMapMoving, setIsMapMoving] = useState(false);
   // TG-126 (F25): the center the map last settled on (load or move end).
   const [settledCenter, setSettledCenter] = useState<GeoPoint | null>(null);
+  // TG-33: without a position the map opens on the whole island, and a point of that view is nobody's door.
+  const [tooFar, setTooFar] = useState(false);
   const latest = useRef({ onMapCenterChange, onUserMove });
   latest.current = { onMapCenterChange, onUserMove };
 
   // Review round 1 (B06): a center is published only once the camera is still.
   const publishCenter = useCallback((map: mapboxgl.Map) => {
     if (map.isMoving()) return;
+    const far = map.getZoom() < MIN_PICK_ZOOM;
+    // Before asking for the center: these bounds may move it.
+    if (!DEMO_MODE) map.setMaxBounds(far ? CUBA_FROM_FAR : CUBA_EDGES);
     const { lat, lng } = map.getCenter();
     const point = { latitude: lat, longitude: lng };
     setSettledCenter(point);
-    latest.current.onMapCenterChange?.(point);
+    setTooFar(far);
+    latest.current.onMapCenterChange?.(point, far);
   }, []);
 
   const choosing = selectionStep !== 'done';
@@ -121,17 +133,17 @@ export default function BookingMap({
     sharesScroll: !choosing,
     name: t('map.booking', { defaultValue: 'Mapa para elegir la recogida y el destino' }),
     // When the page gives a starting point, use it. Otherwise the same fallback
-    // the page uses (getMapFallbackLatLng): La Habana in production, the demo
-    // city in demo mode. TG-126 (F25): the map used to start at the middle of
-    // Cuba while the page described La Habana, so an untouched confirm sent a
-    // point the text did not name.
+    // the page uses (getMapFallbackLatLng): all of Cuba in production (TG-33),
+    // the demo city in demo mode. TG-126 (F25): an untouched map used to confirm
+    // the middle of Cuba with a text of La Habana. From this far nothing is
+    // confirmed (`tooFar`).
     camera: () => ({
       center: initialCenter ? [initialCenter.longitude, initialCenter.latitude] : getMapFallbackCoordLngLat(),
-      zoom: 13,
+      zoom: getMapFallbackZoom(containerRef.current?.clientWidth ?? 0),
       // Cuba bounds only in production. Demo mode disables the bound so
       // the map can pan to São Paulo / Rio / Brasília / etc. without
       // snapping back into the Cuban rectangle.
-      maxBounds: DEMO_MODE ? undefined : [[-85.5, 19.5], [-73.5, 23.8]],
+      maxBounds: DEMO_MODE ? undefined : CUBA_FROM_FAR,
     }),
     ownSources: [ROUTE_SOURCE, NEARBY_SOURCE],
     onCreate: (next) => {
@@ -158,10 +170,10 @@ export default function BookingMap({
   /* ── Confirm the point under the pin ── */
   // TG-126 (F25): ready only when the map is there and still, and the address
   // shown was looked up for the point it settled on.
-  const confirmReady = !!map && !isMapMoving && !centerAddressLoading
+  const confirmReady = !!map && !isMapMoving && !tooFar && !centerAddressLoading
     && !!settledCenter && !!centerAddressPoint && samePoint(settledCenter, centerAddressPoint);
   const handleConfirmCenter = () => {
-    if (!map || selectionStep === 'done' || !confirmReady || map.isMoving()) return;
+    if (!map || selectionStep === 'done' || !confirmReady || map.isMoving() || map.getZoom() < MIN_PICK_ZOOM) return;
     const { lat, lng } = map.getCenter();
     const point = { latitude: lat, longitude: lng };
     // The camera may have moved since the address was looked up: describe the
@@ -318,7 +330,9 @@ export default function BookingMap({
         {choosing && (
           <div className="booking-map-bar">
             <p className="booking-map-address" aria-live="polite">
-              {!centerAddressLoading && centerAddress
+              {tooFar
+                ? t('book.map_come_closer', { defaultValue: 'Acerca el mapa para elegir el punto' })
+                : !centerAddressLoading && centerAddress
                 ? shownAddress(centerAddress)
                 : t('book.detecting_address', { defaultValue: 'Detectando direcci\u00f3n...' })}
             </p>

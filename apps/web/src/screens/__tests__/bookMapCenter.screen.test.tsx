@@ -28,8 +28,17 @@ vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
 }));
 
-// Mapbox GL needs a real browser.
-vi.mock('next/dynamic', () => ({ default: () => () => null }));
+// Mapbox GL needs a real browser. This map only says that it stopped on a corner, close enough to
+// choose it: from afar nobody asks for an address (TG-33).
+vi.mock('next/dynamic', async () => {
+  const { useEffect } = await import('react');
+  return {
+    default: () => function MapStandIn({ onMapCenterChange }: { onMapCenterChange?: (center: { latitude: number; longitude: number }, tooFar: boolean) => void }) {
+      useEffect(() => { onMapCenterChange?.({ latitude: 23.1365, longitude: -82.3585 }, false); }, [onMapCenterChange]);
+      return null;
+    },
+  };
+});
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
 

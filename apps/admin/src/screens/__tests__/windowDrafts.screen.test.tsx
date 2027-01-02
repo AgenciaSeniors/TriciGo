@@ -28,7 +28,9 @@ vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; chil
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {} }), usePathname: () => '/', useParams: () => ({ id: 'x-1' }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: 'super_admin', loading: false }) }));
 vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ user: null, userId: 'admin-1', email: '', loading: false }) }));
-vi.mock('@/components/PlacePicker', () => ({ default: () => null }));
+vi.mock('@/components/PartnerPlacePicker', () => ({
+  default: ({ onChange }: { onChange: (lat: number, lng: number) => void }) => <button type="button" onClick={() => onChange(23.0467, -81.5783)}>Toca el mapa</button>,
+}));
 
 let backend: FakeSupabase;
 beforeEach(async () => {
@@ -123,6 +125,14 @@ const company = (status: string) => ({
   id: 'x-1', name: 'Hotel Sol', status, is_fleet_owner: false, created_at: '2026-12-01T00:00:00Z', contact_phone: '+5355550111',
   monthly_budget_trc: 0, current_month_spent: 0, per_ride_cap_trc: 0, allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null,
 });
+/** Says where a new place is: Parque de la Libertad, Matanzas. */
+const typePoint = async () => {
+  const [latitude, longitude] = dialog()!.querySelectorAll<HTMLInputElement>('input[type="number"]');
+  await typeInto(latitude!, '23.0467');
+  await typeInto(longitude!, '-81.5783');
+};
+const tapMap = async () => { await press(await waitFor(() => getButton('Toca el mapa'))); };
+
 const place = (id: number, name: string) => ({ id, name, tricigo_category: 'restaurant', latitude: 23.1, longitude: -82.3, source: 'osm', is_admin: false, is_active: true, updated_at: '2026-12-01T00:00:00Z' });
 const servePlaces = () => backend.onPath('/rest/v1/rpc/admin_list_pois', () => json([place(1, 'Paladar A'), place(2, 'Paladar B')]));
 const alert = { id: 'a-1', user_id: 'u-1', alert_type: 'multiple_accounts', severity: 'high', details: {}, resolved: false, created_at: '2026-12-01T00:00:00Z' };
@@ -289,9 +299,9 @@ describe('a late answer', () => {
   });
 
   it.each([
-    ['places', PoisPage, 'Agregar POI', 'admin_list_pois', 'admin_create_poi', 'Crear', () => nameField()],
-    ['partner places', PartnersPage, 'Nuevo lugar', 'admin_list_partner_places', 'admin_upsert_partner_place', 'Guardar', () => dialog()!.querySelector<HTMLInputElement>('.grid input')!],
-  ] as const)('%s: a list that is read again slowly does not hold the next form', async (_name, Page, opener, list, save, submit, field) => {
+    ['places', PoisPage, 'Agregar POI', 'admin_list_pois', 'admin_create_poi', 'Crear', () => nameField(), typePoint],
+    ['partner places', PartnersPage, 'Nuevo lugar', 'admin_list_partner_places', 'admin_upsert_partner_place', 'Guardar', () => dialog()!.querySelector<HTMLInputElement>('.grid input')!, tapMap],
+  ] as const)('%s: a list that is read again slowly does not hold the next form', async (_name, Page, opener, list, save, submit, field, place) => {
     let reads = 0;
     backend.onPath(`/rest/v1/rpc/${list}`, () => (++reads === 1 ? json([]) : new Promise<Response>(() => {})));
     backend.onPath(`/rest/v1/rpc/${save}`, () => json(7));
@@ -299,6 +309,7 @@ describe('a late answer', () => {
     await waitFor(() => expect(reads).toBe(1));
     await press(queryAllButtons(opener)[0]!);
     await typeInto(field(), 'Panadería');
+    await place();
     await press(getButton(submit));
     await waitFor(() => expect(dialog()).toBeNull());
     await waitFor(() => expect(reads).toBe(2));
@@ -307,6 +318,26 @@ describe('a late answer', () => {
     expect(isDisabled(getButton('Cancelar'))).toBe(false);
     await escape();
     expect(dialog()).toBeNull();
+  });
+
+  // TG-33: a new place started on central Havana, and one saved without choosing where stayed there.
+  it.each([
+    ['places', PoisPage, 'Agregar POI', 'admin_create_poi', 'Crear', () => nameField(), typePoint, 'Escribe la latitud y la longitud del lugar.'],
+    ['partner places', PartnersPage, 'Nuevo lugar', 'admin_upsert_partner_place', 'Guardar', () => dialog()!.querySelector<HTMLInputElement>('.grid input')!, tapMap, 'Busca el negocio o toca el mapa para decir dónde está.'],
+  ] as const)('%s: a new one is not saved until someone says where it is', async (_name, Page, opener, save, submit, field, place, notice) => {
+    const sent: unknown[] = [];
+    backend.onPath('/rest/v1/rpc/', () => json([]));
+    backend.onPath(`/rest/v1/rpc/${save}`, (req) => { sent.push(req.body); return json(7); });
+    await open(Page);
+    await press(queryAllButtons(opener)[0]!);
+    await typeInto(field(), 'Panadería');
+    await press(getButton(submit));
+    expect(screenText()).toContain(notice);
+    expect(sent).toEqual([]);
+    await place();
+    await press(getButton(submit));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ p_lat: 23.0467, p_lng: -81.5783 });
   });
 
   it.each([['a question', AdminConfirmModal, 'Confirmar'], ['a send to many people', AudienceConfirmModal, 'Enviar a 7 personas']] as const)(

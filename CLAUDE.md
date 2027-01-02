@@ -395,6 +395,7 @@ Cada línea es el título de una sección y el archivo donde está.
 - El logo y la atribución de Mapbox se ven en todos los mapas (TG-8, 2026-12-26) → `mapas.md`
 - Mapa sin conexión: un paquete por zona y por tema (TG-8, 2026-12-23) → `mapas.md`
 - Los vehículos del mapa: un dibujo por vehículo (TG-8, 2026-12-23) → `mapas.md`
+- Un mapa sin posición muestra toda Cuba, y de lejos no se confirma un punto (TG-33, 2027-01-02) → `mapas.md`
 
 ### Direcciones y lugares: [`docs/claude/direcciones-y-lugares.md`](docs/claude/direcciones-y-lugares.md)
 

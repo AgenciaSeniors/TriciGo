@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
-import { CUBA_CENTER, CUBA_DEFAULT_ZOOM, mapBasePaint, mapStyleFor, routeDashArray, MAP_ROUTE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
+import { CUBA_CENTER, CUBA_DEFAULT_ZOOM, mapBasePaint, mapStyleFor, routeDashArray, MAP_ROUTE, MAP_THEME, MIN_PICK_ZOOM, type MapThemeName } from '@tricigo/utils';
 import { contrast, parseColour } from './colour';
 
 interface FakeLayer { id: string; source?: string; layout?: Record<string, unknown>; paint: Record<string, unknown> }
@@ -63,6 +63,8 @@ class FakeMap {
   addControl() {}
   getCanvas() { return document.createElement('canvas'); }
   getCenter() { return { lng: 0, lat: 0 }; }
+  zoom = 14;
+  getZoom() { return this.zoom; }
   resize() {}
   remove() { this.removed = true; }
 }
@@ -245,6 +247,27 @@ describe('the ride on the web', () => {
   });
 });
 
+describe('TG-33 · the booking map without a position', () => {
+  it('opens on all of Cuba, and says when it is too far to choose a point', async () => {
+    const onCenterChanged = vi.fn();
+    await render(WebMapView, { zoom: 16, onCenterChanged });
+    const { center, zoom } = map().options as unknown as { center: number[]; zoom: number };
+    expect(center).toEqual(lngLat(CUBA_CENTER));
+    expect(zoom).toBeLessThan(MIN_PICK_ZOOM);
+    map().zoom = zoom;
+    await act(async () => map().emit('moveend'));
+    expect(onCenterChanged).toHaveBeenLastCalledWith({ lng: 0, lat: 0 }, true);
+    map().zoom = 16;
+    await act(async () => map().emit('moveend'));
+    expect(onCenterChanged).toHaveBeenLastCalledWith({ lng: 0, lat: 0 }, false);
+  });
+
+  it('with a pickup it opens on its street', async () => {
+    await render(WebMapView, { center: lngLat(CAPITOLIO), zoom: 16 });
+    expect(map().options).toMatchObject({ center: lngLat(CAPITOLIO), zoom: 16 });
+  });
+});
+
 describe('TG-33 · opening the saved places map', () => {
   const matanzas = { label: 'Casa', address: 'Matanzas', latitude: 23.046, longitude: -81.578 };
   const havana = { label: 'Trabajo', address: 'La Habana', ...CAPITOLIO };
@@ -272,6 +295,27 @@ describe('TG-33 · opening the saved places map', () => {
     expect(markers).toHaveLength(0);
     expect(map().fits).toHaveLength(0);
     expect(map().flyTo).toHaveBeenCalledWith(expect.objectContaining(national));
+  });
+
+  // Codex on #2244: with a fixed zoom, a narrow map left out both ends of the island.
+  it.each([320, 390, 960])('the national view shows all of Cuba in %i px, also once the last place is gone', async (width) => {
+    const size = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    const mercator = (lat: number) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+    const showsCuba = ({ center: [lng, lat], zoom }: { center: [number, number]; zoom: number }) => {
+      const [across, up] = [width, 260].map((px) => (px * 360) / (512 * 2 ** zoom) / 2) as [number, number];
+      // Cabo de San Antonio, Punta de Maisí, Cayo Cruz del Padre and Cabo Cruz.
+      expect([lng - across < -84.95, lng + across > -74.13]).toEqual([true, true]);
+      expect([mercator(lat) + up > mercator(23.28), mercator(lat) - up < mercator(19.83)]).toEqual([true, true]);
+    };
+    try {
+      await render(SavedMap, { locations: [], height: 260 });
+      showsCuba(map().options as never);
+      await setProps({ locations: [matanzas] });
+      await setProps({ locations: [] });
+      showsCuba(map().flyTo.mock.calls.at(-1)![0] as never);
+    } finally {
+      size.mockRestore();
+    }
   });
 
   it('keeps the picker steady during a list refresh and theme change', async () => {

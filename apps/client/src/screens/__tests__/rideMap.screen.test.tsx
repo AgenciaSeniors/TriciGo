@@ -19,7 +19,7 @@ import { i18n } from '@tricigo/i18n';
 import { advance, getButton, press, renderScreen } from '@tricigo/screen-test/dom';
 import { colors, cubanDark } from '@tricigo/theme';
 import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
-import { POI_LAYER_ID } from '@tricigo/utils';
+import { CUBA_CENTER, CUBA_DEFAULT_ZOOM, POI_LAYER_ID } from '@tricigo/utils';
 import { parseColour } from './colour';
 import {
   annotations, camera, finishStyle, hasSource, layOut, mapStandIn, markerView, project, reduceMotion, resetMapStandIn, shapeOf, shownCamera, styleOf, touchMap,
@@ -91,6 +91,14 @@ describe('how wide the map is', () => {
 });
 
 describe('what the camera frames', () => {
+  // TG-33: it opened on La Habana, for the riders of every province.
+  it('without a trip or a position it is all of Cuba', async () => {
+    await renderMap({});
+    const { centerCoordinate, zoomLevel } = mapStandIn.cameras.at(-1)!.defaultSettings as { centerCoordinate: number[]; zoomLevel: number };
+    expect(centerCoordinate).toEqual([CUBA_CENTER.longitude, CUBA_CENTER.latitude]);
+    expect(zoomLevel).toBeLessThanOrEqual(CUBA_DEFAULT_ZOOM);
+  });
+
   it('keeps the trip in its props: iOS builds the map after the first render', async () => {
     await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
     expect(camera().bounds).toMatchObject({

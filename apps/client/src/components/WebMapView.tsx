@@ -9,9 +9,9 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } fr
 import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Text } from '@tricigo/ui/Text';
-import { createMapboxWebMap, MAP_ROUTE, setWebMapOrnamentsInset, type GeoPoint } from '@tricigo/utils';
+import { createMapboxWebMap, MAP_ROUTE, MIN_PICK_ZOOM, setWebMapOrnamentsInset, type GeoPoint } from '@tricigo/utils';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
-import { getMapFallbackCoordLngLat } from '@/config/demo';
+import { getMapFallbackCoordLngLat, getMapFallbackZoom } from '@/config/demo';
 import { DROP_SIZE } from '@/lib/dropShape';
 import { computeBounds } from '@/lib/mapBounds';
 import { isFinitePoint } from '@/lib/mapGeometry';
@@ -52,7 +52,8 @@ interface WebMapViewProps {
   style?: StyleProp<ViewStyle> | Record<string, unknown>;
   interactive?: boolean;
   onMapClick?: (lngLat: { lng: number; lat: number }) => void;
-  onCenterChanged?: (center: { lng: number; lat: number }) => void;
+  /** `tooFar`: seen from so far that the center is nobody's door (TG-33). */
+  onCenterChanged?: (center: { lng: number; lat: number }, tooFar: boolean) => void;
   showCenterPin?: boolean;
   /** What the screen draws over the map's top edge: the logo and the "i", in that corner, go under it. */
   topCover?: number;
@@ -61,8 +62,8 @@ interface WebMapViewProps {
 // BUG-070: Run CSS injection once at module load instead of on every component mount
 if (Platform.OS === 'web') ensureMapboxCSS();
 
-// Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
-const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
+/** Without a center: the whole island, never a city that may not be theirs (TG-33). */
+const FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
 
 const NO_STOPS: readonly WebStop[] = [];
 const NO_VEHICLES: readonly WebVehicle[] = [];
@@ -79,7 +80,7 @@ export interface WebMapViewRef {
 }
 
 export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function WebMapView({
-  center = HAVANA_CENTER,
+  center,
   zoom = 14,
   pickup,
   dropoff,
@@ -128,8 +129,8 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     const map = createMapboxWebMap(gl, {
       container: mapContainerRef.current,
       style: styleURL,
-      center,
-      zoom,
+      center: center ?? FALLBACK_CENTER,
+      zoom: center ? zoom : getMapFallbackZoom(mapContainerRef.current.clientWidth),
       interactive,
     }, 'top-left');
     mapRef.current = map;
@@ -213,7 +214,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     const map = mapRef.current;
     const handler = () => {
       const c = map.getCenter();
-      onCenterChanged({ lng: c.lng, lat: c.lat });
+      onCenterChanged({ lng: c.lng, lat: c.lat }, map.getZoom() < MIN_PICK_ZOOM);
     };
     map.on('moveend', handler);
     return () => { map.off('moveend', handler); };

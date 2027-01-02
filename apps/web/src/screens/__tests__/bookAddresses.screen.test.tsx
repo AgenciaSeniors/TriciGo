@@ -294,6 +294,7 @@ describe('B07 and B08: the GPS never takes over a pickup', { timeout: 30_000 }, 
     crossStreets.set(latKey(23.1136), { row: { main_street: 'Manual', cross_streets: ['Uno', 'Dos'], municipality: 'Vedado' } });
     await renderScreen(BookPage);
     await finishStyle();
+    await act(async () => theMap().moveByHand({ center: [-82.3666, 23.1136], zoom: 15 }));
     const confirm = () => getButton(bookText('confirm_pickup'));
     await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
     await press(confirm());

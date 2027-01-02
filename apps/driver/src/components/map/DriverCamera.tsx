@@ -1,7 +1,7 @@
 // The camera of the driver's map (TG-8). See mapCamera.ts for where it looks.
 
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
-import type { GeoPoint } from '@tricigo/utils';
+import { CUBA_CENTER, cubaZoomFor, type GeoPoint } from '@tricigo/utils';
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
 import { STEP_CHANGE_MS, followStop, frameStop, viewPadding, type CameraPadding, type CameraStop } from './mapCamera';
 import { toPosition } from './mapLayers';
@@ -9,8 +9,6 @@ import type { Vehicle } from './vehicleOnRoute';
 
 const MapboxGL: any = loadNativeMapbox();
 
-/** The home map without a position: the whole city, not a street that is not theirs. */
-const HAVANA: CameraStop = { centerCoordinate: [-82.3666, 23.1136], zoomLevel: 11.5 };
 const HOME_ZOOM = 15;
 const GO_TO_MS = 800;
 
@@ -108,7 +106,8 @@ export function useCameraStop(
   const [opening] = useState((): CameraStop => {
     if (seen.current) return seen.current.view;
     const here = vehicle ?? lastVehicle;
-    if (!here) return viewOf(frame ?? { ...HAVANA, padding });
+    // Without a position, the whole island: the driver can be in any province (TG-33).
+    if (!here) return viewOf(frame ?? { centerCoordinate: toPosition(CUBA_CENTER), zoomLevel: cubaZoomFor(width), padding });
     if (status) return viewOf(followStop({ status, vehicle: here, glideMs, changing: true, padding, height }));
     return { centerCoordinate: toPosition(here.coordinate), zoomLevel: HOME_ZOOM, padding };
   });
