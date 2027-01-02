@@ -143,7 +143,8 @@ SELECT rehearsal.fail('D6 a passenger reads them', rehearsal.as_app(121, $q$(SEL
 CREATE FUNCTION rehearsal.trip(p_id integer, p_customer integer, p_ago interval, p_changes jsonb DEFAULT '{}') RETURNS void LANGUAGE sql AS $f$
   INSERT INTO public.rides SELECT (jsonb_populate_record(NULL::public.rides, jsonb_build_object('id', rehearsal.id(p_id), 'customer_id', rehearsal.id(p_customer), 'service_type', 'triciclo_basico',
     'status', 'completed', 'payment_method', 'cash', 'pickup_address', 'Calle Secreta 5', 'created_at', now() - p_ago, 'ride_mode', 'passenger',
-    'tip_amount', 0, 'estimated_fare_cup', 2000, 'discount_amount_cup', 0, 'cancellation_fee_cup', 0, 'is_scheduled', false, 'scheduled_notified', false, 'requester_rides_along', true) || p_changes)).* $f$;
+    'tip_amount', 0, 'estimated_fare_cup', 2000, 'discount_amount_cup', 0, 'cancellation_fee_cup', 0, 'is_scheduled', false, 'scheduled_notified', false, 'requester_rides_along', true,
+    'passenger_count', 1, 'shared_ride', false) || p_changes)).* $f$;
 SELECT rehearsal.trip(801, 121, '10 days', '{"final_fare_cup": 1800, "tip_amount": 200, "discount_amount_cup": 200, "payment_method": "mixed"}');
 SELECT rehearsal.trip(802, 121, '9 days', jsonb_build_object('status', 'canceled', 'canceled_by', rehearsal.id(121), 'cancellation_reason_code', 'changed_plans', 'cancellation_reason', 'Cancelado por el pasajero'));
 SELECT rehearsal.trip(803, 121, '8 days', jsonb_build_object('status', 'canceled', 'driver_id', rehearsal.id(202), 'canceled_by', rehearsal.id(102), 'cancellation_reason_code', 'breakdown'));

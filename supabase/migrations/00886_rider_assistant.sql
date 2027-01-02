@@ -714,9 +714,10 @@ END
 $save$;
 
 -- The ten questions of Help in the passenger app. As in 00800: approving this migration approves the
--- texts, and running it again never overwrites an edit. The ones about the payment, the lost item, the
--- support and the safety are rewritten: they said a phone or "this screen", and here they are also read
--- by the assistant, or promised a card that does not work from Cuba.
+-- texts, and running it again never overwrites an edit. Six are not the words that the app brings: the
+-- payment, the lost item, the support and the safety said a phone or "this screen", and here they are also
+-- read by the assistant, or promised a card that does not work from Cuba; the request and the promo code
+-- now name the steps and the buttons.
 INSERT INTO public.support_faqs
   (audience, topic, sort_order, is_active, question_es, answer_es, question_en, answer_en, question_pt, answer_pt, alternates, before_approval)
 VALUES
