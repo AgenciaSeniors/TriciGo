@@ -15,12 +15,18 @@ OLD="$DIR/../00801"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 admin() { "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 "$@"; }
 trap 'admin -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1; rm -rf "$TMP"' EXIT
-# As a migration runs: one transaction, as postgres, which is not a superuser (as in production).
-apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null; }
+# As a migration runs: one transaction, as postgres, which is not a superuser (as in production). psql exits 3 when
+# the SQL raised an error; anything else says nothing of the migration.
+apply() {
+  local rc=0
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run $1 (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 fresh() {
   admin -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
   db -f "$OLD/scaffold.sql" >/dev/null && db -f "$DIR/scaffold.sql" >/dev/null && apply "$DIR/../../migrations/00800_support_faqs.sql" \
