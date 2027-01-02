@@ -1155,7 +1155,8 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Dónde:** emulador Android 15, conductor con #2224 `a36387316`, respuestas inventadas, 2027-01-02.
 - **Avisos:** en «No leídas», tocar «Marcar todo leído» y antes de medio segundo «Todas». Las filas salen sin leer y el botón reaparece, 3 de 4 vueltas con un servidor que tarda medio segundo. Quedaron leídas en el servidor: la lista pedida antes llega después y pisa lo marcado (`apps/driver/app/notifications/index.tsx`). El pasajero vuelve a preguntar en ese caso (`askAfterReads`), visto en el código y sin probar.
 - **Ganancias:** a 320 puntos de ancho y 200 % se parten «Cobraste», «Comisión» y «Semana», y «0% vs período anterior» llega al borde de la tarjeta.
-- **Volver a probar:** los dos toques seguidos con el servidor a medio segundo, y Ganancias a 320 y 200 %.
+- **Inicio del conductor:** a 320 y 200 %, «En línea» se parte en dos renglones y el segundo se corta por abajo (`241d01bb6`).
+- **Volver a probar:** los dos toques seguidos con el servidor a medio segundo, y Ganancias y el inicio a 320 y 200 %.
 
 ### TG-514 · La sombra de la tarjeta del saldo se corta arriba
 
@@ -1175,7 +1176,9 @@ Android 15 emulator with the development apps, both bundled from `a36387316`. Ri
 - **Driver notices:** with a slow «Marcar todo leído» and «Todas» opened meanwhile, the list stays and ends read.
 - **Driver earnings:** the name of the daily goal stays in its card at 194 and 200 %, and at 320.
 - **Seen in `241d01bb6`, not repeated:** TG-510 and TG-511, the bell with 70 notices, the driver assistant after «No me sirvió» and «Ahora no», and the rider chat with 150 messages.
-- **Not checked:** touching the summary before the greeting arrives, searching «reparto bahia» again without a connection, and the notice of an approved sport motorcycle that goes back to review.
+- **Summary touched before the greeting:** with a tap or a drag first, the list stays where it was; without one, it follows the total.
+- **Approved sport motorcycle:** a new model saved in «Editar vehículo» says that the mark goes back to review.
+- **Not checked:** searching «reparto bahia» again without a connection.
 
 ## Before round A · Driver legal fallback · TG-12, item 13 (2026-12-20)
 
