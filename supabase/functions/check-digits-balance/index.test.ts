@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveSmsChain } from '../_shared/sms.ts';
 
 // Runs the real check-digits-balance handler (TG-37). Replaced: supabase-js (esm.sh) with a fake
 // client that keeps platform_config in memory, fetch (Digits' balance and send-email), and Deno.
@@ -216,6 +217,37 @@ describe('check-digits-balance (TG-37)', () => {
     expect(emails[0].subject).toBe('[TriciGo] Digits, el proveedor principal de los SMS, se quedó sin saldo ($0.05)');
     expect(emails[0].template).toContain(sends);
     expect(emails[0].template).toContain(left);
+  });
+
+  // The review of 00879 found one table after another where the email was wrong, so here are all of them: every chain
+  // for the rest, for a prefix, and for the +536, which D7 does not reach, with one of theirs apart.
+  it('with any table of routes, says that somebody is left without SMS only when it is so', async () => {
+    const chains = [['d7'], ['digits'], ['d7', 'digits'], ['digits', 'd7']];
+    const wrong: string[] = [];
+    let tables = 0;
+    for (const rest of chains) for (const a of [null, ...chains]) for (const b of [null, ...chains]) for (const c of [null, ...chains]) {
+      const routes = { default: rest, ...(a && { '+535': a }), ...(b && { '+536': b }), ...(c && { '+5363': c }) };
+      const left = ['+12025550140', '+5351234567', '+5361234567', '+5363123456'].some((phone) => {
+        const ways = resolveSmsChain(routes, phone).filter((p) => p !== 'd7' || !phone.startsWith('+536'));
+        return ways.length > 0 && ways.every((p) => p === 'digits');
+      });
+      for (const usd of [0.05, 2.9]) {
+        tables += 1;
+        emails.length = 0;
+        db.config.clear();
+        db.config.set('business_notification_email', 'equipo@example.invalid');
+        db.config.set('sms_digits_balance_status', 'ok');
+        db.config.set('sms_routes', routes);
+        balance = usd;
+        await run();
+        const { subject, template } = emails[0];
+        const says = /no tienen otro proveedor que les llegue|nadie con un \+536 (puede|podrá)|nadie puede entrar/.test(template);
+        const named = /sin SMS para|\+536 (no|dejen)/.test(subject);
+        if (says !== left || (named && !left) || /<b><\/b>|para $|undefined/.test(subject + template)) wrong.push(`${JSON.stringify(routes)} ${usd}: ${subject}`);
+      }
+    }
+    expect(tables).toBe(1000);
+    expect(wrong).toEqual([]);
   });
 
   it('D7 first, and a prefix that only has Digits: the subject says who', async () => {

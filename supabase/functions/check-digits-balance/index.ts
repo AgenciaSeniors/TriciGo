@@ -35,7 +35,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { fetchDigitsBalance } from '../_shared/digits-balance.ts';
-import { parseSmsRoutes, resolveSmsChain, SMS_PROVIDERS, SMS_ROUTES_KEY, type SmsRoutes } from '../_shared/sms.ts';
+import { DEFAULT_CHAIN, parseSmsRoutes, resolveSmsChain, SMS_PROVIDERS, SMS_ROUTES_KEY, type SmsRoutes } from '../_shared/sms.ts';
 import { ALL_NUMBERS, numbersOn } from '../_shared/sms-reach.ts';
 import {
   assessBalance,
@@ -130,21 +130,26 @@ function buildDigitsEmail(
   const first = numbersOn(routes, 'digits', 'first');
   const only = withoutDigits(routes);
   const main = first.startsWith(ALL_NUMBERS);
+  const unused = routes !== null && ![DEFAULT_CHAIN, ...Object.values(routes)].some((chain) => chain.includes('digits'));
   // Not the first one, and only the +536 depend on it: the email of 00730, below.
   if (main || only !== D7_CANNOT) {
     const sends = first === ALL_NUMBERS
       ? 'Digits manda <b>todos</b> los SMS.'
       : first === '' ? 'Digits es la reserva de los SMS.' : `Digits manda primero los SMS de <b>${first}</b>.`;
-    const after = only === ALL_NUMBERS
+    const after = only === ''
+      ? 'salen por D7: <b>nadie se queda sin SMS por esto</b>, pero si D7 falla no hay otro proveedor.</p>'
+      : only === ALL_NUMBERS
       ? 'no hay otro proveedor: <b>nadie puede entrar por teléfono</b>, ni salen el SOS ni los avisos de viaje.</p>'
       : only === D7_CANNOT
         ? 'salen por D7, la reserva, que no llega a los <b>+536</b>: <b>nadie con un +536 puede entrar por teléfono</b>, ni le llegan '
           + 'el SOS ni los avisos de viaje, y los demás dependen del saldo de D7.</p>'
         : `<b>${only}</b> no tienen otro proveedor que les llegue: <b>no pueden entrar por teléfono</b>, ni les llegan `
           + 'el SOS ni los avisos de viaje. Los demás dependen del saldo de D7.</p>';
-    const then = `${sends} Sin saldo los rechaza, y ${after}`;
+    const then = unused
+      ? 'Con las rutas de hoy (<code>platform_config.sms_routes</code>) Digits no manda ningún SMS: <b>nadie se queda sin SMS por esto</b>.</p>'
+      : `${sends} Sin saldo los rechaza, y ${after}`;
     const role = main ? ', el proveedor principal de los SMS,' : '';
-    const left = main ? '' : `: sin SMS para ${only}`;
+    const left = main ? '' : unused ? ': hoy no manda ningún SMS' : only === '' ? ': los SMS siguen saliendo por D7' : `: sin SMS para ${only}`;
     const empty = level === 'empty';
     const color = empty ? '#dc2626' : '#d97706';
     return {
