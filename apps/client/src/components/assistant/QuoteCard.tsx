@@ -161,7 +161,8 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
       <View style={{ height: 1, backgroundColor: tokens.line }} />
       {end('to', to)}
       {whenAsked ? <Text variant="body" style={{ color: tokens.ink.primary }}>{t(canSchedule ? 'assistant.quote_when_unclear' : 'assistant.quote_when_now_only')}</Text> : null}
-      {canSchedule ? <ScheduleRideRow value={at} onChange={(next) => { setAt(next); setWhenAsked(false); }} estimate={estimate} />
+      {/* What it would cost if it rains is of one vehicle, and here there are four: it only says that it can change. */}
+      {canSchedule ? <ScheduleRideRow value={at} onChange={(next) => { setAt(next); setWhenAsked(false); }} formatPrice={formatCUP} estimate={estimate && { ...estimate, fare_if_rain_cup: undefined }} />
         : at ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t('assistant.quote_when', { when: formatScheduledAt(at, i18n.language) })}</Text> : null}
       {whenAsked ? <Button title={t('assistant.quote_for_now')} variant="outline" fullWidth onPress={() => setWhenAsked(false)} /> : null}
       {wrong ? <Text variant="body" accessibilityLiveRegion="polite" style={{ color: tokens.ink.primary }}>{wrong}</Text> : null}

@@ -36,7 +36,7 @@ const usd = (micro: number) => {
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)} %` : '0 %');
 
 function Face({ character, size }: { character: AssistantVoice; size: number }) {
-  // The pictures of the passenger ones are not made yet.
+  // The panel has the pictures of the drivers' four; the passengers' are only in their app.
   if (!isAssistantCharacter(character)) {
     return <span aria-hidden className="flex shrink-0 items-center justify-center self-start rounded-xl bg-surface-sunken text-ink-muted" style={{ width: size, height: size }}><MessageCircle size={size / 2} /></span>;
   }

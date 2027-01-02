@@ -1588,6 +1588,7 @@
     "not_helped_person": "¿Se lo pasamos a una persona del equipo?",
     "earlier_show": "Ver lo que hablamos antes",
     "earlier_hide": "Ocultar lo de antes",
+    "earlier_quote": "Te calculé el precio de un viaje.",
     "left_one": "Te queda {{count}} pregunta hoy.",
     "left_many": "Te quedan {{count}} preguntas hoy.",
     "left_other": "Te quedan {{count}} preguntas hoy.",

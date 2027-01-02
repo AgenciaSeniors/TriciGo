@@ -17,7 +17,7 @@ import { audioPlayers } from '@tricigo/screen-test/expo-audio';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
-import { CharacterStage } from '@tricigo/ui/character';
+import { BODY_RATIO, CharacterStage, SHEET_OVER } from '@tricigo/ui/character';
 import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -179,6 +179,10 @@ describe('the conversation', () => {
     await act(async () => { handlers.get('keyboardDidShow')!(); });
     expect(room()).toBe('0px');
     expect(byId('assistant-greeting')).not.toBeNull();
+    // Nobody changes in the middle of a question, and the name is next to the way back.
+    expect(byId('assistant-change')).toBeNull();
+    await act(async () => { handlers.get('keyboardDidHide')!(); });
+    expect(byId('assistant-change')).not.toBeNull();
   });
 });
 
@@ -312,6 +316,18 @@ describe('the pictures', () => {
     expect(size(pictures.city)[0]).toBeGreaterThan(0);
     expect(size(pictures.face)).toEqual([240, 240]);
   });
+  it.each(['nena', 'yoel', 'keyla', 'chago'] as const)('%s gets smaller when the letters are big, so the sheet does not hide the mouth', async (id) => {
+    const window = vi.spyOn(RN, 'useWindowDimensions');
+    for (const [width, height] of [[320, 185], [360, 208], [320, 150], [360, 288], [412, 330]] as const) {
+      window.mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
+      const screen = await renderScreen(() => <CharacterStage look={CAST.looks[id]} mode="talk" height={height} label={id} colors={{ paper: '#fff', ink: '#000' }} />);
+      const { top, width: body } = byId('assistant-pose-talk')!.style;
+      await screen.unmount();
+      const [, mouth, , lips] = CAST.looks[id].mouth;
+      expect(parseFloat(top) + ((mouth + lips) * parseFloat(body)) / BODY_RATIO).toBeLessThan(height - SHEET_OVER);
+    }
+    window.mockRestore();
+  });
   it('of the street: nobody stands on the place of another, nor out of the picture', () => {
     const [w, h] = size(CAST.street.source);
     expect(w / h).toBe(CAST.street.ratio);
@@ -373,6 +389,15 @@ describe('with big letters and in every language', () => {
     expect(await heightAt(1)).toBeGreaterThan(250);
     expect(await heightAt(2)).toBeLessThan(200);
     size.mockRestore();
+  });
+  it('the name is never broken in two: "Cambiar" goes down a line', async () => {
+    await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
+    await show();
+    const change = await see('assistant-change');
+    expect(getComputedStyle(change.parentElement!).flexWrap).toBe('wrap');
+    // On a phone a row does not wrap when the only child that grows can shrink too. In a browser it does.
+    const { flexGrow, flexShrink } = getComputedStyle(change.previousElementSibling!);
+    expect([flexGrow, flexShrink]).toEqual(['1', '0']);
   });
   it.each(['en', 'pt'])('%s: everything is said in it, and nothing sounds in Spanish', async (language) => {
     await i18n.changeLanguage(language);

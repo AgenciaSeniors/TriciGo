@@ -9,11 +9,11 @@ import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { Screen } from '@tricigo/ui/Screen';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
-import { spacing } from '@tricigo/theme';
+import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { MAX_ASSISTANT_QUESTION } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { soundsLikeRiderDanger } from '@tricigo/utils';
-import type { AssistantFact, AssistantLocale, RiderAssistantAction, RiderAssistantCharacter, RiderAssistantScreen } from '@tricigo/types';
+import type { AssistantFact, AssistantLocale, AssistantProposalOutcome, RiderAssistantAction, RiderAssistantCharacter, RiderAssistantScreen } from '@tricigo/types';
 import { useAssistant, useRiderCharacter, type Assistant, type Exchange } from '@/hooks/useAssistant';
 import { useTokens } from '@/hooks/useTokens';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -24,13 +24,15 @@ import { Box, callAmbulance, callPolice, Line, Quiet, TripRow } from './parts';
 import { QuoteCard } from './QuoteCard';
 import { TicketCard } from './TicketCard';
 
-const GUTTER = spacing[5];
 const ROUTES: Record<RiderAssistantScreen, { route: string; titleKey: string }> = {
   wallet: { route: '/(tabs)/wallet', titleKey: 'assistant.go_wallet' },
   recharge: { route: '/(tabs)/wallet', titleKey: 'assistant.go_recharge' },
   trips: { route: '/(tabs)/rides', titleKey: 'assistant.go_trips' },
   book: { route: '/(tabs)', titleKey: 'assistant.go_book' },
 };
+/** What an answer offered, for when its button is no longer there. */
+const offeredKey = (action: RiderAssistantAction) => (action.type === 'navigate' ? ROUTES[action.screen].titleKey
+  : action.type === 'ride' ? 'assistant.trip_open' : action.type === 'ticket' ? 'assistant.go_person' : 'assistant.earlier_quote');
 const QUESTION_KEYS = ['assistant.ask_price', 'assistant.ask_trip', 'assistant.ask_recharge', 'assistant.ask_lost'] as const;
 /** What an answer about danger always quotes (driver-assistant): with it, the police is one tap away. */
 const EMERGENCY_GUIDE = 'guia/seguridad/ayuda';
@@ -107,7 +109,7 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
   const back = () => (exchange && !waiting ? assistant.reset() : router.back());
   const conversation = (
     <>
-      <ScrollView ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: GUTTER, paddingBottom: GUTTER, gap: 14 }}>
+      <ScrollView ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingBottom: SCREEN_GUTTER, gap: 14 }}>
         {exchange ? <ExchangeView key={exchange.id} exchange={exchange} closed={closed} waitText={t(words.waitKey)} onRetry={retry} />
           : closed ? <NoAnswer title={t('assistant.closed_title')} body={t('assistant.closed_body')} />
             : access === 'loading' ? <Text variant="body" style={{ color: tokens.ink.secondary }}>{t('common:loading')}</Text>
@@ -136,7 +138,7 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
       </ScrollView>
       {/* With no questions left today, or closed, there is nothing to write here: the way out is above. */}
       {writable ? (
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12, borderTopWidth: 1, borderTopColor: tokens.line, backgroundColor: tokens.bg.elev1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: SCREEN_GUTTER, paddingVertical: 12, borderTopWidth: 1, borderTopColor: tokens.line, backgroundColor: tokens.bg.elev1 }}>
           <View style={{ flex: 1 }}>
             <Input accessibleName={t('assistant.field')} placeholder={t('assistant.field')} value={draft} onChangeText={setDraft} editable={!waiting} multiline maxLength={MAX_ASSISTANT_QUESTION} className="!mb-0" />
           </View>
@@ -170,8 +172,8 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
   return (
     <Screen bg="cuban" padded={false}>
       <KeyboardAwareView>
-        <View style={{ paddingHorizontal: GUTTER, paddingTop: 14 }}>
-          <ScreenHeader title={t('assistant.title')} subtitle={t('assistant.automatic')} onBack={back} className="!mb-3" />
+        <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP }}>
+          <ScreenHeader title={t('assistant.title')} subtitle={t('assistant.automatic')} onBack={back} marginBottom={12} />
         </View>
         {conversation}
       </KeyboardAwareView>
@@ -200,11 +202,14 @@ function ExchangeView({ exchange, closed, waitText, onRetry }: { exchange: Excha
   const tokens = useTokens();
   const [sourceOpen, setSourceOpen] = useState(false);
   const [helped, setHelped] = useState<boolean | null>(null);
+  // The ticket that the answer offered, once the passenger sent it or left it aside.
+  const [card, setCard] = useState<AssistantProposalOutcome | null>(null);
+  const [declined, setDeclined] = useState(false);
   const { answer, status, turnId, question } = exchange;
   const danger = inDanger(exchange);
   const guided = answer?.source?.id === EMERGENCY_GUIDE;
-  const big = (text: string, testID?: string) => (
-    <Text testID={testID} variant="body" accessibilityLiveRegion="polite" style={{ color: tokens.ink.primary, fontSize: 18, lineHeight: 26, fontWeight: '500' }}>{text}</Text>
+  const big = (text: string, testID?: string, aloud = true) => (
+    <Text testID={testID} variant="body" accessibilityLiveRegion={aloud ? 'polite' : 'none'} style={{ color: tokens.ink.primary, fontSize: 18, lineHeight: 26, fontWeight: '500' }}>{text}</Text>
   );
   const asked = (
     <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>
@@ -233,18 +238,22 @@ function ExchangeView({ exchange, closed, waitText, onRetry }: { exchange: Excha
     if (turnId) void riderAssistantService.rate(turnId, { helped: value });
   };
   // What happened with what the answer offered. The ticket of one that did not help is another thing.
-  const outcome = (proposalOutcome: 'confirmed' | 'cancelled') => { if (turnId) void riderAssistantService.rate(turnId, { proposalOutcome }); };
+  const outcome = (proposalOutcome: AssistantProposalOutcome) => { if (turnId) void riderAssistantService.rate(turnId, { proposalOutcome }); };
   const ticket = answer.action?.type === 'ticket' ? answer.action : null;
+  // What the answer says about its button goes with the button.
+  const words = card ? answer.withoutButton ?? answer.text : answer.text;
+  // An answer that did not help ends in a ticket, unless the one that it offered is there or was sent.
+  const toPerson = helped === false && !declined && (!ticket || card === 'cancelled');
   return (
     <>
       {asked}
       {guided ? null : police}
-      {big(answer.text, 'assistant-answer')}
+      {words ? big(words, 'assistant-answer', !card) : null}
       {guided ? police : null}
       <Facts facts={answer.facts} onTrip={(rideId) => { if (answer.action?.type === 'ride') outcome('confirmed'); seeTrip(rideId); }} />
       <Offer action={answer.action} facts={answer.facts} danger={danger} onTap={() => outcome('confirmed')} />
       {answer.action?.type === 'quote' ? <QuoteCard action={answer.action} onBook={() => outcome('confirmed')} /> : null}
-      {ticket ? <TicketCard question={question} facts={answer.facts} rideId={ticket.rideId} danger={danger} onOutcome={outcome} onSee={seeTicket} /> : null}
+      {ticket ? <TicketCard question={question} facts={answer.facts} rideId={ticket.rideId} danger={danger} onOutcome={(now) => { setCard(now); outcome(now); }} onSee={seeTicket} /> : null}
       {answer.source ? (
         <View style={{ gap: 8 }}>
           <Quiet icon={sourceOpen ? 'chevron-up' : 'document-text-outline'} title={t(sourceOpen ? 'assistant.source_hide' : 'assistant.source_show')} expanded={sourceOpen} onPress={() => setSourceOpen(!sourceOpen)} />
@@ -261,10 +270,10 @@ function ExchangeView({ exchange, closed, waitText, onRetry }: { exchange: Excha
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Button title={t('assistant.helped')} variant="outline" size="sm" className="min-h-[44px]" onPress={() => rate(true)} /></View>
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Button title={t('assistant.not_helped')} variant="outline" size="sm" className="min-h-[44px]" onPress={() => rate(false)} /></View>
         </View>
-      ) : helped || ticket ? <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ color: tokens.ink.secondary }}>{t('assistant.helped_thanks')}</Text> : (
+      ) : !toPerson ? <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ color: tokens.ink.secondary }}>{t('assistant.helped_thanks')}</Text> : (
         <>
           <Text variant="body" style={{ color: tokens.ink.primary }}>{t('assistant.not_helped_person')}</Text>
-          <TicketCard question={question} facts={answer.facts} rideId={answer.action?.type === 'ride' ? answer.action.rideId : undefined} danger={danger} onSee={seeTicket} />
+          <TicketCard question={question} facts={answer.facts} rideId={answer.action && 'rideId' in answer.action ? answer.action.rideId : undefined} danger={danger} onOutcome={(now) => setDeclined(now === 'cancelled')} onSee={seeTicket} />
         </>
       )}
     </>
@@ -319,7 +328,7 @@ function Earlier({ turns }: { turns: Assistant['earlier'] }) {
       {shown ? turns.map((turn) => (
         <View key={turn.id} style={{ gap: 4 }}>
           <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.you')} {turn.question}</Text>
-          <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{turn.text}</Text>
+          <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{turn.text || (turn.action ? t(offeredKey(turn.action)) : '')}</Text>
         </View>
       )) : null}
     </View>

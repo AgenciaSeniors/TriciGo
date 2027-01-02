@@ -25,7 +25,7 @@ const pin = vi.hoisted(() => ({ shown: null as null | { mode: string; initialLoc
 vi.mock('@/components/ConfirmLocationScreen', () => ({ ConfirmLocationScreen: (props: NonNullable<typeof pin.shown>) => { pin.shown = props; return null; } }));
 
 const tr = (key: string, options: Record<string, unknown> = {}) => text(`assistant.${key}`, { ns: 'rider', ...options });
-const note = (key: string) => text(`schedule.${key}`, { ns: 'common' });
+const note = (key: string, options: Record<string, unknown> = {}) => text(`schedule.${key}`, { ns: 'common', ...options });
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', role: 'customer', full_name: 'Marta Ruiz', phone: '+5350000001', level: 'bronce', is_active: true } as unknown as User;
 const HOME = { label: 'Casa', kind: 'home', address: 'Neptuno #402, Centro Habana', latitude: 23.1387, longitude: -82.3705, details: 'Apto 4' };
 const WORK = { label: 'Oficina', kind: 'work', address: 'Calle 23 #1, Vedado', latitude: 23.1402, longitude: -82.3828 };
@@ -38,7 +38,7 @@ const { setLocationPermission } = Location as unknown as { setLocationPermission
 
 let backend: FakeSupabase;
 let action: RiderAssistantAction;
-let weather: { multiplier: number; source: string };
+let weather: { multiplier: number; source: string; pop?: number; potential_multiplier?: number };
 let now: number;
 const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const see = (id: string) => waitFor(() => { const el = byId(id); if (!el) throw new Error(`no ${id} in: ${screenText()}`); return el; });
@@ -59,12 +59,13 @@ beforeEach(async () => {
   now = Date.now();
   pin.shown = null;
   clearPoiCaches();
-  weather = { multiplier: 1, source: 'forecast' };
+  weather = { multiplier: 1, source: 'none' };
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', emptyRestResponse);
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
-  backend.onPath('/rest/v1/rpc/get_weather_surge_at', () => json(weather));
+  backend.onPath('/rest/v1/rpc/get_weather_surge_at', () => json(1));
+  backend.onPath('/rest/v1/rpc/get_weather_forecast_surge', () => json(weather));
   backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }]));
   backend.onPath('/rest/v1/rpc/lookup_nearest_poi_ranked', () => json([]));
   backend.onPath('/rest/v1/rpc/search_pois_smart', (request) => json(/parque central/i.test(JSON.stringify(request.body)) ? [PARK] : []));
@@ -103,6 +104,9 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     const { draft, flowStep } = useRideStore.getState();
     expect(flowStep).toBe('selecting');
     expect(draft).toMatchObject({ pickup: { address: HOME.address, notes: 'Apto 4' }, dropoff: { address: WORK.address }, serviceType: 'triciclo_basico', serviceTypeChosen: true, scheduledAt: null });
+    // They said where they leave from, for this trip (TG-355): the booking does not ask it again.
+    expect(draft.bookingId).toBeTruthy();
+    expect(draft.pickup!.chosenFor).toBe(draft.bookingId);
     expect(router.dismissTo).toHaveBeenCalledWith('/(tabs)');
     expect(rated()).toEqual([{ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'confirmed' }]);
     await renderScreen(HomeScreen);
@@ -144,6 +148,13 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     getButton(new RegExp(`${tr('quote_to')}.*${tr('quote_choose')}`));
     expect(queryAllButtons(/CUP/)).toEqual([]);
   });
+  it('where they are is not a place that they chose: the booking can still ask about it', async () => {
+    await quote({ from: null });
+    await press(await vehicle('Moto', '700 CUP'));
+    const { pickup } = useRideStore.getState().draft;
+    expect(pickup!.address).toContain('Prado');
+    expect(pickup!.chosenFor).toBeUndefined();
+  });
   it('an origin that was said and not understood is asked: where they are is not it', async () => {
     await quote({ from: null, unclear: ['from'] });
     // Time for the position to arrive, which with nothing said fills it in.
@@ -175,7 +186,7 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
   });
   it('a street and a zone are looked at on the map before anything is requested (00537)', async () => {
     await act(async () => useRideStore.getState().startBooking({
-      pickup: { address: 'Vedado', location: HOME, unconfirmed: 'zone' }, dropoff: { address: 'Calle 23 e/ L y M', location: WORK, unconfirmed: 'pin' }, scheduledAt: null, serviceType: null,
+      pickup: { address: 'Vedado', location: HOME, unconfirmed: 'zone' }, dropoff: { address: 'Calle 23 e/ L y M', location: WORK, unconfirmed: 'pin' }, scheduledAt: null, serviceType: null, pickupChosen: true,
     }));
     await renderScreen(HomeScreen);
     await waitFor(() => expect(pin.shown).toMatchObject({ mode: 'pickup', initialLocation: HOME, confirmPrompt: true, confirmHint: 'zone' }));
@@ -200,17 +211,23 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
 });
 
 describe('for another day', { timeout: 30_000 }, () => {
+  // As the booking says it (TG-90): an estimate with the forecast of that hour, and never the rain of now.
+  // Six hours apart: the app keeps the forecast of each three.
   it.each([
-    [{ multiplier: 1, source: 'forecast' }, 'price_note', '1,250', 3],
-    [{ multiplier: 1.5, source: 'forecast' }, 'price_note_forecast', '1,875', 5],
-    [{ multiplier: 1.5, source: 'now' }, 'price_note_now', '1,875', 7],
-    [{ multiplier: 1, source: 'none' }, 'price_note_no_forecast', '1,250', 9],
-  ])('%j', async (answer, expected, price, hours) => {
+    ['a dry forecast', { multiplier: 1, source: 'forecast', pop: 0.1 }, null, '1,250', 3],
+    ['rain in the forecast', { multiplier: 1.5, source: 'forecast', pop: 0.7 }, () => note('forecast_applied', { pct: 70 }), '1,875', 9],
+    ['it may rain', { multiplier: 1, source: 'forecast', pop: 0.4, potential_multiplier: 1.5 }, null, '1,250', 15],
+    ['no forecast yet', { multiplier: 1, source: 'none' }, () => note('forecast_none'), '1,250', 21],
+  ])('%s', async (_name, answer, expected, price, hours) => {
     weather = answer;
+    backend.onPath('/rest/v1/rpc/get_weather_surge_at', () => json(2));
     const at = Math.ceil((now + 2 * DAY + hours * 3_600_000) / 60_000) * 60_000;
     await quote({ when: cuba(at) });
     await vehicle('Triciclo', `${price} CUP`);
-    expect(screenText()).toContain(note(expected));
+    expect(screenText()).toContain(note('price_note'));
+    if (expected) expect(screenText()).toContain(expected());
+    // How much more it would be is of one vehicle, and the card has four.
+    expect(screenText()).not.toContain('Si llueve');
     expect(screenText().includes(tr('quote_weather'))).toBe(answer.multiplier > 1);
     await press(await vehicle('Triciclo', `${price} CUP`));
     expect(useRideStore.getState().draft.scheduledAt?.getTime()).toBe(at);

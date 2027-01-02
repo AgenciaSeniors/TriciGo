@@ -134,6 +134,17 @@ describe('the first screen', () => {
     await see('assistant-answer');
     expect(questions()[0]).toMatchObject({ conversation_id: 'c-0' });
   });
+  it('and it does not talk about buttons or prices that are no longer there', async () => {
+    const turn = (id: string, answer: Partial<RiderAssistantAnswer>) => ({ id, question: `Pregunta ${id}`, answer: { ...ANSWER, text: 'Toca el botón de abajo.', withoutButton: '', ...answer }, helped: null, proposalOutcome: null, at: '2026-12-24T10:00:00Z' });
+    open = mine({ conversation: { id: 'c-0', character: 'nena', turns: [
+      turn('1', { text: 'El equipo lo ve. Toca el botón de abajo.', withoutButton: 'El equipo lo ve.', action: { type: 'ticket' } }),
+      turn('2', { action: { type: 'ticket' } }), turn('3', { action: { type: 'navigate', screen: 'recharge' } }), turn('4', { action: { type: 'ride', rideId: TRIP } }),
+      turn('5', { action: { type: 'quote', from: null, to: null, when: null, unclear: [] } })] } });
+    await show();
+    await press(getButton(tr('earlier_show')));
+    expect(screenText()).not.toContain('Toca el botón');
+    for (const said of ['El equipo lo ve.', tr('go_person'), tr('go_recharge'), tr('trip_open'), tr('earlier_quote')]) expect(screenText()).toContain(said);
+  });
 });
 
 describe('an answer', () => {
@@ -242,6 +253,30 @@ describe('a ticket', () => {
     expect(byId('assistant-ticket')).toBeNull();
     expect(rpc('send_rider_assistant_ticket')).toEqual([]);
     expect(rpc('rate_assistant_turn')).toEqual([{ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'cancelled' }]);
+  });
+  it('what the answer said about its button goes with it, and one that did not help offers a person again, once', async () => {
+    backend.onFunction('driver-assistant', () => reply({ ...TICKET, text: 'El equipo lo ve. Toca el botón de abajo.', withoutButton: 'El equipo lo ve.' }));
+    await show();
+    await ask('El conductor me cobró de más');
+    await press(await waitFor(() => getButton(tr('card_cancel'))));
+    expect(byId('assistant-answer')!.textContent).toBe('El equipo lo ve.');
+    await press(getButton(tr('not_helped')));
+    expect(screenText()).toContain(tr('not_helped_person'));
+    await press(getButton(tr('card_cancel')));
+    // With no button under it, the question would be about nothing.
+    expect(byId('assistant-ticket')).toBeNull();
+    expect(screenText()).not.toContain(tr('not_helped_person'));
+    expect(screenText()).toContain(tr('helped_thanks'));
+  });
+  it('one that was sent is not offered again', async () => {
+    backend.onFunction('driver-assistant', () => reply(TICKET));
+    await show();
+    await ask('El conductor me cobró de más');
+    await press(await waitFor(() => getButton(tr('card_confirm'))));
+    await see('assistant-ticket-sent');
+    await press(getButton(tr('not_helped')));
+    expect(byId('assistant-ticket')).toBeNull();
+    expect(byId('assistant-ticket-sent')).toBeTruthy();
   });
 });
 

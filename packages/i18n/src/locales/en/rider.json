@@ -1588,6 +1588,7 @@
     "not_helped_person": "Shall we pass it on to a person on the team?",
     "earlier_show": "See what we talked about before",
     "earlier_hide": "Hide what was before",
+    "earlier_quote": "I worked out the price of a ride for you.",
     "left_one": "You have {{count}} question left today.",
     "left_many": "You have {{count}} questions left today.",
     "left_other": "You have {{count}} questions left today.",

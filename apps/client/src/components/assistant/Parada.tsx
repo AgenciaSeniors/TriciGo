@@ -2,10 +2,13 @@
 import React, { useEffect, useState } from 'react';
 import { Keyboard, Pressable, StatusBar, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '@tricigo/ui/Button';
-import { CharacterPicker, CharacterStage, useCharacter } from '@tricigo/ui/character';
+import { CharacterPicker, CharacterStage, SHEET_OVER, useCharacter } from '@tricigo/ui/character';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { HEADER_TITLE_INSET } from '@tricigo/ui/ScreenHeader';
+import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { RIDER_CHARACTERS } from '@tricigo/utils';
@@ -14,18 +17,7 @@ import { useTokens } from '@/hooks/useTokens';
 import { useRideStore } from '@/stores/ride.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { WORDS, type RiderCast } from './looks';
-
-/** Over the picture, in a corner. */
-function RoundButton({ icon, label, onPress }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void }) {
-  const tokens = useTokens();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6}>
-      <View style={{ width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.bg.paper }}>
-        <Ionicons name={icon} size={22} color={tokens.ink.primary} />
-      </View>
-    </Pressable>
-  );
-}
+import { BackButton, VoiceButton } from './parts';
 
 /** Whom to talk to: the street with the four. */
 export function Parada({ cast, selected, onSelect, onTalk, onBack }: {
@@ -37,7 +29,6 @@ export function Parada({ cast, selected, onSelect, onTalk, onBack }: {
 }) {
   const { t } = useTranslation('rider');
   const tokens = useTokens();
-  const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const characters = RIDER_CHARACTERS.map(({ id, name, place }) => {
     const about = t(WORDS[id].aboutKey);
@@ -53,9 +44,7 @@ export function Parada({ cast, selected, onSelect, onTalk, onBack }: {
         <Button title={t('assistant.talk_to', { name: characters.find(({ id }) => id === selected)!.name })} size="lg" fullWidth onPress={onTalk} testID="assistant-talk" />
         <Text variant="bodySmall" style={{ color: tokens.ink.secondary, textAlign: 'center' }}>{t('assistant.picker_note')}</Text>
       </CharacterPicker>
-      <View style={{ position: 'absolute', top: insets.top + 6, left: 12 }}>
-        <RoundButton icon="chevron-back" label={t('common:back')} onPress={onBack} />
-      </View>
+      <BackButton onStage onPress={onBack} />
     </SafeAreaView>
   );
 }
@@ -98,32 +87,29 @@ export function CharacterScreen({ cast, character, chosen, talk, onBack, onChang
         <View style={typing ? { height: 0, overflow: 'hidden' } : null}>
           <CharacterStage look={cast.looks[character]} mode={mode} height={stage} voice={voice} hidden={typing} onArrived={onArrived} colors={{ paper: tokens.bg.paper, ink: tokens.ink.primary }} label={t('assistant.picture_label', { name, about: t(WORDS[character].aboutKey), place })} />
         </View>
-        <View style={{ flex: 1, marginTop: typing ? insets.top : -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', backgroundColor: tokens.bg.elev1 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6 }}>
-            {/* The corner is of the way back while there is no picture under it. */}
-            {typing ? <View style={{ width: 40 }} /> : null}
-            <View style={{ flex: 1 }}>
-              <Text variant="h3" accessibilityRole="header" style={{ color: tokens.ink.primary }}>{name}</Text>
+        <View style={{ flex: 1, marginTop: typing ? insets.top : -SHEET_OVER, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', backgroundColor: tokens.bg.elev1 }}>
+          {/* As in the driver app: with big letters "Cambiar" goes down a line and the name is never broken. While they
+              write, the corner is of the way back, and the name does not keep the width that it had before. */}
+          <View style={{ flexDirection: 'row', flexWrap: typing ? 'nowrap' : 'wrap', alignItems: 'center', columnGap: 10, paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, paddingBottom: 6 }}>
+            <View style={typing ? { flexGrow: 1, flexShrink: 1, paddingLeft: HEADER_TITLE_INSET } : { flexGrow: 1, maxWidth: '100%' }}>
+              <ScreenTitle style={{ color: tokens.ink.primary }}>{name}</ScreenTitle>
               <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.automatic')}</Text>
             </View>
-            <Pressable onPress={onChange} accessibilityRole="button" accessibilityLabel={t('assistant.change_label')} hitSlop={8} testID="assistant-change">
-              <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons name="swap-horizontal" size={20} color={tokens.ink.primary} />
-                <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{t('assistant.change')}</Text>
-              </View>
-            </Pressable>
+            {/* Nobody changes in the middle of a question. */}
+            {typing ? null : (
+              <Pressable onPress={onChange} accessibilityRole="button" accessibilityLabel={t('assistant.change_label')} hitSlop={8} testID="assistant-change">
+                <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="swap-horizontal" size={20} color={tokens.ink.primary} />
+                  <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{t('assistant.change')}</Text>
+                </View>
+              </Pressable>
+            )}
           </View>
           {children}
         </View>
       </KeyboardAwareView>
-      <View style={{ position: 'absolute', top: insets.top + (typing ? 14 : 6), left: 12 }}>
-        <RoundButton icon="chevron-back" label={t('common:back')} onPress={onBack} />
-      </View>
-      {canSpeak ? (
-        <View style={{ position: 'absolute', top: insets.top + 6, right: 12 }}>
-          <RoundButton icon={voice ? 'stop' : 'volume-high'} label={voice ? t('assistant.voice_stop') : t('assistant.voice_play', { name })} onPress={toggle} />
-        </View>
-      ) : null}
+      <BackButton onStage={!typing} onPress={onBack} />
+      {canSpeak ? <VoiceButton name={name} speaking={!!voice} onPress={toggle} /> : null}
     </SafeAreaView>
   );
 }

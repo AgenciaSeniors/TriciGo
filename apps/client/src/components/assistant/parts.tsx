@@ -3,9 +3,24 @@ import React from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
+import { StageButton } from '@tricigo/ui/character';
 import { useTranslation } from '@tricigo/i18n';
 import type { AssistantFact } from '@tricigo/types';
 import { useTokens } from '@/hooks/useTokens';
+
+/** The back button, over the pictures that go up to the edge. While they write there is no picture under it. */
+export function BackButton({ onPress, onStage }: { onPress: () => void; onStage?: boolean }) {
+  const { t } = useTranslation('common');
+  const tokens = useTokens();
+  return <StageButton icon="arrow-back" label={t('back')} colors={{ face: onStage ? tokens.bg.paper : tokens.bg.elev2, ink: tokens.ink.primary }} onPress={onPress} />;
+}
+
+/** To hear the greeting again, or to stop it. */
+export function VoiceButton({ name, speaking, onPress }: { name: string; speaking: boolean; onPress: () => void }) {
+  const { t } = useTranslation('rider');
+  const tokens = useTokens();
+  return <StageButton side="right" icon={speaking ? 'stop' : 'volume-high'} label={speaking ? t('assistant.voice_stop') : t('assistant.voice_play', { name })} colors={{ face: tokens.bg.paper, ink: tokens.ink.primary }} onPress={onPress} />;
+}
 
 /** A box for what the app says itself: figures, a ticket, the official text. */
 export function Box({ children, testID }: { children: React.ReactNode; testID?: string }) {
