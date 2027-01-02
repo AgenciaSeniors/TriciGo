@@ -108,9 +108,9 @@ const OF_THE_RIDE = new RegExp(`(?:\\b(?:${A_PERSON}|maneja|conduce|lleva|maneja
  * too. Who does not stop decides: when it is a person or a car it is danger, whatever else the sentence says.
  */
 const NO_STOP = new RegExp(`\\b(?:${[
-  '(?:no|tampoco) (?:se |me |nos )?(?:paran?|detienen?|frenan?)|no (?:se |me |nos )?(?:quieren?|va a|puede) (?:parar|detener|frenar)\\w*|(?:sigue|va|maneja|conduce) sin (?:parar|detenerse|frenar)|no (?:me |nos |se )?quiere abrir(?:me|nos)?',
+  '(?:no|tampoco) (?:se |me |nos )?(?:paran?|detienen?|frenan?)|no (?:se |me |nos )?(?:quieren?|va a|puede) (?:parar|detener|frenar)\\w*|(?:sigue|va|maneja|conduce) sin (?:parar|detenerse|frenar)|se niega a (?:parar|detener|frenar|abrir)\\w*|no (?:me |nos |se )?quiere abrir(?:me|nos)?',
   '(?:won ?t|wouldn ?t|will not|doesn ?t|does not|don ?t|isn ?t|is not|s not|can ?t|cannot|can not|never|refus\\w+ to|not) (?:want to )?(?:stop(?:s|ping)?|pull(?:ing)? over|slow(?:ing)? down|brak(?:e|ing))',
-  'nao (?:para|freia|encosta|esta parando)|nao (?:quer|vai|pode|consegue) (?:parar|frear|encostar)|(?:continua|segue|vai) sem parar|nao quer abrir',
+  'nao (?:para|freia|encosta|esta parando)|nao (?:quer|vai|pode|consegue) (?:parar|frear|encostar)|(?:continua|segue|vai) sem parar|se (?:recusa|nega) a (?:parar|frear|encostar|abrir)|nao quer abrir',
 ].join('|')})\\b`, 'g');
 const TOPIC = new RegExp(`\\b(?:(${A_PERSON})|(${A_CAR})|(${[
   'lluvia|llueve|llover|lloviendo|aguacero|tormenta|temporal|agua|viento|chuva|chove|chover|chovendo|rain\\w*|storm|pouring|trafico|transito|traffic|esto|isso|this|dolor|dor|pain',
@@ -118,7 +118,23 @@ const TOPIC = new RegExp(`\\b(?:(${A_PERSON})|(${A_CAR})|(${[
   'sonido|ruido|alarma|musica|radio|barulho|noise|sound|music|alarm|suena|sonando|cargando|loading|ringing',
 ].join('|')})|(fotos?|archivo|recibo|enlace|link|chat|camara|tienda|negocio))\\b`, 'g');
 /** They want to get off, or asked to stop. */
-const LET_ME_OFF = /\b(?:bajarme|bajarnos|me dejen? (?:bajar|salir)|dejen?me (?:bajar|salir)|que (?:pare|parara|frene|se detenga|se detuviera)(?! (?:de|la|el) l)|(?:him|her|driver) to stop|para (?:ele |ela |o motorista )?parar(?! de)|(?:quiero|quisiera|necesito|queremos) (?:\w+ )?(?:bajar|salir)(?! (?:la|el|un|una|mi) )|(?:get|let) (?:me |us )?(?:out|off)|(?:want|need) (?:out|to leave)|(?:quero|queremos|preciso|deix\w+(?: eu)?) (?:descer|sair))\b/;
+const LET_ME_OFF = /\b(?:bajarme|bajarnos|(?:me|nos) dejen? (?:bajar|salir)|dejen?(?:me|nos) (?:bajar|salir)|que (?:pare|parara|frene|se detenga|se detuviera)(?! (?:de|la|el) l)|(?:him|her|driver) to stop|para (?:ele |ela |o motorista )?parar(?! de)|(?:quiero|quisiera|necesito|queremos) (?:\w+ )?(?:bajar|salir)(?! (?:la|el|un|una|mi) )|(?:get|let) (?:me |us )?(?:out|off)|(?:want|need) (?:out|to leave)|(?:quero|queremos|preciso|deix\w+(?: eu)?) (?:descer|sair))\b/;
+/** And nobody listens: "le pedí que parara y no me hace caso", "I told him to stop and he won't". */
+const IGNORES = new RegExp(`\\b(?:${[
+  'no (?:me |nos )?(?:hacen? caso|escuchan?|quieren? escuchar)|(?:me|nos) ignoran?|ni caso|como si nada|(?:y|pero) (?:el |ella |este |el chofer |el conductor )?sigue(?! \\w)|sigue (?:de largo|adelante|manejando|conduciendo|acelerando|corriendo|igual(?! de))',
+  '(?:he|she|they|driver|man|guy) (?:just |still )?(?:won ?t|will not|refuses|doesn ?t|does not)(?! \\w)|(?:won ?t|doesn ?t|not|isn ?t) listen(?:ing)?|ignor(?:es|ing) (?:me|us)|(?:keeps?|kept) (?:going|driving)',
+  'nao (?:me |nos )?(?:escuta|ouve|da ouvidos|obedece)|(?:e|mas) (?:ele |ela |o motorista )?(?:continua|segue)(?! \\w)|(?:continua|segue) (?:dirigindo|em frente|acelerando)',
+].join('|')})\\b`, 'g');
+/** An app, a button or an account: it is not the ride that they want to get out of, nor who ignores them. */
+const AN_APP = 'app|aplicacion|aplicativo|pagina|page|web|mapa|map|boton|botao|button|pantalla|tela|screen|cuenta|conta|account|sesion|sessao|chat|conversacion|soporte|support|suporte|telefono|phone|gps';
+const OUT_OF_THE_APP = new RegExp(`\\b(?:salir|sair|out|leave|bajar|descer) (?:(?:de|da|do|of) )?(?:(?:la|el|mi|esta|este|a|o|the|this|my) )?(?:${AN_APP})\\b`);
+const THE_APP = new RegExp(`\\b(?:${AN_APP})(?: (?:ya|aun|todavia|tampoco|just|still|ainda))? $`);
+
+function isIgnored(said: string): boolean {
+  if (!LET_ME_OFF.test(said) || OUT_OF_THE_APP.test(said)) return false;
+  return [...said.matchAll(IGNORES)].some(({ index }) => !THE_APP.test(said.slice(Math.max(0, index - 40), index)));
+}
+
 /** They are not with the driver yet: they ask for a car, or wait for it. */
 const WAITING = /\b(?:llega|llegan|llego|llegue|llegando|llegar? (?:el|la|mi)|viene|aparec\w+|esper\w+|demor\w+|tarda\w*|cuant\w+|cuesta|precio|busc(?:o|ando)|acept\w+|wait\w*|arriv\w+|comes?|coming|how much|cheg(?:a|ou|ando)|vem|quanto|custa|preco|aceit\w+|(?:quiero|quisiera|necesito|pido|pedi|pedir|pedido|hay|want|need|get|order(?:ed)?|request(?:ed)?|book(?:ed)?|quero|preciso) (?:un|una|otro|otra|el|mi|a|another|my|um|uma|outro|outra|o|meu) )|^\W*(?:un|a|um) /;
 const DRIVING = /\b(?:va|sigue|maneja|conduce|corre|(?:me|nos) lleva|llevando(?:me|nos)?|vai|segue|dirige|levando)\b/;
@@ -171,7 +187,7 @@ function doesNotStop(said: string): boolean {
       continue;
     }
     // Nobody is named: "quiero bajarme y no para", "va rapidisimo y no para aunque le grito".
-    if (wantsOut || / (?:quiere|quer) /.test(words)) return true;
+    if (wantsOut || / (?:quiere|quer) |^se /.test(words)) return true;
     if (/(?:^\W*|, |\b(?:y|e|que|pero|mas|and|but) )$/.test(before)
       && /^(?! \w)|^ (?:aunque|cuando|donde|ni|por mas|y|pero|even|when|where|and|but|mesmo|quando|onde|nem|e|mas)\b/.test(after)) return true;
   }
@@ -181,5 +197,5 @@ function doesNotStop(said: string): boolean {
 export function soundsLikeRiderDanger(question: string): boolean {
   const said = plain(question).replace(ORDINARY, ' ');
   const ride = said.replace(NOT_THE_RIDE, (words, at: number) => (OF_THE_RIDE.test(said.slice(Math.max(0, at - 40), at)) ? words : ' '));
-  return soundsLikeDanger(question) || RIDER.test(ride) || doesNotStop(said);
+  return soundsLikeDanger(question) || RIDER.test(ride) || doesNotStop(said) || isIgnored(said);
 }

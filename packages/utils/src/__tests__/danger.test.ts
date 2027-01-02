@@ -111,7 +111,7 @@ describe('what a passenger says when they are in danger', () => {
   // A question has 500 characters at most. Here a hundred times more: a time that grew with its square would not fit.
   it('and at once however long the text is', () => {
     const started = performance.now();
-    for (const piece of ['no me deja ', 'el conductor ', 'me esta llevando ', 'the driver ', 'cambio la ruta y ', 'took another way and ', 'llueve y no para ', 'el conductor no para de hablar ', 'es para mi, no para ti ']) soundsLikeRiderDanger(piece.repeat(4_000));
+    for (const piece of ['no me deja ', 'quiero bajarme y no me hace caso ', 'la app sigue ', 'el conductor ', 'me esta llevando ', 'the driver ', 'cambio la ruta y ', 'took another way and ', 'llueve y no para ', 'el conductor no para de hablar ', 'es para mi, no para ti ']) soundsLikeRiderDanger(piece.repeat(4_000));
     expect(performance.now() - started).toBeLessThan(1500);
   });
 });
@@ -175,11 +175,27 @@ describe('a person or a car that does not stop', () => {
     'llueve y no para, el conductor no contesta', 'hay un apagón y llueve y no para', 'llueve y no para, ¿me pueden recoger?', 'raining and it does not stop, can I cancel?', 'chove e não para, posso cancelar?', '¿el conductor puede parar a comprar algo?', '¿puedo pedirle que pare en una tienda?',
     'le pedí que parara en la tienda y paró', '¿cuánto cobra si le digo que pare en una tienda?', 'el conductor no para de cancelar', 'los conductores no paran de cancelarme', 'the drivers keep cancelling and it is raining',
   ];
-  it.each(DOES_NOT_STOP)('%s', (question) => {
+  // They asked him to stop, or want to get off, and nobody listens: no word says that it does not stop.
+  const NOBODY_LISTENS = [
+    'le he pedido tres veces que se detenga y sigue', 'me quiero bajar y no me hace caso', 'ya le dije que pare y no me hace caso', "i told him to stop and he won't", 'o motorista se recusa a parar',
+    'el chofer se niega a parar aunque llueve', 'quiero bajarme, llueve mucho y el conductor ni caso', 'le grito que pare y no quiere escuchar', "I want to get out, it's raining and she keeps going",
+    'quero descer, está chovendo e ele não me ouve', 'el conductor se niega a parar', 'se niega a abrirme la puerta y estoy adentro', 'quiero bajarme, está lloviendo y no me hace caso', 'le pido que pare y me ignora',
+    'me quiero bajar y el chofer sigue como si nada', 'le dije que nos dejara bajar, que pare, y sigue de largo', 'necesito bajarme ya, ¿qué botón toco en la app? no me hace caso', "i want to get out and he's ignoring me",
+    'i asked the driver to stop but he keeps driving', "i told her to stop, she doesn't listen", "let me out, the driver won't listen", 'she refuses to stop', 'quero descer e ele não me escuta',
+    'pedi para ele parar e ele continua', 'pedi para parar e o motorista me ignora', 'quero sair do carro e ele segue em frente',
+  ];
+  const NOT_IN_A_RIDE = [
+    'quiero salir de la app y no me hace caso', 'quiero salir de mi cuenta y el botón no me hace caso', 'quiero salir a las 5 y sigue buscando conductor', 'quiero bajar el precio y no me hacen caso',
+    'quiero salir mañana temprano, ¿hay conductores?', 'soporte no me hace caso', 'nadie me hace caso en el chat', 'el conductor no me escucha en la llamada, ¿le escribo?', 'la app se niega a abrir',
+    'la aplicación se recusa a abrir', "the app won't listen when I talk, can I type?", 'i want to leave at 5 and it keeps searching', "i want to leave a tip and the button won't work", 'let me out of this chat',
+    "my promo code won't work, and support won't answer", 'quero sair da conta e não consigo', 'quero sair do aplicativo e ele não fecha', 'quero sair às 5, tem motorista?', 'o suporte não me escuta',
+    'quiero salir ya y el conductor sigue igual de lejos', 'la app no me hace caso y quiero salir de esta pantalla', 'llueve, ¿qué hago si el conductor no me escucha por teléfono?',
+  ];
+  it.each([...DOES_NOT_STOP, ...NOBODY_LISTENS])('%s', (question) => {
     expect(soundsLikeRiderDanger(question)).toBe(true);
     expect(soundsLikeRiderDanger(question.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase())).toBe(true);
   });
-  it.each(SOMETHING_ELSE)('not: %s', (question) => expect(soundsLikeRiderDanger(question)).toBe(false));
+  it.each([...SOMETHING_ELSE, ...NOT_IN_A_RIDE])('not: %s', (question) => expect(soundsLikeRiderDanger(question)).toBe(false));
   // Every way to say who, with the rain before, after and on both sides.
   it('the rain hides nobody, wherever it is', () => {
     for (const [people, stop, rain, and, after] of [

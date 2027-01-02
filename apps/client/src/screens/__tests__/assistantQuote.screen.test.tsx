@@ -13,6 +13,7 @@ import type { RiderAssistantAction, User } from '@tricigo/types';
 import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
+import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
 import { clearPoiCaches, scheduleToField } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -59,6 +60,7 @@ const quote = async (changes: Partial<Extract<RiderAssistantAction, { type: 'quo
 };
 const vehicle = (name: string, price: string) => waitFor(() => getButton(new RegExp(`${name}.*${price}`)));
 
+installFakeLayout();
 let flag = true;
 beforeEach(async () => {
   flag = true;
@@ -248,6 +250,20 @@ describe('over a booking that was half made', { timeout: 30_000 }, () => {
     await startBooking({ serviceType: 'moto_standard' });
     await waitFor(() => getButton(/^Solicitar viaje Moto · .*CUP/));
     await waitFor(() => expect(useRideStore.getState()).toMatchObject({ promoCode: 'BIENVENIDA', promoEntry: { origin: 'signup' } }));
+  });
+  it('the room of the other price is not kept for one that has not arrived yet', async () => {
+    await openBooking();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo · .*CUP/));
+    await act(async () => layoutView(byId('fare-box')!, { y: 0, height: 143, width: 328 }));
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/pricing_rules', async (request) => { await slow; return restRowsResponse(request, []); });
+    await startBooking({ dropoff: place({ ...PARK, address: 'Parque Central' }) });
+    await waitFor(() => getButton('Calculando...'));
+    expect(byId('fare-box')).toBeNull();
+    await act(async () => answer());
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo · .*CUP/));
+    expect(byId('fare-box')).not.toBeNull();
   });
   it('the map that was open for the other one closes, and opens for a street of this one', async () => {
     await openBooking({ dropoff: { ...place(WORK), unconfirmed: 'zone' } });

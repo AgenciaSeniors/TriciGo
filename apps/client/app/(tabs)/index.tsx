@@ -2652,13 +2652,12 @@ function NativeHomeScreen() {
     pricedSelection.current = null;
   }, [flowStep]);
   // Another screen can open its trip over a booking that was half made (startBooking). Nothing of that one is
-  // left: neither what its sheet learned, nor its map.
+  // left: neither the room of its price, nor its map. What it had priced goes by its own number (shownBefore).
   const openedTrip = useRideStore((s) => s.openedTrip);
   const shownTrip = useRef(openedTrip);
   if (shownTrip.current !== openedTrip) {
     shownTrip.current = openedTrip;
     sheetSizes.current = {};
-    pricedSelection.current = null;
   }
   useEffect(() => { setPicker(null); }, [openedTrip]);
 
