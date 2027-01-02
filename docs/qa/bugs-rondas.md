@@ -17,7 +17,7 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 
 | Jira | App | Reproduction | Severity | Status |
 | --- | --- | --- | --- | --- |
-| TG-211 | Rider and driver | [Open the contact form at 360 × 720](../superpowers/plans/2026-12-18-tg116-contact-layout-qa.md). Save falls below the viewport in React Native Web on f2cdfe01 and with the new text. The scroll change in #1607 keeps it visible in 48 simulated checks with the new text. | Medium | Open, Android and iOS pending |
+| TG-211 | Rider and driver | [Open the contact form at 360 × 720](../superpowers/plans/2026-12-18-tg116-contact-layout-qa.md). Save falls below the viewport in React Native Web on f2cdfe01 and with the new text. The scroll change in #1607 keeps it visible in 48 simulated checks with the new text. | Medium | Fixed (#1607; Android and iOS pending) |
 
 ## Resumen
 
@@ -99,9 +99,9 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | verificado (TG-43) |
 | R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | verificado (TG-43) |
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | verificado (TG-43) |
-| TG-510 | Pasajero | Buscar destino | Con el GPS en La Habana, «reparto bahia» no muestra el Reparto Bahía, que nuestra búsqueda devuelve primero a 5,1 km | abierto |
-| TG-511 | Pasajero | Envío en curso y detalle | «Toca para copiar», debajo del código de entrega, sale cortado: se lee «Toca para» | abierto |
-| TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | abierto |
+| TG-510 | Pasajero | Buscar destino | Con el GPS en La Habana, «reparto bahia» no muestra el Reparto Bahía, que nuestra búsqueda devuelve primero a 5,1 km | arreglado (#2224) |
+| TG-511 | Pasajero | Envío en curso y detalle | «Toca para copiar», debajo del código de entrega, sale cortado: se lee «Toca para» | arreglado (#2224) |
+| TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | arreglado (#1645) |
 
 ## Before round A · Footer downloads · TG-14 item 1 (2026-12-18)
 
@@ -115,9 +115,9 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-277 | Web | Home | Enlarged text pushes the second passenger download off screen and clips the invitation | en arreglo |
-| TG-283 | Web | Home | With enlarged text the four feature cards extend beyond the screen | en arreglo |
-| TG-288 | Web | Home | Enlarged headings, steps and service columns still require horizontal scrolling | en arreglo |
+| TG-277 | Web | Home | Enlarged text pushes the second passenger download off screen and clips the invitation | arreglado (#1683) |
+| TG-283 | Web | Home | With enlarged text the four feature cards extend beyond the screen | arreglado (#1683) |
+| TG-288 | Web | Home | Enlarged headings, steps and service columns still require horizontal scrolling | arreglado (#1683) |
 
 - **Gravedad:** menor. **Jira:** [TG-277](https://edua56621636.atlassian.net/browse/TG-277).
 - **Observed at 21:05 UTC** in isolated Chromium on web 0.0.1, base `435897fa`.
@@ -222,26 +222,26 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | TG-275 | CSV downloads | [Intercept the download name at 23:59:59 in Cuba](../superpowers/plans/2026-12-18-tg15-csv-filename.md#tg-275) in jsdom on `435897fa`. It showed the next UTC day. The name should change at midnight in Cuba. | Low | Code review pending |
 | TG-308 | Table pagination | [Render the shared footer in the preview card](../superpowers/plans/2026-12-18-tg15-pager-reflow.md#tg-308) on `efedcd29` in offline Chromium. At 360 px with 32 px root text the Next button was clipped. Both groups should wrap within the card. | Medium | Code review pending |
 | [TG-382](https://edua56621636.atlassian.net/browse/TG-382) | Confirmation dialog | [Open with 200% text at 320 × 800](../superpowers/plans/2026-12-19-tg15-panel-confirm-layout.md#tg-382) on `5f505512`. Cancel received focus 144 px outside the dialog. Both actions now wrap inside it. | Medium | In review |
-| TG-174 | Announcements | [Change only a title](../superpowers/plans/2026-12-18-tg15-content-editor-qa.md). The update clears the city, making a city-specific card global on activation. Editing text should leave the audience untouched. | Medium | Open |
-| [TG-262](https://edua56621636.atlassian.net/browse/TG-262) | Fraud alerts | [Delay All and return to Unresolved](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-262) on `fa0d993e`. Old rows or an error replace the latest result. Keep only the selected tab's result. [Capture](../superpowers/plans/2026-12-18-tg-262-fraud.png) | Medium | Open |
-| [TG-263](https://edua56621636.atlassian.net/browse/TG-263) | Fraud alerts | [Return 503 at load](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-263) on `fa0d993e`. The summary still says there are no pending alerts. Report zero only after a successful read. [Capture](../superpowers/plans/2026-12-18-tg-263-fraud.png) | Medium | Open |
+| TG-174 | Announcements | [Change only a title](../superpowers/plans/2026-12-18-tg15-content-editor-qa.md). The update clears the city, making a city-specific card global on activation. Editing text should leave the audience untouched. | Medium | Fixed (#1648) |
+| [TG-262](https://edua56621636.atlassian.net/browse/TG-262) | Fraud alerts | [Delay All and return to Unresolved](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-262) on `fa0d993e`. Old rows or an error replace the latest result. Keep only the selected tab's result. [Capture](../superpowers/plans/2026-12-18-tg-262-fraud.png) | Medium | Fixed (#1725) |
+| [TG-263](https://edua56621636.atlassian.net/browse/TG-263) | Fraud alerts | [Return 503 at load](../superpowers/plans/2026-12-18-tg15-fraud-alert-reads.md#tg-263) on `fa0d993e`. The summary still says there are no pending alerts. Report zero only after a successful read. [Capture](../superpowers/plans/2026-12-18-tg-263-fraud.png) | Medium | Fixed (#1725) |
 | [TG-341](https://edua56621636.atlassian.net/browse/TG-341) | User actions | [Press End at 320 × 160 with 200% text](../superpowers/plans/2026-12-19-tg341-actions-menu-focus.md#browser-check) on `6f4e9bf2`. The focused label was hidden. Keep the focused option visible inside the menu. | Medium | Code review pending |
-| TG-178 | Segments | [Return PGRST202 for counts](../superpowers/plans/2026-12-18-tg15-segment-export-qa.md). The page shows a generic server error. It should explain that segments are temporarily unavailable. | Low | Open |
+| TG-178 | Segments | [Return PGRST202 for counts](../superpowers/plans/2026-12-18-tg15-segment-export-qa.md). The page shows a generic server error. It should explain that segments are temporarily unavailable. | Low | Fixed (#1572) |
 | TG-259 | Unmatched requests | [Fail the coupon read on entry or refresh](../superpowers/plans/2026-12-18-tg15-missed-reads.md#tg-259) on `fa0d993e`. The card claimed no coupon exists or advertised the previous one. Fixed on branch `claude/tg-259-coupon-read-states-dsoz51`: the card says the status could not be loaded and offers a reload; "Sin cupón" only after a confirmed empty answer. Pending review and merge. | Medium | In fix |
-| TG-186 | Promotions | [Activate from an outdated edit form](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). Saving replaces a newer discount and activates the old terms. The editor should preserve the newer terms and request review before activation. | Medium | Open |
-| TG-187 | Promotions | [Save after another editor deletes the promotion](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). The panel reports success when no row changed. It should explain that the record is gone and refresh the list. | Medium | Open |
-| TG-235 | Disputes | [Select BBB while AAA is loading](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-235). On `cc2c5d23` a late reply puts AAA's proposal under BBB. Only a proposal for the selected dispute should be actionable. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-selection.png). | Highest | Open |
+| TG-186 | Promotions | [Activate from an outdated edit form](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). Saving replaces a newer discount and activates the old terms. The editor should preserve the newer terms and request review before activation. | Medium | Fixed (#2023) |
+| TG-187 | Promotions | [Save after another editor deletes the promotion](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). The panel reports success when no row changed. It should explain that the record is gone and refresh the list. | Medium | Fixed (#2023) |
+| TG-235 | Disputes | [Select BBB while AAA is loading](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-235). On `cc2c5d23` a late reply puts AAA's proposal under BBB. Only a proposal for the selected dispute should be actionable. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-selection.png). | Highest | Fixed (#1623) |
 | TG-319 | Panel search | [Clear a search with Enter and type another query](../superpowers/plans/2026-12-19-tg319-filterbar-focus.md#browser-check) on `d9899c48`. Focus moved to the document body. The same input should accept the new query immediately. | Medium | In progress |
 | TG-324 | Panel search | [Focus a nonempty search in Chromium](../superpowers/plans/2026-12-19-tg324-search-decoration.md#browser-results) on `e53af15b`. The browser and panel draw overlapping clear icons. Only the panel button should appear, clear of the text. | Minor | In progress |
-| TG-233 | Disputes | [Switch from Open to Closed](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-233). On `cc2c5d23` an older reply replaces the current rows or shows a stale error. Only the current filter should update the list. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-tray.png). | Medium | Open |
+| TG-233 | Disputes | [Switch from Open to Closed](../superpowers/plans/2026-12-18-tg15-dispute-reads.md#tg-233). On `cc2c5d23` an older reply replaces the current rows or shows a stale error. Only the current filter should update the list. [Synthetic capture](../superpowers/plans/2026-12-18-tg15-dispute-tray.png). | Medium | Fixed (#1623) |
 | TG-289 | Segments | [Return a province preview after opening the list](../superpowers/plans/2026-12-18-tg15-segment-count.md#tg-289) on `5e2bf3d3`. The card showed 41 while the list and export button showed 2. Both should keep the newer total. | Medium | Code review pending |
 | [TG-348](https://edua56621636.atlassian.net/browse/TG-348) | Panel error banner | [Show the read-only driver error at 320 px and 200% text](../superpowers/plans/2026-12-19-tg348-panel-error-banner.md#browser-check) on `513b6b3a`. Retry extended 137 px outside the viewport. Keep the message and controls visible without horizontal scrolling. | Medium | Code review pending |
-| TG-190 | Referral amounts | [Save only the driver bonus when the passenger key is missing](../superpowers/plans/2026-12-18-tg15-referral-amounts-qa.md). The passenger field drops from 500 to 0 CUP until reload. It should keep showing the default. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-referral-amounts.png) | Low | Open |
+| TG-190 | Referral amounts | [Save only the driver bonus when the passenger key is missing](../superpowers/plans/2026-12-18-tg15-referral-amounts-qa.md). The passenger field drops from 500 to 0 CUP until reload. It should keep showing the default. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-referral-amounts.png) | Low | Fixed (#2023) |
 | TG-271 | Driver contract | [Return 403 only for the contract read](../superpowers/plans/2026-12-18-tg15-contract-read.md#tg-271) on `fa0d993e`. The full record reported no contract and offered generation. Fixed on this branch: the record shows the contract as unavailable with a retry and offers generation only after a confirmed empty read. Regression tests in `driverContractRead.screen.test.tsx`. Pending independent review. | Medium | Fixed, pending review |
-| TG-197 | Moto Deportiva | [Select 7 days, then 90, and return the 7-day reply last](../superpowers/plans/2026-12-18-tg15-moto-deportiva-qa.md). The older reply replaces or clears the 90-day totals. Only the latest request should update the selected period. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-moto-deportiva.png) | Medium | Open |
-| TG-199 | Fleet directory | [Load exactly 20 or 40 accounts](../superpowers/plans/2026-12-18-tg15-fleet-directory-qa.md) on `e98aee66`. Next opens an empty page. The last page should disable Next even when full. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-fleet-directory.png) | Medium | Open |
-| TG-204 | Support | [Type in A, then open B](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-204). On `071d86a1` the intercepted reply action targets B with A's draft. Keep drafts with their original ticket. | High | Open |
-| TG-205 | Support | [Switch while reading or replying](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-205). On `071d86a1` B can show messages or status from A. Preserve the selected conversation. | Medium | Open |
+| TG-197 | Moto Deportiva | [Select 7 days, then 90, and return the 7-day reply last](../superpowers/plans/2026-12-18-tg15-moto-deportiva-qa.md). The older reply replaces or clears the 90-day totals. Only the latest request should update the selected period. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-moto-deportiva.png) | Medium | Fixed (#2023) |
+| TG-199 | Fleet directory | [Load exactly 20 or 40 accounts](../superpowers/plans/2026-12-18-tg15-fleet-directory-qa.md) on `e98aee66`. Next opens an empty page. The last page should disable Next even when full. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-fleet-directory.png) | Medium | Fixed (#2028) |
+| TG-204 | Support | [Type in A, then open B](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-204). On `071d86a1` the intercepted reply action targets B with A's draft. Keep drafts with their original ticket. | High | Fixed (#1592) |
+| TG-205 | Support | [Switch while reading or replying](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-205). On `071d86a1` B can show messages or status from A. Preserve the selected conversation. | Medium | Fixed (#1592) |
 | TG-296 | Notifications | [Pick a user for a one-person push, then edit or clear the search](../superpowers/plans/2026-12-18-tg296-notification-recipient.md) on `fbbf4021`. The old pick stays selected and Send stays enabled for admin, super admin and operator. Editing must drop the pick until a result is chosen again. | High | Fixed on the branch, code review and browser check pending |
 | TG-297 | Wallet | [Reject A with Alpha, cancel a draft on A, then reject B](../superpowers/plans/2026-12-18-tg297-recharge-reason.md) on `32eb7cb9`. The service received an empty reason for A and A's cancelled text for B. Each rejection should carry only the reason typed for that request. | High | Fixed in code on `claude/wallet-recharge-reason-fix-5yrex3`; browser round and review pending |
 
@@ -969,7 +969,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Esperado:** el recargo en la moneda del viaje, y un texto que diga lo que pasa: se suma ese monto al precio acordado.
 - **Volver a probar:** agregar una parada en un viaje en curso, leer la confirmación con `dump` y comparar el cobro final con el estimado más el recargo.
 - **Arreglado en #1269:** el recargo sale en TRC si el viaje se paga con TriciCoin, y la nota dice "Este monto se suma a la tarifa del viaje." Si el cálculo falla, la hoja lo dice en vez de mostrar "+0". En la app y la web. **Probado en el emulador:** Coppelia en un viaje en curso con TriciCoin muestra "+403 TRC" y la nota nueva.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: en un viaje en curso con TriciCoin, «+403 TriciCoin» y «Este monto se suma a la tarifa del viaje.». No se comparó con un cobro real.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: en un viaje en curso con TriciCoin, «+403 TriciCoin» y «Este monto se suma a la tarifa del viaje.». No se comparó con un cobro real. Las pantallas de la división dicen CUP a propósito.
 
 ### R8-10 · "Viaje completado · Pago: $2.974 CUP"
 
@@ -996,7 +996,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Arreglado en #1273:** el botón y `FareSplitSheet` pasaron a `RideActiveView`, en una tarjeta debajo de la tarifa, y se borró el bloque de `ReviewingView`. Decide `canInviteToSplit` (`packages/utils/src/fareSplit.ts`): viaje con TriciCoin en `searching`, `accepted`, `driver_en_route` o `arrived_at_pickup`, lo mismo que acepta `split_insert`. La tarjeta muestra "Tu parte" (`requesterShareTrc`) y cada invitado con "Aceptado" o "Pendiente" y su parte; cuando el viaje empieza quedan a la vista, sin el botón, y la hoja se cierra sola. La lista se vuelve a leer con cada cambio de estado del viaje, así una invitación rechazada no queda como "Pendiente". Mientras busca chofer se ve `SearchingView`, que no tiene la tarjeta: el botón aparece desde que un chofer acepta. Si el viaje arranca justo cuando se invita, la hoja dice "El viaje ya empezó: ya no puedes invitar a nadie a dividir." en vez de "Error". Los números de otros países siguen sin poder invitarse (queda para decidir). Sin probar en un teléfono todavía.
 - **Volver a probar:** pedir un viaje con TriciCoin, que QA Auto lo acepte por SQL (`accept_ride_v2`) y buscar el botón en cada estado. En las pantallas del viaje `dump` falla: captura.
 - **Para seguir la prueba,** la invitación se creó por SQL como la pasajera, igual que `rideService.createSplitInvite` (`is_split = true` y una fila en `ride_splits`), y QA Pasajero la aceptó por SQL. El servidor le puso 50 %.
-- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: «Dividir tarifa» aparece en un viaje con TriciCoin aceptado y en la recogida; en curso y en efectivo, no. Se abrió la hoja y no se invitó a nadie. Detalle: la hoja muestra la tarifa en CUP.
+- **Verificado el 2027-01-01 (TG-43)** en el emulador Android 14, 360 × 800, letra normal, pasajero con `master` `a158b75f4` y datos inventados: «Dividir tarifa» aparece en un viaje con TriciCoin aceptado y en la recogida; en curso y en efectivo, no. Se abrió la hoja y no se invitó a nadie. La hoja muestra la tarifa en CUP a propósito, en la app y en la web: no es un error.
 
 ### R9-02 · Viaje dividido con un invitado sin saldo: el resumen dice otra cosa que el cobro
 
@@ -1202,15 +1202,15 @@ Synthetic CMS and simulated WebView callbacks. Device confirmation remains open.
 
 | Jira | App | Reproduction | Severity | Status |
 | --- | --- | --- | --- | --- |
-| [TG-317](https://edua56621636.atlassian.net/browse/TG-317) | Web | A failed first read at `/blog` or `/blog?q=viaje` reports an empty list. [Retry check](../superpowers/plans/2026-12-19-tg14-blog-recovery.md#tg-317) | Medium | Fix proposed |
-| [TG-321](https://edua56621636.atlassian.net/browse/TG-321) | Web | Visit `/blog?q=viaje&q=otro`. Page and metadata throw before rendering. [Query check](../superpowers/plans/2026-12-19-tg14-blog-recovery.md#tg-321) | Medium | Fix proposed |
+| [TG-317](https://edua56621636.atlassian.net/browse/TG-317) | Web | A failed first read at `/blog` or `/blog?q=viaje` reports an empty list. [Retry check](../superpowers/plans/2026-12-19-tg14-blog-recovery.md#tg-317) | Medium | Fixed (#1734) |
+| [TG-321](https://edua56621636.atlassian.net/browse/TG-321) | Web | Visit `/blog?q=viaje&q=otro`. Page and metadata throw before rendering. [Query check](../superpowers/plans/2026-12-19-tg14-blog-recovery.md#tg-321) | Medium | Fixed (#1734) |
 
 ## Before round A · Web Profile Help · TG-14, item 10 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-248 | Web | Profile → Help | The question button does not announce whether the answer is open | en arreglo |
-| TG-249 | Web | Profile → Help | Large text pushes the support address outside its card | en arreglo |
+| TG-248 | Web | Profile → Help | The question button does not announce whether the answer is open | arreglado (#1665) |
+| TG-249 | Web | Profile → Help | Large text pushes the support address outside its card | arreglado (#1665) |
 
 Reproduced offline on web 0.0.1 at 16:32 UTC with synthetic session data.
 [Steps, captures and measurements](../superpowers/plans/2026-12-18-tg14-profile-help.md)
@@ -1227,13 +1227,13 @@ compare master `373eda8d` and the local patch on `codex/tg-14-profile-help`.
 
 | Jira | App | Reproduction | Severity | Status |
 | --- | --- | --- | --- | --- |
-| [TG-431](https://edua56621636.atlassian.net/browse/TG-431) | Web | Search Help for `can` in Spanish and open cancellation. Restoring saved English opens payment methods instead. With the fix, the same question stays open, and none opens when it leaves the results (`helpFaq.screen.test.tsx`). | Medium | en arreglo (`claude/web-account-and-help`) |
+| [TG-431](https://edua56621636.atlassian.net/browse/TG-431) | Web | Search Help for `can` in Spanish and open cancellation. Restoring saved English opens payment methods instead. With the fix, the same question stays open, and none opens when it leaves the results (`helpFaq.screen.test.tsx`). | Medium | arreglado (#2041) |
 
 ## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-182 | Driver | Waiting for approval | An older profile response requests registration after the approved driver has entered the tabs | abierto |
+| TG-182 | Driver | Waiting for approval | An older profile response requests registration after the approved driver has entered the tabs | arreglado (#2027) |
 
 - **Gravedad:** media. **Jira:** [TG-182](https://edua56621636.atlassian.net/browse/TG-182).
 - **Expected:** once the waiting screen unmounts, no delayed response from it should request navigation. An older response must not override the approved route.
@@ -1254,7 +1254,7 @@ The harness checked component props and button activation. Verify actual speech 
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-185 | Driver | Incoming offer | The card still shows a second remaining after expiry and master starts an acceptance on tap | abierto |
+| TG-185 | Driver | Incoming offer | The card still shows a second remaining after expiry and master starts an acceptance on tap | arreglado (#1591) |
 
 - **Gravedad:** media. **Jira:** [TG-185](https://edua56621636.atlassian.net/browse/TG-185).
 - **Expected:** withdraw the offer at the server deadline without sending a refusal. Stop advertising time to accept and block new acceptances.
@@ -1275,7 +1275,7 @@ The harness checked component props and button activation. Verify actual speech 
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-265 | Web | /conductores | Large text pushes onboarding steps and invitation codes outside their cards | en arreglo |
+| TG-265 | Web | /conductores | Large text pushes onboarding steps and invitation codes outside their cards | arreglado (#1658) |
 
 - **Gravedad:** menor. **Jira:** [TG-265](https://edua56621636.atlassian.net/browse/TG-265).
 - **Observed at 20:24 UTC** on web 0.0.1, Linux Chromium, base `fa0d993e`.
@@ -1290,7 +1290,7 @@ The harness checked component props and button activation. Verify actual speech 
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-172 | Driver | Reopen a delivery | The photo or code is requested before saved progress loads and remains visible on read failure | abierto |
+| TG-172 | Driver | Reopen a delivery | The photo or code is requested before saved progress loads and remains visible on read failure | arreglado (#1591) |
 
 - **Gravedad:** media. **Jira:** [TG-172](https://edua56621636.atlassian.net/browse/TG-172).
 - **Observed** on driver 1.8.1 source, base `97b084b7`, 06:27–06:30 UTC. A fresh jsdom mount with a delayed read showed a saved pickup step or a validated code prompt. A successful read corrected the step. A 503 left the wrong prompt and no visible retry.
@@ -1301,9 +1301,9 @@ The harness checked component props and button activation. Verify actual speech 
 
 | ID | Severity | Where | Reproduction | Status |
 |---|---|---|---|---|
-| [TG-255](https://edua56621636.atlassian.net/browse/TG-255) | Medium | Driver profile | After a 503, return with a working connection. The old error hides the latest rows. | Fix in branch, review and device check pending |
-| [TG-256](https://edua56621636.atlassian.net/browse/TG-256) | Medium | Driver profile | Finish a delayed read after a newer empty result. Old amounts or an error replace the empty list. | Fix in branch, review and device check pending |
-| [TG-257](https://edua56621636.atlassian.net/browse/TG-257) | Low | Driver profile | Press Retry after a 503. The empty message appears before the next response arrives. | Fix in branch, review and device check pending |
+| [TG-255](https://edua56621636.atlassian.net/browse/TG-255) | Medium | Driver profile | After a 503, return with a working connection. The old error hides the latest rows. | Fixed (#1652; device check pending) |
+| [TG-256](https://edua56621636.atlassian.net/browse/TG-256) | Medium | Driver profile | Finish a delayed read after a newer empty result. Old amounts or an error replace the empty list. | Fixed (#1652; device check pending) |
+| [TG-257](https://edua56621636.atlassian.net/browse/TG-257) | Low | Driver profile | Press Retry after a 503. The empty message appears before the next response arrives. | Fixed (#1652; device check pending) |
 
 Driver 1.8.1, 20:23 UTC, baseline `fa0d993e`. Simulated HTTP, focus and foreground in jsdom.
 [Five probes and expected results](../superpowers/plans/2026-12-18-tg12-driver-penalty-reads.md) · [Vitest evidence](../superpowers/plans/2026-12-18-tg12-driver-penalty-reads.png).
@@ -1314,7 +1314,7 @@ Device checks remain open. No actual penalties or balance changes.
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-180 | Driver | Wait at pickup | The no-show action stays hidden when the timer reaches five minutes without a trip update | abierto |
+| TG-180 | Driver | Wait at pickup | The no-show action stays hidden when the timer reaches five minutes without a trip update | arreglado (#2027) |
 
 - **Gravedad:** media. **Jira:** [TG-180](https://edua56621636.atlassian.net/browse/TG-180).
 - **Observed** on driver 1.8.1 source, base `97b084b7`, 07:49 UTC. In jsdom the timer advanced from 04:59 to 05:30. Six simulated reads at the same ride version left the action hidden. A newer version immediately revealed it.
@@ -1343,7 +1343,7 @@ example. VoiceOver is pending; iOS ignores the link.
 
 | ID | App | Where | Observation | Status |
 |---|---|---|---|---|
-| [TG-426](https://edua56621636.atlassian.net/browse/TG-426) | Rider | Who is riding | Only the text color identifies the selected button | Fix proposed |
+| [TG-426](https://edua56621636.atlassian.net/browse/TG-426) | Rider | Who is riding | Only the text color identifies the selected button | Fixed (#2057) |
 
 - **Severity** Low. The native selected state still reaches the button.
 - **Reproduction** Rider 1.8.1, master `757db753`, 16:19 UTC. Both buttons showed a one-unit border in light and dark themes. Eight local jsdom checks failed, then passed with a thicker selected border.
@@ -1353,7 +1353,7 @@ example. VoiceOver is pending; iOS ignores the link.
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-189 | Driver and admin | Guest ride contacts and ride details | The requester label shows “pidi?” instead of “pidió” | en arreglo ([#1557](https://github.com/AgenciaSeniors/TriciGo/pull/1557)) |
+| TG-189 | Driver and admin | Guest ride contacts and ride details | The requester label shows “pidi?” instead of “pidió” | arreglado (#1557) |
 
 - **Gravedad:** menor. **Jira:** [TG-189](https://edua56621636.atlassian.net/browse/TG-189).
 - **Expected:** “Llamar a quien viaja” and “Llamar a quien pidió el viaje” are distinct on the driver screen. The panel labels the requester “Quien pidió el viaje”.
@@ -1364,7 +1364,7 @@ example. VoiceOver is pending; iOS ignores the link.
 
 | Jira | App | Reproduction | Severity | Status |
 | --- | --- | --- | --- | --- |
-| [TG-434](https://edua56621636.atlassian.net/browse/TG-434) | Web | Open Profile → Help and expand the first question. Unlike Support, it promises a driver within minutes in all three languages. With the fix, no answer of Help or Support says how fast something happens (`helpPromises.test.ts`). | High | en arreglo (`claude/web-account-and-help`) |
+| [TG-434](https://edua56621636.atlassian.net/browse/TG-434) | Web | Open Profile → Help and expand the first question. Unlike Support, it promises a driver within minutes in all three languages. With the fix, no answer of Help or Support says how fast something happens (`helpPromises.test.ts`). | High | arreglado (#2041) |
 
 ## Before round A · Rider FAQ search · TG-18 item 10 (2026-12-18)
 
@@ -1392,8 +1392,8 @@ phone verification pending.
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| [TG-202](https://edua56621636.atlassian.net/browse/TG-202) | Driver | Trip history → Lost items | A failed detail read displays the same message as an empty list | abierto |
-| [TG-203](https://edua56621636.atlassian.net/browse/TG-203) | Driver | Trip history → Lost items | A report closed before the driver responded still offers both answers | abierto |
+| [TG-202](https://edua56621636.atlassian.net/browse/TG-202) | Driver | Trip history → Lost items | A failed detail read displays the same message as an empty list | arreglado (#1912) |
+| [TG-203](https://edua56621636.atlassian.net/browse/TG-203) | Driver | Trip history → Lost items | A report closed before the driver responded still offers both answers | arreglado (#1912) |
 
 - **Severity** Medium for both. Repeated twice against driver 1.8.1 on `90262412` at 11:45 UTC using synthetic HTTP and jsdom.
 - **TG-202** Compare an HTTP 503 with a successful empty response. Only the latter should display “No hay objetos reportados”.
@@ -1404,7 +1404,7 @@ phone verification pending.
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-302 | Driver | Earnings → Today → Change goal | Invalid text silently changes a personal goal or closes the editor | en arreglo |
+| TG-302 | Driver | Earnings → Today → Change goal | Invalid text silently changes a personal goal or closes the editor | arreglado (#1707) |
 
 - **Gravedad:** media. **Jira:** [TG-302](https://edua56621636.atlassian.net/browse/TG-302). Branch `codex/tg-12-daily-goal-validation`.
 - **Observed:** set a goal of 750 CUP and save `-50`, `12,5` or `1e3`. The saved values are 50, 125 and 13 respectively. Zero and 1000000 close the editor.
@@ -1423,7 +1423,7 @@ phone verification pending.
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-188 | Driver | Settings, promotions and offers | A late failed save reverses a newer confirmed choice on screen and in local storage | abierto |
+| TG-188 | Driver | Settings, promotions and offers | A late failed save reverses a newer confirmed choice on screen and in local storage | arreglado (#1889) |
 
 - **Gravedad:** media. **Jira:** [TG-188](https://edua56621636.atlassian.net/browse/TG-188).
 - **Expected:** preserve the last successful choice. A single failed change should still restore the previous value.
@@ -1444,8 +1444,8 @@ Driver profile → Mis reseñas, `f2cdfe01` at 13:49 UTC. Two jsdom runs with sy
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-195 | Driver | Profile → Referrals | A zero base advertises 500 and the driver welcome override is ignored | abierto |
-| TG-196 | Driver | Profile → Referrals | Returning after a failed request leaves Share disabled and the code missing | abierto |
+| TG-195 | Driver | Profile → Referrals | A zero base advertises 500 and the driver welcome override is ignored | arreglado (#2071) |
+| TG-196 | Driver | Profile → Referrals | Returning after a failed request leaves Share disabled and the code missing | arreglado (#1938) |
 
 - **[TG-195](https://edua56621636.atlassian.net/browse/TG-195), gravedad media.** Set the base to zero with driver rewards of 0 and 950. Both cases promise 500 for a passenger. Then use a base reward of 720 with a driver welcome amount of 325. A general welcome amount of 0 hides the note and 125 displays 125. Expect no invented 500 and a welcome note for 325. These are display observations only.
 - **[TG-196](https://edua56621636.atlassian.net/browse/TG-196), gravedad media.** Return 503 on the code request, restore a valid response and refocus. The mounted screen makes no new request. A fresh mount shows the code. Expect recovery on return.
@@ -1466,7 +1466,7 @@ Driver profile → Mis reseñas, `f2cdfe01` at 13:49 UTC. Two jsdom runs with sy
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-173 | Driver | Profile → Documents | One registration hides another vehicle's rejection and the correction omits the vehicle ID | abierto |
+| TG-173 | Driver | Profile → Documents | One registration hides another vehicle's rejection and the correction omits the vehicle ID | arreglado (#2027) |
 
 - **Gravedad:** media. **Jira:** [TG-173](https://edua56621636.atlassian.net/browse/TG-173).
 - **Observed** on driver 1.8.1 source, base `97b084b7`, 06:38 UTC. With two synthetic registrations, only the newest appeared. Replacing the rejected file called the upload spy without a vehicle ID. No file was uploaded.
@@ -1477,7 +1477,7 @@ Driver profile → Mis reseñas, `f2cdfe01` at 13:49 UTC. Two jsdom runs with sy
 
 | ID | App | Where | Reproduction | Status |
 |---|---|---|---|---|
-| [TG-241](https://edua56621636.atlassian.net/browse/TG-241) | Driver | Profile → Devices | The mounted list keeps an old device on return, even if the next read would be empty. | Fixed in branch, ships with driver 2.0.0 |
+| [TG-241](https://edua56621636.atlassian.net/browse/TG-241) | Driver | Profile → Devices | The mounted list keeps an old device on return, even if the next read would be empty. | Fixed (#1635) |
 
 - **Medium**. Driver 1.8.1, `373eda8d`, 16:30 UTC. Simulated screen events and synthetic rows only.
 - **Observed**. One GET after initial render and return, both on focus and foreground. The old row remains visible. Reopening after unmount starts another GET.
@@ -1488,7 +1488,7 @@ Driver profile → Mis reseñas, `f2cdfe01` at 13:49 UTC. Two jsdom runs with sy
 
 | ID | App | Where | Reproduction | Status |
 |---|---|---|---|---|
-| [TG-342](https://edua56621636.atlassian.net/browse/TG-342) | Driver | Profile → About | Open with a saved dark theme. The description between the version and the links has 2.52 to 1 contrast on white. | Fix proposed, device retest pending |
+| [TG-342](https://edua56621636.atlassian.net/browse/TG-342) | Driver | Profile → About | Open with a saved dark theme. The description between the version and the links has 2.52 to 1 contrast on white. | Fixed (#1753; the driver app is always light since TG-358) |
 
 - **Low severity.** Driver 1.8.1 at `6f4e9bf2`, 04:46 UTC. [Synthetic screen measurements and steps](../superpowers/plans/2026-12-19-tg342-driver-about-contrast.md).
 - **Retest.** On Android and iPhone with a saved dark preference, check the paragraph on its navy card. Repeat with the default light theme on both light and dark phones. Require at least 4.5 to 1 and verify the links still open. Capture each result.
@@ -1501,7 +1501,7 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 | Jira | Trigger | Observed | Expected | Status |
 | --- | --- | --- | --- | --- |
 | [TG-231](https://edua56621636.atlassian.net/browse/TG-231) | Fail the first read or a refresh | Empty blog or silent failure | Offer retry and keep confirmed posts | Failed refresh verified on Android (TG-43); failed first read pending |
-| [TG-232](https://edua56621636.atlassian.net/browse/TG-232) | Deliver an old result last or return to the screen | An outdated article replaces or outlives the latest list | Refresh on focus and use only the latest response | Fixed locally, device pending |
+| [TG-232](https://edua56621636.atlassian.net/browse/TG-232) | Deliver an old result last or return to the screen | An outdated article replaces or outlives the latest list | Refresh on focus and use only the latest response | Fixed (#1629; device pending) |
 
 ### [TG-411](https://edua56621636.atlassian.net/browse/TG-411) · Partially translated driver articles
 
@@ -1531,7 +1531,7 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-292 | Driver | Add vehicle and Edit vehicle | Failed uploads show a success check alongside the error and the photo button exposes no error value | en arreglo |
+| TG-292 | Driver | Add vehicle and Edit vehicle | Failed uploads show a success check alongside the error and the photo button exposes no error value | arreglado (#1695) |
 
 - **Gravedad:** media. **Jira:** [TG-292](https://edua56621636.atlassian.net/browse/TG-292). Branch `codex/tg-12-vehicle-photo-status`.
 - **Reproduce:** select a photo and simulate a failed upload with its local URI retained. Inspect the icon and button value. Retry, then replace the uploaded photo.
@@ -1542,7 +1542,7 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 
 | ID | App | Dónde | Qué pasa | Estado |
 |---|---|---|---|---|
-| TG-312 | Driver | Mis viajes | CSV still exports a completed trip while the canceled filter is pending or has failed | abierto |
+| TG-312 | Driver | Mis viajes | CSV still exports a completed trip while the canceled filter is pending or has failed | arreglado (#1727) |
 
 - **Gravedad** Media. [TG-312](https://edua56621636.atlassian.net/browse/TG-312) · driver 1.8.1, synthetic screen on `0665fa4c`, 23:52 UTC.
 - **Reproduce** Load completed trips, select Cancelado, then export during the next read and again after a 503. The old row reaches the mock writer each time. Export should require results for the selected filter.
