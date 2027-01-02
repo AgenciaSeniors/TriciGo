@@ -209,7 +209,7 @@
         "^AGENTS\\.md$",
         "^packages/api/src/services/(notification|support-shift)\\.service\\.ts$",
         "^apps/driver/app/\\(tabs\\)/profile\\.tsx$",
-        "^apps/web/src/hooks/(useChat|useRiderLocationSharing|useTripShare|useRidePageSession)\\.ts$",
+        "^apps/web/src/hooks/(useChat|useLinkWithCode|useRiderLocationSharing|useTripShare|useRidePageSession)\\.ts$",
         "^scripts/ci/",
         "^scripts/sql/",
         "^scripts/release/",
