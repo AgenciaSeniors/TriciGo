@@ -152,6 +152,22 @@
     "open_app_help": "Se o botão não abrir o app, abra-o pelo seu telefone."
   },
   "offline": "Sem conexão. Verifique sua rede.",
+  "push": {
+    "title": "Avisos neste navegador",
+    "switch": "Receber avisos aqui",
+    "detail": "Quando o motorista aceita a viagem, chega ou escreve, mesmo sem o TriciGo aberto.",
+    "note": "São os mesmos avisos dos apps e seguem o que você escolheu em «Notificações». Se você sair da conta, eles são desligados.",
+    "blocked_title": "Os avisos estão bloqueados",
+    "blocked": "Seu navegador está bloqueando os avisos do TriciGo. Permita-os nas permissões do site e volte a esta página.",
+    "home_screen_title": "Adicione o TriciGo à sua tela de início",
+    "home_screen": "No iPhone e no iPad, os avisos só chegam assim: no Safari, toque em Compartilhar e depois em «Adicionar à Tela de Início». Abra o TriciGo por esse ícone, entre na sua conta e volte a esta página.",
+    "unsupported_title": "Este navegador não recebe avisos",
+    "unsupported": "Tente com uma versão recente do Chrome, Edge, Firefox ou Safari.",
+    "dismissed": "Você não deu a permissão, então os avisos continuam desligados.",
+    "on_error": "Não conseguimos ativar os avisos. Verifique sua conexão e tente de novo.",
+    "off_error": "Não conseguimos desligar os avisos. Tente de novo.",
+    "load_error": "Não conseguimos verificar os avisos deste navegador"
+  },
   "cookie_consent": {
     "label": "Aviso de cookies",
     "title": "Cookies no TriciGo",

@@ -991,7 +991,7 @@
     "avatar_not_image": "The file must be an image.",
     "avatar_upload_failed": "The photo could not be uploaded. Try a smaller image.",
     "uploading_photo": "Uploading...",
-    "notifications_app_hint": "These are the notifications you get in the TriciGo apps, passenger and driver. This site does not send browser notifications.",
+    "notifications_app_hint": "These are the notifications you get in the TriciGo apps, passenger and driver.",
     "language_hint": "Changes the texts of the site. The notifications, SMS and emails we send you arrive in Spanish.",
     "payment_method_hint": "Used by default when you request a ride.",
     "payment_mixed_hint": "With Mixed you pay part with TriciCoin and the rest in cash.",

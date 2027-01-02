@@ -152,6 +152,22 @@
     "open_app_help": "If the button doesn't open the app, open it from your phone."
   },
   "offline": "No connection. Check your network.",
+  "push": {
+    "title": "Notifications in this browser",
+    "switch": "Get notifications here",
+    "detail": "When the driver accepts the ride, arrives or sends a message, even if TriciGo is not open.",
+    "note": "They are the same ones the apps get and follow what you chose under “Notifications”. They turn off if you sign out.",
+    "blocked_title": "Notifications are blocked",
+    "blocked": "Your browser is blocking TriciGo notifications. Allow them in the site permissions and come back to this page.",
+    "home_screen_title": "Add TriciGo to your home screen",
+    "home_screen": "On iPhone and iPad, notifications only arrive this way: in Safari, tap Share and then “Add to Home Screen”. Open TriciGo from that icon, sign in and come back to this page.",
+    "unsupported_title": "This browser does not get notifications",
+    "unsupported": "Try a recent version of Chrome, Edge, Firefox or Safari.",
+    "dismissed": "You did not give permission, so notifications are still off.",
+    "on_error": "We could not turn on notifications. Check your connection and try again.",
+    "off_error": "We could not turn off notifications. Try again.",
+    "load_error": "We could not check the notifications of this browser"
+  },
   "cookie_consent": {
     "label": "Cookie notice",
     "title": "Cookies on TriciGo",
