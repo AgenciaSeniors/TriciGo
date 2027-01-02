@@ -4,13 +4,15 @@ CREATE OR REPLACE FUNCTION pg_temp.fail(p_name text, p_detail text DEFAULT NULL)
 LANGUAGE sql AS $$ INSERT INTO rehearsal._t_fail VALUES (p_name, p_detail) $$;
 
 -- The SMS of a code, as digits.ts and d7.ts write it: what it carried, with the expiry the code has now.
+-- plpgsql, so that without the migration the file gets to A1: a SQL function looks for the column here.
 CREATE OR REPLACE FUNCTION rehearsal.sms(p_id text, p_code uuid, p_provider text) RETURNS void
-LANGUAGE sql AS $$
+LANGUAGE plpgsql AS $$
+BEGIN
   INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at, raw_dlr, code_ref)
   SELECT p_id, c.phone, p_provider, 'sent', now(), '{"initial_send_response": {"reference": "tg-1"}, "event_type": "otp"}',
          jsonb_build_object('id', c.id, 'expires_at', to_char(c.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
     FROM public.otp_codes c WHERE c.id = p_code;
-$$;
+END $$;
 -- A code texted p_ago ago, and its SMS.
 CREATE OR REPLACE FUNCTION rehearsal.texted(p_id text, p_phone text, p_provider text DEFAULT 'digits', p_ago interval DEFAULT '20 seconds') RETURNS uuid
 LANGUAGE plpgsql AS $$
