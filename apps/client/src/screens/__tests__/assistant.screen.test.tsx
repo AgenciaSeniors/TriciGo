@@ -189,6 +189,10 @@ describe('an answer', () => {
     expect(await see('assistant-ticket')).toBeTruthy();
     expect(queryAllButtons(tr('helped'))).toEqual([]);
   });
+  it('a long question scrolls inside its field, and the conversation keeps its place', async () => {
+    await show();
+    expect(getField(tr('field')).style.maxHeight).toBe('108px');
+  });
 });
 
 describe('a ticket', () => {
@@ -254,7 +258,7 @@ describe('a ticket', () => {
     expect(rpc('send_rider_assistant_ticket')).toEqual([]);
     expect(rpc('rate_assistant_turn')).toEqual([{ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'cancelled' }]);
   });
-  it('what the answer said about its button goes with it, and one that did not help offers a person again, once', async () => {
+  it('what the answer said about its button goes with it, and one that did not help offers a person again, without insisting', async () => {
     backend.onFunction('driver-assistant', () => reply({ ...TICKET, text: 'El equipo lo ve. Toca el botón de abajo.', withoutButton: 'El equipo lo ve.' }));
     await show();
     await ask('El conductor me cobró de más');
@@ -267,6 +271,10 @@ describe('a ticket', () => {
     expect(byId('assistant-ticket')).toBeNull();
     expect(screenText()).not.toContain(tr('not_helped_person'));
     expect(screenText()).toContain(tr('helped_thanks'));
+    // And the way to a person is not lost with it.
+    await press(getButton(tr('go_person')));
+    expect(byId('assistant-ticket')).toBeTruthy();
+    expect(queryAllButtons(tr('go_person'))).toEqual([]);
   });
   it('one that was sent is not offered again', async () => {
     backend.onFunction('driver-assistant', () => reply(TICKET));

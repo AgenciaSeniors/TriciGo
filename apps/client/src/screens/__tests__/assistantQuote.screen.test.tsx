@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
+import { Alert } from 'react-native';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import type { RiderAssistantAction, User } from '@tricigo/types';
@@ -15,6 +16,7 @@ import { tr as text } from '@tricigo/screen-test/i18n';
 import { clearPoiCaches, scheduleToField } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { pickupNeedsConfirmation } from '@/lib/positionReading';
 import AssistantRoute from '../../../app/profile/assistant';
 import HomeScreen from '../../../app/(tabs)/index';
 
@@ -33,6 +35,10 @@ const PARK = { id: 7, name: 'Parque Central', display_name: 'Parque Central', ad
 /** Each vehicle has its own minimum: a price that came from another one would not be this. */
 const MINIMUM = { moto_standard: 700, triciclo_basico: 1250, auto_standard: 1900, auto_confort: 2470 };
 const DAY = 86_400_000;
+const PROMOTION = { code: 'BIENVENIDA', type: 'percentage_discount', discount_percent: 20, discount_fixed_cup: null, first_ride_only: true, valid_until: null, signup_code: 'MOTO' };
+const place = ({ address, latitude, longitude }: { address: string; latitude: number; longitude: number }) => ({ address, location: { latitude, longitude } });
+const TRIP = { pickup: place(HOME), dropoff: place(WORK), scheduledAt: null, serviceType: 'triciclo_basico', pickupChosen: true } as const;
+const startBooking = (changes: object = {}) => act(async () => useRideStore.getState().startBooking({ ...TRIP, ...changes }));
 const cuba = (at: number) => scheduleToField(new Date(at));
 const { setLocationPermission } = Location as unknown as { setLocationPermission(status: 'granted' | 'denied'): void };
 
@@ -83,6 +89,7 @@ beforeEach(async () => {
   await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'keyla');
   useRideStore.getState().resetAll();
   useRideStore.setState({ guestRidesEnabled: false, signupPromo: null });
+  vi.mocked(Alert.alert).mockClear();
   await backend.signIn(RIDER);
   useAuthStore.getState().setUser(RIDER);
 });
@@ -155,6 +162,15 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     expect(pickup!.address).toContain('Prado');
     expect(pickup!.chosenFor).toBeUndefined();
   });
+  it('nor is it when they say so themselves, as in the booking', async () => {
+    await quote({ from: null, unclear: ['from'] });
+    await press(getButton(new RegExp(`${tr('quote_from')}.*${tr('quote_choose')}`)));
+    await press(await waitFor(() => getButton(/Usar mi ubicación/)));
+    await press(await vehicle('Moto', '700 CUP'));
+    const { pickup } = useRideStore.getState().draft;
+    expect(pickup!.address).toContain('Prado');
+    expect(pickup!.chosenFor).toBeUndefined();
+  });
   it('an origin that was said and not understood is asked: where they are is not it', async () => {
     await quote({ from: null, unclear: ['from'] });
     // Time for the position to arrive, which with nothing said fills it in.
@@ -181,8 +197,17 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     await quote();
     await vehicle('Moto', '700 CUP');
     expect(screenText()).not.toContain(tr('quote_promo'));
-    await act(async () => useRideStore.setState({ signupPromo: { code: 'BIENVENIDA', signupCode: 'X' } as never }));
-    expect(screenText()).toContain(tr('quote_promo'));
+  });
+  it('and it only reads it: the booking that is half made keeps its code and its answer', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([PROMOTION]));
+    useRideStore.setState({ signupPromoKnown: true });
+    const written = vi.fn();
+    const stop = useRideStore.subscribe(({ signupPromoKnown, signupPromo, promoCode }) => written({ signupPromoKnown, signupPromo, promoCode }));
+    await quote();
+    await vehicle('Moto', '700 CUP');
+    await waitFor(() => expect(screenText()).toContain(tr('quote_promo')));
+    stop();
+    for (const [state] of written.mock.calls) expect(state).toEqual({ signupPromoKnown: true, signupPromo: null, promoCode: '' });
   });
   it('a street and a zone are looked at on the map before anything is requested (00537)', async () => {
     await act(async () => useRideStore.getState().startBooking({
@@ -207,6 +232,114 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screenText()).toContain(tr('quote_point')));
     await press(await vehicle('Moto', '700 CUP'));
     expect(useRideStore.getState().draft.dropoff!.unconfirmed).toBe('pin');
+  });
+});
+
+describe('over a booking that was half made', { timeout: 30_000 }, () => {
+  const openBooking = async (changes: object = {}) => {
+    await startBooking(changes);
+    await renderScreen(HomeScreen);
+  };
+  it('the same trip has its price, and the code of their sign-up', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([PROMOTION]));
+    await openBooking();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo · .*CUP/));
+    await waitFor(() => expect(useRideStore.getState().promoCode).toBe('BIENVENIDA'));
+    await startBooking({ serviceType: 'moto_standard' });
+    await waitFor(() => getButton(/^Solicitar viaje Moto · .*CUP/));
+    await waitFor(() => expect(useRideStore.getState()).toMatchObject({ promoCode: 'BIENVENIDA', promoEntry: { origin: 'signup' } }));
+  });
+  it('the map that was open for the other one closes, and opens for a street of this one', async () => {
+    await openBooking({ dropoff: { ...place(WORK), unconfirmed: 'zone' } });
+    await waitFor(() => expect(pin.shown).toMatchObject({ mode: 'dropoff', confirmHint: 'zone' }));
+    await startBooking();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo/));
+    await startBooking({ dropoff: { ...place(WORK), unconfirmed: 'zone' } });
+    pin.shown = null;
+    await startBooking({ pickup: { ...place(HOME), unconfirmed: 'pin' } });
+    await waitFor(() => expect(pin.shown).toMatchObject({ mode: 'pickup', confirmHint: null }));
+  });
+  it('a street closed without confirming it is still the one that they chose: nobody asks if they are still there', async () => {
+    await openBooking({ pickup: { ...place(HOME), unconfirmed: 'pin' } });
+    await waitFor(() => expect(pin.shown).toMatchObject({ mode: 'pickup' }));
+    await act(async () => pin.shown!.onClose());
+    const { draft } = useRideStore.getState();
+    expect(draft.pickup).toMatchObject(place(HOME));
+    expect(pickupNeedsConfirmation(draft.pickup, null, performance.now(), draft.bookingId)).toBe(false);
+  });
+
+  const written = [
+    ['its stops', () => { useRideStore.getState().addWaypoint(); useRideStore.getState().updateWaypoint(0, 'Línea y G', { latitude: 23.14, longitude: -82.39 }); }],
+    ['who receives a delivery', () => { useRideStore.getState().setServiceType('mensajeria'); useRideStore.getState().setDeliveryField('recipientName', 'Ana'); }],
+  ] as const;
+  it.each(written)('with %s, it is asked before it is lost', async (_what, write) => {
+    await startBooking();
+    await act(async () => write());
+    const before = useRideStore.getState().draft;
+    await quote({ to: 'casa', from: 'trabajo' });
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(Alert.alert).toHaveBeenCalledWith(tr('quote_replace_title'), tr('quote_replace_body'), expect.anything());
+    expect(useRideStore.getState().draft).toBe(before);
+    expect(rated()).toEqual([]);
+    const [keep, replace] = vi.mocked(Alert.alert).mock.calls[0]![2]!;
+    expect([keep!.text, replace!.text]).toEqual([tr('quote_replace_no'), tr('quote_replace_yes')]);
+    await act(async () => replace!.onPress!());
+    expect(useRideStore.getState().draft).toMatchObject({ pickup: { address: WORK.address }, dropoff: { address: HOME.address }, serviceType: 'moto_standard', waypoints: [], delivery: { recipientName: '' } });
+  });
+  it('with only the two places there is nothing to ask', async () => {
+    await startBooking({ serviceType: 'mensajeria' });
+    await quote();
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(useRideStore.getState().draft.serviceType).toBe('moto_standard');
+  });
+  it('nor with what is left of a trip that was already asked for', async () => {
+    await startBooking();
+    await act(async () => { written[0][1](); useRideStore.getState().setFlowStep('idle'); });
+    await quote();
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(useRideStore.getState().draft.waypoints).toEqual([]);
+  });
+});
+
+describe('next to another trip', { timeout: 30_000 }, () => {
+  const ride = (changes: object = {}) => ({ id: 'r-1', customer_id: RIDER.id, status: 'accepted', requester_rides_along: true, ...changes }) as never;
+  const closed = async (key: string) => {
+    await quote();
+    await waitFor(() => expect(screenText()).toContain('1,250 CUP'));
+    expect(screenText()).toContain(tr(key));
+    expect(queryAllButtons(/CUP/)).toEqual([]);
+  };
+  it('one that ended and is still on the home: it is closed there first, as with any other booking', async () => {
+    useRideStore.setState({ activeRide: ride({ status: 'completed' }), flowStep: 'completed' });
+    await closed('quote_unrated');
+    expect(screenText()).not.toContain(tr('quote_busy'));
+  });
+  it('one whose rating waits in the bar of the home does not stop anything, and stays there', async () => {
+    const done = ride({ status: 'completed' });
+    useRideStore.setState({ activeRide: done, flowStep: 'completed', pendingReviewsById: { 'r-1': done } });
+    await quote();
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(useRideStore.getState()).toMatchObject({ activeRide: null, flowStep: 'selecting', pendingReviewsById: { 'r-1': { id: 'r-1' } }, draft: { guest: null } });
+  });
+  it('their own one going on behind another booking: where one is the limit, there is nothing to tap', async () => {
+    useRideStore.setState({ activeRidesById: { 'r-1': ride() }, trackingRideSlots: true, flowStep: 'selecting', bookingStep: 'selecting' });
+    await closed('quote_busy');
+  });
+  it.each([
+    ['who it was for, if it was written', { name: 'Ana', phone: '+5351234567' }, { name: 'Ana', phone: '+5351234567' }],
+    ['a name to fill in', null, { name: '', phone: '' }],
+  ])('their own one going on, where another can be asked for: it is for somebody else (%s)', async (_what, guest, expected) => {
+    useRideStore.setState((s) => ({ guestRidesEnabled: true, activeRidesById: { 'r-1': ride() }, flowStep: 'selecting', bookingStep: 'selecting', draft: { ...s.draft, guest } }));
+    await quote();
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(useRideStore.getState().draft).toMatchObject({ guest: expected, dropoff: { address: WORK.address } });
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+  it('with two there is no room for another', async () => {
+    useRideStore.setState({ guestRidesEnabled: true, activeRidesById: { 'r-1': ride(), 'r-2': ride({ id: 'r-2', requester_rides_along: false }) } });
+    await closed('quote_busy');
   });
 });
 

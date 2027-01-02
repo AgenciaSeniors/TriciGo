@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { act } from 'react';
 import * as RN from 'react-native';
-import { AccessibilityInfo, Keyboard } from 'react-native';
+import { AccessibilityInfo, Keyboard, Linking } from 'react-native';
 import { router } from 'expo-router';
 import { i18n } from '@tricigo/i18n';
 import type { RiderAssistantCharacter, User } from '@tricigo/types';
@@ -84,6 +84,10 @@ describe('choosing', () => {
       expect(screenText()).toContain(tr(`line_${id}`));
       getButton(tr('talk_to', { name }));
     }
+    // Whoever opens it in danger does not have to choose anybody first.
+    vi.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
+    await press(getButton(tr('emergency')));
+    expect(Linking.openURL).toHaveBeenCalledWith('tel:106');
     // Nothing was asked, and the way back is the one of any screen.
     expect(questions()).toEqual([]);
     await press(getButton(text('common:back')));

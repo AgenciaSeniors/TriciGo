@@ -1,6 +1,6 @@
 // The small pieces that every state of La Piquera shares.
 import React from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, Linking, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { ON_ORANGE, ORANGE, StageButton } from '@tricigo/ui/character';
@@ -80,6 +80,21 @@ export function VoiceButton({ name, speaking, onPress }: { name: string; speakin
   const { t } = useTranslation('driver');
   const palette = usePalette();
   return <StageButton side="right" icon={speaking ? 'stop' : 'volume-high'} label={speaking ? t('assistant.voice_stop') : t('assistant.voice_play', { name })} colors={{ face: palette.bg.paper, ink: palette.ink.primary }} onPress={onPress} />;
+}
+
+export const callPolice = () => { Linking.openURL('tel:106').catch(() => {}); };
+/** No list of words has them all: the number is always on the screen, in small letters. */
+export function Emergency() {
+  const { t } = useTranslation('driver');
+  const palette = usePalette();
+  return (
+    <Pressable onPress={callPolice} accessibilityRole="button" testID="assistant-emergency">
+      <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Ionicons name="call-outline" size={20} color={palette.ink.secondary} />
+        <Text variant="bodySmall" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1 }}>{t('assistant.emergency')}</Text>
+      </View>
+    </Pressable>
+  );
 }
 
 /** A soft box for what the app says itself: figures, a ticket, the official text. */

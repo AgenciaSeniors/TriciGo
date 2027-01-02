@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { rideService, serverNowMs, useFeatureFlag } from '@tricigo/api';
@@ -14,11 +14,13 @@ import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { phonePosition } from '@/hooks/usePickupFromGps';
 import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useSavedLocations } from '@/hooks/useSavedLocations';
-import { useSignupPromotion } from '@/hooks/useSignupPromotion';
+import { useHasSignupPromotion } from '@/hooks/useSignupPromotion';
 import { useTokens } from '@/hooks/useTokens';
 import { isTooCloseToRide, MIN_RIDE_DISTANCE_M, tooFarToRide } from '@/lib/bookingCta';
+import { bookingRoom, hasWrittenBooking } from '@/lib/bookingRoom';
 import { startPickupFromGps } from '@/lib/pickupFromGps';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore, type LocationDraft } from '@/stores/ride.store';
 import { Box, Quiet } from './parts';
 
@@ -27,6 +29,7 @@ type End = 'from' | 'to';
 /** `automatic`: where the phone is, and nobody chose it. */
 interface Place extends LocationDraft { name?: string; automatic?: true }
 
+const ROOM_KEYS = { open: 'assistant.quote_tap', busy: 'assistant.quote_busy', unrated: 'assistant.quote_unrated' } as const;
 const VEHICLES: readonly ServiceTypeSlug[] = ['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort'];
 
 /**
@@ -41,9 +44,9 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
   const { savedLocations } = useSavedLocations();
   const { recentAddresses } = useRecentAddresses();
   const canSchedule = useFeatureFlag('scheduled_rides_enabled');
-  useSignupPromotion();
-  const promo = useRideStore((s) => s.signupPromo !== null);
-  const busy = useRideStore((s) => s.activeRide !== null || s.motoReplacement !== null);
+  const promo = useHasSignupPromotion();
+  const userId = useAuthStore((s) => s.user?.id);
+  const room = useRideStore((s) => bookingRoom(s, userId));
   const [chosen, setChosen] = useState<Partial<Record<End, Place>>>({});
   const [searching, setSearching] = useState<End | null>(null);
   const [at, setAt] = useState(() => quoteMoment(action.when, serverNowMs()));
@@ -99,12 +102,19 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
     return () => { current = false; };
   }, [key]);
 
-  const book = (serviceType: ServiceTypeSlug) => {
+  const open = (serviceType: ServiceTypeSlug) => {
     if (!from || !to) return;
     onBook();
     useRideStore.getState().startBooking({ pickup: endpoint(from), dropoff: endpoint(to), scheduledAt: at, serviceType, pickupChosen: !from.automatic });
     // Back to the tab that is already open: another home would track the location twice.
     router.dismissTo('/(tabs)');
+  };
+  const book = (serviceType: ServiceTypeSlug) => {
+    if (!hasWrittenBooking(useRideStore.getState())) { open(serviceType); return; }
+    Alert.alert(t('assistant.quote_replace_title'), t('assistant.quote_replace_body'), [
+      { text: t('assistant.quote_replace_no'), style: 'cancel' },
+      { text: t('assistant.quote_replace_yes'), onPress: () => open(serviceType) },
+    ]);
   };
 
   if (searching) {
@@ -124,7 +134,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
           recentAddresses={recentAddresses}
           showUseMyLocation={searching === 'from'}
           onSelect={(address, location, meta) => {
-            setChosen((now) => ({ ...now, [searching]: { address, location, ...(meta?.notes && { notes: meta.notes }), ...(meta?.confirmPin && { unconfirmed: meta.zoneLike ? 'zone' : 'pin' }) } }));
+            setChosen((now) => ({ ...now, [searching]: { address, location, ...(meta?.notes && { notes: meta.notes }), ...(meta?.fromGps && { automatic: true as const }), ...(meta?.confirmPin && { unconfirmed: meta.zoneLike ? 'zone' : 'pin' }) } }));
             setSearching(null);
           }}
         />
@@ -179,11 +189,10 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
           {estimate.surge_multiplier > 1 ? (
             <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{at ? t('assistant.quote_weather') : `${t('assistant.quote_weather_now')} ${t('assistant.quote_weather')}`}</Text>
           ) : null}
-          {prices!.map((one) => <Price key={one.service_type} estimate={one} onPress={idea || busy ? undefined : () => book(one.service_type)} />)}
+          {prices!.map((one) => <Price key={one.service_type} estimate={one} onPress={idea || room !== 'open' ? undefined : () => book(one.service_type)} />)}
           {!idea && (from?.unconfirmed || to?.unconfirmed) ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t('assistant.quote_point')}</Text> : null}
           {promo && !idea ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t('assistant.quote_promo')}</Text> : null}
-          {busy && !idea ? <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.quote_busy')}</Text>
-            : idea ? null : <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.quote_tap')}</Text>}
+          {idea ? null : <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t(ROOM_KEYS[room])}</Text>}
         </>
       ) : null}
     </Box>

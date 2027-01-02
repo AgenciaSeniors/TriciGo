@@ -7,7 +7,8 @@ const from = vi.fn();
 const invoke = vi.fn();
 vi.mock('../../client', () => ({ getSupabaseClient: () => ({ rpc, from, functions: { invoke } }) }));
 
-import { assistantService, ASSISTANT_UNAVAILABLE, riderAssistantService } from '../assistant.service';
+import { assistantService, ASSISTANT_UNAVAILABLE } from '../assistant.service';
+import { riderAssistantService } from '../rider-assistant.service';
 import { supportFaqService, SUPPORT_FAQS_UNAVAILABLE } from '../support-faq.service';
 
 const ok = (data: unknown) => ({ data, error: null });

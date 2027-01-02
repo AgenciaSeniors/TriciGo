@@ -458,8 +458,11 @@ interface RideState {
 
   setFlowStep: (step: RideFlowStep) => void;
   /** Opens the booking with a trip that another screen already has, as a new one (the assistant's quote, TG-38).
-   *  `pickupChosen`: the rider chose where they leave from, and it is not just where the phone was (TG-355). */
+   *  `pickupChosen`: the rider chose where they leave from, and it is not just where the phone was (TG-355).
+   *  Who calls it asks bookingRoom() first. */
   startBooking: (trip: { pickup: LocationDraft; dropoff: LocationDraft; scheduledAt: Date | null; serviceType: ServiceTypeSlug | null; pickupChosen: boolean }) => void;
+  /** Raised by each startBooking: the home builds its booking sheet again, also over one that was half made. */
+  openedTrip: number;
   /** The booking is opening its map on an endpoint that was `unconfirmed`. */
   clearUnconfirmed: (target: 'pickup' | 'dropoff') => void;
   /** A pickup the rider chose. One the app writes from a GPS reading goes through setAutomaticPickup. */
@@ -608,6 +611,12 @@ function withHomeHistory(s: RideState, userId: string | null, read: FirstBooking
 
 export const useRideStore = create<RideState>((set, get) => {
   const splitReader = createSplitReader(get, (splits, splitsRead) => set({ splits, splitsRead }));
+  /** With a trip of their own under way, the new booking is for somebody else: `contact`, if it was already written. */
+  const forSomebodyElse = (contact: GuestRideContact | null = null) => {
+    if (!Object.values(get().activeRidesById).some((ride) => ride.requester_rides_along !== false)) return;
+    get().setGuestContact(contact ?? { name: '', phone: '' });
+    if (get().draft.paymentMethod === 'mixed') get().setPaymentMethod('cash');
+  };
   return {
   flowStep: 'idle',
   draft: { ...defaultDraft },
@@ -622,6 +631,7 @@ export const useRideStore = create<RideState>((set, get) => {
   selectedRideId: null,
   bookingStep: null,
   motoReplacement: null,
+  openedTrip: 0,
   rideWithDriver: null,
   isLoading: false,
   pendingFares: [],
@@ -658,19 +668,24 @@ export const useRideStore = create<RideState>((set, get) => {
   })),
 
   startBooking: ({ pickup, dropoff, scheduledAt, serviceType, pickupChosen }) => {
-    const { prefetchedPickup, promoCode, promoEntry: { origin } } = get();
+    const { prefetchedPickup, promoCode, promoEntry: { origin }, draft: { guest } } = get();
     get().resetDraft();
     const { bookingId } = get().draft;
-    // Chosen for this booking, as in setPickup. A street or a zone is not, until they look at it on the map.
-    const chosen = (place: LocationDraft): LocationDraft => (place.unconfirmed ? place : { ...place, chosenFor: bookingId });
+    // Chosen for this booking, as in setPickup. Also a street or a zone, as when it is chosen in the booking: its
+    // map opens now, and who closes it has not moved from where the phone was.
+    const chosen = (place: LocationDraft): LocationDraft => ({ ...place, chosenFor: bookingId });
     set((s) => ({
       prefetchedPickup,
+      openedTrip: s.openedTrip + 1,
       // A code that they typed, opened from a link or got back on a cancel is for their next trip: this one.
       // The home and the sign-up promotion put theirs again.
       ...(promoCode && (origin === 'typed' || origin === 'link' || origin === 'carried') && writePromoField(promoCode, origin)),
       motoReplacement: null,
       draft: { ...s.draft, pickup: pickupChosen ? chosen(pickup) : pickup, dropoff: chosen(dropoff), scheduledAt, ...(serviceType && { serviceType, serviceTypeChosen: true }) },
     }));
+    forSomebodyElse(guest);
+    // One that ended and waits for its rating stays in the bar.
+    if (get().activeRide) get().setActiveRide(null);
     get().setFlowStep('selecting');
   },
 
@@ -812,11 +827,7 @@ export const useRideStore = create<RideState>((set, get) => {
     const s = get();
     if (!s.bookingStep) {
       s.resetDraft();
-      const rides = Object.values(s.activeRidesById);
-      if (rides.some((ride) => ride.requester_rides_along !== false)) {
-        get().setGuestContact({ name: '', phone: '' });
-        if (get().draft.paymentMethod === 'mixed') get().setPaymentMethod('cash');
-      }
+      forSomebodyElse();
     }
     s.setActiveRide(null);
     s.setFlowStep(get().bookingStep ?? 'selecting');

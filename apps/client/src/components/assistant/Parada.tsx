@@ -17,7 +17,7 @@ import { useTokens } from '@/hooks/useTokens';
 import { useRideStore } from '@/stores/ride.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { WORDS, type RiderCast } from './looks';
-import { BackButton, VoiceButton } from './parts';
+import { BackButton, callPolice, Quiet, VoiceButton } from './parts';
 
 /** Whom to talk to: the street with the four. */
 export function Parada({ cast, selected, onSelect, onTalk, onBack }: {
@@ -43,6 +43,7 @@ export function Parada({ cast, selected, onSelect, onTalk, onBack }: {
       <CharacterPicker characters={characters} street={cast.street} selected={selected} height={Math.min(height * 0.5, 420)} onSelect={onSelect} colors={{ sheet: tokens.bg.elev1, ink: tokens.ink.primary, inkSoft: tokens.ink.secondary }}>
         <Button title={t('assistant.talk_to', { name: characters.find(({ id }) => id === selected)!.name })} size="lg" fullWidth onPress={onTalk} testID="assistant-talk" />
         <Text variant="bodySmall" style={{ color: tokens.ink.secondary, textAlign: 'center' }}>{t('assistant.picker_note')}</Text>
+        <Quiet icon="call-outline" title={t('assistant.emergency')} onPress={callPolice} testID="assistant-emergency" />
       </CharacterPicker>
       <BackButton onStage onPress={onBack} />
     </SafeAreaView>

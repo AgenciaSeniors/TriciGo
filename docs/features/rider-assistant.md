@@ -35,7 +35,11 @@ permission. The price is `getLocalFareEstimate`, the one of the booking: for now
 area, and for later an estimate with the forecast of that hour (`get_weather_forecast_surge`, 00867), which the server
 works out again when the search opens (00868). The row of the hour says so, as in the booking. A tap on a vehicle opens
 the booking with the trip in it, where a street or a zone still has its pin confirmed on the map, and a pickup that is
-only where the phone was can still be asked about (TG-355). It never requests a ride by itself. Without
+only where the phone was can still be asked about (TG-355). It never requests a ride by itself. If another booking
+was half made and has stops, or the details of a delivery, it asks before replacing it. Next to another trip it
+follows the rule of the home's bar (`apps/client/src/lib/bookingRoom.ts`): there is nothing to tap if no other trip can
+be asked for, or if the last one ended and is still open in Home; and with a trip of their own under way, where a second
+one is allowed, the new one is for somebody else. Without
 `scheduled_rides_enabled`, or for a day beyond the seven that can be scheduled, the price is shown as
 approximate and cannot be tapped.
 

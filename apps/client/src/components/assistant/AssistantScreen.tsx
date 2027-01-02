@@ -140,7 +140,7 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
       {writable ? (
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: SCREEN_GUTTER, paddingVertical: 12, borderTopWidth: 1, borderTopColor: tokens.line, backgroundColor: tokens.bg.elev1 }}>
           <View style={{ flex: 1 }}>
-            <Input accessibleName={t('assistant.field')} placeholder={t('assistant.field')} value={draft} onChangeText={setDraft} editable={!waiting} multiline maxLength={MAX_ASSISTANT_QUESTION} className="!mb-0" />
+            <Input accessibleName={t('assistant.field')} placeholder={t('assistant.field')} value={draft} onChangeText={setDraft} editable={!waiting} multiline maxLength={MAX_ASSISTANT_QUESTION} className="!mb-0" style={{ maxHeight: 108 }} />
           </View>
           <IconButton icon="arrow-up" label={t('assistant.send')} variant={draft.trim() ? 'primary' : 'secondary'} size="md" style={{ minWidth: 44, minHeight: 44 }} disabled={waiting || !draft.trim()} onPress={() => send(draft)} />
         </View>
@@ -270,7 +270,12 @@ function ExchangeView({ exchange, closed, waitText, onRetry }: { exchange: Excha
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Button title={t('assistant.helped')} variant="outline" size="sm" className="min-h-[44px]" onPress={() => rate(true)} /></View>
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Button title={t('assistant.not_helped')} variant="outline" size="sm" className="min-h-[44px]" onPress={() => rate(false)} /></View>
         </View>
-      ) : !toPerson ? <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ color: tokens.ink.secondary }}>{t('assistant.helped_thanks')}</Text> : (
+      ) : !toPerson ? (
+        <>
+          <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ color: tokens.ink.secondary }}>{t('assistant.helped_thanks')}</Text>
+          {declined ? <Button title={t('assistant.go_person')} variant="outline" fullWidth onPress={() => setDeclined(false)} /> : null}
+        </>
+      ) : (
         <>
           <Text variant="body" style={{ color: tokens.ink.primary }}>{t('assistant.not_helped_person')}</Text>
           <TicketCard question={question} facts={answer.facts} rideId={answer.action && 'rideId' in answer.action ? answer.action.rideId : undefined} danger={danger} onOutcome={(now) => setDeclined(now === 'cancelled')} onSee={seeTicket} />
