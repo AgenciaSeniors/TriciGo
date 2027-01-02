@@ -463,7 +463,7 @@ Cada línea es el título de una sección y el archivo donde está.
 
 ### Tiendas y versiones: [`docs/claude/tiendas-y-versiones.md`](docs/claude/tiendas-y-versiones.md)
 
-- Capturas de tienda (store screenshots) — workflow canónico (verificado 2026-06-04) → `tiendas-y-versiones.md`
+- Capturas de tienda: salen del código, no de un teléfono (TG-456, 2026-12-25) → `tiendas-y-versiones.md`
 - Publicar una versión en las tiendas: qué funcionó y qué no (release 1.7.3, verificado 2026-09-25/27) → `tiendas-y-versiones.md`
 - Source maps de las apps en Sentry: OTA y builds de tienda (TG-55) → `tiendas-y-versiones.md`
 - Qué versión corre cada instalación: `app_opens` (00622, 2026-10-06) → `tiendas-y-versiones.md`

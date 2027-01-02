@@ -429,8 +429,8 @@ magick assets/icon.png -background white -alpha remove -alpha off assets/icon.pn
 ```
 
 **Guardar en**:
-- `apps/client/store-metadata/screenshots/ios/` (5 archivos)
-- `apps/client/store-metadata/screenshots/android/` (5 archivos)
+- `apps/client/store-metadata/screenshots/app-store/` (6 archivos)
+- `apps/client/store-metadata/screenshots/google-play/` (6 archivos)
 - Idem driver
 
 ### 4.3 Feature graphic Google Play (1024×500)

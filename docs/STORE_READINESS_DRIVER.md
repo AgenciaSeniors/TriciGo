@@ -591,7 +591,7 @@ Stack vigente driver:
 ### Submission metadata driver
 - [ ] `apps/driver/store-metadata/es/listing.md` revisado
 - [ ] `apps/driver/store-metadata/en/listing.md` revisado
-- [ ] Screenshots `apps/driver/store-metadata/screenshots/01-05.png` aprobados
+- [x] Screenshots `apps/driver/store-metadata/screenshots/{app-store,google-play}/*.png` aprobados
 - [ ] Icon `apps/driver/assets/icon.png` 1024×1024 PNG sin alpha
 - [ ] App Privacy en App Store Connect rellenado (basado en `data-safety.md`)
 - [ ] Data Safety en Play Console rellenado
