@@ -21,7 +21,6 @@ export const customerService = {
         user_id: userId,
         default_payment_method: 'cash',
         saved_locations: [],
-        emergency_contact: null,
       })
       .select()
       .single();
@@ -31,7 +30,7 @@ export const customerService = {
 
   async updateProfile(
     profileId: string,
-    updates: Partial<Pick<CustomerProfile, 'default_payment_method' | 'saved_locations' | 'emergency_contact' | 'ride_preferences'>>,
+    updates: Partial<Pick<CustomerProfile, 'default_payment_method' | 'saved_locations' | 'ride_preferences'>>,
   ): Promise<CustomerProfile> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase

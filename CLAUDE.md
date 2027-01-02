@@ -8,12 +8,12 @@ TriciGo es una plataforma de movilidad urbana para **Cuba**. Cobertura nacional 
 
 ## Stack
 
-- **Framework:** Next.js 14 (App Router)
+- **Framework:** Next.js (App Router) en `apps/web` y `apps/admin`; Expo / React Native en `apps/client` y `apps/driver`
 - **Lenguaje:** TypeScript (strict mode)
 - **Base de datos:** Supabase (PostgreSQL + Auth + Storage + Realtime)
 - **Estilos:** Tailwind CSS
 - **UI:** React 18+ con Server Components donde sea posible
-- **Deploy:** Vercel
+- **Deploy:** web y admin en el VPS (PM2, por el runner self-hosted, ver `docs/claude/deploy-ci-y-ramas.md`); apps por EAS (tiendas y OTA)
 - **Monorepo:** Turborepo (si aplica)
 - **CI:** GitHub Actions
 
@@ -62,6 +62,7 @@ Si un plugin no está instalado, ignora su sección y continúa con los que sí 
 
 ### Supabase
 - Row Level Security (RLS) en TODAS las tablas sin excepción
+- GRANT explícito en toda tabla o vista nueva de `public`, en la misma migración y siempre con `service_role` incluido: desde el 30-oct-2026 Supabase ya no los da solo. Lo chequea CI (`pnpm check:migration-grants`). Detalle en § "Tablas nuevas en public: GRANT explícito"
 - Usar el cliente tipado generado con `supabase gen types`
 - Migraciones versionadas, nunca cambios manuales en producción
 - Funciones Edge para lógica server-side compleja
@@ -97,6 +98,23 @@ src/
   - `chore: update Supabase types`
 - NUNCA digas "listo" sin haber verificado con evidencia (tests pasando, build exitoso, screenshot)
 
+## Método de trabajo y revisión de PRs
+
+Diseño completo y entregas pendientes: `docs/superpowers/specs/2026-11-20-pr-validators-and-promotion-design.md`.
+
+1. **Rama y worktree propios** desde `origin/master`, nunca sobre el checkout principal.
+2. **Plan antes de código** en `docs/superpowers/plans/` cuando la tarea no es trivial.
+3. **Pruebas con cada cambio:** una prueba que falla sin el cambio y pasa con él. Una migración trae su ensayo en `supabase/tests/<número>/`. Sin pruebas solo con una línea `No tests because: <motivo>` en el PR, y el motivo lo juzgan los revisores.
+4. **Zonas sensibles:** `pnpm review:areas` dice qué zonas toca la rama; leer `docs/review/general.md` y la lista de cada zona antes de abrir el PR, y comprobar cada punto con su prueba. Primero corren los agentes revisores de esas zonas (`.claude/agents/reviewer-<zona>.md`, solo leen) y después la **revisión cruzada**: el modelo contrario revisa los commits con la skill `cross-review-tricigo` (`.claude/skills/` y `.agents/skills/`), que imprime la línea `Cross-review:` para el PR. Un plan que toca dinero, despacho o acceso pasa antes por `cross-plan-tricigo`. Las dos usan el runner de la skill personal `cross-review`, que tiene que estar instalada, y guardan cada revisión en `.git/cross-review/<work-id>/` del checkout principal. Codex como autor no puede pedirle la revisión a Claude en Windows nativo con el sandbox por defecto: hay que usar WSL2 o un worktree descartable (detalle en la skill). **Después de la revisión no se hace rebase de la rama:** reescribe los commits, el revisado deja de estar en el PR y el gate rechaza la línea. Si la rama tiene que ponerse al día (un conflicto), se mergea `master` en ella: un archivo que solo cambió `master` no cuenta, pero uno de un área que cambiaron `master` y la rama sí cuenta, aunque el merge no tenga conflictos (el gate compara por archivo), y la línea queda vieja. `line --strict` lo dice antes que el gate. Plan: `docs/superpowers/plans/2026-11-21-pr-validators-3-cross-review.md`.
+5. **PR con la plantilla completa** (`.github/pull_request_template.md`): cómo se validó con la salida, pruebas, zonas, impacto nativo/OTA y estado de las migraciones.
+6. **Bot de Codex en GitHub:** revisa cada PR. Un hilo suyo **no se resuelve sin arreglo** o sin el OK explícito de Eduardo para ese hilo.
+7. **Merge con OK por PR** (ver "Merges a `master` requieren autorización explícita por PR").
+8. **Pocos PRs** (acuerdo de Eduardo y Luis, 2026-12): siempre que se pueda, el trabajo va en la menor cantidad de PRs posible. Un arreglo chico o un pendiente de la misma tarea se suma a la rama abierta en vez de abrir otro PR, mientras eso no rompa ninguna regla de esta lista: cada cambio sigue con su prueba, sus zonas, su revisión cruzada y su orden de despliegue. Va en otro PR lo que obligaría a saltarse una regla, lo que se aprueba, despliega o revierte por separado, y un cambio en un archivo de un área de revisión cuando la rama ya tiene su línea `Cross-review:`, porque la deja vieja.
+
+**El PR gate** (`.github/workflows/pr-gate.yml`) revisa la descripción y el diff de cada PR, y vuelve a correr cuando se edita la descripción. Falla si una sección de la plantilla quedó vacía, si el PR toca código sin ninguna prueba y sin `No tests because: <motivo>`, si edita o borra una migración que ya está en `master` sin `Migration edit: <archivo> <motivo>`, o si una migración nueva usa un número de `master` o el de un PR abierto más viejo. También falla si el PR agrega, cambia, borra o renombra un archivo de `.github/workflows/` o `.github/actions/` sin una línea `Workflow edit: <archivo> <motivo>`: un PR corre su propia copia de cada workflow de `pull_request`, así que podría dejar en verde un chequeo requerido sin comprobar nada, y la línea pone ese cambio a la vista de quien revisa. La línea no tapa todo: los otros chequeos requeridos corren código del PR (sus scripts de `package.json`, sus hooks de instalación, sus `run.sh`) en un runner donde ese código puede hacer cualquier cosa, y toman sus scripts de `master` recién antes de usarlos. Eso ataja errores, no un PR que quiere hacer trampa; contra eso solo resisten este gate, que corre desde `master` sin ejecutar nada del PR, y la revisión. Si el PR toca un área de revisión, pide la línea `Cross-review: <veredicto> <id> <sha>`, y desde el 2026-11-22 es obligatoria (`crossReview.required: true` en `docs/review/areas.json`): sin la línea, o con una que quedó vieja porque un archivo del área cambió después de la revisión, el gate queda en rojo y el PR no se puede mergear. Si Codex no puede revisar (caído, sin sesión), no hay atajo: se arregla la causa, o Eduardo usa la vía de emergencia de la protección de `master`. Corre con `pull_request_target`: GitHub usa el workflow tal como está en `master`, y las reglas y el mapa también salen de `master`, así que un PR no puede aflojar el chequeo que lo juzga (con `pull_request`, un PR podía cambiar el workflow por `exit 0`). Por eso un PR que cambia el gate se juzga con el anterior. **En ese workflow nunca se instala, compila ni corre código del PR**: el PR se lee solo con git, y eso es lo que hace seguro a `pull_request_target`. Detalle: `docs/review/README.md` § "The PR gate".
+
+**`apply_migration` usa como nombre el nombre del archivo sin `.sql`** (por ejemplo `00691_driver_approval_bonus`). Así el registro de producción coincide con los archivos y se puede saber qué falta aplicar. Al 2026-11-20, 11 archivos desde la `00600` no tienen entrada con su número en el registro (`00617`, `00618`, `00620`, `00623`, `00626`, `00637`, `00648`, `00653`, `00654`, `00664`, `00666`): se aplicaron por otra vía o no se aplicaron, y se concilian antes de la promoción manual.
+
 ## Contexto cubano
 
 TriciGo opera en Cuba. Tener en cuenta:
@@ -104,6 +122,7 @@ TriciGo opera en Cuba. Tener en cuenta:
 - **Idioma:** Español neutro. La UI también soporta inglés/francés/portugués/guaraní para turistas (archivos en `packages/i18n/src/locales/`), pero el tono principal es español cubano neutro — profesional, claro, sin modismos fuertes.
 - **Moneda:** CUP (Peso cubano). Usar `formatCUP` de `@tricigo/utils`.
 - **Zona horaria:** `America/Havana` (CUT, UTC−5 / UTC−4 en horario de verano). Persistir UTC internamente, formatear con `Intl.DateTimeFormat('es', { timeZone: 'America/Havana' })` al mostrar.
+- **El reloj del teléfono puede estar una hora adelantado.** Android tiene la regla vieja de Cuba desde el 2026-11-01 y mucha gente adelantó la hora a mano: el reloj se ve bien, pero su UTC va una hora adelante. Lo que decide algo comparando con una hora del servidor lo decide el servidor cuando se puede (`getScheduledRides` filtra con `.gt('scheduled_at', 'now')`, que la base lee con su reloj), y si no usa `serverNowMs()` (`@tricigo/api`), nunca `Date.now()`: así se comparan las ofertas del conductor. **Las horas que ve el pasajero siguen el reloj del teléfono:** `formatArrivalTime`, `formatTimestamp(…, 'relative')`, `getRelativeTime`, `getRelativeDay` y los segundos de la ronda de ofertas leen `Date.now()`, en la app y en la web. Corregirlas con `serverNowMs()` se probó en #1319 y se dejó fuera el 2026-12-10: la cabecera `Date` tiene la edad de la respuesta, y después de una respuesta lenta, de dormir el teléfono o de cambiarle la hora quedaban mal hasta la próxima respuesta rápida (QA R9-04). Dos horas del propio teléfono (una caché, una cola) se comparan con `Date.now()`, y el vencimiento de la sesión también (`clockSafeAuth.ts`). **Salvo cuando el error manda un auto a otro lugar:** la hora puede cambiar entre las dos. La edad de la posición del pasajero se cuenta con `performance.now()` desde 5 s antes de que la app la pidiera (lo más vieja que puede llegar una respuesta), y la que el teléfono tenía guardada, que solo trae una fecha, no prueba dónde está (`latestPosition.ts`, TG-355). Un iPhone puede contestar con esa misma: ahí cuenta solo otra más nueva que la guardada, que se lee antes de cada pregunta; si no la dice, no cuenta ninguna y se abre el mapa. En Android ese reloj se detiene mientras el teléfono duerme: lo que se sabía antes de salir de la app se olvida. **Una hora que escribió otro teléfono no se compara con ninguno de los dos relojes: la edad la dice el servidor.** El `recorded_at` de un punto del viaje es del teléfono del conductor (21 de los 56 conductores con puntos en los 30 días hasta el 2026-12-10 mandaron alguno del futuro). `get_driver_position_v2` (00741) devuelve la posición con `age_s`, los segundos desde que el servidor supo del conductor, y la app solo le suma el tiempo desde que preguntó. Si `age_s` viene vacío se muestra "Posición desactualizada". Mientras la función no exista (`PGRST202`), la app compara fechas como antes. **`last_heartbeat_at` tampoco era siempre del servidor:** la app del conductor lo escribe directo cada 2 minutos, y de 170.139 latidos así en 30 días, 635 (76 conductores) quedaron guardados más de un minuto adelantados, casi todos una hora, y 10.109 (338 conductores) más de un minuto atrasados. Con la 00741, cuando una app cambia esa columna el servidor guarda `now()`. La 00741 está aplicada en prod desde el 2026-12-10 (`20261210191232`). Ensayo: `supabase/tests/00741/run.sh`.
 - **Direcciones:** Formato cubano (calle entre cross-streets, número, municipio). Ver utilidades en `packages/utils/src/geo.ts`.
 
 ## Idioma de comunicación
@@ -112,2459 +131,353 @@ TriciGo opera en Cuba. Tener en cuenta:
 - Código, commits, comentarios en código y nombres de variables en **inglés**
 - Documentación técnica en **inglés**
 
-## Local dev & probar en el celular
-
-> Esta sección crece con cada sesión. Siempre revisarla antes de levantar Metro o pedirle al usuario que pruebe.
-
-### Conceptos base — `localhost` vs IP LAN
-
-| URL | Funciona desde | Por qué |
-|---|---|---|
-| `http://localhost:8081` | Solo **esta misma PC** (browser, iOS Sim, Android Emulator con `adb reverse`) | Loopback interface (`127.0.0.1`), inaccesible desde otros dispositivos. |
-| `http://192.168.x.x:8081` | Cualquier dispositivo en la **misma Wi-Fi** | IP LAN de la PC. |
-| `exp://192.168.x.x:8081` | Dev client de TriciGo en el celu | Mismo que arriba pero con esquema `exp://` que abre el dev client. |
-
-**Para conectarse desde el celu siempre se usa la IP LAN, nunca `localhost`.** PC y celu deben estar en la misma SSID (cuidado con redes "guest" o 5G/2.4G aisladas en algunos routers). Obtener IP en Windows: `Get-NetIPAddress -AddressFamily IPv4 -PrefixOrigin Dhcp` (PowerShell).
-
-### Levantar Metro de forma limpia (Windows / PowerShell)
-
-```powershell
-# 1. Verificar si 8081 ya está tomado
-netstat -ano | Select-String ":8081\s+.*LISTENING"
-
-# 2. Identificar el proceso (si imprimió algo, copiá el PID)
-(Get-CimInstance Win32_Process -Filter "ProcessId=<PID>").CommandLine
-
-# 3. Matar (solo si confirmaste que es un Metro huérfano de otra sesión)
-Stop-Process -Id <PID> -Force
-
-# 4. Limpiar caches Metro/Expo (opcional pero ayuda en bundles raros)
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Temp\metro-*" -EA SilentlyContinue
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Temp\haste-map-*" -EA SilentlyContinue
-Remove-Item -Recurse -Force C:\Users\Eduardo\TriciGo\apps\client\.expo -EA SilentlyContinue
-
-# 5. Arrancar (usar --dev-client siempre que el celu tenga el dev client APK,
-#    NO usarlo si el plan es Expo Go)
-cd C:\Users\Eduardo\TriciGo\apps\client
-npx expo start --dev-client --port 8081 --clear
-```
-
-### Worktrees frescos: copiar `.env` antes de levantar Metro (verificado 2026-05-28)
-
-**Bug verificado.** Al levantar Metro desde un worktree recién creado (`.claude/worktrees/<nombre>`), las apps cargan pero **el mapa crashea** (`MapboxConfigurationException: requires a valid access token`) y **no conectan al backend** (login/datos fallan).
-
-**Causa raíz:** los `.env` de `apps/client` y `apps/driver` están **gitignored**, así que un worktree fresco NO los tiene (los worktrees solo checkoutean archivos *tracked*). Toda la config de runtime vive ahí: `EXPO_PUBLIC_MAPBOX_TOKEN`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_POSTHOG_API_KEY`, `EXPO_PUBLIC_DEMO_MODE/CITY`. Esos valores también están en `eas.json` (`build.base.env`) **pero solo se inyectan en `eas build`, NUNCA en `npx expo start`** — en local Expo los carga del `.env`. Sin `.env`, Metro inlinea cada `EXPO_PUBLIC_*` como **vacío** → token Mapbox vacío + Supabase URL vacía → apps rotas.
-
-**Fix canónico (antes de levantar Metro en un worktree):**
-```powershell
-$main = "C:\Users\Eduardo\TriciGo"
-$wt   = "C:\Users\Eduardo\TriciGo\.claude\worktrees\<nombre>"
-Copy-Item "$main\apps\client\.env" "$wt\apps\client\.env" -Force
-Copy-Item "$main\apps\driver\.env" "$wt\apps\driver\.env" -Force
-# luego arrancar Metro normalmente
-```
-El `.env` copiado queda gitignored (no ensucia `git status`). **Verificación:** el output de Metro debe imprimir `env: load .env` seguido de `env: export EXPO_PUBLIC_MAPBOX_TOKEN ... EXPO_PUBLIC_SUPABASE_URL ...`. Si esa línea NO aparece, el `.env` falta y el mapa va a crashear.
-
-**Diagnóstico si reaparece:** el driver crashea inmediato (su home es mapa); el cliente blanquea/crashea al abrir una pantalla con mapa. Confirmar en el crash buffer:
-```powershell
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-& $adb logcat -d -b crash -t 80 -v time | Select-String "Mapbox|tricigo"
-# → MapboxConfigurationException ... requires ... a valid access token
-```
-
-**Levantar los 2 Metros a la vez (cliente 8081 + driver 8082):** limpiar el cache **una sola vez** antes (`Remove-Item ... metro-* / haste-map-*`) y arrancar **sin `--clear`** en ambos — dos `--clear` simultáneos chocan por `metro-cache\<n>` y tiran `EPERM, Permission denied` (uno de los dos Metro muere al boot). Verificado 2026-05-28.
-
-> Nota: `google-services.json` también es gitignored y falta en worktrees frescos. **CORRECCIÓN (verificado 2026-08-21): NO es benigno para el dev client.** Sin ese archivo, `expo-updates runtimeversion:resolve` falla al parsear el config y **Metro no puede servir el manifest**: el celu pide y Metro responde error (`Could not parse Expo config: android.googleServicesFile`), la app queda en el splash para siempre. Copiarlo junto con el `.env`:
-> ```powershell
-> Copy-Item "$mainpps\client\google-services.json" "$wtpps\client\google-services.json" -Force
-> ```
-
-### El watcher de Metro puede morir en silencio: `Bundled (1 module)` eterno (verificado 2026-08-21)
-
-**Síntoma:** editás archivos, relanzás la app, y los cambios NO llegan — sin error alguno. **La firma inconfundible:** cada rebuild de Metro dice `Bundled ...ms (1 module)`. Un edit real recompila decenas de módulos; "1 module" repetido = el watcher dejó de ver el disco y Metro sirve su snapshot viejo para siempre. Costó ~4 rondas de "probá ahora" fantasma en un worktree bajo `.claude/worktrees/` (Windows, sin Watchman).
-
-**Verificación decisiva (antes de pedirle al usuario que pruebe NADA):** comparar el disco contra lo que Metro SIRVE:
-```bash
-grep -c "<marker-del-cambio>" <archivo-editado>   # disco
-curl -s "http://localhost:8081/node_modules/expo-router/entry.bundle?platform=android&dev=true&minify=false" | grep -c "<marker-del-cambio>"   # servido
-```
-Si disco>0 y servido=0 → watcher muerto. **Fix: matar Metro y relanzarlo** (el arranque re-crawlea el disco; el transform cache hace que el rebuild sea rápido). Regla operativa: tras CADA edit destinado al celu, verificar el bundle servido con el grep — nunca inferir entrega del "éxito" del edit.
-
-**Trampa hermana (parches scripteados):** un script Python que hace `assert s.count(old)==1` pero olvida el `s.replace(...)` reescribe el archivo idéntico e imprime éxito. Blindaje: `s2=s.replace(old,new); assert s2!=s` + `grep` del marker nuevo en el archivo después de cada parche.
-
-#### Lo mismo aplica a `apps/web`, pero el archivo se llama `.env.local` (verificado 2026-07-19)
-
-**Ojo con el nombre:** cliente y driver usan `.env`; **web usa `.env.local`** (convención de Next.js, gitignored por `.gitignore:35`). Copiar el archivo equivocado no hace nada.
-
-```powershell
-Copy-Item "C:\Users\Eduardo\TriciGo\apps\web\.env.local" "<worktree>\apps\web\.env.local" -Force
-```
-
-Contiene `NEXT_PUBLIC_SUPABASE_URL` / `_ANON_KEY` (los que rompen todo), más `NEXT_PUBLIC_MAPBOX_TOKEN`, `NEXT_PUBLIC_POSTHOG_*`, `NEXT_PUBLIC_SENTRY_DSN` y `SENTRY_AUTH_TOKEN`/`ORG`/`PROJECT`.
-
-**Verificación al bootear:** Next debe imprimir `- Environments: .env.local`. **Si esa línea NO aparece, el archivo falta** — es el equivalente al `env: load .env` de Metro.
-
-**Síntoma sin el archivo (medido, no deducido):** `getEnvVar` en `packages/api/src/client.ts` **lanza** `Missing environment variable: SUPABASE_URL`, el error boundary lo atrapa y la página muestra **"Algo salió mal — Ha ocurrido un error inesperado"**.
-
-> **La trampa:** el servidor igual responde **`GET /recargar 200`**. Un chequeo con `curl` dice que la página está sana; el fallo solo se ve **abriéndola**. No confundir esto con un bug de la feature ni con un feature flag apagado.
-
-### Tres caminos para testear desde el celu
-
-**A. Dev client APK ya instalado (lo más común)** — Buscar en el celu el icono "TriciGo" o "TriciGo (Dev)". Abrirlo, "Enter URL manually", `exp://192.168.x.x:8081`, reload. Funciona TODO (Mapbox, NETOPIA WebBrowser, Sentry, expo-dev-client). El proyecto importa varios módulos nativos así que esto es el camino canónico para QA real.
-
-**B. Necesita un APK nuevo (CI cloud)** — el repo tiene workflow `android-dev-client-client.yml` que compila el APK en GitHub Actions:
-```powershell
-gh workflow run android-dev-client-client.yml --ref master
-gh run list --workflow=android-dev-client-client.yml --limit 1   # ver run id
-gh run download <RUN_ID> --name client-dev-client-apk
-```
-~10-15 min, después se pasa el `.apk` al celu, instalar con "fuentes desconocidas" habilitado.
-
-**C. Build local con EAS** — `npx eas-cli build --profile development --platform android`. Compila en la nube de Expo (10-20 min), devuelve URL de descarga. Requiere cuenta Expo (gratis).
-
-**D. Expo Go (limitado, NO recomendado)** — Expo Go no soporta los módulos nativos del proyecto: `@rnmapbox/maps`, `@sentry/react-native`, `expo-dev-client`, `expo-task-manager` (FD1 background location). Si lo usás, se pueden probar Perfil, Configuración, búsqueda de direcciones, recorte de foto, idiomas; **falla** el mapa. NETOPIA payments técnicamente cargarían la hosted page en WebBrowser (no requiere SDK nativo desde PR #165 — Stripe SDK fue removido), pero el return URL universal-link post-pago no resuelve al `host.exp.exponent` de Expo Go → el flow no cierra limpio. Levantar con `npx expo start --port 8081` (sin `--dev-client`).
-
-### Troubleshooting de conexión celu ↔ Metro
-
-| Síntoma | Diagnóstico | Fix |
-|---|---|---|
-| "No se puede conectar al servidor de desarrollo" | Celu y PC en redes Wi-Fi distintas (5G "guest" vs 2.4G principal) | Asegurar misma SSID. Hacer ping a la IP de la PC desde el celu. |
-| Metro inicia pero el dev client no conecta | Firewall de Windows bloquea 8081 | Permitir Node.js en el firewall, o `New-NetFirewallRule -DisplayName "Metro 8081" -Direction Inbound -Protocol TCP -LocalPort 8081 -Action Allow` (admin) |
-| Metro dice `Waiting on http://127.0.0.1:8081` (loopback solo) | Modo host no detectado | Agregar `--host lan` al comando |
-| Bundling se queda colgado a mitad de camino | Cache corrupto | Reiniciar con `--clear` y limpiar `$env:LOCALAPPDATA\Temp\metro-*` |
-| Otra Metro huérfana ocupa el puerto | `netstat` muestra LISTENING + PID | `Stop-Process -Id <PID> -Force` (verificar primero que es un Metro de otro worktree) |
-| El celu abre la URL pero muestra JSON o "Welcome to Expo" | Se está abriendo en el browser, no en el dev client | Usar el esquema `exp://`, no `http://`. O escanear el QR con la app TriciGo, no con la cámara genérica. |
-| `taskkill /PID <X> /F` (CMD) si PowerShell falla por permisos | Comando alternativo para matar procesos | Funciona desde CMD normal sin admin |
-
-### ADB Wireless Debugging (camino canónico verificado)
-
-Cuando el usuario activa "Depuración inalámbrica" en el celu y ya pareó la PC al menos una vez (Android 11+), no hace falta cable ni firewall LAN. **Usar `adb reverse` para que el celu acceda a Metro vía `localhost:8081` por el túnel adb.** Esto evita problemas de Wi-Fi guest/aislada y NO requiere abrir puerto en firewall.
-
-`adb` no suele estar en PATH en Windows; la ruta canónica es:
-```
-C:\Users\Eduardo\AppData\Local\Android\Sdk\platform-tools\adb.exe
-```
-
-Flujo (PowerShell):
-```powershell
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-
-# 1. Listar dispositivos (debe aparecer "<IP>:<puerto> device")
-& $adb devices
-
-# 2. Si no aparece: el usuario abre Configuración > Opciones de desarrollador > Depuración inalámbrica.
-#    Para vincular por primera vez: tap "Vincular dispositivo con código de vinculación".
-#    El celu muestra <IP_PAIR>:<PUERTO_PAIR> + código de 6 dígitos.
-& $adb pair <IP_PAIR>:<PUERTO_PAIR>   # te pide el código
-# Después el menú principal de Wireless debugging muestra OTRA <IP>:<PUERTO> de conexión:
-& $adb connect <IP>:<PUERTO>
-
-# 3. Establecer reverse — el celu accede a localhost:8081 (puerto del Metro de la PC)
-& $adb -s <IP>:<PUERTO> reverse tcp:8081 tcp:8081
-& $adb -s <IP>:<PUERTO> reverse --list   # debe mostrar "host-XX tcp:8081 tcp:8081"
-
-# 4. Verificar conectividad celu→Metro
-& $adb -s <IP>:<PUERTO> shell 'curl -s http://localhost:8081/status'
-# debe imprimir: packager-status:running
-
-# 5. Forzar abrir el dev client en un proyecto específico (resetea URL cacheada)
-& $adb -s <IP>:<PUERTO> shell "am force-stop app.tricigo.client"
-& $adb -s <IP>:<PUERTO> shell 'am start -W -a android.intent.action.VIEW -d "exp+tricigo-client://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" app.tricigo.client'
-```
-
-**Esquemas custom del dev client TriciGo Cliente** (sacados de `app.json` + `dumpsys package`):
-- `exp+tricigo-client://expo-development-client/?url=...` — abrir un proyecto en el dev client (MainActivity)
-- `tricigo://...` — deep links de la app real
-- `expo-dev-launcher://` — abre la pantalla nativa para ingresar URL (AuthActivity)
-
-El driver tendría su propio package (`app.tricigo.driver`) — verificar su scheme con `dumpsys package app.tricigo.driver | grep Scheme`.
-
-### "Pantalla en blanco" — protocolo de diagnóstico
-
-Si el celu carga el dev client y queda en blanco/splash sin renderizar la app, **NO asumir** problema de RN runtime. Primero ver si Metro recibió la request del bundle:
-
-1. **Tail del log de Metro.** Si está estático en "Waiting on http://localhost:8081" sin requests entrantes → el celu no se conectó. Causas: URL cacheada inválida en dev launcher, `adb reverse` no aplicado, o el celu intenta una IP/host viejo. Fix: lanzar app con intent explícito (paso 5 arriba).
-
-2. **Si Metro empezó a bundlear y muestra `Bundling failed`** + `Unable to resolve "@tricigo/X/Y"` → es un import roto. Causa típica: el archivo existe en `packages/X/src/Y.tsx` pero NO está en el `exports` map de `packages/X/package.json`. Los packages monorepo de TriciGo (`@tricigo/ui`, `@tricigo/api`, etc.) usan `exports` map estricto, lo que **bloquea** cualquier subpath no listado. Fix: agregar `"./Y": "./src/Y.tsx"` al `exports`, **reiniciar Metro con `--clear`** (no basta con reload — el resolver cachea exports).
-
-3. **Si Metro bundleó OK** y Metro_log muestra `Bundled <ms>ms (<N> modules)` pero la pantalla sigue en blanco → ahora sí, error JS runtime. Capturar logcat filtrado:
-   ```powershell
-   $pid = (& $adb -s <IP>:<PUERTO> shell "pidof app.tricigo.client").Trim()
-   & $adb -s <IP>:<PUERTO> logcat -d --pid=$pid -t 400 -v brief | Select-String "ReactNativeJS|FATAL|JSException"
-   ```
-   Buscar `FATAL`, `JavaScript Error`, `Exception` o stacks. Reportar al usuario con el error.
-
-## Operación: deploys, migraciones y merges
-
-> Esta sección crece con cada sesión, igual que "Local dev". Captura las restricciones del sandbox y los patrones canónicos para evitar redescubrirlos.
-
-### Deploy web/admin: self-hosted runner en el VPS (GitHub→VPS SSH bloqueado por Hostinger) — verificado 2026-06-03
-
-**Síntoma:** `deploy-web.yml` / `deploy-admin.yml` empiezan a fallar **solos** (nadie tocó nada) con `dial tcp ***:22: i/o timeout` en el primer paso SSH (`appleboy/ssh-action` / `scp-action`). El deploy venía funcionando y de golpe deja de andar.
-
-**Causa raíz (confirmada):** **Hostinger filtra los rangos de IP de los runners de GitHub (Azure) en su red, río arriba del VPS** — probablemente su mitigación anti-abuso/DDoS automática, gatillada por la ráfaga de conexiones SSH de los deploys desde IPs de datacenter. **El box está perfecto** (`ufw` permite 22 desde Anywhere; `iptables -L INPUT` limpio; sin CrowdSec/fail2ban/ipset). Diagnóstico decisivo: en `/var/log/auth.log` los intentos SSH de GitHub **dejan de aparecer** (los paquetes ni llegan a `sshd`), mientras una IP no-datacenter (ej. el sandbox) **sí** llega al `:22`. El secret `VPS_HOST` es correcto (`187.77.214.236`, VPS Hostinger `srv1411116`, `ssh root@`).
-
-**Fix canónico (NO depende de Hostinger): self-hosted runner.** Un runner de GitHub Actions **dentro del VPS** que sale outbound hacia GitHub → inmune al filtro de entrada.
-- Runner instalado como servicio systemd (`/root/actions-runner`, `RUNNER_ALLOW_RUNASROOT=1`, `./svc.sh install && ./svc.sh start`). Corre como root (necesario: el `pm2` y `/var/www/*` son de root). Labels: `self-hosted, Linux, X64`. Sobrevive reinicios.
-- Ambos workflows = 2 jobs: **build** en `ubuntu-latest` (sube `.next/standalone` + `.next/static` + `public` como artifact) → **deploy** en `runs-on: self-hosted` (baja el artifact y hace `rsync` local + `pm2 restart`, **sin SSH/SCP**).
-- Si el runner aparece offline: `cd /root/actions-runner && ./svc.sh status` / `start`. Verificar online: `gh api repos/AgenciaSeniors/TriciGo/actions/runners`.
-
-**Para volver a SSH** (si Hostinger deja de filtrar): restaurar los pasos `appleboy/scp-action` + `ssh-action` y `runs-on: ubuntu-latest` en el job de deploy.
-
-### Pre-flight para elegir número de migración (evitar colisiones)
-
-**Bug verificado 2026-05-27.** En sesiones paralelas dos PRs pueden elegir el mismo número de migración. Master ya tiene casos vivos:
-
-- `00332_push_driver_on_new_offer.sql` + `00332_search_streets_alias_normalization.sql`
-- `00333_notifications_type_check.sql` + `00333_search_streets_cross_alias.sql`
-
-Supabase usa el filename completo como `version` en `supabase_migrations.schema_migrations`, así que ambos archivos se aplican. Pero rompe la convención numérica y dificulta la lectura del historial.
-
-**Patrón canónico antes de elegir número de migración**:
-
-```bash
-git fetch origin master
-git ls-tree origin/master supabase/migrations/ | awk -F'\t' '{print $2}' | sort -r | head -5
-```
-
-Elegir el siguiente número libre y confirmar antes de escribir el archivo. Si la sesión es larga, **re-checar antes del push** — otro PR podría haber landeado tu número mientras tanto.
-
-**Caso real verificado 2026-06-03 (choque resuelto con renumeración).** Dos sesiones paralelas eligieron 00370/00371: una para el feature **Tier** (`user_level` bronce→diamante, PR #386) y otra para **cancelación reputacional** (PR #387). Ambos se mergearon con el mismo número base. La resolución fue un **tercer PR de solo-renumeración** (#388, `chore(migrations): renumber…`) que movió los archivos de cancelación a `00372`/`00373`/`00374` (Tier se quedó con 00370/00371). Como el SQL de cancelación es `CREATE OR REPLACE` / `CREATE TABLE IF NOT EXISTS` idéntico, **prod no necesitó re-aplicar nada** — solo se reordenaron los archivos en git. Lección: si el choque ya se mergeó, el fix es un PR de renumeración aparte (no tocar prod), eligiendo qué feature conserva el número bajo.
-
-**Segundo caso real (2026-08-21, 00571 — más barato porque uno de los dos seguía abierto).** `00571_cuba_pois_garbage_cleanup.sql` se mergeó a master (#978) mientras el PR **abierto** #973 llevaba su propio `00571_destination_suggestions_specific_addresses.sql`; ambas ya estaban aplicadas a prod por MCP (registro por timestamp). Como el choque **todavía no estaba mergeado de los dos lados**, no hizo falta el tercer PR de renumeración: bastó un `git mv` a **00572** en la rama del PR abierto (1 commit, rename 100 %, blob idéntico) — la que ya está en master conserva el número bajo. **Verificar el rename de verdad:** `git status` debe mostrar `R` y `git hash-object <nuevo>` debe dar el mismo blob que `git rev-parse <sha-viejo>:<ruta-vieja>`; un rename que copia y reescribe pasa desapercibido si solo mirás el nombre. Y avisar por SendMessage a la sesión dueña del PR antes de tocar su rama (zona de exclusión) — la de #973 estaba activa y hubo que sincronizar su `git pull --ff-only`.
-
-**El número reservado por un PR abierto puede ser un HUECO en master, no el siguiente.** Ese mismo día 00569 estaba tomada por el PR abierto #965 mientras master saltaba de 00568 a 00570: el `git ls-tree origin/master … | sort -r | head -5` de arriba devuelve `…00568, 00570, 00571` y, leído como "el siguiente después del último", te entrega justo el número ocupado. Por eso el cruce contra `gh pr view <n> --json files` **no es el segundo chequeo opcional, es el que decide** — y conviene barrer TODOS los PRs abiertos, no los últimos.
-
-**Cómo se registra el `version` según el mecanismo de apply** (verificado 2026-06-03): `supabase db push` (CLI) usa el **filename** como version; pero `mcp__apply_migration` registra por **TIMESTAMP** (`20260603190204…`). Por eso, tras aplicar via MCP, buscar en `supabase_migrations.schema_migrations` por número (`WHERE version LIKE '0037%'`) devuelve **vacío** aunque la migración SÍ se aplicó — los objetos están en prod, solo el registro usa timestamp. Verificar por objeto (`pg_proc` / `information_schema.tables`), no por número de migración.
-
-### Cadenas de `CREATE OR REPLACE FUNCTION` — verificar que el último wins no perdió features
-
-**Regresión verificada 2026-05-27.** La función `notify_ride_status_change` fue redefinida en 5 migraciones (00022, 00054, 00095, 00096, 00124). Cada `CREATE OR REPLACE` sobrescribe el cuerpo entero. Cuando 00124 cambió el header de auth para usar vault, copió y pegó la versión BASE de 00054 (sin el caso `arrived_at_destination` que 00096 había agregado, sin el fare en `completed` de 00095). Resultado: dos features perdidas silenciosamente en prod hasta el fix en 00334.
-
-**Patrón canónico cuando vas a hacer `CREATE OR REPLACE FUNCTION X`**:
-
-1. `grep -l "CREATE OR REPLACE FUNCTION.*X\b" supabase/migrations/*.sql | sort` para encontrar todas las migraciones que la redefinen.
-2. Leer la **última** versión (la que está en prod hoy).
-3. Si tu cambio toca el header/wiring (auth, params), conservar el cuerpo del case statement de la última versión.
-4. PR review: incluir un diff entre el cuerpo de la versión NUEVA y la anterior para que el reviewer detecte regresiones.
-
-### MCP migration guard
-
-El MCP de Supabase está conectado a producción/shared infra. Cualquier `mcp__apply_migration` o `mcp__execute_sql` con DDL es **denegado por el sandbox** ("Permission for this action has been denied. Reason: Production/shared infrastructure modification without explicit user authorization."). Aplica también para creación de triggers, ALTERs, y funciones `CREATE OR REPLACE`.
-
-**Patrón canónico cuando una feature necesita SQL nuevo**:
-
-1. Escribir la migración en `supabase/migrations/00XXX_descripcion.sql` y commitearla en git como parte del PR.
-2. Implementar el frontend asumiendo que la RPC/tabla existe.
-3. Asegurar que el frontend tolere la ausencia silenciosamente — el hook devuelve `[]` o `null`, la UI esconde la sección. Sin crashes, sin toast de error en runtime.
-4. En la PR documentar: "Migración no aplicada a prod (MCP guard); el frontend tolera ausencia. Deploy pipeline o mano humana la aplica en próxima ronda."
-
-Ejemplos verificados en esta sesión:
-- `00258_driver_personal_peak_hours.sql` (N2): RPC `get_driver_peak_hours_personal` existe en git, no en prod. Hook `useDriverPeakHours` devuelve `[]` si la RPC tira error → la sección entera se oculta cuando hay <5 celdas. UX intacta para la mayoría de drivers que no tienen 5+ horas de actividad histórica todavía.
-
-### Merges a `master` requieren autorización explícita por PR
-
-`gh pr merge <NUM> --squash --delete-branch` a `master` o `main` está bloqueado por sandbox aunque el usuario haya dicho "avanza" / "OK" antes. La razón: cada merge es destructivo a la rama default y necesita consent específico **del PR en cuestión**.
-
-**Patrón canónico**:
-
-1. Asistente crea PR con `gh pr create`.
-2. Asistente pregunta "¿Autorizo el squash-merge de #NUM?" o equivalente.
-3. Usuario responde "OK" / "sí" / "merge".
-4. Asistente ejecuta `gh pr merge <NUM> --squash --delete-branch` con `description` del comando explicando que el OK acaba de llegar (ej: `User explicitly approved this merge with "OK" — squash-merge PR #<NUM>`). El sandbox lo aprueba en ese turno.
-
-Si el usuario expresa autorización general ("avanzá con todo"), igual se respeta el patrón PR-por-PR — es deliberado, evita merges accidentales en cascada.
-
-### Crear PRs con cuerpo largo en PowerShell
-
-Heredocs (`@'…'@`) en PowerShell se rompen seguido cuando el body de la PR tiene markdown con backticks, comillas anidadas, o emojis. **Patrón canónico**:
-
-```powershell
-# 1. Escribir el body a un archivo temp (use Write tool)
-.pr-body-temp.md
-
-# 2. Pasar el archivo a gh
-gh pr create --title "..." --body-file .pr-body-temp.md --base master --head <branch>
-
-# 3. Limpiar
-rm .pr-body-temp.md
-```
-
-Igual para `git commit` con mensajes largos: `git commit -F .commit-msg-temp.txt` y borrar después.
-
-### Convención i18n para keys de a11y nuevos
-
-Para labels de a11y de toggles/botones añadidos recientemente (post-2026-04), el codebase usa `t('key', { defaultValue: '…' })` **sin** entrada en los JSON de locale. Solo se popularán los JSON cuando una traducción real (no equivalente al fallback en español) sea necesaria. Esto evita commits gigantes para cada label trivial.
-
-Ejemplos en uso:
-- `home.popular_zones_toggle` (N5)
-- `home.simple_map_toggle` (V4)
-- `home.disable_auto_accept` (auto-accept)
-
-Para keys de copy real (titles, body text de banners), seguir agregándolos a los 3 locales (es/en/pt) — esos sí se traducen.
-
-### Eslint: warnings react-hooks/exhaustive-deps preexistentes
-
-`apps/driver/app/(tabs)/index.tsx` tiene 12 warnings preexistentes de `react-hooks/exhaustive-deps`. **Son intencionales** — agregar las deps faltantes en varios casos rompería la lógica (ej: `onlineSince` en el `setOnlineSince` effect crearía un loop). No son bug bait.
-
-Patrón en code review: si tu PR introduce un warning *nuevo* en este archivo, fíxalo. Si solo desplaza líneas, los 12 viejos quedan intactos y eso está OK.
-
-### `deploy-web.yml` puede reportar success sin desplegar rutas nuevas
-
-**Bug verificado en sesión 2026-05-22.** Después de los merges de PR #137, #141, y #144, el workflow `deploy-web.yml` corrió 3 veces con conclusión `success`, pero el VPS seguía sirviendo **404** para las 4 rutas nuevas (`/wallet`, `/wallet/receipts`, `/app/client/wallet`, `/app/driver/wallet`). Las rutas viejas (`/privacy`, `/terms`, `/book`, `/.well-known/assetlinks.json`) seguían 200 OK.
-
-Diagnóstico verificado:
-- El workflow usa `appleboy/scp-action` + ssh script con rsync hacia `/var/www/tricigo-web/` + `pm2 start ecosystem.config.js` (port 3003).
-- Algo en el pipeline NO copia todas las páginas nuevas al VPS, o PM2 no recarga del todo, o el `.next/standalone/` build excluye algunas rutas. Causa exacta no aislada en esa sesión.
-- **El fix verificado fue simplemente disparar un nuevo run del workflow** (en este caso, el push del PR #152 al mergear). El nuevo run completó en 2m4s e incluyó un step `VPS diagnostics` que es nuevo. Después de eso, las 4 rutas devolvieron HTTP 200.
-
-**Patrón canónico cuando un PR a `apps/web/**` reporta deploy success pero la URL sigue dando 404**:
-
-1. `gh run watch <RUN_ID> --exit-status` — confirmar que el último run terminó OK.
-2. `curl -s -o /dev/null -w "%{http_code}\n" 'https://tricigo.com/<ruta-nueva>'` — verificar el código real.
-3. Si es 404 pero el workflow dijo success:
-   - **No re-deploy a ciegas todavía.** Forzar un nuevo trigger manual: `gh workflow run deploy-web.yml --ref master` + `gh run watch <NEW_RUN_ID>`.
-   - Si después del re-trigger las URLs SIGUEN 404, entonces sí hay que SSH al VPS para inspeccionar `/var/www/tricigo-web/.next/server/app/` + logs de PM2.
-
-Verificación post-deploy de páginas con `'use client'` (App Router): el HTML SSR no contiene el contenido del componente — solo el shell + script tag con el bundle. Para confirmar que el fix está en producción, hacer:
-
-```bash
-JS_URL=$(curl -s "https://tricigo.com/<ruta>" | grep -oE '/_next/static/chunks/app/<ruta>/page-[a-f0-9]+\.js' | head -1)
-curl -s "https://tricigo.com$JS_URL" | grep -q "<string-esperado>" && echo OK
-```
-
-Los acentos en strings van JSON-escaped como `\xe9` (no `é`) en el bundle minificado — buscar la versión escaped o usar substring sin acentos.
-
-### Sesiones paralelas pueden mergear PRs detrás tuyo
-
-**Patrón confirmado en sesión 2026-05-22.** Mientras yo estaba trabajando en PR #152, otra sesión paralela (otro worktree/agente/usuario) creó y mergeó PR #154 y PR #155. El worktree local en `adoring-dirac-09e17e` mostraba 3 archivos como "modified" (de la sesión previa), pero esos cambios YA estaban commiteados + pusheados + mergeados remotamente.
-
-Cuando hice `git fetch origin master`, el HEAD del branch local saltó silenciosamente al nuevo commit (`bde52e0`), y los "cambios uncommitted" desaparecieron del `git diff` porque el working tree ya coincidía con HEAD.
-
-**Patrón canónico antes de commitear "cambios pendientes" en un worktree que estuvo idle**:
-
-1. `git fetch origin` para sincronizar refs remotos.
-2. `git log --oneline -5` — chequear si HEAD del branch local saltó hacia adelante.
-3. `git diff --stat` — confirmar que efectivamente hay cambios sin commitear.
-4. **Si `git diff --stat` está vacío pero `git status` mostraba archivos modificados hace minutos** → los commits remotos ya capturaron tu trabajo. No re-commitear.
-5. Antes de "hacer el merge" pedido por el usuario, verificar `gh pr list --state open` Y `gh pr view <NUM> --json state` — los PRs pueden haber sido mergeados por otra ruta.
-
-Cuando el usuario diga ambiguo "haz el merge a master" después de varias sesiones, **siempre listar el estado actual de PRs abiertos + branches sin merger** antes de hacer un merge. No asumir cuál mergear, dejar que elija.
-
-### NETOPIA webhook: el atomic claim debe permitir `failed → paid` (bug confirmado en prod 2026-05-23)
-
-**Bug crítico documentado.** El intent `d3fc744f` (driver_quota $20 USD, 2026-05-23 03:26 UTC) reveló que NETOPIA puede enviar **DOS IPNs para la misma transacción**:
-
-| Tiempo | IPN | Acción del webhook (PRE-fix) |
-|---|---|---|
-| 03:28:44 | `status=12, message="Invalid CVV"` (interim) | marca intent como `'failed'`, guarda error_message |
-| 03:29:04 | `status=3, paid` (final) | **silenciosamente skipea** porque el filter del atomic claim no incluía `'failed'` |
-
-Consecuencia: NETOPIA cobró real (email al cardholder lo confirmó), wallet TC nunca acreditada (0 filas en `ledger_transactions` para el intent).
-
-**Fix shipped (PR #158, commit `42de9da`, EF v5)** — cambiar el filter del atomic claim en `supabase/functions/process-netopia-webhook/index.ts` rama `'paid'`:
-
-```ts
-// ANTES (buggy):
-.in('status', ['pending', 'created'])
-
-// DESPUÉS (correcto):
-.in('status', ['pending', 'created', 'failed'])
-+ clear error_message: null
-+ ntpID discrepancy check (si difiere, return 500 para que NETOPIA reintente y un humano investigue)
-```
-
-**Patrón canónico para casos similares en otros providers (Stripe, Tropipay)**: cuando un webhook puede recibir IPNs intermedios + finales, el atomic claim del path "success" debe poder recuperar desde estados `'failed'` previos. Sino se bloquea silenciosamente el credit y la wallet no se acredita.
-
-**Patrón canónico para reconciliación manual** cuando se descubre un caso histórico stuck (antes del fix): SQL en transacción:
-
-```sql
-BEGIN;
-UPDATE payment_intents SET status='processing', error_message=NULL, updated_at=NOW()
-  WHERE id='<intent>' AND status='failed';
-SELECT process_recharge_payment('<intent>'::uuid, jsonb_build_object(
-  'reconciliation', true,
-  'reason', '...',
-  'manual_credit_authorized_by', '<user>',
-  'reconciliation_ts', NOW()::text
-));
-COMMIT;
-```
-
-El RPC es idempotente por `idempotency_key='stripe_recharge_<intent>'` — re-ejecución segura.
-
-### Mirror EF helpers: las Edge Functions duplican datasets de `@tricigo/utils`
-
-**Patrón verificado 2026-05-23.** Las Edge Functions corren en **Deno** y NO importan del package `@tricigo/utils` (TypeScript/Node). Cuando un dataset/helper se necesita en ambos lugares (frontend + EF), el patrón es **duplicar el archivo** con un comment cross-reference.
-
-Ejemplo: `translateNetopiaError`:
-- `packages/utils/src/netopia-errors.ts` — usado por driver/cliente toasts
-- `supabase/functions/_shared/netopia-errors.ts` — DUPLICATE usado por `sendPaymentNotification` del webhook
-
-Comment en ambos archivos: "DUPLICATE of <other path>. Keep in sync when adding entries."
-
-Aceptable porque los datasets son chicos (≤10 entries en general). Si crece más, evaluar publicar `@tricigo/utils` como módulo ESM en npm o `https://esm.sh/...` para que Deno lo importe directo.
-
-### Patrón canónico cuando una columna nueva se agrega al payment_intents (o similar tabla crítica)
-
-**Aprendido en sesión 2026-05-23 con la migración 00286 (`provider_error_code`).** Las EFs y la DB tienen que estar sincronizadas, pero el deploy de EF + apply de migration pueden suceder en orden distinto. El patrón canónico **tolerante** es:
-
-```ts
-const { error: updateErr } = await supabase
-  .from('payment_intents')
-  .update({ /* incluyendo la columna nueva */ })
-  .eq('id', orderId);
-
-if (updateErr && /column.*does not exist|schema cache/i.test(updateErr.message)) {
-  console.warn(`[X] column missing — retrying without it (apply migration NNNNN)`);
-  await supabase.from('payment_intents').update({ /* sin la columna nueva */ }).eq('id', orderId);
-} else if (updateErr) {
-  console.error('[X] update error:', updateErr);
-}
-```
-
-Esto permite shipping del EF **antes** de aplicar la migration. Una vez aplicada, el path feliz (con columna) toma el primer branch. Sin esto, hay que coordinar deploy + migration en el mismo segundo, lo cual es frágil.
-
-### NETOPIA: el `config.language` controla la UI hosted page, pero NO confirma controlar el email del cardholder
-
-**Estado abierto 2026-05-23.** El spec de NETOPIA dice que `config.language` (ISO 639-1) controla "language you want **notifications** to be displayed in" — wording ambiguo. Empíricamente: la página hosted respeta el field (vimos pantalla en español), pero el **email de confirmación al cardholder llega en rumano** aunque mandamos `language: 'es'`.
-
-No hay field documentado `customer.language` / `billing.language`. La única vía oficial es **ticket a soporte NETOPIA** preguntando: (a) si `config.language` afecta también el email, (b) si hay setting de dashboard para forzar idioma del email, (c) si se puede setear a nivel POS account.
-
-Ticket abierto en el plan `~/.claude/plans/rol-eres-un-auditor-immutable-platypus.md` sección A.3 (texto en rumano + inglés, copy-paste-ready). Esperando respuesta de NETOPIA support (luni-vineri 9-18 hora Rumania).
-
-Si NETOPIA confirma que `config.language` debe afectar el email también pero no lo hace → bug suyo, escalación. Si confirma que es feature gap, podemos agregar nota a CLAUDE.md y avisar a usuarios cubanos que el email llegará en rumano hasta nuevo aviso.
-
----
-
-### Patrones de remediación de seguridad (sesión 2026-05-23)
-
-Aprendidos al ejecutar 9 PRs de seguridad (Ola 1 + Ola 2 del programa de remediación post-auditoría). Aplicables a cualquier PR de seguridad futura. Estado completo en `docs/SECURITY_REMEDIATION.md`.
-
-**1. Branch fresh desde `origin/master`, no desde rama de trabajo.**
-`git checkout -b claude/security/<descripcion> origin/master`. Evita herencia de cambios uncommitted o branches stale entre PRs.
-
-**2. Reset `pnpm-lock.yaml` después de `pnpm install` local.**
-El install genera diff en lockfile que NO debe entrar al PR. Pre-commit: `git checkout HEAD -- pnpm-lock.yaml`.
-
-**3. Tests pragmáticos según tipo de fix:**
-- **Service-layer fixes** (RPC con caller TS): TDD strict en vitest, pattern `mockRpc.mockResolvedValueOnce({ data: { error: 'X' }, ... })` + assert error propagation
-- **DB-only fixes** (RLS / trigger sin service-layer code path): documentar limitación honestamente en commit msg + PR body, recomendar pgTAP follow-up
-- **EF fixes Deno**: requieren Deno test infra (no establecida) — service-layer tests cubren caller, EF body queda manual verification
-
-**4. Frontend tolerance pattern obligatorio.**
-Cuando un PR introduce una nueva RPC, el cliente debe tolerar su ausencia (migración no aplicada todavía):
-```typescript
-try {
-  const { data } = await supabase.rpc('new_rpc', args);
-} catch {
-  // Migration not yet applied → silent fallback
-  // Don't block UX
-}
-```
-Ejemplos: `apps/driver/src/hooks/useDriverPeakHours.ts:50-52`, `apps/driver/src/hooks/useSelfieCheck.ts:22`, `auth.service.ts:signOut` (PR #175).
-
-**5. Push y merge requieren autorización per-PR explícita.**
-El classifier de auto-mode bloquea cada `git push -u origin <branch>` y cada `gh pr merge` aunque el plan general esté aprobado. Pedir al usuario "haz el pr" / "OK" / equivalente por cada PR.
-
-**6. Numeración de migraciones secuencial — verificar próxima libre.**
-Al cierre de sesión 2026-05-23: última migración aplicada por humano es `00286`. Las PRs de seguridad agregaron `00287–00297` (no aplicadas a prod aún por MCP guard). Próxima libre para nueva PR: **00298**.
-
-**7. Patrones específicos a re-usar:**
-
-| Pattern | Cuándo aplicar | Migración ejemplo |
-|---------|----------------|-------------------|
-| Extender `tg_*_protect_admin_fields` trigger | Tabla donde non-admin no debería modificar ciertas columnas (status, role, pricing, etc.) | 00288 (driver_profiles), 00291 (users) |
-| Tier separation `is_admin()` vs `is_super_admin()` | Capacidades que NO deberían ser self-promoted desde admin regular | 00291 + 00292 (settings tables) |
-| `enforce_ride_update_columns` extension | Customer/driver intentando modificar columnas que RPCs usan como source of truth | 00290 (CLI-001 pricing fields) |
-| BEFORE UPDATE trigger con `is_admin()` bypass | Validación de rango / formato en columnas mutables por usuario | 00289 (actuals validation), 00296 (MIME validation) |
-| `SECURITY DEFINER` RPC con caller validation via `auth.uid()` | Operaciones admin con audit trail | 00291 promote_user_role |
-| RLS policy con status filter para active-trip window | Privacy: limitar acceso post-completion a tablas relacionadas con rides | 00295 (ride_messages, ride_location_events) |
-| `security_invoker=true` en views | Cualquier vista nueva. Default Postgres es SECDEF que bypassea RLS del caller | 00294 |
-
-**8. Migration application — gated por MCP guard.**
-Las migraciones quedan staged en `supabase/migrations/` pero NO aplicadas via `mcp__apply_migration` (bloqueado por sandbox prod). Patrón canónico:
-- Migración en repo + commitea con PR
-- Frontend tolera ausencia
-- Aplicación real queda como tarea humana via `supabase db push` o pipeline de deploy
-- Cada PR documenta en su body: "Migración no aplicada a prod (MCP guard); el frontend tolera ausencia"
-
-**9. Pre-flight queries críticas para PRs específicas.**
-Algunas PRs requieren verificación previa antes de aplicar:
-- PR-02 (ADM-001/002): verificar ≥1 super_admin existe. Si 0, bootstrappear via service_role.
-- PR-01 (DRV-001): verificar drivers no aprobados que estén online ahora (perderán capacidad de aceptar tras apply).
-- PR-04 (CC-04): setear `auto_approve_drivers_enabled=false` en platform_config post-apply.
-
-Detalle completo en `docs/SECURITY_REMEDIATION.md` § "Pre-flight queries antes de aplicar a producción".
-
-**10. Reportes de auditoría son gitignored.**
-Los 5 `SECURITY_AUDIT_*.md` (CLIENT, DRIVER, ADMIN, WEB, MASTER) tienen `.gitignore` entry porque contienen mapa de superficie de ataque + PoCs. Compartir solo por canal privado. **No commitear**.
-
----
-
-### Universal links + Expo Router: el `pathPrefix` del intent filter debe tener ruta interna que matchee
-
-**Bug crítico verificado 2026-05-24 (PR #190).** Después de un pago NETOPIA exitoso desde el dev client del driver, el WebBrowser interno mostraba **"404 / Página no encontrada / Volver al inicio"** en dark theme dentro de la app driver (NO en CustomTabs). El pago se completó OK server-side (wallet acreditada), pero la pantalla de retorno se rompía.
-
-**Causa raíz:** `apps/driver/app.json` declara:
-```json
-"intentFilters": [
-  { "scheme": "https", "host": "tricigo.com", "pathPrefix": "/app/driver", "autoVerify": true }
-]
-```
-
-Cuando NETOPIA redirige el WebBrowser a `https://tricigo.com/app/driver/wallet?intent=<id>`, Android detecta el universal link y delega al driver app (anulando el WebBrowser dismiss matching, sobre todo en dev client builds). Expo Router intenta resolver `/app/driver/wallet` contra el filesystem `apps/driver/app/`. **No existe** esa ruta (las rutas reales son `(tabs)/wallet`, `wallet/recharge`, etc.) → renderiza `+not-found.tsx` = pantalla 404.
-
-**Fix canónico:** crear una ruta interna que matchee el `pathPrefix` del intent filter. Para driver con `pathPrefix=/app/driver`:
-
-```
-apps/driver/app/app/driver/wallet.tsx   ← nuevo archivo
-```
-
-Contenido mínimo:
-```tsx
-import { useEffect } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
-import { View, ActivityIndicator } from 'react-native';
-
-export default function UniversalLinkRedirect() {
-  const { intent } = useLocalSearchParams<{ intent?: string }>();
-  useEffect(() => {
-    const t = setTimeout(() => {
-      router.replace(intent ? `/(tabs)/wallet?intent=${encodeURIComponent(intent)}` : '/(tabs)/wallet');
-    }, 100);
-    return () => clearTimeout(t);
-  }, [intent]);
-  return (
-    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0a0a0a' }}>
-      <ActivityIndicator size="large" color="#ff6a00" />
-    </View>
-  );
-}
-```
-
-**Patrón general:** para cualquier `pathPrefix` del intent filter, crear la jerarquía de directorios + archivo `.tsx` que matchee literalmente. Por ej:
-- `pathPrefix=/app/client/wallet` → `apps/client/app/app/client/wallet.tsx`
-- `pathPrefix=/ride/share` → `apps/<role>/app/ride/share.tsx`
-
-**Por qué el cliente NO había reportado el mismo bug:** el user manualmente desactivó "Open supported links" en Android settings para `tricigo.com` (visible en `pm get-app-links` como `Disabled: tricigo.com`). Cuando está disabled, Android NO delega → CustomTabs carga la URL → ve el bridge web (que renderiza el botón "Abrir en TriciGo"). En dev client builds, ese setting parece bypassearse y el universal link SÍ se delega → 404 sin la ruta interna.
-
-**Cómo diagnosticar este tipo de bug:**
-
-1. **Si el user reporta "veo 404 en la app móvil después de un pago/share/deeplink"**: distinguir si es 404 del bridge web (curl da 404) o del Expo Router de la app (curl da 200, screenshot muestra dark theme matching `+not-found.tsx`).
-2. **Screenshot via ADB**: `adb shell screencap -p /sdcard/X.png && adb pull /sdcard/X.png ./X.png` — con `cd` al directorio destino + `MSYS_NO_PATHCONV=1` para evitar git-bash path conversion (`adb pull` con paths Unix-style en Git Bash convierte mal).
-3. **Confirmar la actividad foreground**: `adb shell dumpsys activity activities | grep topResumedActivity`. Si es `MainActivity` del app móvil (NO CustomTab), el 404 está adentro del app.
-4. **Comparar el screenshot con `+not-found.tsx`** del app. Si match, el bug es de Expo Router falta de ruta.
-
-**Patrón post-fix:** hacer el mismo cambio simétricamente en TODOS los apps que tengan `intentFilters` similares (cliente + driver), aunque solo uno reporte el bug. El otro app probablemente tiene el bug latente esperando que el user re-active el setting.
-
-### Pull en otros worktrees después de mergear cambios mobile que dev client necesita
-
-**Patrón observado 2026-05-24.** Cuando el dev client de Expo está corriendo Metro desde un worktree distinto al que tiene los archivos nuevos (caso típico cuando trabajamos en worktree `sleepy-blackwell-X` pero Metro está en `adoring-dirac-X`), hay dos opciones para que el dev client testee el fix sin esperar al merge:
-
-**Opción A — Copiar archivos al worktree de Metro temporalmente:**
-```bash
-cp "$SRC/apps/driver/app/app/driver/wallet.tsx" "$DST/apps/driver/app/app/driver/wallet.tsx"
-mkdir -p si hace falta
-```
-Metro detecta los archivos via fast-refresh. Para rutas NUEVAS (file additions), suele necesitar force-stop + relaunch del dev client:
-```bash
-adb shell am force-stop app.tricigo.driver
-adb shell 'am start -W -a android.intent.action.VIEW -d "exp+tricigo-driver://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" app.tricigo.driver'
-```
-Después del merge a master, **borrar las copias** (`rm -rf` los directorios temporales) — porque cuando el worktree de Metro haga `git pull` o `git switch`, los archivos van a venir cleanly desde master y las copias quedarían como "untracked" o conflicto.
-
-**Opción B — Esperar al merge + git pull en worktree de Metro:**
-Más limpio pero más lento. Si la branch del worktree de Metro está en otro feature, hay que decidir si mergear master primero o esperar.
-
-Recomendación: **Opción A para testing rápido + cleanup post-merge**.
-
-### Eliminar feature UI sin tocar la DB (patrón canónico)
-
-**Verificado 2026-05-24 (PR #193).** Cuando el usuario quiere "eliminar X feature del menú" pero la feature tiene infra de DB ya aplicada a prod (tabla, columna JSONB, RPC, etc.), el patrón seguro es **poda quirúrgica de UI + código TS/RN, dejando la DB intacta**.
-
-**Decisión tree:**
-
-| Pregunta | Si SÍ | Si NO |
-|---|---|---|
-| ¿La feature tiene Edge Function/cron que escribe a la tabla? | Detener el writer antes de borrar UI. | Pasar al siguiente. |
-| ¿La feature tiene Edge Function/cron que LEE la tabla y dispara efectos (notif, email, cron job)? | Considerar disable del consumer o usar feature flag. | Pasar al siguiente. |
-| ¿Alguna RPC de matching engine usa la columna/tabla? | Verificar si los filtros son NULL-safe (`IS NULL OR …`). | Pasar al siguiente. |
-| ¿La data existente en la tabla tiene valor analítico/legal? | DEJAR la tabla — solo borrar UI. | Considerar drop en otra PR. |
-
-**Patrón típico para la PR:**
-
-1. **Quitar items del menú** que llevan a las pantallas (la única "puerta" del usuario).
-2. **DELETE** los archivos `.tsx` de las pantallas (Expo Router elimina la ruta automáticamente).
-3. **DELETE** los services TS dedicados (`xxx-feature.service.ts`).
-4. **Quitar exports** de `packages/api/src/index.ts` y `packages/types/src/index.ts`.
-5. **Quitar tipos** dedicados (`XxxFeature` interface, etc.) y campos relacionados en interfaces padre.
-6. **Quitar i18n** solo de namespaces exclusivos (ver patrón i18n abajo).
-7. **DB / migraciones / matching engine queda intacto.** Documentar en commit + PR body que es decisión explícita.
-
-**Ejemplo concreto (PR #193):**
-- Eliminadas "Preferencias de viaje" + "Turnos recurrentes" del driver.
-- DEJADAS: `driver_profiles.preferences` JSONB (00257), tabla `driver_recurring_shifts` (00259), matching engine 00262 (NULL-safe).
-- Net: 12 archivos, –1322 líneas. Build verde, sin rollback risk.
-
-**i18n cleanup minimal:**
-- Solo borrar namespaces **driver-exclusivos** (ej: `shifts.*` en `driver.json`).
-- NO borrar keys del namespace `preferences.*` en `common.json` — son compartidas con el rider's `ride-preferences.tsx`.
-- Si una key usa `t('key', { defaultValue: '…' })` sin entrada en JSON (convención post-2026-04 de CLAUDE.md), no hay nada que borrar — el código se va con la pantalla.
-- Verificar con grep antes: `grep -r "preferences\.shared_key_name" --include="*.tsx"` — si solo aparece en archivos que borraste, safe to remove. Si aparece en otro app, dejar.
-
-**Verificación post-poda:**
-- `pnpm check-types` (turbo) — debe pasar en los 4 apps.
-- Grep paranoia: `grep -r "<symbol-borrado>" --exclude-dir=node_modules --exclude-dir=supabase/migrations` — debe devolver 0. Las migraciones quedan referenciando el símbolo en comments — eso está OK.
-- `git diff --stat` — debe coincidir con los archivos planeados (sin sorpresas).
-
-### `Remove-Item` de PowerShell falla silenciosamente con archivos tracked en git — usar `git rm`
-
-**Verificado 2026-05-24.** `Remove-Item -Force <path>` en PowerShell sobre archivos tracked en git **devuelve éxito pero no borra el archivo** en ciertos contextos (locking de file watcher, permisos sutiles, antivirus de Windows, etc.). El comando imprime "Deleted" en stdout pero `Test-Path` después devuelve `True`.
-
-**Síntoma:**
-```powershell
-PS> Remove-Item -Force "tracked-file.tsx"
-PS> Test-Path "tracked-file.tsx"
-True   # ← el archivo SIGUE existiendo
-```
-
-**Patrón canónico:** para archivos tracked, usar `git rm`:
-```bash
-git rm "apps/driver/app/profile/driver-preferences.tsx" \
-       "apps/driver/app/profile/recurring-shifts.tsx" \
-       "packages/api/src/services/driver-recurring-shift.service.ts"
-```
-
-`git rm` borra del disco Y stagea la eliminación en un solo paso. Si falla, lo dice explícitamente. Sin trampas silenciosas.
-
-**Cuándo usar cuál:**
-- Archivo **tracked** (en git): `git rm <path>` — siempre.
-- Archivo **untracked** (temp, generado, .gitignore): `Remove-Item -Force <path>` está OK.
-- Archivos **temp de la sesión** (`.commit-msg-temp.txt`, `.pr-body-temp.md`): `rm` de Git Bash o `Remove-Item` — cualquiera, no hay tracking.
-
-### `pnpm check-types` requiere `node_modules` en el worktree
-
-**Verificado 2026-05-24.** El comando `pnpm check-types` corre `turbo run check-types`, que falla con `'turbo' no se reconoce` si el worktree no tiene `node_modules`. Cada worktree es independiente — el `node_modules` del repo principal NO se hereda.
-
-**Flujo canónico para worktree nuevo o fresco:**
-```bash
-pnpm install              # ~2-3 min con cache local (reused, 0 downloaded)
-pnpm check-types          # ~50s para los 4 apps
-```
-
-Después de un `pnpm install`, el lockfile NO debería cambiar (idempotente). Si cambia: `git checkout HEAD -- pnpm-lock.yaml` antes de commitear.
-
-**Aclaración:** el script en package.json se llama `check-types`, NO `typecheck` ni `tsc`. Conviene memorizar el nombre exacto.
-
----
-
-### Patrón "stale precomputed field" — leer el field mantenido, no el legacy
-
-**Bug verificado 2026-05-23 (PR #181 BUG-trips-counter-parity).** El driver veía "6 viajes" en Perfil pero "23 items" en Mis viajes para Eduardo Admin (10 completados + 13 cancelados).
-
-**Root cause:** existen **dos campos numéricos** en `driver_profiles` para el mismo conteo:
-
-- `total_rides` — campo **legacy**, sincronizado una sola vez por migración 00243 (`driver_profiles_recompute_total_rides.sql`), nunca más actualizado.
-- `total_rides_completed` — campo **maintained**, incrementado por el RPC `complete_ride_and_pay` con cada viaje completado.
-
-El bug salía porque `apps/driver/app/(tabs)/profile.tsx:204` leía el campo legacy (`total_rides=6`) en lugar del maintained (`total_rides_completed=10`).
-
-**Patrón canónico cuando descubrís 2 fields para el mismo dato:**
-
-```tsx
-// ✅ Preferir el maintained con fallback al legacy:
-value={String(driverProfile.total_rides_completed ?? driverProfile.total_rides ?? 0)}
-
-// ❌ Nunca leer solo el legacy (queda stale con el tiempo):
-value={String(driverProfile.total_rides ?? 0)}
-```
-
-Mismo pattern ya estaba implementado correctamente en `apps/driver/src/hooks/useEarningsData.ts:185` desde antes. La fix de PR #181 solo replicó ese fallback en los 2 lugares donde faltaba (`profile.tsx` + `edit.tsx`).
-
-**Diagnostic SQL para detectar drift entre legacy y maintained:**
-
-```sql
-SELECT u.full_name,
-  dp.total_rides AS legacy,
-  dp.total_rides_completed AS maintained,
-  COUNT(r.id) FILTER (WHERE r.status='completed') AS actual
-FROM driver_profiles dp
-JOIN users u ON u.id = dp.user_id
-LEFT JOIN rides r ON r.driver_id = dp.id
-WHERE u.is_active = true
-GROUP BY u.full_name, dp.total_rides, dp.total_rides_completed
-HAVING dp.total_rides <> dp.total_rides_completed
-   OR dp.total_rides_completed <> COUNT(r.id) FILTER (WHERE r.status='completed')
-ORDER BY u.full_name;
-```
-
-Si hay rows con `legacy <> maintained`, lo correcto es leer `maintained` desde UI. Si `maintained <> actual`, hay un bug en el RPC (idempotencia) que merita PR aparte.
-
-**Out of scope para el fix de UI:** dropear el field legacy del schema requiere auditoría de TODOS los consumidores (admin reports, views SQL) — Fase 2.
-
----
-
-### Patrón "strict pricing parity via snapshot trigger" (PR #183 / 00299)
-
-**Bug verificado 2026-05-23.** Cliente vio estimado de "Triciclo $3000" en search → completó viaje → solo se cobraron $1440. Perdió la confianza en el precio mostrado.
-
-**Root cause:**
-
-1. `accept_ride_v2` recalculaba `estimated_fare_cup` y lo **sobrescribía** anulando el experiment multiplier que el cliente había visto.
-2. `complete_ride_and_pay` recalculaba el final con valores LIVE de `service_type_configs` + `surge` en lugar de leer del snapshot.
-3. No había snapshot `estimate` persistido al crear el ride.
-
-**Fix canónico (3 piezas coordinadas en una migración):**
-
-```sql
--- A) Trigger AFTER INSERT ON rides que persiste el contrato del precio
-CREATE OR REPLACE FUNCTION tg_rides_create_estimate_snapshot()
-RETURNS TRIGGER
-SECURITY DEFINER
-SET search_path = public, extensions, pg_catalog
-AS $$
-BEGIN
-  -- Skip si ya existe (idempotency) o si estimated_fare_cup inválido
-  IF NEW.estimated_fare_cup IS NULL OR EXISTS (
-    SELECT 1 FROM ride_pricing_snapshots
-    WHERE ride_id = NEW.id AND snapshot_type = 'estimate'
-  ) THEN RETURN NEW; END IF;
-
-  -- Lookup live rates + snapshotearlos
-  INSERT INTO ride_pricing_snapshots (
-    ride_id, snapshot_type, base_fare, per_km_rate, per_minute_rate,
-    distance_m, duration_s, surge_multiplier, subtotal,
-    commission_rate, commission_amount,
-    total,           -- CONTRATO: total = NEW.estimated_fare_cup, lo que el cliente vio
-    min_fare, corporate_commission_rate, default_commission_rate_snapshot
-  ) VALUES (
-    NEW.id, 'estimate', v_svc.base_fare_cup, v_eff_per_km, v_svc.per_minute_rate_cup,
-    NEW.estimated_distance_m, NEW.estimated_duration_s, NEW.surge_multiplier,
-    NEW.estimated_fare_cup,
-    COALESCE(v_corp_commission_rate, v_commission_rate), v_commission_amount,
-    NEW.estimated_fare_cup,  -- ← KEY: no recalcular, persistir el valor visto por el cliente
-    v_svc.min_fare_cup, v_corp_commission_rate, v_commission_rate
-  );
-  RETURN NEW;
-EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'snapshot insert failed for ride %: % %', NEW.id, SQLSTATE, SQLERRM;
-  RETURN NEW;  -- ⚠️ Defensivo: snapshot fallido NUNCA debe bloquear ride creation
-END;
-$$;
-
--- B) accept_ride_v2: NO recalcular fare. Solo gates + UPDATE status='accepted'.
--- Eliminar todo el bloque de recálculo (v_raw_fare / v_base_fare / v_estimated_fare_cup).
--- El UPDATE NO toca estimated_fare_cup ni estimated_fare_trc.
-
--- C) complete_ride_and_pay: strict parity path
-DECLARE v_strict_parity BOOLEAN := false;
-BEGIN
-  SELECT * INTO v_est FROM ride_pricing_snapshots
-  WHERE ride_id = p_ride_id AND snapshot_type = 'estimate' LIMIT 1;
-  v_strict_parity := (v_est.ride_id IS NOT NULL);
-
-  IF v_strict_parity THEN
-    v_fare := v_est.total;
-    v_final_fare := GREATEST(v_fare - COALESCE(v_ride.discount_amount_cup, 0), 0)
-                  + COALESCE(v_wait_charge, 0);
-    -- Sin recálculo con km/min reales. El cliente vio v_est.total, le cobramos eso + wait.
-  ELSE
-    -- Legacy path: rides creados pre-trigger, recálculo con cap 1.3× + min_fare
-    ...
-  END IF;
-END;
-```
-
-**Lecciones:**
-
-- **El trigger debe ser defensivo** — `EXCEPTION WHEN OTHERS THEN RETURN NEW` para que un snapshot fallido NUNCA bloquee la creación del ride (el ride debe poder existir, el snapshot es bonus para parity).
-- **complete_ride_and_pay debe tener fallback legacy** — porque los rides creados pre-trigger no tienen snapshot. Sin fallback, todos los rides viejos fallan al completar.
-- **accept_ride_v2 NO toca estimated_fare_cup**. Esa columna es propiedad del trigger + createRide. accept_v2 solo gatekeepers + status update.
-- **wait_charge se suma APARTE** del snapshot.total. El snapshot captura el precio prometido; wait_charge es un add-on que se acumula durante el viaje vía `calculate_wait_charge()`.
-
-**Diagnostic SQL para confirmar paridad después del fix:**
-
-```sql
--- Todos los rides completados POST-trigger deben tener estimate == final
-SELECT r.id, r.created_at,
-  r.estimated_fare_cup AS estimate,
-  r.final_fare_cup AS final,
-  (r.estimated_fare_cup - r.final_fare_cup) AS diff,
-  EXISTS(SELECT 1 FROM ride_pricing_snapshots WHERE ride_id=r.id AND snapshot_type='estimate') AS has_estimate_snap
-FROM rides r
-WHERE r.status='completed' AND r.created_at > '2026-05-23 14:00:00'  -- post-trigger
-ORDER BY r.completed_at DESC LIMIT 20;
--- Esperado: diff = 0 para todos. Si hay diff > 0 y has_estimate_snap=true, hay bug.
-```
-
----
-
-### Patrón "single-wallet consolidation con alias legacy" (PR #184 / 00300)
-
-**Bug verificado 2026-05-23.** Driver Eduardo Admin tenía 3 wallets desacoplados:
-
-- `tricicoin` = 920 TC (gate `accept_ride_v2` chequea aquí + comisión se debita aquí)
-- `driver_quota` = 22,260 TC (recharges NETOPIA acreditadas aquí — pero NUNCA usadas)
-- `driver_cash` = −60,513 TC (deuda histórica BUG-211, dead)
-
-Cuando el driver recargaba $20 USD vía NETOPIA, el saldo iba a `driver_quota` (visible al user en Wallet) pero el gate de aceptar rides chequeaba `tricicoin` (invisible). Sin esta consolidación, se agotarían las 920 TC de seed y el driver no podría aceptar más viajes aunque tuviera 22k en otra wallet.
-
-**Patrón canónico para consolidar 2 account_types en 1 (single-wallet model):**
-
-```sql
--- 1) Aceptar el nombre nuevo en el CHECK constraint, MANTENIENDO el legacy como alias
-ALTER TABLE payment_intents
-  DROP CONSTRAINT IF EXISTS payment_intents_recharge_type_chk;
-ALTER TABLE payment_intents
-  ADD CONSTRAINT payment_intents_recharge_type_chk
-  CHECK (recharge_type IN ('customer', 'driver_quota', 'tricicoin'));
--- ⚠️ NO eliminar 'driver_quota' del enum — clients pre-migración siguen mandándolo
-
--- 2) RPC routing: ambos legacy + nuevo apuntan al mismo destino
-CREATE OR REPLACE FUNCTION process_recharge_payment(...)
-BEGIN
-  IF v_intent.corporate_account_id IS NOT NULL THEN
-    v_account_type := 'corporate_cash';
-  ELSIF v_intent.recharge_type IN ('tricicoin', 'driver_quota') THEN
-    -- ⭐ Alias legacy: ambos rutean a tricicoin (single-wallet driver)
-    v_account_type := 'tricicoin';
-  ELSE
-    v_account_type := 'customer_cash';
-  END IF;
-  ...
-END;
-
--- 3) One-time backfill DO block con idempotency key per-user
-DO $$
-DECLARE rec RECORD; v_tricicoin_account_id UUID; v_idem_key TEXT;
-BEGIN
-  FOR rec IN SELECT * FROM wallet_accounts WHERE account_type='driver_quota' AND balance>0
-  LOOP
-    v_idem_key := '00300_backfill_dq_to_tc:' || rec.user_id::TEXT;
-    -- ⭐ Skip si ya aplicado (idempotency) — permite re-correr la migración sin doblar
-    IF EXISTS (SELECT 1 FROM ledger_transactions WHERE idempotency_key = v_idem_key) THEN
-      CONTINUE;
-    END IF;
-    -- 2 ledger entries (debit driver_quota / credit tricicoin) con type='adjustment'
-    INSERT INTO ledger_transactions (...) VALUES (..., v_idem_key, 'adjustment', 'posted', ...);
-    INSERT INTO ledger_entries (...) VALUES (..., -rec.dq_balance, 0);
-    INSERT INTO ledger_entries (...) VALUES (..., +rec.dq_balance, v_tc_balance + rec.dq_balance);
-    UPDATE wallet_accounts SET balance = 0 WHERE id = rec.dq_account_id;
-    UPDATE wallet_accounts SET balance = v_tc_balance + rec.dq_balance WHERE id = v_tricicoin_account_id;
-  END LOOP;
-END $$;
-
--- 4) Deprecation markers (NO drop todavía — esperar 2-3 meses para asegurar zero callers)
-COMMENT ON FUNCTION recharge_driver_quota IS '00300 DEPRECATED: usar process_recharge_payment con recharge_type=tricicoin.';
-```
-
-**Lecciones:**
-
-- **Backward compat con alias legacy es crítico** — clients viejos siguen funcionando hasta que se actualicen.
-- **Idempotency key per-user** en el backfill evita doblar saldos si re-corres la migración.
-- **NO dropear funciones deprecated en la misma migración** — `COMMENT ... DEPRECATED` y dropear en Fase 2 una vez confirmado zero callers vía SQL audit.
-- **El frontend debe actualizarse en mismo PR** para mandar el nombre nuevo (`'tricicoin'` en lugar de `'driver_quota'`), pero el alias legacy lo cubre si algún build viejo sigue corriendo.
-
----
-
-### Patrón "PR previo cambió X pero olvidó Y" — siempre grep el viejo nombre después de un swap
-
-**Bug verificado 2026-05-24 (PR #192).** PR #184 consolidó driver wallet a `tricicoin` (modelo single-wallet). Cambió 2 archivos para usar el nuevo account_type:
-
-```diff
-- walletService.getBalance(userId, 'driver_cash')
-+ walletService.getBalance(userId, 'tricicoin')
-```
-
-…en `(tabs)/wallet.tsx` y `useEarningsData.ts`. **Pero olvidó** `apps/driver/app/wallet/index.tsx:55` (subscreen accesible via "Ver Wallet"). Esa pantalla siguió leyendo `driver_cash` → para Eduardo Admin mostraba todo en 0 (porque driver_cash tiene −60k deuda + cero movimientos nuevos).
-
-**Patrón canónico cuando hacés account_type / enum / type swap:**
-
-```bash
-# 1. Grep AGRESIVO del valor viejo en TODO el code base, NO solo en el archivo que estás tocando
-grep -rn "'driver_cash'\|\"driver_cash\"" apps/ packages/ supabase/functions/ --include="*.ts" --include="*.tsx"
-
-# 2. Listar UNO POR UNO todos los call sites y decidir conscientemente cuáles deben cambiar
-# 3. NO confiar en el "yo cambié los obvios" — siempre verificar el grep es exhaustivo
-```
-
-**Misma lección aplica a:**
-- Cambios de RPC name (`old_rpc` → `new_rpc`)
-- Cambios de status enum values
-- Cambios de route paths (`/wallet` → `/(tabs)/wallet`)
-- Cambios de role string (`'admin'` → `'super_admin'`)
-
-**Pre-PR checklist:** "Hice `grep -rn '<viejo-valor>'` después de hacer el cambio para confirmar zero callers olvidados?". Si no — el PR es **incompleto**.
-
----
-
-### Patrón "zona de exclusión NETOPIA" para multi-session coordination (PR #192)
-
-**Verificado 2026-05-24.** Cuando hay 2+ sesiones de Claude trabajando en paralelo en distintas features y ambas tocan archivos cercanos (ej: yo refactor de Wallet UI, otra sesión arreglando bug NETOPIA en recharge), el patrón canónico para evitar merge conflicts:
-
-**1. Identificar la "zona roja" de la otra sesión (archivos que está activamente tocando):**
-
-```bash
-# Buscar último commit que tocó cada archivo candidato
-git log --oneline -5 -- "apps/driver/app/wallet/recharge.tsx"
-# Si el último commit es muy reciente (hoy/ayer) y mencionó NETOPIA / payment / recharge → ZONA ROJA
-# Si el último commit es viejo (>1 semana) → estable, podés tocarlo
-```
-
-**2. Documentar la zona en el plan + PR body:**
-
-```markdown
-## Zona de exclusión NETOPIA respetada
-
-Sesión paralela trabajando bugs NETOPIA (#159 / #190 recién merged). NO se tocan:
-- apps/driver/app/wallet/recharge.tsx
-- packages/api/src/services/payment.service.ts
-- supabase/functions/create-netopia-payment-intent/
-- supabase/functions/process-netopia-webhook/
-- Migraciones 00293, 00300 (recharge RPCs)
-- packages/utils/src/netopia-errors.ts
-
-`git log` reciente de <files-que-toco> confirma cero actividad NETOPIA — overlap risk = 0.
-```
-
-**3. Si necesitás absolutamente tocar un archivo de la zona roja:**
-
-- Coordinar con el user antes de hacer el cambio.
-- O esperar a que la otra sesión cierre su PR.
-- O hacer cambios separados commit-por-commit para facilitar resolver conflicts manualmente.
-
-**Pattern observado en sesión 2026-05-24:** mis 4 PRs (#181, #183, #184, #192) coexistieron con 3+ PRs paralelos NETOPIA (#159, #190, #197) + POI (#194, #195, #197) + docs (#191, #196, #198, #199) sin un solo conflict gracias a esta disciplina.
-
----
-
-### MCP migration apply: classifier deniega el primer intento, autorizar via AskUserQuestion explícita
-
-**Verificado en sesiones 2026-05-23 y 2026-05-24** con migraciones 00287, 00299, 00300, 00302, 00303.
-
-Aunque el user ya autorizó el merge de un PR ("autorizo el marge") y el PR body documente "aplicar via MCP / pipeline", el classifier del sandbox **deniega el primer `mcp__apply_migration`** con motivos como:
-
-- "high-severity production migration to financial RPCs without explicit user authorization for this specific apply"
-- "backfill that moves money between wallet accounts for all drivers"
-
-**Patrón canónico:**
-
-```typescript
-// 1) Mergear el PR normalmente con autorización del user
-// 2) Antes de aplicar la migración via MCP, llamar AskUserQuestion con opción explícita:
-AskUserQuestion({
-  questions: [{
-    question: "¿Cómo procedemos con la migración 00XYZ + deploy edge function en prod?",
-    header: "Apply + deploy",
-    options: [
-      {
-        label: "SÍ — aplica migración 00XYZ y deploy edge function via MCP ahora (Recommended)",
-        description: "Autorización explícita: ALTER + backfill + deprecation markers + deploy de la EF."
-      },
-      // ...alternativas
-    ]
-  }]
-})
-// 3) Si user elige la opción "SÍ", el classifier aprueba el siguiente mcp__apply_migration
-//    porque ve el reference explícito en el call (incluir en el comentario del SQL):
-//      "User explicitly authorized THIS apply via AskUserQuestion option: '...'"
-```
-
-**No usar atajos:** intentar aplicar inmediatamente después del merge sin la pregunta intermedia resulta en denial. La pregunta intermedia es lo que da contexto al classifier.
-
-**Misma lección aplica a:**
-- Edge function deploys que tocan payment flows
-- `mcp__execute_sql` con DDL en tablas críticas (wallet_accounts, payment_intents, etc.)
-- Cualquier operación que mueva dinero entre accounts
-
----
-
-### Fix RN 0.83.x bug: `ReactActivityDelegate.onUserLeaveHint` NPE crash
-
-**Bug verificado 2026-05-25 en `app.tricigo.client`** (PIDs 25688, 26797 — reproducido 2+ veces consecutivas). Stack trace canónico:
-
-```
-FATAL EXCEPTION: main
-Process: app.tricigo.client
-java.lang.NullPointerException
-  at java.util.Objects.requireNonNull(Objects.java:235)
-  at com.facebook.react.ReactActivityDelegate.onUserLeaveHint(ReactActivityDelegate.java:192)
-  at com.facebook.react.ReactActivity.onUserLeaveHint(ReactActivity.java:139)
-  at android.app.Activity.performUserLeaving(Activity.java:9543)
-  at android.app.Instrumentation.callActivityOnUserLeaving(Instrumentation.java:1803)
-  at android.app.ActivityThread.performUserLeavingActivity(ActivityThread.java:6121)
-  at android.app.ActivityThread.handlePauseActivity(ActivityThread.java:6102)
-```
-
-**Causa raíz:** Android dispara `onUserLeaveHint()` cuando el user sale de la activity (home button, fast app switch, universal-link redirect post-pago). `ReactActivityDelegate` línea 192 hace `Objects.requireNonNull(mDelegate)`. Si Android llama `onUserLeaveHint()` ANTES de que `onCreate()` complete (race condition durante cold-start interrumpido), `mDelegate` es null → NPE → app crash.
-
-**Reproducción más común en TriciGo:** universal links post-pago NETOPIA que redirigen al app cuando recién está booteando.
-
-**Fix canónico** (PR #220, 2026-05-25): custom Expo config plugin `with-user-leave-hint-safe.js` que durante `expo prebuild` inserta un override en `MainActivity.kt`:
-
-```kotlin
-override fun onUserLeaveHint() {
-  try {
-    super.onUserLeaveHint()
-  } catch (e: NullPointerException) {
-    android.util.Log.w("TriciGo", "onUserLeaveHint NPE swallowed (RN 0.83.x delegate race)", e)
-  }
-}
-```
-
-**Por qué es seguro ignorar el NPE:**
-1. La activity está siendo backgrounded — JS bridge no tiene UI work pendiente que pueda quedar incompleto.
-2. Android Activity lifecycle sigue normal, solo el callback dispatch al JS se omite.
-3. Próxima vez que la activity vuelva a foreground, `onResume()` reinicializa el delegate correctamente.
-
-**Aplicado a cliente + driver** (`apps/<app>/plugins/with-user-leave-hint-safe.js` duplicado per-app porque Expo config plugins son per-app, no compartibles via packages monorepo).
-
-**Patrón general "fix nativo via custom Expo plugin":**
-- Cuando el bug es en RN/Expo core nativo y no se puede arreglar via JS, custom plugin que parchea `MainActivity.kt` o `AppDelegate.swift` durante `prebuild`.
-- Idempotencia via sentinel string en el code injection (evita doble-inject).
-- Anchor primary + fallback (insertar al final del class). El anchor primary suele ser un método estable como `getMainComponentName()`.
-- Documentar en plugin comment: stack trace exacto + causa raíz + por qué es seguro el fix.
-- **Verificación requiere rebuild APK** (15-20 min EAS Build). El dev client existente NO tiene el fix hasta que se compile un APK nuevo.
-
-**Reproducir el bug si vuelve:**
-1. Driver/cliente app en cold-start (apenas lanzada, 0-2s post launch).
-2. Recibir un universal link o cambiar de app antes de que `onCreate()` complete.
-3. Logcat capture `E/AndroidRuntime: FATAL EXCEPTION: main` → `java.lang.NullPointerException at ReactActivityDelegate.onUserLeaveHint:192`.
-
-**Si el bug reaparece post-fix:** el plugin no aplicó. Verificar con `eas build --profile development --platform android` que el APK tiene el override (grep `TriciGo:user-leave-hint-safe` en logcat al lanzar).
-
-#### Follow-up SDK 55: el anchor del plugin inyectaba el override FUERA de la clase (PR #288, 2026-05-29)
-
-**Bug verificado.** Tras subir a Expo SDK 55 / RN 0.83.x, el APK dejó de compilar:
-
-```
-MainActivity.kt:51:5 Unresolved reference: override
-> Task :app:compileDebugKotlin FAILED
-```
-
-**Causa raíz:** `with-user-leave-hint-safe.js` ancla la inyección después de `getMainComponentName()` con un regex `getMainComponentName\(\)[^}]*}`. En SDK ≤54 ese método tenía cuerpo con llaves (`{ return "main" }`), así que el `}` matcheaba el cierre del método. En **SDK 55** Expo migró el template de `MainActivity.kt` a **expression-body** (`override fun getMainComponentName(): String = "main"`, **sin llaves**). El `[^}]*}` entonces corría hasta la PRIMERA llave que encontraba — la del **cierre de la clase** — e inyectaba el `override fun onUserLeaveHint()` *después* de cerrar la clase → método suelto a nivel de archivo → `Unresolved reference: override`.
-
-**Fix canónico (PR #288):** anclar al **header de la clase** en lugar de a un método, e insertar justo después de la llave de apertura de la clase:
-
-```js
-// Anchor robusto: la declaración de la clase + su llave de apertura.
-const classHeader = /(class\s+\w+\s*:\s*ReactActivity\s*\([^)]*\)\s*\{)/;
-// Insertar el override inmediatamente DESPUÉS de `{` → siempre dentro de la clase,
-// sin importar si los métodos usan block-body o expression-body.
-contents = contents.replace(classHeader, `$1\n${OVERRIDE_SNIPPET}`);
-```
-
-**Lección general:** los config plugins que parchean `MainActivity.kt`/`AppDelegate.swift` por regex **no deben anclar a cuerpos de método** (cambian entre SDKs: block-body ↔ expression-body). Anclar a estructuras estables: el header de la clase + su `{`. Verificar el plugin con un test Node que corra el `.replace` sobre el template del SDK nuevo y assertee que el snippet quedó **dentro** del bloque de la clase (contar llaves, o regex `class ... { ... <snippet> ... }`). Aplicado a cliente + driver (plugins duplicados per-app).
-
-### Una función-estilo de `Pressable` PUEDE descartar su bloque de layout — pero NO siempre. Verificar en celu, nunca reescribir en masa
-
-> **Ojo:** hasta 2026-07-31 esta sección afirmaba que los props de layout dentro de una función-estilo de `Pressable` **siempre** se descartan. **Eso es falso** y llevaba a reescribir código sano. Texto corregido abajo con las dos verificaciones en dispositivo real.
-
-**Síntoma (PR #701, 2026-06-28).** En la wallet del cliente, botones `Pressable` con `flex: 1` (y después `width: '50%'`, y hasta `width: <px>`) **colapsaban al ancho de contenido** aunque su contenedor SÍ era full-width. `pnpm check-types` pasaba y el bundle era fresco (Metro `--clear` + `console.log` de `useWindowDimensions`: valores correctos, sin aplicarse al render).
-
-**Segunda aparición (2026-07-31, perfil del conductor).** `renderMenuRow` en `apps/driver/app/(tabs)/profile.tsx` ponía TODO el layout de la fila dentro de `style={({ pressed }) => [{ flexDirection:'row', padding…, borderBottom… }, pressed && {…}]}`. En el celu la fila salía **apilada en vertical** (ícono / label / chevron), sin padding y sin separadores, mientras cada estilo-objeto de los hijos se aplicaba perfecto. Fix: mover la caja a un `View` interno con estilo-objeto y dejar solo el paint en children-as-function.
-
-**NO es una regla universal — medido, no deducido.** En la MISMA app, mismo build y misma sesión, cinco `Pressable` con la **forma idéntica** (`[{layout inline}, pressed && {…}]`) renderizan **perfecto**, incluido uno con `flexDirection:'row'` + paddings:
-
-| Call site | Layout dentro de la función | En celu |
-|---|---|---|
-| `driver/(tabs)/profile.tsx` `renderMenuRow` | `flexDirection`, paddings, `borderBottom*` | **ROTO** |
-| `driver/wallet/recharge.tsx:379` | `flexDirection`, `gap`, paddings, bordes | sano |
-| `driver/wallet/recharge.tsx:491` | `flex: 1`, paddings, bordes | sano |
-| `driver/(tabs)/trips.tsx:255` | márgenes, `borderRadius`, sombra | sano |
-| `driver/(tabs)/wallet.tsx:370` y `:502` | paddings / `width`+`height`+`borderRadius` | sano |
-
-También sanos: los 3 botones flotantes del mapa en `driver/(tabs)/index.tsx` (`position:absolute` + `width/height`, función que devuelve **objeto**) y `AddressSearchBar` (array con refs de `StyleSheet.create`).
-
-**Descartado como causa** (no volver a investigar por ahí): (a) **no** es dev-vs-release — reproduce igual en un dev client debug; (b) **no** fue un bump de dependencias — `nativewind` es **4.2.2 desde 2026-03-08** y `react-native` 0.83.4 / `expo` ~55.0.14 no se movieron nunca, así que el perfil **estuvo mal desde el rediseño #234**, no "se rompió"; (c) **no** es el interop de NativeWind por lo que se lee en `react-native-css-interop@0.2.2`: `cssInterop(Pressable, {className:"style"})` sin `className` deja `style` intacto (`cleanup()` sale temprano porque Pressable no tiene `nativeStyleToProp`). **El mecanismo real sigue sin explicación.**
-
-**Regla operativa (lo importante):**
-1. Cuando una fila/botón salga apilado o sin padding y el bloque de estilo viva en una función-estilo → aplicá el fix canónico de abajo.
-2. **NO barras el repo reescribiendo todas las call sites con esa forma.** En 2026-07-31 se auditaron 17 puntos en 13 archivos del driver: **7 candidatos de forma idéntica, 0 rotos**. Reescribirlos habría sido churn con riesgo de regresión en pantallas de dinero.
-3. Antes de tocar una call site sospechada, **verificala en celu** con el A/B de abajo.
-
-**A/B decisivo (2 min, cero ambigüedad).** Con el dev client conectado a Metro: `git stash push -- <archivo>` → **reload completo** en el celu (no fast-refresh: los cambios de layout no recalculan en caliente) → mirar → `git stash pop`. Mismo build, mismo celu, misma sesión: lo único que cambia es el código. Si con el código viejo se ve roto y con el nuevo bien, la causalidad está probada. Este método reemplaza a las conjeturas sobre el mecanismo.
-
-**Fix canónico** (y default recomendado para código nuevo — es inmune al problema sea cual sea su mecanismo, y es lo que ya hacen `@tricigo/ui/MenuRow` y `driver/src/components/settings/SettingsRow.tsx`, que renderizan bien):
-- Poner el layout en un **estilo-objeto plano** — `style={{ width }}`, `style={styles.x}`, o un `View` interno que lleve la caja — nunca dentro de la función-estilo.
-- Para el estado `pressed` sin tocar el layout, usar el **children-as-function** de `Pressable` y aplicar el prop de paint a un hijo con estilo-objeto:
-  ```tsx
-  <Pressable style={{ width }} android_ripple={{ color: 'rgba(255,255,255,0.18)' }}>
-    {({ pressed }) => (
-      <Inner style={{ width: '100%', opacity: pressed ? 0.9 : 1 }}>…</Inner>
-    )}
-  </Pressable>
-  ```
-- **Diagnóstico decisivo** cuando un flex-row "no llena el ancho": pintá el contenedor y los hijos con `backgroundColor` temporales + reload **limpio** (no fast-refresh: los cambios de layout en caliente no recalculan bien). Si el contenedor llena pero los hijos no → sospechar de la función-estilo. Un `console.log` de las dimensiones leído en el log de Metro confirma si los valores llegan correctos pero no se aplican.
-
----
-
-### Search de direcciones — estado canónico (Tier 1.5–1.7 · fuzzy 2026-06-01 · campaña de precisión 2026-08-04/05 · huella de landmarks 2026-08-21)
-
-> Esta sección documenta el estado actual del search y los patrones aprendidos durante 5 sesiones de trabajo (26 PRs mergeados). Sirve para diagnosticar bugs futuros sin re-descubrir contexto.
-
-**La lección transversal de toda la campaña de agosto: cada capa tenía un sesgo de normalización distinto (tildes crudas, alias no comparado, prefijo "Calle" inflando el rank, listas de categorías de la era OSM, nombres de 1 carácter tratados como substring), y en todas el mismo síntoma — la calidad del texto le ganaba a la cercanía por un tecnicismo.** Si aparece un bug nuevo de "me devuelve una calle lejana con nombre parecido", buscá el sesgo de normalización antes que el ranking.
-
-#### Estado actual en prod
-
-| Pieza | Versión | Notas |
-|---|---|---|
-| RPC `public.search_streets` | **v9 (00553)** | unaccent + velocidad (00544) → dedupe por alias (00552) → nombre pelado sin prefijo genérico + **consultas de 1 carácter** (00553). Buckets 25/100/300 km, difusos al fondo |
-| Tabla `public.street_search_names` | 12.476 nombres, **00544** | Diccionario precalculado (`norm_raw`/`norm_disp`/`norm_official`/`norm_bare`/`norm_bare_official`), mantenido por trigger a nivel sentencia. Es lo que hace que el search sea ~200 ms y no 11 s |
-| Tabla `public.street_intersections` | 381.951 rows | 16 provincias. `municipality`/`province` re-derivados de `cuba_admin_areas` en **00545** (antes el 63 % traía barrios de OSM mal asignados) |
-| EF `search-places-google` | version 5 ACTIVE | locationBias 25km + locationRestriction Cuba bbox + bbox margin ±0.2° + cache 30d + daily cap 1000 + session tokens |
-| Helpers SQL | `_street_display_name`, `_street_official_name` (00548), `_street_bare_name` (00553), `_street_full_display`, `_street_normalize_key` | Inmutables, reusables |
-| Cliente — 4 componentes search | AbortController + cache + empty state + cleanup | rider mobile, rider web, web landing. **El driver ya no tiene búsqueda de direcciones** (removida en #905) |
-| RPC `get_destination_suggestions` | 00359 (+ 00360 fix) | Predicciones de destino history-aware; servicio RPC-first con fallback cliente |
-| RPCs de dirección cubana | **00554** | `find_intersection_point` v4 + `suggest_cross_streets` v2: nombres de 1-2 caracteres por palabra completa. Antes buscar la calle "L" matcheaba las 6.883 llamadas "Calle …" y devolvía Calle K |
-| Reverse geocode | 00547 + 00550 + **00570** | `get_nearest_cross_streets` con umbral 8 m (era 20, perdía callejones); `lookup_nearest_poi_ranked` **v3**: filtra por `tricigo_category` (la lista OSM excluía el 84,6 %) + **distancia EFECTIVA a la huella del landmark** (`cuba_pois.footprint_radius_m`, 6 semillas curadas) — el pin sobre la Manzana de Gómez dice Kempinski, no "Rooftop Pool & Bar" |
-| RPC `search_pois_smart` | 00362 trgm + 00550 | Nombres tolerantes a typos; river/lake/fountain salen de la lista de exclusión |
-| `cuba_search_keywords` | **00551** | SOLO categorías genéricas — 10 marcas borradas (Coppelia/CADECA/ETECSA/Viazul…) porque el anti-placeholder hundía al lugar exacto buscado |
-| Resolver `searchResultEmoji` | `packages/utils/src/addressSearch.ts` | Emoji de categoría en TODO resultado: tricigo cat → calle 🛣️ / esquina 🔀 → categoría cruda → keyword del nombre → 📍 |
-| Anti-pin-inventado | 00546 + `isPlaceholderAddress` | Las sugerencias de transversal llevan coordenada `NaN` + `needsResolution` a propósito: antes se rellenaban con el GPS del pasajero y una dirección a medio escribir llegaba a viajes reales |
-| Higiene de datos `cuba_pois` | **00571** | El sync semanal ya NO resucita filas desactivadas (`is_active` queda bajo control de curación; los INSERT nuevos siguen naciendo activos). 757 filas fuera-de-Cuba desactivadas + dupes tele-transportados de hoteles famosos fuera |
-
-**Verificación rápida de salud del search:**
-
-```sql
--- 1. RPC existe con el shape correcto (debe devolver 7 columns incluyendo distance_m)
-SELECT pg_get_function_result(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public' AND p.proname = 'search_streets';
-
--- 2. Cobertura de datos por provincia
-SELECT province, COUNT(*) AS rows, COUNT(DISTINCT main_street) AS calles
-FROM street_intersections WHERE province IS NOT NULL
-GROUP BY province ORDER BY rows DESC;
-
--- 3. Smoke contra prod: 4 queries cubanos típicos desde Capitolio
-SELECT 'Belascoaín' AS q, name, address FROM search_streets('Belascoaín', 23.1357, -82.3666, 2)
-UNION ALL SELECT 'Reina', name, address FROM search_streets('Reina', 23.1357, -82.3666, 2)
-UNION ALL SELECT 'Galiano', name, address FROM search_streets('Galiano', 23.1357, -82.3666, 2)
-UNION ALL SELECT 'Carlos III', name, address FROM search_streets('Carlos III', 23.1357, -82.3666, 2);
--- Esperado: nombres con alias popular + cross_street en form "alias (oficial)"
-
--- 4. EF Google está siendo invocado por users reales
-SELECT day, call_count, cache_hits FROM google_places_daily_counter ORDER BY day DESC LIMIT 7;
-```
-
-#### Patrones canónicos aprendidos
-
-**1. Detectar drift git/prod antes de crear migration `CREATE OR REPLACE FUNCTION`**
-
-Antes de escribir una nueva migration que crea una RPC, verificar que NO exista ya en prod con un shape diferente. Postgres rechaza `CREATE OR REPLACE` con `42P13: cannot change return type of existing function` y la migration falla a mitad. El caso real: PR #249 intentó crear `search_streets` que ya existía en prod (creada manualmente sin migration en git).
-
-```sql
--- Pre-flight obligatorio antes de cada CREATE OR REPLACE FUNCTION nueva:
-SELECT pg_get_function_identity_arguments(p.oid) AS args,
-       pg_get_function_result(p.oid) AS returns
-FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public' AND p.proname = '<funcion>';
-```
-
-Si devuelve filas → la función ya existe. **Opciones**:
-- Mantener el shape exacto (mejor body, mismo return) → CREATE OR REPLACE funciona
-- Cambiar el shape → necesita `DROP FUNCTION ... CASCADE` primero (riesgoso, puede romper dependencias)
-
-**2. Cache shape mismatch — el cache guarda array directo, EF lo envuelve en `{data:[...]}`**
-
-El EF `search-places-google` guarda en `google_places_cache.response_json` el **array crudo** de `SearchBoxResult[]`, NO un objeto `{data: [...]}`. Cuando hay cache hit, el EF lo envuelve antes de devolver al cliente: `return {data: cachedArr, source: 'cache'}`. Si interpretás un dump del cache pensando que el shape es `{data:[...]}`, te equivocás.
-
-Ver `supabase/functions/search-places-google/index.ts:126-133` y `_shared/google.ts` línea de cache_put.
-
-**3. Testing del EF con curl: necesita JWT real, no publishable key**
-
-El EF tiene `verify_jwt: true`. El nuevo `sb_publishable_*` key NO es JWT — el EF lo rechaza con 401. Para smoke testing desde curl, usar el **legacy anon JWT** (aunque esté marcado `disabled: true`, sigue siendo válido para el EF):
-
-```bash
-# Obtener el legacy anon JWT via MCP:
-# mcp__e4ba2dbd...get_publishable_keys → buscar el key con type='legacy' y format JWT
-JWT="eyJhbGc...IS0iQ"   # 200+ chars, formato JWT clásico
-URL="https://lqaufszburqvlslpcuac.supabase.co"
-
-curl -sX POST "$URL/functions/v1/search-places-google" \
-  -H "Authorization: Bearer $JWT" \
-  -H "Content-Type: application/json" \
-  -d '{"query":"<query>","proximity":{"latitude":23.1357,"longitude":-82.3666}}'
-```
-
-Si recibís `{"code":"UNAUTHORIZED_INVALID_JWT_FORMAT"}` → estás pasando el publishable key, no el JWT.
-
-**4. locationBias vs locationRestriction (Google Places API)**
-
-Google rechaza con `400 INVALID_ARGUMENT` si pasás AMBOS. Bug verificado 2026-05-25 (PR I): versión 3 del EF seteaba los dos cuando había proximity → todas las búsquedas con GPS fallaban silenciosamente.
-
-**Resolución canónica (Tier 1.6 PR #261, version 5 ACTIVE):**
-- Con `proximity` (GPS del user) → `locationBias` con radius **25km** (cubre Cuban metro areas; 5km es muy estrecho)
-- Sin `proximity` → `locationRestriction` con Cuba bbox completo
-- Post-fetch sanity check con bbox margin ±0.2° (`lat 19.3-23.7, lng -85.2 to -73.8`) para tolerar venues costeros que Google bend slightly fuera del bbox canónico
-
-Ver `supabase/functions/search-places-google/_shared/google.ts:95-123` + `228`.
-
-**5. Alias normalization regex pattern (OSM en Cuba)**
-
-OSM guarda muchas calles cubanas como `"Nombre Oficial (Alias)"` (e.g. "Padre Varela (Belascoaín)", "Avenida Salvador Allende (Carlos III)"). Los cubanos buscan el **alias entre paréntesis**, no el oficial. El helper canónico:
-
-```sql
-CREATE FUNCTION _street_display_name(s TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
-  SELECT CASE
-    WHEN s IS NULL THEN NULL
-    WHEN s ~ '^.+\s+\(([^)]+)\)\s*$' THEN
-      trim(regexp_replace(s, '^.+\s+\(([^)]+)\)\s*$', '\1'))   -- extract alias
-    ELSE s
-  END;
-$$;
-```
-
-Para dedup canónico (colapsar "Ampliacion" vs "Ampliación"): `LOWER(unaccent(_street_display_name(main_street)))`. Tanto `pg_trgm` como `unaccent` están instaladas en el cluster.
-
-**6. Cliente robustness pattern (los 4 search components)**
-
-Hoy todos los components search siguen el mismo pattern:
-
-```ts
-// Refs:
-const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-const lastQueryRef = useRef<string>('');
-const abortRef = useRef<AbortController | null>(null);
-const queryCacheRef = useRef<Map<string, Outcome>>(new Map());  // LRU cap 50
-const sessionTokenRef = useRef<string | null>(null);   // Google session token
-const hasSearchedRef = useRef(false);                   // gate empty state
-
-// handleChangeText:
-// 1. abort previous in-flight: abortRef.current?.abort()
-// 2. clear timeout: clearTimeout(debounceRef.current)
-// 3. if empty: reset all refs + return
-// 4. cache check: si hit, render instant y return
-// 5. lazy-init session token si null
-// 6. setTimeout (300-350ms) → AbortController nuevo + searchUnified(signal)
-// 7. drop stale: if lastQueryRef.current !== text || controller.signal.aborted → return
-// 8. set results + cache.set(query, outcome) + LRU evict si > 50
-
-// useEffect cleanup on unmount: clearTimeout + abort
-// useEffect on `near` change: queryCacheRef.current.clear()
-```
-
-Referencia canónica: `apps/client/src/components/AddressSearchInput.tsx`. Mismo pattern en los otros 3 (`WebAddressInput.tsx`, `apps/driver/src/components/AddressSearchBar.tsx`, `apps/web/src/components/AddressAutocomplete.tsx`).
-
-**Sin este pattern**, el componente sufre: race conditions (response vieja sobrescribe nueva), calls duplicadas (re-typing gasta sesiones Google), leaks (pending fetches después de navigate).
-
-#### Novedades 2026-06-01 (fuzzy + sugerencias + emoji)
-
-**1. `searchResultEmoji(result)` — emoji de categoría en TODO resultado.** Vive en `packages/utils/src/addressSearch.ts` (módulo compartido, con tests TDD). Cadena de fallback, primer match gana: (1) `tricigoCategoryEmoji` si la tricigo-category es conocida; (2) `category==='street'` → 🛣️, dirección con " e/ " / " entre " → 🔀; (3) mapa de **categoría cruda** del provider (landmark→🏛️, public_transport→🚌, botanical_garden→🌳, retail→🛍️…); (4) **keyword español del nombre** (capitolio→🏛️, teatro→🎭, museo→🖼️…); (5) 📍 solo como último recurso. Lo usan los 4 componentes (rider/web/driver/guest) — reemplazó sus mapas locales divergentes (`getResultIcon`/`getIcon`). Garantiza el emoji en pantalla aunque la DB tenga la categoría en `other`.
-
-**2. Re-categorización de `other` (00364) — complementa al resolver.** `other` era la 2ª categoría más grande de `cuba_pois`. La migración (DATA, idempotente, conservadora) reclasificó ~1241 filas de alta confianza por su categoría cruda: public_transport→transport (~923), dining→restaurant, church→religion, retail→shop, garden/plaza→park. Lo ambiguo queda `other` y lo cubre el resolver por keyword. Verificación: `SELECT count(*) FROM cuba_pois WHERE tricigo_category='other' AND category='public_transport'` debe dar **0**; `tricigo_category='transport'` quedó en ~10.3k.
-
-**3. `get_destination_suggestions` (00359/00360) — predicciones history-aware.** Servicio en `packages/api` con patrón **RPC-first + fallback cliente** (tolera ausencia de la RPC sin romper UX). El hook `useDestinationPredictions` quedó unificado entre rider y driver.
-
-**4. Fuzzy matching cubano (00361/00362/00363).** `find_intersection_point` y `suggest_cross_streets` (00361) + `search_pois_smart` (00362) usan `unaccent` + `pg_trgm` → toleran acentos faltantes y typos. 00363 hace que `find_intersection_point` devuelva la dirección en forma **canónica** "X e/ Y y Z".
-
-#### Migraciones del search (orden cronológico)
-
-| Migration | Foco | Notas |
-|---|---|---|
-| 00088 | `street_intersections` schema + GIST index | Schema OK desde hace meses |
-| 00091 / 00264 | `find_intersection_point` RPC | Resuelve "X e/ Y y Z" → coords. NO TOCAR |
-| 00093 / 00108 | `suggest_cross_streets` RPC + escape fix | Autocomplete cross-street typing |
-| 00304 | `google_places_cache` + RPCs cache | Cache 30d + daily counter |
-| 00329 | `search_streets` v2 — reconcile drift | pg_trgm + escape wildcards + plpgsql guardrails |
-| 00330 | v3 — proximity-aware ranking | Distance buckets 25/100/300km dominan match_rank |
-| 00331 | v4 — dedup main_street | DROP municipality del DISTINCT ON |
-| 00332 | v5 — alias normalization (main) | Helpers `_street_display_name` + `_street_normalize_key` |
-| 00333 | v6 — cross_street alias también | Helper `_street_full_display` aplicado a cross |
-| 00359 / 00360 | `get_destination_suggestions` RPC (+ fix variable conflict) | Predicciones de destino history-aware (RPC-first, fallback cliente) |
-| 00361 | RPCs de dirección cubana: unaccent + trgm | `find_intersection_point` / `suggest_cross_streets` tolerantes a acento + typo |
-| 00362 | `search_pois_smart` trgm | Nombres de POI tolerantes a typos |
-| 00363 | `find_intersection_point` — dirección canónica | Devuelve la forma canónica "X e/ Y y Z" |
-| 00364 | Re-categorizar `other` cuba_pois (DATA) | ~1241 filas → transport/restaurant/religion/shop/park; conservador, idempotente |
-| **Campaña de precisión 2026-08-04/05** (PRs #929–#937) — disparada por "Callejón de los Protestantes → N e/ 9 y 11 a 1,5 km" | | |
-| 00544 | v7 — **unaccent + velocidad** | Diccionario `street_search_names` + índice cubriente. El search comparaba tildes literalmente y tardaba **11,4 s** |
-| 00545 | Backfill `municipality`/`province` desde `cuba_admin_areas` | El 63 % traía nombres de barrio de OSM mal asignados. Correr en tandas: revienta el timeout |
-| 00546 | Backstop anti-placeholder | `_ride_address_is_placeholder` — texto a medio escribir llegaba como dirección de viajes reales |
-| 00547 | `get_nearest_cross_streets` umbral 20 m → **8 m** | Las cuadras cortas (callejones) se perdían y el punto quedaba etiquetado con la calle vecina. Es el síntoma del reporte original |
-| 00548 | v8 — **nombre oficial** de las calles con alias | 10,5 % de las calles usa "Oficial (Alias)"; tecleando el oficial devolvía otra a 18 km |
-| 00549 | `find_intersection_point` v3 — esquinas inexistentes | Rama `exact_corner` con `cross_street_2` + puerta de palabra completa |
-| 00550 | Reverse geocode de lugares por `tricigo_category` | La lista blanca OSM excluía el **84,6 %** de `cuba_pois` — todas las playas. Parado en Playa Guardalavaca la dirección era "Holguín" |
-| 00551 | Sacar 10 marcas de `cuba_search_keywords` | Registradas como categoría, el anti-placeholder hundía al lugar exacto buscado |
-| 00552 | v8.1 — el dedupe por alias se comía el mejor match | Dos calles oficiales que comparten alias. **Lo encontró la verificación con semillas de OTRA provincia** |
-| 00553 | v9 — **prefijo genérico + 1 carácter** | "Calle"/"Avenida" decidían el rank (`23` daba una a 7 km); las calles de 1 letra (11 % de las esquinas) no se podían buscar |
-| 00554 | `find_intersection_point` v4 + `suggest_cross_streets` v2 | Nombres de 1-2 caracteres por palabra completa: `'%l%'` matchea "Calle …" porque *calle* tiene una `l` → buscar "L" devolvía **Calle K** |
-| *(00555–00569: otras áreas, no search)* | | |
-| **00570** | **Huella de landmarks** — `cuba_pois.footprint_radius_m` + `lookup_nearest_poi_ranked` v3 (PR #976, **aplicada 2026-08-21**) | El pin sobre un landmark-cuadra decía su sub-local: "Rooftop Pool & Bar" (11.6 m) le ganaba al Kempinski (23 m) porque las bandas de 10 m van contra el PUNTO que representa la cuadra. Distancia efectiva `GREATEST(0, cruda − huella)` en gather/bandas/orden/**`distance_m` devuelto**; desempates finales cruda + `p.id` |
-| **00571** | **Limpieza curada de `cuba_pois`** + el sync deja de resucitar filas desactivadas (PR #978, **aplicada 2026-08-21**) | 757 filas activas FUERA de Cuba (Bahamas/Caimán/cruceros), dupes tele-transportados de hoteles famosos ("Kempinski" en Nuevo Vedado a d=0), y el punto del admin "Parque Central" movido al parque real. **Paso 0 obligatorio**: `bulk_upsert_pois`/`apply_osm_delta_batch` forzaban `is_active=TRUE` al re-encontrar la fila upstream — sin ese parche, TODA limpieza no-admin se revertía en el sync semanal |
-
-**Numeración próxima libre — calculala, no la leas de acá.** El número escrito en este archivo vence en horas: el 2026-08-21 caducó **dos veces el mismo día** (00571 se la llevó un merge, 00573 un PR abierto minutos después de documentarla). Son dos consultas y **hacen falta las dos**:
-
-```bash
-git ls-tree origin/master supabase/migrations/ | awk -F'\t' '{print $2}' | sort -r | head -5
-for pr in $(gh pr list --state open --json number --jq '.[].number'); do gh pr view $pr --json files --jq '.files[].path' | grep supabase/migrations; done
-```
-
-**El cruce contra PRs abiertos no es un segundo chequeo opcional, es el que decide**, porque un número reservado puede ser un HUECO en master (ver el detalle en § "Pre-flight para elegir número de migración"). Foto del 2026-08-22, asumila vencida: master en **00572**; reservadas **00569** (#965) y **00573** (#981); **00574** anunciada por otra sesión sin PR todavía; próxima libre **00575**.
-
-#### Huella de landmarks — el pin sobre un landmark grande debe decir el landmark (00570, 2026-08-21)
-
-**Mecánica.** `cuba_pois.footprint_radius_m` (smallint, `NULL` = comportamiento idéntico byte a byte; CHECK: solo `is_admin`, 1..60 — **el 60 está ACOPLADO al prefiltro constante `p_radius_m + 60`** que conserva el índice GIST; si se sube uno, subir el otro). `lookup_nearest_poi_ranked` v3 usa la distancia EFECTIVA en el gather, las bandas, el orden **y el `distance_m` devuelto** — devolverla efectiva es load-bearing: el cliente solo antepone el POI si `distance_m ≤ 20` (`POI_INCLUSION_THRESHOLD_M` en `packages/utils/src/geo.ts`); con la cruda el fix ganaría el ranking y perdería la pantalla. Dentro de la huella el landmark cae en banda 0 e `is_admin` gana el empate contra cualquier sub-local pegado al pin → robusto a imports futuros sin curar nada más. Semillas vivas: Kempinski 30, Hotel Nacional 40, Habana Libre 23, Iberostar Selection Parque Central 8, Inglaterra 10, Casagranda (Santiago) 5.
-
-**Protocolo para sembrar una huella nueva** (todo contra la función viva ANTES de sembrar; los radios de 00570 se re-derivaron 3 veces porque cada borrador flipeaba un vecino real que la suite cazó):
-
-1. **La zona de influencia real es `r + 10 m`** (el ancho de banda): el pin propio de un vecino flipea apenas `dist − r < 10`, y un pin a 5-7 m de su PUERTA flipea antes (medido: Pastelería Francesa a 6.3 m del pin perdía contra Inglaterra con r=12). Regla: `r ≤ dist(vecino genuino más cercano) − 15`, y `r + 10` debe caber en el cuerpo físico del landmark + su propia acera.
-2. **Dump del vecindario a 45 m** y clasificar cada punto: amenity propio / basura mal geocodificada / vecino genuino. **Los landmarks famosos son imanes de basura geocodificada** ("Estadio Latinoamericano" a 9.8 m del Hotel Nacional, "Playa Boca Ciega" a 13.4 m del Iberostar PC): dentro del círculo físico del landmark, tragar lo ajeno MEJORA la etiqueta.
-3. **Suite mínima**: pines del caso + **sobrevivientes** (el punto exacto del vecino genuino más cercano Y un pin a ~6 m de su puerta) + los 3 controles de 00550 + grilla 9×9 paso 15 m. En grillas multi-semilla la aserción es **cross-seed**: un pin del grid de X puede caer legítimamente en el halo de Y (pasó entre Iberostar PC y Kempinski, a 114 m entre sí).
-4. **NO sembrados, con causa — no reintentar**: Ambos Mundos (no hay bug: su único sub-local a 6.8 m siempre comparte banda e `is_admin` ya gana hoy), Brisas Guardalavaca (hostales a 19-22 m del punto = patrón lección-721), "Parque Central" admin (su punto estaba a 7.5 m del hotel Iberostar — **00571 lo movió al centro real del parque**; sigue sin huella, re-evaluable con este protocolo si aparece el síntoma), Iberostar Grand Trinidad (caso de control + vecindario basural), Melia Cohiba (fila sucia, `tricigo_category='transport'`).
-
-#### Novedades 2026-09-05 (PR #989 — mapa del cliente: búsqueda, pin, notas)
-
-- **Esquinas en forma cubana "X y Y" / "X esq. Y".** El servidor las resolvía desde hace meses (`find_intersection_point(main, cross1, NULL)`), pero `parseCubanAddress` solo entendía "e/"/"entre", así que "23 y 12" iba a `search_streets` y volvía como dos calles sueltas. Ahora `parseCornerQuery` (`geo.ts`) las detecta y la búsqueda corre **en paralelo** (cuarto miembro del `Promise.all`) y solo **antepone** el resultado — nunca corto-circuito, para que un POI llamado "Pan y Canela" conserve su fila.
-- **Zona amplia ⇒ confirmación de pin obligatoria.** Medido en prod: 13 % de los destinos eran una zona pelada ("Vedado, La Habana", "Cerro, La Habana"). Dos orígenes: (a) fila de Google/Mapbox de tipo `locality/sublocality/neighborhood/…` que pasaba por POI porque `displayName ≠ address` (ahora `isZoneLevelResult` → `zoneLike` → picker con caption "Es una zona amplia"); (b) pin del picker sin calle a <200 m (la capa `locality` del reverse geocode) — ahora el picker muestra confianza (`pinConfidence(source)`: exacta / sin calle cercana) y el botón dice "Confirmar de todos modos". La rama **pickup** de `onSelect` ignoraba `confirmPin`; ya no.
-- **Marcadores arrastrables** en el mapa de selección: `PointAnnotation draggable` (long-press y mover; API verificada en `node_modules/@rnmapbox/maps/lib/typescript`). Tres trampas resueltas: el re-fit de bounds salta la cámara tras soltar (grabar `lastFitRideKey` ANTES de avisar al padre); el long-press sobre un marcador debe ser arrastre y no picker (`isNearScreenPoint` sobre `getPointInView`); el bounce del destino vive en un `MarkerView` que `PointAnnotation` no puede animar (ghost swap de 600 ms). Opt-in por props: revisión y viaje activo siguen con pines fijos.
-- **Notas al conductor (00578)**: `rides.pickup_notes/dropoff_notes` (≤200). Regla dura: **no** van en el push de oferta (`notify_driver_new_offer`) ni en `SharedRideView`; el conductor las ve en el hero de `DriverTripView` y en `RouteInfoCard`, nunca en la tarjeta de oferta. El cliente tolera la migración sin aplicar: `createRide` reintenta el insert SIN las dos claves ante `PGRST204` que nombre esas columnas (otras columnas ausentes siguen fallando). Casa/Trabajo son slots fijos (`SavedLocation.kind`; `resolveFixedPlaces` cae a la etiqueta para filas legacy) con `details` que prellenan la nota.
-- **Ensayo de la migración en Postgres local** (patrón de la sección de `audit_log`): el texto de `pg_get_functiondef` termina en `$function$` **sin punto y coma** — al pegarlo en un andamio hay que cerrarlo con `;` o el statement siguiente se lo traga (costó una vuelta). El md5 del cuerpo parcheado se calcula en Python con el mismo `replace` y se compara con `md5(prosrc)` local: igualdad = el `DO $patch$` hizo exactamente lo previsto.
-- **`packages/api/src/__tests__/ride.integration.test.ts` mockea `@tricigo/utils` entero**: cualquier util nuevo que use `ride.service.ts` hay que agregarlo a ese `vi.mock` o la suite falla con "No 'X' export is defined on the mock".
-
-#### Debugging guide cuando aparezca un bug nuevo de search
-
-**Síntoma: "No aparece lugar X en la búsqueda"**
-
-1. **Confirmar que el EF lo devuelve**: smoke directo con curl + legacy JWT (ver punto 3 arriba). Si curl devuelve el lugar → bug client-side. Si no → bug EF/Google.
-
-2. **Si EF no devuelve**: revisar logs EF
-   ```sql
-   -- vía mcp__e4ba2dbd...get_logs con service='edge-function'
-   ```
-   Buscar líneas `bbox_reject`, `place_details_fail`, `place_details_skip`, `live_call n=0`. Si aparecen → ahí está descartando.
-
-3. **Si curl devuelve pero el cliente no muestra**: race condition o dedup agresivo. Verificar:
-   - `lastQueryRef.current === text` cuando llega la response (sin esto se descarta)
-   - `dedupeSearchResults(unified, poiResults)` no está colapsando el lugar con un cuba_pois genérico
-   - `scoreResult` no lo ranquea fuera del top-N
-
-4. **Si el lugar aparece pero con label confuso** (e.g. "Padre Varela (Belascoaín)"): verificar que la migration 00332/00333 esté aplicada en prod. Pre-flight SQL del punto "Verificación rápida de salud" arriba.
-
-5. **Si el ranking pone Camagüey arriba de Habana**: verificar que 00330 esté aplicada (distance buckets). Smoke directo:
-   ```sql
-   SELECT name, (distance_m/1000)::numeric(10,1) AS dist_km
-   FROM search_streets('<calle>', <user_lat>, <user_lng>, 5);
-   -- El primer resultado debe estar en bucket 0 (<25km), no en bucket 3 (>300km)
-   ```
-
-**Síntoma: "Parado sobre un landmark grande, la dirección dice su bar/piscina/tienda interna"**
-
-Clase cerrada por 00570 para los landmarks sembrados. Chequear si ese landmark tiene huella: `SELECT name, footprint_radius_m FROM cuba_pois WHERE is_admin AND footprint_radius_m IS NOT NULL`. Si NO está sembrado → sembrarle huella con el protocolo de arriba. **NO tocar el ranking global**: un bonus genérico de distancia para admins regresiona el control de Trinidad (la ventana que arregla la Manzana y no rompe Trinidad no existe), y la supresión por categoría fue medida con 721 víctimas legítimas (lección-721). Si el punto del landmark está mal ubicado, se cura el punto, no el radio (caso "Parque Central" a 7.5 m del hotel — curado en 00571).
-
-**Síntoma: "Calle se duplica en el dropdown"**
-
-Verificar que 00331 esté aplicada. La RPC debe hacer `DISTINCT ON (si.main_street)` (sin municipality). Si vez `DISTINCT ON (main_street, municipality)` → migration vieja.
-
-**Síntoma: "Costos Google subieron"**
-
-```sql
-SELECT day, call_count, cache_hits,
-       ROUND(100.0 * cache_hits / NULLIF(call_count + cache_hits, 0), 1) AS hit_rate_pct
-FROM google_places_daily_counter
-ORDER BY day DESC LIMIT 14;
-```
-
-Si `hit_rate_pct` está consistentemente <40% → el cache no está cumpliendo su función. Posibles causas:
-- Cache key fragmentado (proximity con demasiada precisión — debe estar redondeado a 2 decimals)
-- TTL hardcoded a 30 días pero queries son únicos
-- Session tokens NO se están reusando del lado del cliente (verificar `sessionTokenRef`)
-
-#### Método para tocar el ranking del search (aprendido a golpes en la campaña de agosto)
-
-1. **Candidata con OTRO nombre en prod, nunca editar la viva.** `search_streets_v9c`, `find_intersection_point_v4c`… Se compara A/B contra la viva con la misma semilla, y la migración final las DROPPEA. Si la candidata necesita columnas nuevas, copiar el diccionario a una tabla desechable (`street_search_names_v9c`) en vez de alterar la real.
-2. **Transcribir desde `pg_get_functiondef` VIVO, no desde la migración de git.** Lo que corre puede ser varias migraciones más nuevo que el último archivo que la menciona. Para cambios de una línea sobre funciones grandes, usar el patch in-place con `DO $patch$` (no puede perder features). Comprobar fidelidad con `md5(prosrc)` y `length(prosrc)`.
-3. **Arreglar la escalera de `match_rank` NO alcanza: hay que tocar el `sim` en el mismo sitio.** Al empatar en rank 0, decide `sim DESC`, y `similarity('23','23')=1.000` vs `similarity('calle 23','23')=0.333` revierte el arreglo entero. Pasó en 00548 y volvió a pasar en 00553.
-4. **Medir con suites de control, no solo con el caso que motivó el cambio.** El mínimo son cuatro: el caso arreglado, tildes, alias-por-oficial, y calles sin nada especial (esta última debe dar **0 filas cambiadas**, no solo "0 empeoran").
-5. **Semillas de otra provincia que las del desarrollo.** El bug de 00552 (172 km de error) solo apareció al re-verificar con semillas frescas; el set original no contenía ningún alias compartido.
-6. **Las muestras chicas mienten.** La métrica de 00547 pasó de "3/3 mejoras" (300 pts) a "3 arregla / 0 rompe / 36 ambas-válidas" (1.200 pts). Y una muestra elegida a mano hizo creer que `find_intersection_point` tenía el bug del prefijo — 117 casos medidos lo desmintieron.
-7. **`EXPLAIN ANALYZE` en estas tablas es ruidoso** (la misma consulta dio 3.331 ms en frío y 385 ms en caliente). Comparar SIEMPRE en caliente, alternado, ≥3 corridas. Un filtro más estricto suele salir **más rápido**, no más lento: recorta el candidato.
-8. **Despojar prefijos genéricos por fila cuesta 2,1 s.** Del lado de los nombres va precalculado en `street_search_names`; del lado de la consulta se hace una sola vez.
-9. **El conector MCP se cae con estas mediciones.** Partirlas en tandas de ~80-100 casos y `SET statement_timeout='5min'`.
-10. **Si el DDL está gateado (MCP guard), la candidata corre como SELECT inline** con las columnas nuevas simuladas por un CTE `VALUES` joineado por id — semánticamente idéntico al patrón candidata-con-otro-nombre y no requiere autorización. Así se midió 00570 entero (pines nombrados + grillas de 486 + barridos nacionales de 2.350 pines) antes del apply; post-apply se re-corre la suite vía la función real.
-11. **Cerrar SIEMPRE el ORDER BY con `p.id`.** Los imports apilan POIs distintos en la MISMA coordenada con la misma confidence (3 pares a 0.00 m en el barrido nacional) → sin id, el ganador entre empatados depende del plan de ejecución, no de los datos. Corolario para el A/B: un "diff" puede ser **nondeterminismo preexistente**, no una regresión tuya — la viva devolvió miembros distintos del mismo cluster según el radio de búsqueda; antes de asumir regresión, verificar `ST_Distance(a,b)=0 AND conf_a=conf_b`.
-12. **La suite de sobrevivientes va ANTES de fijar constantes, y "la puerta del vecino" es parte de la suite.** Proteger solo el punto exacto del vecino no alcanza: un pin a 5-7 m de su puerta todavía flipea (banda). Los radios de 00570 se re-derivaron 3 veces porque cada borrador rompía un vecino real (La Xana, Pastelería) que solo la suite detectó — el caso que motivó el cambio jamás lo habría mostrado.
-
-#### Deuda explícitamente diferida (no urgente)
-
-- **R2** retry Place Details con backoff 300ms — protege contra 429 transient
-- **R3** tabla `google_places_diagnostics` para visibilidad de descartes
-- **G2.1** Place Details lazy (solo on-select) — ahorra ~30% costo cuando crezca el tráfico
-- **G2.2** reverse geocoding con Google — mejora calidad de "Use my location"
-- **Rider cosmético** — isFinite check en recents + emoji categoría Google POIs + unify debounce 300ms
-- **Lugares llamados literalmente "Parque" / "Enfermería"** se hunden por `is_generic * 5000` (anti-placeholder). Es por diseño, pero no aparecen ni en el top-5.
-- **Zonas rurales sin malla de calles** devuelven nombre de zona en vez de esquinas. Es hueco de datos, no de código.
-
-Abordar cuando aparezca un síntoma concreto que lo justifique, NO preventivamente.
-
----
-
-### POIs — capa de curación (00579–00581, PR-1 de la campaña 2026-09-05)
-
-Spec: `docs/superpowers/specs/2026-09-05-poi-quality-design.md`; plan PR-1: `docs/superpowers/plans/2026-09-05-poi-quality-pr1-data.md`. **Ensayo local obligatorio antes de tocar estas migraciones:** `supabase/tests/poi/run.sh` (Postgres 16 + PostGIS del sandbox, usuario `pgtest`, puerto 5433) reconstruye la base desde `scaffold.sql` (DDL real de `cuba_pois` + cuerpos VIVOS de los RPC admin), aplica cada `0058x` **dos veces** (idempotencia) y corre `tests.sql` (101 aserciones). Si prod redefine `admin_update_poi` / `admin_create_poi` / `approve_poi_submission` / `import_search_poi` / `map_category_to_tricigo`, re-capturar el cuerpo en el scaffold: los `DO $patch$` asertan que su literal aparece exactamente una vez.
-
-| Pieza | Dónde | Regla |
-|---|---|---|
-| `display_name` | trigger `tg_cuba_pois_display_name` = `COALESCE(name_override, _poi_clean_name(name))` | El sync jamás la ensucia (recalcula al renombrar); el admin gana con `name_override`. Las apps muestran `display_name`, no `name` |
-| `_poi_clean_name` | 00579 §B, 37 fixtures de nombres reales | Saca descriptores suecos de Wikidata, ", La Habana, Cuba", comillas, repara MAYÚSCULAS / minúsculas / "De La … Los". **Exige coma o ciudad antes de "Cuba"**: "Banco Central de Cuba" y "Universidad de La Habana" quedan intactos |
-| `cuba_poi_aliases` | popular/official/brand/short/old; seeds OSM (`alt_name`, `brand`…) + 41 nombres populares habaneros ("La Benéfica" → Hospital Miguel Enríquez) | Nunca sobre una fila `transport` (las paradas llevan nombres de landmarks). Alias igual al nombre → se omite |
-| `poi_search_names` | diccionario precalculado (display / bare / alias / brand), triggers a nivel sentencia con transition tables | Solo filas activas y no fusionadas. Índice `text_pattern_ops` (la collation es `en_US.UTF-8`: un btree plano NO sirve `LIKE 'x%'`). `search_pois_smart` v2 (PR-2) lee solo esto |
-| municipio / provincia | 00580, `_poi_admin_area` por punto-en-polígono, trigger `UPDATE OF location` + backfill por tandas de 20k | `COALESCE`: fuera de todo polígono conserva lo que traía |
-| taxonomía | `poi_taxonomy()` = 24 valores (+ `landmark` 🏛️, `venue` 🎭, `stadium` 🏟️); CHECK en `tricigo_category` y `category_override` | **Siete superficies** (TS union, SQL, `categories.json`, importer Mapbox, emoji, grupos visuales, **y el mapper SQL**) — `pnpm check:poi-taxonomy` en CI falla si divergen |
-| `map_category_to_tricigo` | **GENERADO** desde `categories.json` por `scripts/sync-pois/gen-sql-mapper.mjs` (mismo algoritmo que `merge_and_upsert.py`) | No se edita a mano: editar el JSON → regenerar → pegar en una migración NUEVA. CI compara byte a byte contra la migración más nueva que lo define |
-| curación sync-proof | `name_override`, `category_override`, `is_landmark`, `pick_count`, `merged_into` | `bulk_upsert_pois` **sí** reescribe `tricigo_category` (por eso `categories.json` va en el mismo PR); nunca toca estas columnas |
-| `search_pois_smart` **v2** | **00583** (PR-2). Candidatos desde `poi_search_names` (display/bare/alias/brand, índices trgm + prefijo); rank = tier de match → landmark −120 / admin −60 → parada-sombra +700 salvo intención de transporte → −15 por elección (tope 20) → +150 si `synced_at` > 90 d y no-admin → +250 si la categoría no es la del keyword → confianza → distancia → contacto; colapso a 300 m por nombre+categoría sobre el top-K; filas fusionadas fuera | `name` = `display_name` y `tricigo_category` = efectiva (override gana): las apps instaladas ven nombres limpios **sin rebuild**. Columnas nuevas `matched_alias`, `display_name`, `is_landmark` → **DROP + CREATE** (agregar columnas cambia el return type: 42P13 con CREATE OR REPLACE). `SET jit TO off` en la función. `lookup_nearest_poi_ranked` devuelve `display_name` (patch in-place de una línea; el ranking 00570 intacto) |
-| aprendizaje de elecciones | **00584**. `record_poi_pick(id)` (authenticated, 60/h; lo llama PR-3), `bump_poi_pick(id)` (solo service role), trigger `trg_rides_learn_poi_picks` AFTER INSERT ON `rides` (defensivo): el texto antes de la primera coma acredita el POI (`find_nearby_poi_match` v2, 60 m, alias y display incluidos) o va a `poi_import_queue`; cron `drain-poi-import-queue` (`*/15`, `cron_http_post`, **solo si hay cola**) → EF `import-mapbox-poi` `{drain:20}` con el service role exacto como Bearer | La EF conserva el modo usuario; el `importPoiFromSearch` del cliente/web se eliminó (el servidor cubre app y web). Suite real: `psql -d poi_real -v fn=search_pois_smart -f supabase/tests/poi/search_suite.sql` (60 consultas + 20 controles v1/v2) |
-
-**Estado en prod (aplicado 2026-09-07):** 00578–00584 aplicadas por MCP (00579 en 5 partes con el backfill de `display_name` en 8 rangos de id; 00580 en DDL + 11 rangos; 00581, 00583 y 00584 enteras — ver § "Aplicar migraciones pesadas por MCP") y EF `import-mapbox-poi` v9 desplegada con `verify_jwt=true`. Verificado contra prod: `poi_search_names` 25.963 entradas / 18.861 POIs activos (806 duplicados fusionados, 782 landmarks, 273 venues, 35 estadios, 0 descriptores suecos activos); municipios distintos 759 → 212 y provincias 200+ → 17; los 3 RPC admin ya no escriben `name_normalized`; `trg_rides_learn_poi_picks` probado con un viaje real dentro de una transacción revertida (Coppelia +1 pick, un paladar inexistente a `poi_import_queue`); cron `drain-poi-import-queue` activo e inerte con cola vacía. **El drenaje automático de la cola NO sirve, y el secret ausente es la MENOR de las razones (medido 2026-09-07).** `MAPBOX_ACCESS_TOKEN` no existe en las Edge Functions, así que el `drain` responde `200 mapbox_not_configured`. Pero setearlo no arregla nada: **Mapbox no tiene POIs de Cuba**. Con el token público del repo, la llamada exacta que hace el drain (`searchbox/v1/forward`, `country=cu`, `types=poi`) devolvió **0 resultados en 10 de 10 lugares emblemáticos** (Coppelia, Hotel Nacional, El Capitolio, La Bodeguita, FAC, Ameijeiras, Cementerio de Colón, aeropuerto José Martí, Karl Marx, Estadio Latinoamericano). Sacando `country=cu` aparecen homónimos de Estados Unidos, Portugal, Brasil, México y Rusia — o sea que el filtro de país es lo único que separa a la cola de importar un "Hotel Nacional" portugués (el geofence `out_of_cuba` de `import_search_poi` es la segunda red). Mapbox sí cubre Cuba a nivel de ciudad (`geocode/v6` devuelve La Habana, La Habana Vieja, La Habana del Este), pero no a nivel de lugar. **Confirmación independiente sin tocar Mapbox:** las 18.861 filas activas salen de `overture` (11.133), `merged` (4.619), `foursquare` (3.001) y `osm` (108) — **`source='mapbox'` es CERO**, pese a que el import cliente estuvo cableado meses. Es el patrón "un fallback que nunca se ejerció no es un fallback" otra vez: un proveedor con 0 filas históricas está roto, no de respaldo.
-
-**Qué hacer con eso (decisión pendiente, no es un secret que falta):** la cola sigue teniendo valor por sí sola — es la lista de lugares que pasajeros reales pidieron y que NO existen en la base, o sea justo el insumo de curación del panel admin (PR-4 de la campaña). Las salidas son: (a) dejar el drenaje apagado y consumir `poi_import_queue` como worklist humana; (b) apuntar el worker a una fuente que sí cubra Cuba (Overture/OSM, que son las que ya llenan la base), lo que además vuelve discutible el motivo original de elegir Mapbox — su TOS permitía almacenar, pero no hay nada que almacenar. **No setear el secret esperando que la cola se drene sola: drenaría a `failed` sin importar una sola fila.** Latencia de `search_pois_smart` v2 en prod en caliente: **18-27 ms** exactas/alias, **96-350 ms** keyword/fuzzy ("hotel", "museo de bellas artes"); las llamadas de 2-5 s vistas justo después del apply son la instancia con memoria fría (mismo plan, mismos buffers, 100× por nodo — ver § "Aplicar migraciones pesadas por MCP"), no el plan.
-
-**Lo que enseñó la búsqueda v2 (PR-2, 2026-09-06 — medido sobre las 19.939 filas activas reales):** (1) **el plan tardaba 45 ms y la función 245: era JIT** — un costo estimado inflado (un `NOT IN`/`NOT EXISTS` contra el CTE) cruzaba `jit_above_cost` y compilar 108 expresiones costaba 149 ms; `auto_explain` con `log_nested_statements` es la única forma de verlo dentro de una plpgsql, y `SET jit TO off` a nivel de función lo cierra sin depender de la config del servidor. (2) **pg_trgm no indexa agujas de <3 caracteres**: `ca` barría el diccionario entero (2,5 s) — bajo 3 chars solo prefijo (btree `text_pattern_ops`) y exacto. (3) **`unaccent()` por fila cuesta ~100 µs**: nunca en la proyección de miles de candidatos; normalizar solo la ventana top-K y sacar `is_generic` del diccionario. (4) **La regla de nombre pelado tiene dos direcciones**: consulta con prefijo y fila sin él ("hotel melia cohiba" → "Meliá Cohiba", rank 0.5) vs prefijos distintos ("restaurante la guarida" → "Paladar La Guarida", 1.5); igualar pelado-con-pelado a rank 0 hacía que "panadería prueba" devolviera "Café de Prueba". (5) **Tokens antes que trigram**: `similarity('museo nacional de bellas artes','museo de bellas artes') > 0.3` ganaba al tier de todos-los-tokens si el fuzzy se evaluaba primero. (6) **Un keyword de categoría necesita desempate por categoría** (+250 dentro del tier) o "Museo de la Farmacia Habanera" le gana a "Farmacia Taquechel" para *farmacia*. (7) Los controles "no cambia" **sí cambian con causa**: la fila admin "Hotel Melia Cohiba" (#71115) es una **parada de guagua** (`public_transport/platform`) con nombre de hotel → +700 y pierde contra el resort real; "cupet" pasa de una fila llamada "CUPET" al servicentro más cercano por la fila `brand`. Cada control movido va explicado en el PR, nunca silenciado. (8) Un `clock_timestamp()` en el mismo SELECT que la llamada medida da **0 ms** (initplan): medir con `\timing` de psql por sentencia.
-
-**Bugs que destapó (y sus trampas):** (1) `admin_update_poi` / `admin_create_poi` / `approve_poi_submission` fallaban con **428C9** desde 00309 (asignaban la columna GENERATED `name_normalized`) — patch in-place. (2) Wikidata nunca cargó: `" ".join` en el `IN (...)` del SPARQL → HTTP 400 en cada corrida; `", ".join` lo arregla (95 features desde el sandbox). (3) Foursquare: el matcher de `label_keywords` itera en orden y `landmark` precedía a `beach`/`park` → 77 playas, 44 parques y 86 barrios etiquetados `museum`. **El orden del JSON es semántica.** (4) En regex de Postgres **`\b` es backspace**, el límite de palabra es `\y` — el borrador del plan lo tenía y habría convertido "Banco Central de Cuba" en "Banco Central de". (5) En un test plpgsql `PERFORM _t(nombre, f_volatil(...) AND EXISTS (SELECT …))` Postgres puede evaluar el `EXISTS` como initplan ANTES de la llamada → asignar primero a una variable y asertar después.
-
-**Lo que enseñaron las pruebas reales (dry-runs sobre prod, 2026-09-05 — commit `220215e`):**
-- **Dos copias a mano de un mismo mapeo SIEMPRE divergen.** El mapper SQL y `categories.json` (lo que escribe el sync semanal vía `bulk_upsert_pois`) diferían en 9 pares reales = 101 filas activas que el sync habría revertido en su primera corrida, y en 68 claves del propio JSON. La verificación que lo caza es mecánica y barata: sacar los pares `(source, category, subcategory, count)` distintos de las filas activas de prod, pasarlos por la función SQL (ensayo local) y por los mappers Python (extraídos con `ast` + `exec`, porque `merge_and_upsert.py` importa pyarrow/rtree), y exigir **0 flips**; sumarle un barrido sintético con todas las claves del JSON. La solución durable fue generar el SQL desde el JSON y ponerle CI, no alinear listas.
-- **La base activa es un 18 % del total**: el filtro de confianza del 2026-05-25 dejó inactivas ~90k filas OSM (conf 0.5/0.55). Cualquier semilla/alias/curación que apunte a un landmark tiene que verificar `is_active` — 17 de 41 alias curados resolvían a nada por eso, y el arreglo fue reactivar 5 landmarks concretos por id + nombre normalizado, no aflojar el filtro.
-- **Una regex con `~` (case-sensitive) devolviendo 0 filas no es "no hay casos"**: los descriptores suecos aparecían con `~*`. Antes de concluir "0", probar la variante insensible.
-- **El limpiador se valida contra nombres reales, no contra fixtures inventadas**: una muestra de 183 nombres difíciles de prod (`ORDER BY random()` dentro de un CTE — `UNION … ORDER BY random()` directo falla) revisada a mano destapó 4 sobre-recortes y 2 fallos de capitalización que 37 fixtures no vieron.
-
-**Pruebas de estrés con direcciones y lugares reales (2026-09-06) — el método que funcionó y lo que destapó:**
-- **Exportar prod por PostgREST con la publishable key funciona para `cuba_pois`** (RLS abierta a lectura): páginas de 500 filas por keyset (`id=gt.<last>&order=id&limit=500`, ~2 s cada una); 1000 filas con `tags`/`source_ids` revientan el statement_timeout del rol anon (8 s). Con eso las migraciones se ensayan sobre las **19.939 filas activas reales**, no sobre fixtures — y ahí aparecieron los bugs que 40 fixtures jamás muestran (una semilla que nunca podía resolver porque su blanco es `transport`, "Melia Cayo Santa Maria Cuba" → "Melia"). Script: `scratchpad/run_real.sh` de la sesión; el patrón es cargar un CSV en una tabla stage y `INSERT … SELECT` con `ST_SetSRID(ST_MakePoint(lng,lat),4326)::geography`.
-- **Un RPC `LANGUAGE sql` se prueba en prod SIN DDL**: su cuerpo entero corre como `SELECT` inline dentro de un `LATERAL` por caso (`WITH cases(...) AS (VALUES …) … CROSS JOIN LATERAL (WITH p AS (…) … ) v5`) al lado de la función viva → A/B con nombre por caso. Así se validó `find_intersection_point` v5 (00582) contra 34 esquinas con nombre y 40 reales al azar antes de escribir la migración. Ojo con `CROSS JOIN LATERAL`: si la candidata devuelve 0 filas el caso desaparece; usar `LEFT JOIN LATERAL … ON true` para ver los NULL.
-- **Trampa de coma flotante en `similarity(...) > 0.3`**: `similarity('ciclon','colon')` es exactamente 3/10 y como `real` puede quedar por ENCIMA del literal `0.3` (double) → una candidata que compare contra otro texto (`norm_bare` en vez del nombre crudo) inventa esquinas que la viva rechazaba. Conservar el mismo operando que la función viva o subir el umbral.
-- **El control de una función de búsqueda son filas reales consultadas por su propio nombre**: 40 intersecciones al azar (`TABLESAMPLE SYSTEM (0.05)`) con `_street_display_name(main)`/`(cross)` como consulta y "acierto = punto devuelto a ≤40 m del real". v4 dio 36/40 y los 4 fallos eran todos cuadrículas numéricas — el mismo bug de los casos con nombre, medido sin sesgo.
-- **`cron`/`clock_timestamp()` para latencia en prod**: `SELECT k, t1−t0 FROM (SELECT 'x', clock_timestamp() t0, (SELECT count(*) FROM rpc(...)), clock_timestamp() t1) x` en un `UNION ALL` mide cada RPC en una sola llamada MCP. Medido: `search_streets` 43-86 ms caliente (480 frío); `search_pois_smart` ~100 ms caliente pero **3-4 s la primera llamada del día**; `find_intersection_point` v4 190-490 ms caliente, 1,2-2,5 s frío (33.618 intersecciones a 8 km del Vedado con `regexp_replace` por fila).
-- **Huecos de DATOS, no de código (no perseguirlos en el ranking):** "Jesús del Monte" no existe en ninguna intersección (OSM solo tiene "Calzada del 10 de Octubre"); "23 y Malecón" en La Habana no tiene fila (sí en Caibarién). Van a una tabla de alias de calles, no a `search_streets`.
-- **`search_pois_smart` vivo (pre PR-2):** la distancia le gana al nombre exacto ("Fábrica de Arte" → *Fábrica de Tabacos Partagás* primero), las paradas de guagua con nombre de landmark salen antes que el landmark (Ameijeiras, Cementerio de Colón, Hospital Naval), y faltan alias (FAC, La Benéfica, **Covadonga** → agregar como semilla). Reverse geocode sobre 150 POIs reales: etiqueta POI en 150/150, la propia en 130 (los 20 restantes son duplicados/vecinos pegados), calle en 111.
-- **El parser de esquinas del cliente (PR #989) corrido sobre los 19.939 nombres reales**: 791 parseaban como esquina, ¾ eran "Hostal X y Y" / instituciones / ministerios → cada uno costaba una RPC por tecla. Prefijos de venue en la lista → 467, y los fuertes que quedan son esquinas de verdad usadas como nombre ("100 y Boyeros", "Línea y G").
-
-### Wallet model — 2 generaciones coexistiendo (verificado 2026-05-28)
-
-**Esto es crítico para cualquier RPC nuevo o fix que toque dinero.** Hay 2 generaciones de wallets viviendo en `wallet_accounts` simultáneamente:
-
-**Gen A (pre PR #184)** — código viejo aún los toca:
-- Driver: `driver_cash` (earnings) + `driver_quota` (commission credit, deprecated)
-- Customer: `customer_cash`
-
-**Gen B (post PR #184)** — wallet "vivo" actual:
-- Driver: `tricicoin` (consolidado, todo aquí)
-- Customer: `customer_cash` (sin cambio — funciona como saldo TC)
-
-**Drift histórico real verificado en prod**:
-| account_type | balance total | users | notas |
-|---|---|---|---|
-| `tricicoin` | 196,814 | 7 drivers | Gen B activo |
-| `driver_cash` | 228,696 | 3 | Gen A legacy, sigue creciendo si no se hace el fix |
-| `customer_cash` | 23,600 | 3 | activo |
-| `corporate_cash` | 5,000 | 1 | activo |
-| `platform_revenue` | 82,044 | 1 | activo |
-
-Ejemplo concreto: Eduardo Admin tiene `tricicoin=80,905` (visible) Y `driver_cash=−60,403` (legacy drift BUG-211).
-
-**Patrón canónico cuando vas a tocar wallets en un RPC nuevo**:
-
-1. **Drivers**: usar `tricicoin` para earnings y commission. NUNCA `driver_cash` (excepto insurance que sigue ahí por legacy — referencia el código del ELSE branch en `complete_ride_and_pay`).
-2. **Customers**: usar `customer_cash` para saldo TC.
-3. **Corporate**: `corporate_cash` para wallet de empresa (necesita `admin_adjust_wallet` extended desde 00338 para acreditar via RPC oficial).
-4. **Platform**: `platform_revenue` para commissions/insurance.
-
-**Si encontrás un RPC que credita `driver_cash` para earnings**: es bug silencioso. Verificar con SQL `SELECT prosrc FROM pg_proc WHERE proname='X'` y buscar `'driver_cash'`. Fix patrón: change `ensure_wallet_account(_, 'driver_cash')` → `'tricicoin'` para el path del driver.
-
-Migration de referencia: `00340_complete_ride_and_pay_tricicoin_mixed_fix.sql` cerró este bug para los payment methods `tricicoin` y `mixed`.
-
-**`held_balance` está FUERA del modelo de ancla USD (deuda dormida, verificado 2026-06-27).** El ancla (revaluación + trigger) solo razona sobre `wallet_accounts.balance`; `held_balance` (fondos congelados en holds) no participa. Hoy es inofensivo porque los holds están dormidos (`held_balance=0` siempre; `complete_ride_and_pay` debita `balance` directo, no usa holds). **Si alguna vez se reactivan los holds** (mover N CUP de `balance`→`held` al iniciar un viaje), el ancla quedará reflejando solo `balance` y se desincronizará de `balance+held` → al liberar/capturar el hold la revaluación puede regalar o destruir valor. Antes de reactivar holds hay que extender el modelo de ancla para que cubra `balance + held_balance` (o snapshotear el ancla del monto congelado). Auditoría FX: `~/.claude/plans/tengo-una-pregunta-porque-composed-hare.md`.
-
-### Auditoría secuencial pattern — Explore → SQL → Plan → PRs en cadena
-
-**Patrón verificado 2026-05-27 / 28** ejecutando 3 audits grandes (corporate, driver rendering, payment methods). Funcionó bien y produjo 13 PRs mergeados con cero rollbacks.
-
-**Fases**:
-
-1. **Phase 1 — Explore agents en paralelo** (max 3): map codebase para entender el flujo. Útil para preguntas tipo "¿funciona X?" donde necesitamos abrirnos primero.
-
-2. **Phase 2 — Queries SQL en prod para grounding real**: los Explore agents pueden reportar bugs basados en código viejo. SIEMPRE verificar contra prod con `SELECT pg_get_functiondef(...)` del RPC actual (lo que está vivo, no lo que dice la migration #N). En este sesión, el primer Explore agent dijo "tricicoin está roto" basándose en mig 00247, pero pg_get_functiondef confirmó que la migration última 00247 sigue siendo la vigente y efectivamente tenía el bug.
-
-3. **Phase 3 — Real data check**: ¿cuántas veces se ejercitó esto en prod? Si 0 veces, el bug es silencioso histórico (caso de tricicoin/mixed: 0 rides ever, 47 cash rides). Datos cambian la prioridad del fix.
-
-4. **Phase 4 — Plan file con propuestas PR-XXX-N**: documentar findings + propuestas con scope claro. Usar `AskUserQuestion` para confirmar scope antes de ExitPlanMode.
-
-5. **Phase 5 — PRs en cadena** (PR-XXX-1, PR-XXX-2, ...) cada uno con su branch fresh from origin/master, check-types, commit, push, autorización explícita per-PR (per CLAUDE.md), merge, opcionalmente apply migration via MCP.
-
-**Performance metric**: este pattern produjo 8 migrations aplicadas + 13 PRs mergeados en una sesión, sin rollbacks ni bugs introducidos en otras áreas.
-
-### Sweep de contrato cliente↔prod — el cliente Supabase está SIN tipar (verificado 2026-06-13, PR #517)
-
-`getSupabaseClient()` devuelve `SupabaseClient` **sin** el genérico `<Database>` (ver `packages/api/src/client.ts`). Consecuencia crítica: `.rpc('fn', {args})`, `.from(t).insert/update/upsert({...})`, `.eq('col',...)`, `.select('cols')` son **loosely-typed** → **`tsc` NO caza typos** de nombre de RPC-arg, columna ni payload. Esa clase de bug es **runtime-only** (PostgREST `PGRST202` "función no encontrada" / `42703` "columna no existe") y suele estar en code paths que no se ejercitan seguido (admin, sitemap, métodos muertos). **Si algún día el cliente se tipa con `<Database>`, esta clase entera la cubre tsc y este sweep deja de hacer falta.**
-
-#### Cuánto cuesta tiparlo: **113 errores, 0 bugs reales** (medido 2026-07-19)
-
-Se midió la cascada de verdad (rama descartable, revertida): `supabase gen types` → `packages/api/src/database.types.ts` (9.720 líneas, 121 tablas) + `getSupabaseClient(): SupabaseClient<Database>` + `createClient<Database>`, y `npx tsc --noEmit -p <proyecto>/tsconfig.json` en los 5 proyectos.
-
-| Proyecto | Errores | Baseline |
-|---|---|---|
-| `packages/api` | **103** | 0 |
-| `apps/web` / `admin` / `client` | 3 c/u | 0 |
-| `apps/driver` | 1 | 0 |
-| **Total** | **113** | **0** |
-
-- **Baseline 0 en los 5** → los 113 son atribuibles al cambio, sin ruido. (Ojo: `npx tsc -p packages/api/tsconfig.json` reporta además **28 errores preexistentes en `__tests__/`** que `pnpm check-types` no ve porque su tarea de turbo excluye los tests. No tienen relación con esto.)
-- **Concentración: 65% en 4 archivos** — `poi` (21), `ride` (17), `driver` (16), `admin` (13) `.service.ts`. El resto se reparte de a 3-5.
-- **Dos patrones mecánicos, sin decisiones de diseño:** (a) **ensanchamiento de enum** — el código pasa `string` donde la DB tiene un CHECK restringido (`document_type`, `role`, `status` de rides); (b) **`jsonb` → `Json`** — los RPC que devuelven jsonb se tipan `Json`, así que leer `.success`/`.error` exige cast (los 6 TS2339 son todos `driver.service.ts:438-451`).
-- **Las apps casi no sufren** (10 de 113) porque 53 de sus usos del cliente son `.auth.*` — **el genérico NO toca ese módulo** — y hacen 131 llamadas `.from()`/`.rpc()` contra las 539 de `packages/api`: la capa de servicios absorbe el impacto. Sus 10 son nulabilidad (`string \| null` → `string`) y una interfaz local `SupabaseLike` que deja de matchear.
-- **Cero bugs reales.** Se verificaron uno por uno los TS2339, TS2769 y los de nulabilidad: las guardas en runtime **están** (ej. `useDriverPosition.ts` guarda `rideId` en las líneas 47/91 y `driverIdCache` en 126/133); es narrowing de TS a través de closures async. **No esperes que tiparlo destape algo roto — el valor es preventivo**, cubrir permanentemente las 539 llamadas y jubilar este sweep manual.
-
-**Cómo barrer (mecánico, alta precisión, contra prod viva):**
-
-1. **RPC args vs firma real.** Extraé toda `.rpc('fn', {keys})` del repo (parser que captura el 1er string literal + las top-level keys del 2º arg objeto, depth-aware). Por cada `fn`, traé `pg_get_function_arguments(oid)` + `pronargs`/`pronargdefaults` de prod. Reglas PostgREST: (a) **arg extra** del cliente que NO está en los params → la función no resuelve (PGRST202); (b) **param requerido** (los primeros `pronargs − pronargdefaults`, los defaults van trailing en PG) que ningún call site provee → falla. El union de keys cross-call-site hace el check (a) conservador (caza cualquier site).
-2. **Columnas write/filter vs schema.** Extraé `.from(t).insert/update/upsert({...})` (keys del payload) + columnas de `.eq/.neq/.gt/.gte/.lt/.lte/.like/.ilike/.is/.in/.order/.contains('col',…)`. **CRÍTICO: acotá el chain a UN solo statement** — desde el `.from(` hasta el **primer `;`** (terminador; los method-chains no tienen `;` top-level) o el siguiente `.from(`, lo que venga antes. Sin esto, columnas de statements adyacentes **sangran** (bleed) y generás decenas de falsos positivos. Después emití los pares `(tabla, columna, kind)` a un `WITH client_refs(...) AS (VALUES …) … LEFT JOIN information_schema.columns … WHERE column_name IS NULL AND tbl IN (tablas de prod)` (excluí buckets de storage: `avatars/receipts/driver-documents/delivery-photos/dispute-evidence/driver-contracts` — son `storage.from()`, no tablas).
-3. **Verificá cada candidato con grep/Read del source** antes de afirmarlo (puede quedar 1 bleed residual; y distinguí método muerto vs. live path con `grep` de callers).
-4. **Advisors de Supabase** (`get_advisors security|performance`) en la misma pasada: output gigante → parsealo con un script Node (`j.result.lints`, campos `name/level/metadata.{schema,name,type}/detail`). Ruido conocido a descartar: ERROR `spatial_ref_sys` (PostGIS, no se le puede poner RLS); `rls_enabled_no_policy` en tablas-candado intencionales (`otp_codes`, `rate_limits`, caches, counters — incl. `email_sends`, `google_directions_cache`, `google_directions_daily_counter`, `poi_sync_state`) + las `zzz_backup_*`; `anon/authenticated_security_definer_function_executable` mayormente intencional (share links por token, config/geo públicos, fns de trigger inocuas); `rls_policy_always_true` ×3 en `influencers_campaign` (tabla huérfana de marketing creada a mano en prod, **riesgo aceptado explícitamente por el usuario 2026-07-01 — NO tocar ni re-alertar**); performance (initplan/multi-permissive/FK sin índice) = higiene-a-escala, **no** bloqueante de lanzamiento (varios counts inflados tras un wipe).
-
-Resultado del 1er sweep (PR #517): 99 RPCs + 489 refs de columna → **3 bugs reales** (param de RPC en método muerto, `sitemap` filtrando `blog_posts.status` inexistente → blog fuera del sitemap, toggle admin escribiendo `reviews.is_featured` inexistente → mig 00416). Resto del contrato **sano**.
-
-**Ruido esperado en logs de prod (verificado en la auditoría de readiness 2026-07-01 — NO re-diagnosticar):** (a) los logs de EF muestran **401 cada 2 min** en `create-netopia-payment-intent` y `mint-netopia-proxy-credential` = crons **keepwarm** (cron.job 33/34, header `x-keepwarm`) que mantienen calientes las EFs NETOPIA; el 401 es esperado — la función bootea y responde, y eso basta para el warm. (b) Los logs de auth se saturan de `GET /user` 403 (`bad_jwt` / `missing sub claim`) = **monitor de uptime externo** (IPs AWS rotando) que carga tricigo.com cada 2 min y el JS de la web llama `getUser()` sin sesión al montar — benigno, pero consume el tope de 100 entradas de `get_logs service=auth` en <1h (para auditar logins reales, filtrar ese patrón). (c) Transacciones de ledger **single-entry** (recargas, ajustes admin) son por diseño — dinero externo, ver §10b de `supabase/money-health-check.sql`; el chequeo canónico de dinero es ese archivo (9 checks = 0 filas en el estado sano, verificado 2026-07-01).
-
-### Pattern para CREATE OR REPLACE FUNCTION grandes (≥7k chars)
-
-**Verificado 2026-05-28 con `complete_ride_and_pay` de 24,240 chars.**
-
-`pg_get_functiondef(oid)` retorna el cuerpo completo del RPC, pero `mcp__execute_sql` tiene limit ~30k de output. Para RPCs grandes que necesitás reproducir verbatim:
-
-```sql
--- Fetch en chunks de 7000 chars
-SELECT substring(pg_get_functiondef(oid) FROM 1 FOR 7000) AS chunk1
-FROM pg_proc WHERE proname = 'X' LIMIT 1;
-
-SELECT substring(pg_get_functiondef(oid) FROM 7001 FOR 7000) AS chunk2
-FROM pg_proc WHERE proname = 'X' LIMIT 1;
-
--- ... continuar
-```
-
-Luego ensamblar el archivo de migración con la fuente completa + cambios surgicales. CREATE OR REPLACE FUNCTION debe tener la SAME signature (mismos params + mismo arg count) — sino Postgres crea overload en vez de replace.
-
-**Para cambios de arity** (params nuevos), DROP FUNCTION primero con la signature vieja, después CREATE. Ver `00336_find_best_drivers_fleet_priority.sql` para el ejemplo (12 params → 13 params).
-
-#### Patch in-place para cambios de UNA línea en RPCs grandes (verificado 2026-06-13)
-
-Cuando solo necesitás cambiar 1-2 strings en un RPC de ~24k chars (ej: `'driver_cash'` → `'tricicoin'`, agregar un `AND` a un `WHERE`), **NO reescribas el cuerpo entero** — el verbatim tiene riesgo de transcripción y **puede perder features** silenciosamente (cf. regresión 00124). En su lugar, leé el cuerpo VIVO y patcheálo server-side:
-
-```sql
-DO $patch$
-DECLARE v_src text;
-BEGIN
-  SELECT pg_get_functiondef('public.fn(args)'::regprocedure) INTO v_src;
-  IF v_src IS NOT NULL AND position('<target literal>' IN v_src) > 0 THEN
-    EXECUTE replace(v_src, '<target literal>', '<replacement>');
-    RAISE NOTICE '...';
-  END IF;
-EXCEPTION WHEN undefined_function THEN
-  RAISE NOTICE 'fn absent; skipping';
-END $patch$;
-```
-
-Reglas: (1) **verificá que el target sea único ANTES** — `(length(prosrc)-length(replace(prosrc,'target','')))/length('target')` debe dar 1; (2) **idempotente** — agregá un guard `AND position('<marker-del-cambio>' IN v_src) = 0` para no re-aplicar; (3) escapá comillas simples en los literales (`''driver_cash''`); (4) el `EXCEPTION WHEN undefined_function` lo hace seguro en DBs frescas (la función la crea una migración anterior; el patch corre después por número). **Ventaja clave sobre el verbatim: no puede perder features** porque parte del cuerpo vivo. Ejemplos: `00408` (`complete_ride_and_pay` `driver_cash`→`tricicoin`; `find_best_drivers` + filtro de heartbeat).
-
-### Fleet membership 3-way gate (corporate)
-
-**Verificado en migraciones 00336 + 00337.**
-
-Para gates donde "solo drivers de la flota del corporate":
-
-```sql
--- 3-way check defensive:
-SELECT EXISTS (
-  SELECT 1
-  FROM corporate_accounts ca
-  WHERE ca.id = v_corporate_account_id
-    AND ca.is_fleet_owner = true
-    AND EXISTS (
-      SELECT 1 FROM fleet_members fm
-      JOIN driver_fleets df ON df.id = fm.fleet_id
-      WHERE df.corporate_account_id = ca.id
-        AND fm.status = 'active'
-        AND fm.driver_id IS NOT NULL  -- KEY: skip pending_signup
-    )
-) INTO v_use_fleet_restriction;
-```
-
-**Falsos negativos defensivos**: si el corp NO es fleet_owner, o NO tiene members activos, la gate se desactiva silenciosamente. Esto evita romper service mid-setup (corp recién creada sin drivers asignados todavía).
-
-**FK schema importante**: `fleet_members.driver_id` referencia `users.id`, NO `driver_profiles.id`. En el JOIN final, usar `fm.driver_id = dp.user_id` (NO `dp.id`).
-
-### Smoke test E2E paths cuando el rider OTP no funciona
-
-Verificado 2026-05-28 — cuando un test rider está en otro país (Lucía en Brasil) y no puede recibir OTP cubano, hay 3 alternativas:
-
-| Opción | Descripción | Cuándo elegir |
-|---|---|---|
-| **A** | Eduardo (super_admin + driver + employee) rider Y driver en 2 devices | Más realista, no rompe nada. `accept_ride_v2` no tiene check `customer_id ≠ driver_id`. |
-| **B** | Simular ride via SQL/RPC directo | Salta UI pero valida backend (triggers + ledger). Útil para validar `complete_ride_and_pay` branches. |
-| **C** | Bypass OTP via admin SDK (createSession) | Genera token de sesión sin SMS. Requiere dev build, más setup. |
-
-En la sesión 2026-05-28 elegimos esperar a Lucía (Opción "esperá") pero las 3 alternativas funcionan. Para futuras situaciones similares, escalar a Opción A primero.
-
-### Patrón de Admin map: react-leaflet vs Mapbox-gl-js
-
-**Decisión verificada 2026-05-28 (PR-MAP-1).**
-
-El admin app (`apps/admin/`) usa **react-leaflet** para mapas (`live-map`, `fleet`), NO mapbox-gl-js. El web app usa mapbox-gl-js. El mobile usa `@rnmapbox/maps`.
-
-**Cuándo usar cuál**:
-- Admin nuevas pantallas con mapa → react-leaflet (consistente con live-map existente, sin dep adicional)
-- Web nuevas pantallas con mapa → mapbox-gl-js (consistente con BookingMap)
-- Mobile → `@rnmapbox/maps`
-
-**Pattern react-leaflet en admin** (referencia `apps/admin/src/app/fleet/page.tsx`):
-- `dynamic` import con `ssr: false` (Leaflet toca `window`)
-- `MapContainer` + `TileLayer` + `CircleMarker` + `Popup` (no GeoJSON sources tipo Mapbox)
-- Realtime via Supabase channel + 30s polling fallback
-
----
-
-### Feature "Regalo" (gift P2P closed-loop) — estado canónico (cerrado 2026-05-29)
-
-**Qué es.** Un usuario envía saldo TriciCoin a un amigo dentro de la app, posicionado como **"Regalo"** (no "transferencia de dinero"). Disponible en cliente, conductor y admin. Esto **revierte deliberadamente** la decisión de `00274_remove_p2p_transfer.sql` (que eliminó el P2P libre por riesgo e-money), reposicionándolo como **closed-loop**: el destinatario debe ser un usuario TriciGo activo, el saldo regalado solo se gasta en viajes (no cash-out), y el admin puede revertir/congelar.
-
-**Mecánica.** El regalo es una **transferencia atómica de doble entrada** (misma plantilla que el `transfer_wallet_p2p` removido). Wallet origen/destino **según rol**: pasajero → `customer_cash`, conductor → `tricicoin` (cross-type permitido por el ledger). Resuelto server-side por el helper `_gift_wallet_type(user_id)`.
-
-**Migraciones `00343`–`00346` (aplicadas a prod + verificadas).** RPCs vivos:
-| RPC | Qué hace | Gate |
-|---|---|---|
-| `send_gift(from, to, amount, note)` | débito wallet-rol emisor + crédito wallet-rol receptor; `wallet_transfers.kind='gift'` | `is_admin() OR auth.uid()=from`; valida `amount>0`, no-self, receptor `is_active`, saldo, no-frozen |
-| `find_user_by_phone(phone)` | restaurado verbatim de `00216` | auth + `check_rate_limit(...,30,3600)` + match exacto + revoke anon (anti-enumeración BUG-195) |
-| `find_user_by_gift_code(code)` | resuelve `referral_codes.code → user` | auth + mismo rate-limit |
-| `admin_send_gift(...)` | regalo manual desde `platform_promotions` | doble gate admin (`auth.uid()=admin_id` + rol) + `admin_actions` audit |
-| `admin_reverse_gift(transfer_id, admin_id)` | **asiento de compensación** (receptor→emisor), marca `reversed_at/reversed_by` | gate admin; ledger inmutable (nunca UPDATE) |
-| `get_gift_stats()` | KPIs globales (total, reversed, volumen, 7d, distinct senders) | `is_admin()` |
-| `freeze_wallet` / `unfreeze_wallet` | congelar/descongelar wallet de abusador | reusados de `00013`; `send_gift` falla con "wallet frozen" |
-
-**QR (Fase 2).** Generar: `react-native-qrcode-svg` (JS puro sobre `react-native-svg` ya presente → **NO requiere rebuild**), render con guard `Platform.OS !== 'web'`. Escanear: `expo-camera` (`CameraView` + `barcodeScannerSettings={{barcodeTypes:['qr']}}`) en `apps/<app>/src/components/GiftQrScanner.tsx` (**NO** en `packages/ui`, para no meter `expo-camera` como dep del paquete compartido) → **requiere rebuild APK**. Deep link `tricigo://gift/<code>` (driver: `tricigo-driver://`): `apps/<app>/app/gift/[code].tsx` **resuelve** el código → usuario y abre la pantalla de regalo pre-cargada (NO "redime" como referido — el código identifica al **destinatario**).
-
-**Service layer.** `walletService.sendGift/findUserByPhone/findUserByGiftCode/getGifts`; `adminService.getGiftStats/freezeWallet/unfreezeWallet` (toman el admin via `getUser()` internamente). Schemas `sendGiftSchema` + `giftCodeSchema` (`/^[A-Za-z0-9]{6,16}$/`) reemplazaron al huérfano `transferP2PSchema`. PRs Fase 1: #279/#280/#281/#282; Fase 2 extendió esos mismos PRs + #287 (admin) + #288 (plugin fix).
-
----
-
-### Feature "Compartir viaje" (shared ride) — estado canónico (cerrado 2026-05-29)
-
-**Qué es.** Para viajes en **triciclo** (`triciclo_basico`, único triciclo de pasajeros), el pasajero activa "Compartir viaje": acepta que el conductor recoja otros pasajeros (efectivo, **fuera de la app**) en los asientos libres. Por cada asiento libre que ofrece, el pasajero recibe un **descuento por adelantado** (7% por asiento, configurable). El conductor lo ve **solo informativo** (badge "Comparte · N asientos") y cobra sobre la tarifa con descuento; su incentivo es el efectivo extra.
-
-**El punto clave de seguridad.** `rides.discount_amount_cup` **NO se confía del cliente** — el trigger `tg_rides_validate_promo_discount` (BUG-115, `00172`, endurecido en `00320/00322`) lo recomputa server-side en cada INSERT/UPDATE. Por eso el descuento por compartir **no se puede sumar desde el cliente**. **Solución: extender ese mismo trigger** (`00347`) para que sume promo + compartir en `discount_amount_cup`. Así `complete_ride_and_pay` y el estimate snapshot **NO cambian** (su `final = snapshot.total − discount_amount_cup + wait` ya resta el total).
-
-**Migración `00347` (aplicada a prod + verificada).**
-1. `UPDATE service_type_configs SET max_passengers = 4 WHERE slug='triciclo_basico'` (estaba en 8).
-2. `INSERT platform_config ('shared_ride_discount_per_seat_pct','7') ON CONFLICT DO NOTHING`.
-3. Columnas en `rides`: `shared_ride BOOL`, `shared_ride_seats_occupied INT`, `shared_ride_discount_cup INT` (audit/display).
-4. `CREATE OR REPLACE tg_rides_validate_promo_discount()` con un bloque shared-ride al inicio (clamp `seats_occupied` a `[1, cap−1]`, `free = cap−occ`, `v_shared = FLOOR(estimated_fare × free × pct/100)`) y **cada** asignación de `discount_amount_cup` arrastra `v_shared` (aplica con o sin promo). Final: `LEAST(promo + shared, estimated_fare)`. Trigger recreado con `UPDATE OF ..., shared_ride, shared_ride_seats_occupied`.
-
-**Verificado en prod** (transacción rolleada): triciclo fare 2200, 1 asiento ocupado → 3 libres → `shared_ride_discount_cup = FLOOR(2200×3×7/100) = 462` ✓. **Anti-tamper**: cliente manda `discount_amount_cup=9999` en ride no-compartido → recomputado a **0** ✓.
-
-**Frontend.** Cliente: `ride.store.ts` (`shareRide` + `setShareRide`, reusa `passengerCount` como asientos ocupados); toggle "Compartir viaje" en `app/(tabs)/index.tsx` (solo `serviceType==='triciclo_basico'` y tarifa>0) con preview en vivo; `useRide.ts` pasa `share_ride`+`declared_passengers` (solo triciclo). Conductor: badge en `IncomingRideCard.tsx`. Admin: `shared_ride_discount_per_seat_pct` en `KNOWN_KEYS` (super_admin edita). PRs #289 (backend) / #290 (driver) / #291 (cliente) / #292 (admin).
-
----
-
-### Patrones reutilizables (de las features Regalo + Compartir viaje)
-
-**1. Extender un trigger de validación de descuento server-side (en vez de confiar del cliente).** Cuando un campo monetario es server-authoritative vía trigger (`discount_amount_cup` lo recomputa `tg_rides_validate_promo_discount`), **no agregues una segunda fuente sumable desde el cliente** — el trigger la borraría. En su lugar **extendé el trigger** para que calcule la pieza nueva server-side y la sume. Reglas:
-- Verificá la versión **LIVE** vía `pg_get_functiondef(oid)` ANTES de hacer `CREATE OR REPLACE` — el cuerpo puede haber sido endurecido en migraciones posteriores (acá: claim atómico de promo de `00320/00322`). Copiá el cuerpo vivo, no la migración original.
-- La pieza nueva se calcula al inicio y se arrastra en **todas** las ramas de salida (incluyendo las de "no hay promo" / "promo inválida"), no solo en la rama feliz.
-- Cap final defensivo: `LEAST(suma, COALESCE(estimated_fare,0))` → nunca deja la tarifa negativa downstream.
-- Recreá el TRIGGER agregando las columnas nuevas al `UPDATE OF` (sino no dispara cuando solo cambian esas columnas).
-- Test anti-tamper en transacción rolleada: mandá un valor inflado desde el "cliente" y confirmá que el trigger lo recomputa.
-
-**2. Config numérica editable por admin vía `platform_config` + `get_platform_config_numeric`.** Para un parámetro que el admin debe poder cambiar sin deploy (acá: `shared_ride_discount_per_seat_pct`):
-- Migración: `INSERT INTO platform_config (key,value) VALUES ('mi_key','default') ON CONFLICT (key) DO NOTHING`.
-- Server (trigger/RPC): leer con `get_platform_config_numeric('mi_key', <fallback>)` — nunca hardcodear el valor.
-- Admin UI: agregar `mi_key: { type: 'number', helpKey: 'platform_config.mi_key_help' }` al registro `KNOWN_KEYS` de `apps/admin/src/app/settings/platform-config/page.tsx` + help text en es/en/pt `admin.json`. La pantalla ya renderiza/persiste las known keys; escritura gated a `super_admin` (mig `00292`).
-- Preview en cliente: leer el mismo valor con `walletService.getConfigValue(...)` para que el preview coincida con lo que el server aplicará.
-
-**3. Cadena de PRs apilados por capa, rebasados tras el merge del base.** Features que tocan backend+apps se entregan en cadena (PR-1 migración+service+types → PR-2 cliente → PR-3 driver → PR-4 admin), cada branch desde `origin/master`. Cuando los dependientes se ramifican del backend, **tras mergear el backend (squash)**: `git fetch`; por cada dependiente `git rebase --onto origin/master <sha-base-viejo>` (dropea el commit de backend ya squasheado) + `git push --force-with-lease`. Resultado: cada PR queda con su diff limpio de 1 commit. Autorización **explícita per-PR** para cada merge/force-push/apply (MCP guard + classifier).
-
-**Mergear una cadena larga a master (verificado 2026-08-22 con 8 PRs, `#966`→`#973`).** Un PR apilado NO apunta a master: su base es la rama de arriba, así que mergearlo tal cual lo deja dentro de esa rama y **nunca llega a master** — chequear `gh pr view <n> --json baseRefName` antes de prometer que "se mergeó". El bucle por eslabón es: `gh pr edit <n> --base master` → `rebase --onto origin/master <tip-viejo-de-su-base>` → `push --force-with-lease` → esperar CI → merge. Tres cosas que cuestan si se aprenden a los golpes:
-
-- **`git diff master..rama` (DOS puntos) miente sobre lo que un merge haría.** Mide contenido total distinto, así que lista como "borrados" los archivos que master ganó DESPUÉS del punto de bifurcación — en esta sesión pareció que la cadena revertía dos migraciones ya aplicadas en prod, y era falso. El merge es three-way: no toca lo que solo cambió en master. Para ver el aporte real usar **TRES puntos** (`git diff --stat origin/master...rama`), que además tiene que coincidir con el `+X/-Y` que GitHub reporta para ese PR — si no coincide, el rebase se comió o duplicó algo.
-- **El CI no corre al cambiar la base de un PR.** `ci.yml` escucha `pull_request: branches:[master]` y `push: branches:[master]`, y `edit --base` no genera `synchronize` → el PR queda MERGEABLE **sin un solo check**. Ordenar `edit --base master` ANTES del `push --force-with-lease` para que el push lo dispare; si ya se pusheó antes, `gh pr close <n> && gh pr reopen <n>` lo dispara sin reescribir nada.
-- **Un conflicto puede ser semántico y no textual.** Acá dos fixes independientes tocaban `packNeedsRefresh`: master (#974) le sumó `estimatePackTileCount` —que el hook del **driver** consume— y la rama le agregó un parámetro. Conservar ambos exige **actualizar callers que no están en ninguno de los dos lados**. Y el `pnpm check-types` del proyecto que estás mirando NO lo caza: correr el typecheck y los tests **completos** sobre el resultado ya fusionado, no sobre un lado.
-
----
-
-### Feature "Tier / Niveles de lealtad" (sube con viajes completados) — estado canónico (cerrado 2026-06-03)
-
-**Qué es.** El nivel del usuario (`users.level`, enum `user_level`) **sube solo a medida que la persona completa viajes**. 5 niveles: `bronce < plata < oro < platino < diamante`. Antes la feature (de `00009`, feb 2024) estaba **huérfana**: todos quedaban en `bronce` para siempre.
-
-**Causa raíz que arregló (verificada contra prod, no solo migraciones):** (a) los contadores por usuario (`users.total_rides`/`total_spent`) nunca se incrementaban — `complete_ride_and_pay` solo toca `driver_profiles.total_rides_completed`; (b) `maybe_promote_user_level()` no tenía caller (el trigger que `00015` decía crear **no existía** entre los triggers vivos de `rides`).
-
-**Decisión del usuario (2026-06-03):** criterio = **solo viajes completados** (sin gasto); **5 niveles** (se agregó platino/diamante al enum); aplica a **pasajeros Y conductores** (un mismo `users.level`; el conteo = viajes de la persona como rider + como driver).
-
-**Migraciones (aplicadas a prod + verificadas; PR #386):**
-| Migración | Qué hace |
-|---|---|
-| `00370_user_level_add_platino_diamante.sql` | `ALTER TYPE user_level ADD VALUE 'platino'/'diamante' AFTER 'oro'/'platino'` (orden de comparación correcto) + 4 keys de umbral en `platform_config`. *(Parte 1: NO usa los valores nuevos — PG prohíbe usar un `ADD VALUE` en la misma txn que lo agrega.)* |
-| `00371_recompute_user_level_trips.sql` | `recompute_user_level(uuid)` + trigger `trg_recompute_level_on_complete` + deprecación de `maybe_promote_user_level` + backfill idempotente |
-
-**Mecánica clave.**
-- `recompute_user_level(p_user_id)` cuenta viajes `status='completed'` de la persona (como `customer_id` + como driver vía `driver_profiles.user_id`), elige nivel por umbrales, y hace `UPDATE users SET total_rides = <conteo>, level = GREATEST(level, <nuevo>)`. **SET, no `+1`** → self-healing, sin el drift del contador legacy (ver "stale precomputed field"). **Promote-only** (`GREATEST`) → nadie baja ni se pisan overrides manuales de admin.
-- Trigger `AFTER UPDATE ON rides WHEN (NEW.status='completed' AND OLD.status<>'completed')` recalcula al **pasajero y al conductor**. **Defensivo** (`EXCEPTION WHEN OTHERS THEN RETURN NEW`): un fallo de tier NUNCA bloquea el cierre del viaje.
-- Backfill idempotente recalculó a todos desde el historial. Verificado en prod: María/Carlos 120→diamante, Eduardo Admin 51 (27 rider + 24 driver)→platino, Papa 24→oro, Eduardo Daniel 18→plata, <5 viajes→bronce.
-
-**Tunables `platform_config`** (editables por admin sin redeploy, leídos con `get_platform_config_numeric`): `tier_plata_min_trips` (5), `tier_oro_min_trips` (20), `tier_platino_min_trips` (50), `tier_diamante_min_trips` (100). El ladder es **único** para riders y drivers (un driver activo sube rápido; si se quiere distinto, duplicar keys `*_driver`).
-
-**Frontend.** Tipo `UserLevel` (5 valores) en `packages/types`; i18n es/en/pt: `common.json` `profile.level_platino/diamante` (badge móvil) + `admin.json` `users.level_platinum/diamond`. Badge de tier en perfil de **pasajero** (`StatusBadge`) y **conductor** (píldora que reusa el patrón del status-pill, sin meter `StatusBadge` en el header cubano a medida). Admin: `<select>` de override con los 5 niveles + las 4 keys de umbral en platform-config. Web: el perfil ahora lee `users.level` de la DB (antes leía `user_metadata.level` stale → el badge nunca aparecía). **Los textos Platino/Diamante requieren rebuild del APK** — las builds instaladas pre-merge no tienen esas 2 keys; un build nuevo desde `master` sí.
-
-**Diagnóstico.**
-```sql
--- estado del tier de cada usuario con viajes vs su conteo real
-SELECT u.full_name, u.level, u.total_rides AS cache,
-  (SELECT count(*) FROM rides r WHERE r.customer_id=u.id AND r.status='completed')
-  + (SELECT count(*) FROM rides r JOIN driver_profiles dp ON dp.id=r.driver_id
-       WHERE dp.user_id=u.id AND r.status='completed') AS trips_reales
-FROM users u WHERE u.total_rides>0 OR u.level<>'bronce' ORDER BY trips_reales DESC;
--- forzar recálculo de un usuario
-SELECT recompute_user_level('<user_id>');
-```
-
-**Deuda diferida:** dropear `maybe_promote_user_level` (deprecada, sin callers) tras confirmar; `total_spent` queda como cache derivado sin uso (criterio = solo viajes).
-
----
-
-### Feature "Castigo por cancelar" (reputación, no dinero) — estado canónico (cerrado 2026-06-03)
-
-**Qué es.** Cancelar un viaje **ya no cobra dinero**. Una cancelación **tardía** baja las **estrellas visibles** (`rating_avg`) de quien cancela —rider o driver— y eso le cuesta **prioridad de matching**. Reemplaza deliberadamente el modelo monetario previo (`apply_cancellation_fee` que compensaba al driver + `apply_cancellation_penalty` progresiva que iba a la plataforma + bloqueo en la 5ª).
-
-**Decisión del usuario (2026-06-03):** castigar sin dinero, bajando el **rating de estrellas** (NO un score separado), para **ambos roles**, consecuencia = **menor prioridad de emparejamiento**.
-
-**Migraciones (aplicadas a prod + verificadas; numeración FINAL en git tras la renumeración #388).**
-| Migración | Qué hace |
-|---|---|
-| `00372_cancellation_rating_events.sql` | Tabla `cancellation_rating_events` (1 fila por cancelación tardía; `rating_value` NULL = gracia) + `recompute_user_rating()` + `apply_user_rating()` + `update_rating_avg()` reescrito (promedia **reviews + eventos de cancelación**, ventana configurable) + trigger + 6 `platform_config` keys |
-| `00373_cancel_ride_reputation.sql` | `cancel_ride()` sin dinero (inserta evento con progresión + gracia + exención no-show) + `preview_cancellation_rating_impact()`; `apply_cancellation_fee` / `apply_cancellation_penalty` **DEPRECADAS** (no se llaman, no se dropean) |
-| `00374_dispatch_low_rating_rider_gate.sql` | `dispatch_ride()` gate suave de prioridad para riders bajo umbral (1ª ronda con menos drivers/radio; el retry loop existente los rescata) |
-
-**Mecánica clave.**
-- **Elegibilidad** (simétrica rider/driver): estado activo (`accepted`/`driver_en_route`/`arrived_at_pickup`/`in_progress`) Y fuera de `free_cancel_window_s` (120s). En `searching` (sin driver) = gracia total.
-- **Progresión** (por usuario, ventana 24h): 1ª tardía = gracia (evento con `rating_value` NULL → no baja el promedio pero cuenta para la progresión); 2ª → `cancel_rating_value_second` (3.0★); 3ª+ → `cancel_rating_value_third` (2.0★).
-- **No-show**: un driver que cancela con reason `%no_show%` NO se penaliza (el pasajero no apareció; penalizar al rider no-show queda como mejora futura — requiere prueba server-side).
-- **Recálculo**: `rating_avg` = AVG(reviews visibles + eventos no-gracia dentro de `cancel_rating_event_window_days`). Sin eventos reproduce el AVG de reviews **exacto** (no altera ratings existentes). Verificado en prod: 1 evento de 3.0★ sobre 6 reviews de 4.5 → 4.29.
-- **Menor prioridad de matching**: el driver es **automático** (su `rating_avg` ya pesa 20% en `find_best_drivers` → menos estrellas, menos ofertas); el rider es el **gate** de `dispatch_ride` (configurable, `low_rating_rider_threshold=0` lo desactiva).
-
-**Tunables `platform_config`** (sin redeploy): `cancel_rating_value_second` (3.0), `cancel_rating_value_third` (2.0), `cancel_rating_event_window_days` (90; 0 = permanente), `low_rating_rider_threshold` (3.0; **0 desactiva el gate**), `low_rating_rider_dispatch_limit` (5), `low_rating_rider_radius_m` (3000).
-
-**Frontend.** TS: `CancellationFeePreview` → `CancellationRatingImpact`; `cancelRide` devuelve `ratingImpact`; `previewCancellationImpact()` tolera RPC ausente. UI "Tu calificación bajará ★X→★Y" en `CancelRideSheet` / `RideActiveView` / `useRide` (cliente), `track/[id]` (web) y `trip.cancel_body` (driver) + i18n es/en/pt. **`cancel_ride` mantiene `fee_cup`/`penalty_amount`=0 → las apps móviles viejas muestran "gratis" sin romperse; la UI nueva requiere rebuild de las apps.**
-
-**Diagnóstico.**
-```sql
--- ¿cancel_ride dejó de cobrar y usa reputación?
-SELECT (prosrc ILIKE '%cancellation_rating_events%' AND prosrc NOT ILIKE '%apply_cancellation_fee%') AS no_money
-FROM pg_proc WHERE proname='cancel_ride' AND pronamespace='public'::regnamespace;
--- eventos recientes
-SELECT user_id, rating_value, role_at_event, reason, created_at
-FROM cancellation_rating_events ORDER BY created_at DESC LIMIT 20;
-```
-
----
-
-### Correo de "nuevo dispositivo" con cuerpo `security_new_device` — trigger huérfano + template key desincronizada (verificado 2026-06-01)
-
-**Síntoma:** al iniciar sesión llega un correo (remitente `noreply@tricigo.com`, asunto "🔐 Inicio de sesión nuevo — TriciGo") cuyo **cuerpo es literalmente la cadena `security_new_device`**.
-
-**NO es Supabase nativo** (pista falsa que costó tiempo): los correos de auth de Supabase salen de su built-in email service (custom SMTP NO configurado), no de `noreply@tricigo.com`; y el Dashboard (Auth → Emails → Security) **no tiene** ningún toggle "Signed in from a new device" (sus notifs son password/email/phone changed, sign-in linked/removed, MFA added/removed). Tampoco es el mecanismo móvil `register-login-device`.
-
-**Causa raíz:** lo manda un **trigger HUÉRFANO en `auth.sessions`** — `trg_send_security_new_device_email` → `public.send_security_new_device_email()` (creado a mano en prod, **nunca estuvo en git**, no aparece en `grep` del repo). Hace `net.http_post` a la EF `send-email` con `template: 'security_new_device'`. Esa key **no está registrada** en `supabase/functions/_shared/email-templates/index.ts`, así que `resolveTemplate()` ([send-email/index.ts](supabase/functions/send-email/index.ts)) cae al **legacy path** que trata el string del `template` como **HTML crudo** → el cuerpo termina siendo "security_new_device". El registry se reescribió el **2026-05-12** y el template nuevo quedó como `new_device_login`, pero **nadie actualizó el trigger** → patrón "renombraron pero quedó el caller viejo" (mismo de la sección de `driver_cash`).
-
-**Fix (migración `00365`, aplicada a prod 2026-06-01):** `CREATE OR REPLACE` de la función para llamar `template: 'new_device_login'` (registrado) con data `{email, date, ip, device, os}` (+ fecha en español America/Havana). Trae el huérfano a git. Se conservó la dedup por user-agent (30d) y el `EXCEPTION WHEN OTHERS THEN RETURN NEW`.
-
-**Dos mecanismos de nuevo-dispositivo coexisten** (deuda a consolidar): (A) este trigger server-side en `auth.sessions` (heurística de user-agent, el único que dispara hoy); (B) EF `register-login-device` + `user_known_devices` (app-driven, device_id estable) — **dormido**: `user_known_devices` tiene 0 filas porque las apps móviles instaladas aún no shippean la llamada `deviceService.registerLoginDevice` (requiere release). Cuando salga el release, decidir si se elimina A para no duplicar correos.
-
-**Tips diagnósticos reutilizables:** (1) si el **cuerpo** de un correo es una key cruda, es `send-email` cayendo al legacy path por una `template` key que no pasa `isTemplateKey()` — buscá el caller (EF, **trigger DB**, cron) que manda esa key. (2) Para ver el correo real (remitente/asunto/cuerpo) usá el **MCP de Gmail** (`search_threads`/`get_thread`): el remitente distingue app (`noreply@tricigo.com`/Resend) vs Supabase. (3) Objetos huérfanos en prod (funciones/triggers creados a mano, no en migraciones) existen — confirmá con `pg_get_functiondef` + `pg_trigger`, no solo con `grep` del repo.
-
-### Correo de "regalo" con cuerpo `driver_payout` — FAMILIA de 6 triggers de email huérfanos (verificado 2026-06-03, PR #392 / mig 00375)
-
-**Síntoma:** al recibir un **regalo** llega un correo (remitente `noreply@tricigo.com`, asunto "Pago recibido — TriciGo") cuyo **cuerpo es literalmente `driver_payout`**. Misma clase de bug que `security_new_device`/00365, pero **no era 1 trigger — eran 6**.
-
-**Causa raíz:** `send_gift` inserta en `wallet_transfers`, lo que dispara el trigger huérfano `trg_send_driver_payout_email` → `send_driver_payout_email()` → `net.http_post` a `send-email` con `template: 'driver_payout'`, key **no registrada** → legacy path → cuerpo crudo. El forense (`prosrc ILIKE '%send-email%'`) reveló **6 funciones de email huérfanas** (ninguna en git), todas con keys no registradas:
-
-| Trigger / tabla-evento | template key faltante |
-|---|---|
-| `trg_send_driver_payout_email` (`wallet_transfers` INSERT) | `driver_payout` |
-| `trg_send_cargo_bonus_email` (`ledger_transactions`, `cargo_bonus:%`) | `driver_payout` |
-| `trg_send_delivery_receipt` (`rides` completed cargo) | `delivery_receipt_customer` |
-| `trg_send_first_ride_email` (`rides` completed passenger 1º) | `first_ride_celebration` |
-| `trg_send_payment_failed_email` (`payment_intents`→failed) | `payment_failed` |
-| `trg_send_driver_status_email` (`driver_profiles` status) | `driver_approved`/`driver_rejected`/`driver_suspended` |
-
-**Fix (PR #392, mig 00375 + deploy send-email):** fix-forward = registrar los 8 templates faltantes en `_shared/email-templates/` (7 keys + `gift_received` dedicada para regalos, branding "Recibiste un regalo 🎁") + traer las 6 funciones+triggers a git **verbatim**. Único cambio de comportamiento: `send_driver_payout_email` ramifica `kind='gift' AND reversal_of IS NULL` → `gift_received` (con `from_name` + nota); el resto idéntico a prod.
-
-**Aprendizajes reutilizables:**
-1. **Cuando encuentres UN email-trigger huérfano roto, buscá la FAMILIA**: `SELECT proname FROM pg_proc WHERE prosrc ILIKE '%send-email%'` + extraé la `template` key de cada uno con `regexp_match(prosrc, '''template''\s*,\s*''([a-zA-Z_]+)''')` y compará contra `isTemplateKey()`. Casi nunca está roto uno solo.
-2. **Deploy de send-email (multi-file) = CLI, no MCP**: `npx supabase functions deploy send-email --project-ref lqaufszburqvlslpcuac` (resuelve los imports `_shared/` solos desde el worktree). El `config.toml` fija `[functions.send-email] verify_jwt = false`, así que la CLI no lo cambia. El MCP `deploy_edge_function` requiere mandar los 21 archivos a mano (frágil).
-3. **Verificar el render de send-email SIN exponer el service_role key**: `send-email` exige el service_role exacto (rechaza anon JWT), así que el smoke test con curl+anon **no aplica**. En su lugar, invocá la EF **desde SQL** con `SELECT net.http_post(url:='.../send-email', headers:=jsonb_build_object('Authorization','Bearer '||get_service_role_key(),...), body:=jsonb_build_object('template','gift_received',...))` → el key se resuelve en la query, nunca en texto. Luego `SELECT status_code, content FROM net._http_response WHERE id=<request_id>` (status 200 + `success:true`) y leé el HTML real con el **MCP de Gmail** (`get_thread` FULL_CONTENT). Ojo: el `snippet` de Gmail colapsa separadores (mostró "100000"); el `htmlBody`/`plaintextBody` tienen el valor real ("100,000"). `toLocaleString('es-CU')` SÍ formatea bien en el runtime Edge.
-4. **El emoji en el subject** lo codifica `encodeSubject` (RFC 2047) en [send-email/index.ts](supabase/functions/send-email/index.ts); en el HTML body, `asciiSafeHtml` (en `_layout.ts:wrapHtml`) lo colapsa a entidad numérica — seguro en cualquier cliente.
-
----
-
-### Surge → solo clima (global). Zona + demanda eliminados (migs 00375/00376)
-
-**Qué cambió.** Se eliminaron las "tarifas dinámicas por zona": surge geográfico por zona (`zones.surge_multiplier`, tabla `surge_zones`, `surge_predictions`) **y** surge por demanda (ratio oferta/demanda en `calculate_dynamic_surge`). El **único** multiplicador que queda es el **clima** (lluvia, tormenta, ciclón/extremo, **frío extremo**), global a toda la ciudad. La tarifa base sigue siendo base + distancia + tiempo.
-
-**Hallazgo previo:** `rides.surge_multiplier > 1` tenía **0 filas históricas** — el surge nunca se cobró (el cliente llamaba `calculate_dynamic_surge(p_zone_id=null,…)` y la rama de zona/clima hacía `WHERE zone_id = p_zone_id` → nunca matcheaba). Por eso "activar el clima de verdad" no cambió precios históricos, solo encendió un sistema dormido.
-
-**Arquitectura nueva:**
-- EF `sync-weather` (cron 24, c/15 min) ya **no** escribe `surge_zones`; escribe un único `platform_config.weather_surge_multiplier` (global) + `weather_last_check`. Agrega **frío extremo**: `temp <= weather_cold_threshold_c` (def 12 °C) → `weather_cold_multiplier` (def 1.3); factor final = `MAX(condición, frío)`. Respeta kill-switch `weather_surge_enabled='false'` (escribe 1.0 y sale).
-- RPC `get_weather_surge()` (mig 00375, `STABLE SECURITY DEFINER`, grants anon/authenticated/service_role) lee el config, clamp `[1.0, 3.0]`, devuelve 1.0 si deshabilitado. Reemplaza a `calculate_dynamic_surge` en el estimate (`ride.service.ts getLocalFareEstimate`, key de dedupe global `'weather_surge'`).
-- `complete_ride_and_pay` (00375): la rama legacy de fallback usa `get_weather_surge()` en vez de `get_surge_multiplier(pickup)`. La rama de **paridad estricta (snapshot) NO cambió**. Reproducido verbatim desde prod (24k chars, 4 chunks) con **un solo** cambio de línea.
-- Se **mantienen** `rides.surge_multiplier` y `ride_pricing_snapshots.surge_multiplier` (ahora guardan el factor de clima + paridad/auditoría).
-
-**00376 (drops, aplicar DESPUÉS de desplegar EF + apps):** `calculate_dynamic_surge`, `calculate_surge`, `get_surge_multiplier`, `calculate_surge_predictions` (+ unschedule cron 9 `calculate-surge-predictions`), tablas `surge_zones` y `surge_predictions`, columnas `zones.surge_multiplier` y `pricing_rules.{surge_threshold,max_surge_multiplier}`. Pre-flight verificado: 0 FK/vista/trigger/policy/índice dependían de esos objetos.
-
-**Secuencia de deploy (orden importa):** aplicar 00375 → deploy EF `sync-weather` → deploy apps (estimate llama `get_weather_surge` tolerante) → aplicar 00376. Aplicación gated por MCP guard: autorizar **por paso** vía AskUserQuestion.
-
-**Admin:** se borró `settings/surge-zones`; `settings/surge-dashboard` se reemplazó por `settings/weather` (estado del clima + toggle `weather_surge_enabled` + link a platform-config para `weather_cold_threshold_c`/`weather_cold_multiplier`). `zones`/`pricing` ya no editan campos de surge. `live-map` sigue usando la key i18n `surge_dashboard.last_updated` (genérica) — no la borres.
-
-**UI rider/driver/web:** los displays de `surge_multiplier > 1` se conservan pero **re-etiquetados** a "Mal tiempo"/"Recargo por mal tiempo" (i18n `*.surge_active` actualizado en es/en/pt; el driver perdió los overlays de polígonos de surge en el mapa porque el clima es global). `applySurge`/`calculateFareRange` en `@tricigo/utils` se mantienen (válidos para clima).
-
-**Verificación (2026-06-03):** `pnpm check-types` verde (4 apps); `@tricigo/api` 442 tests + `@tricigo/utils` 382 tests verdes; smoke read-only confirmó que `get_weather_surge` daría 1.0 con el estado actual. Migraciones/EF **escritos pero NO aplicados** (MCP guard).
-
----
-
-### Capturas de tienda (store screenshots) — workflow canónico (verificado 2026-06-04)
-
-Para refrescar `apps/<app>/store-metadata/screenshots/` (Google Play / App Store):
-
-**1. Barra de estado limpia — demo mode de Android SystemUI (por ADB).**
-```
-adb shell settings put global sysui_demo_allowed 1
-adb shell am broadcast -a com.android.systemui.demo -e command enter
-adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1200
-adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
-adb shell am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4
-adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
-```
-Apagar: `... -e command exit` + `settings put global sysui_demo_allowed 0`. **Limitación verificada (Pixel 9):** controla reloj/batería/wifi/señal pero **NO oculta las notificaciones** (Gmail, ads del carrier). Para barra impecable: el usuario las borra (swipe) o el recorte del paso 3 saca la barra entera.
-
-**2. Bajar por ADB + identificar.** El usuario captura en el celu (NO tomamos screenshots nosotros — rompe la sesión). Bajar con **PowerShell** (NO Git Bash: convierte mal `/sdcard/...`; si hay que usar bash, `MSYS_NO_PATHCONV=1` + dest en path Windows). Listar capturas: `adb shell content query --uri content://media/external/images/media --projection _display_name:relative_path --sort '_id DESC'`. **Identificar pantalla→archivo con un SUBAGENTE aislado** (leer 5-6 PNG en la sesión principal la crashea; el subagente lo absorbe).
-
-**3. Recortar a la proporción de Google Play: MÁXIMO 2:1.** Las nativas del Pixel 9 son **1080×2424 (~2.24:1) → Play las RECHAZA**. Recortar a **1080×2160 (2:1)** con `System.Drawing` (PowerShell, sin deps): sacar la barra de estado (arriba) + barra de nav/tabs (abajo); en pantallas con contenido abajo (login) recortar más de arriba. **Verificar el recorte con un subagente** (que no cortó título/botones).
-
-**4. Seed temporal si la captura se ve vacía ($0).** Sembrar datos reales en prod (`mcp__execute_sql`, autorizar vía AskUserQuestion): viajes completados HOY con `id` fijos (`ON CONFLICT DO NOTHING`, idempotente), `driver_id` = **`driver_profiles.id`** (NO el `users.id`). El display computa earnings = `SUM(final_fare_cup) × (1−comisión)`. **Limpiar después**: `DELETE` por los ids fijos + sus `ride_pricing_snapshots` (insertar el ride directo NO toca wallet/ledger → cleanup limpio).
-
-**5. Colocar + commitear** por nombre estable (`01-login`…`05-*`). El usuario sube manual a la consola (el repo es backup/control de versión).
-
-### Worktrees compartidos: sesiones paralelas pueden cambiar tu rama (verificado 2026-06-04)
-
-Un worktree (`.claude/worktrees/<x>`) puede estar en uso por **varias sesiones**. Una sesión paralela puede hacer **checkout de otra rama** en tu worktree detrás tuyo: tu commit queda en la rama vieja, el working tree salta de rama, y tus cambios sin commitear cuelgan en la rama equivocada. **Antes de commitear/pushear SIEMPRE `git branch --show-current` + `git log -1`.**
-
-**Para commitear a una rama sin pelear con el worktree compartido → worktree temporal aislado:**
-```
-git worktree add <temp> <branch>                  # rama existente
-git worktree add -b <nueva> <temp> origin/master  # rama nueva desde master
-# editar/copiar, git add, commit, push
-git worktree remove <temp>
-```
-
-**No mergear a master una rama cuyo PR ya fue squash-merged.** Tras el squash (#NNN) la rama queda "detrás" en historia aunque su **contenido** ya esté en master. `git diff --stat origin/master..rama` (DIRECTO, dos puntos) muestra el contenido realmente distinto; si lista archivos que master tiene **más nuevos**, mergear esa rama los **revertiría**. En ese caso: rama **fresca desde `origin/master`** con SOLO el delta nuevo. (Esta sesión: #398 ya había squash-mergeado driver-launch-fixes + map-fix; los screenshots fueron a una rama fresca para no revertir #399/#400.)
-
----
-
-### Storage no valida los JWT ES256 del proyecto → subidas autenticadas de cliente van por EF service-role (verificado 2026-06-05)
-
-**Síntoma:** cualquier subida autenticada cliente→Supabase Storage falla con `new row violates row-level security policy` (la RLS de INSERT rol `authenticated`). Afecta foto de entrega, **documentos de onboarding del conductor** (bloqueante para lanzar), selfie y avatar. Empezó ~2026-04/05.
-
-**Causa raíz (CONFIRMADA por construcción, no asumida):** el proyecto migró a **JWT signing keys asimétricas ES256** (`/auth/v1/.well-known/jwks.json` sirve una clave ES256; el legacy HS256 anon está disabled; el anon key del `.env` es el publishable `sb_publishable_...`). gotrue firma los access tokens con ES256. **PostgREST (Data API), Edge Functions y Realtime validan ese token; el servicio de Storage NO** → trata al usuario como `anon` (auth.uid()=NULL) → la RLS de INSERT falla. **NO es el cliente/SDK:** en `@supabase/supabase-js` 2.99.1, `DEFAULT_HEADERS` no trae Authorization y `fetchWithAuth` inyecta `apikey: <publishable>` + `Authorization: Bearer <session.access_token ES256>` en cada request; `this.rest` y `this.storage` comparten el **mismo** `this.fetch` → mandan auth idéntica. Storage recibe el mismo token válido que PostgREST y lo rechaza. La doc oficial de Supabase dice que Storage *debería* verificar asimétrico → es lag/config de storage-api del proyecto.
-
-**Workaround vigente (NO romper):** las subidas autenticadas van por **Edge Functions service-role** que autentican con `auth.getUser` + validan ownership por bucket + suben con service-role (bypassan Storage RLS):
-- `supabase/functions/storage-upload/index.ts` (PR #432) — **genérica**: buckets `avatars` / `driver-documents` (docs + selfie) / `dispute-evidence`. Allowlist estricto + authz que replica la RLS WITH CHECK de cada bucket. `verify_jwt=false` (auth propia adentro). MIME whitelist + cap de tamaño + rechazo de path traversal.
-- `supabase/functions/upload-delivery-photo/index.ts` (PR #430) — foto de entrega.
-- `packages/api/src/services/_storage-upload.ts` (`uploadFileFromUri`) rutea TODO por `storage-upload` → arregla docs/selfie/avatar móvil + dispute en un solo chokepoint. El avatar **web** (`apps/web/src/app/profile/edit/page.tsx`) invoca la EF directo. Las escrituras a DB post-subida siguen client-side por PostgREST (funcionan). Bucket `dispute-evidence` creado en mig `00385` (público, como delivery-photos).
-
-**Root fix pendiente (Supabase, no código):** ticket a Supabase support para que storage-api valide los ES256 del proyecto (draft en `.support-ticket-storage-jwt.md`, no commiteado). **Cuando lo resuelvan:** re-correr repro (una subida directa autenticada deja objeto con `owner`=user id); si verde → revertir las EFs a `supabase.storage.from().upload()` directo en `_storage-upload.ts` + `delivery.service.ts` + avatar web, y borrar las 2 EFs + sus entradas en `config.toml`. Dejar el bucket `dispute-evidence`.
-
-**GUARDRAILS:** (1) **NO rotar/revocar JWT signing keys** como "fix" — rompe todas las sesiones/servicios; es palanca de soporte. (2) Al agregar una subida **nueva**, rutearla por la EF `storage-upload` (sumar el bucket + su authz al allowlist), NUNCA por `supabase.storage.upload()` directo (fallaría como anon). (3) Diagnóstico: `curl …/auth/v1/.well-known/jwks.json` → clave `ES256` = asimétrico; `SELECT bucket_id, COUNT(*) FILTER (WHERE owner IS NOT NULL) FROM storage.objects GROUP BY 1` → 0 con owner (salvo EF/service-role) = subidas autenticadas rotas.
-
----
-
-### Login con Google del panel admin (admin.tricigo.com) — 3 capas + ruta de detalle de incidente (verificado 2026-06-06)
-
-**El login con Google del admin estaba roto por TRES causas en capas distintas.** Las tres tuvieron que arreglarse. (Email+contraseña nunca se afectó: `signInWithPassword` no usa redirect.)
-
-**Síntoma 1 — Google redirige a `tricigo.com`, no entra al admin.**
-- **Causa A (config Supabase):** `https://admin.tricigo.com` NO estaba en las "Redirect URLs" de Supabase Auth. El admin pide `redirectTo: window.location.origin`; como ese destino no está en la allowlist, GoTrue lo descarta y cae al **Site URL** por defecto (`https://tricigo.com`). Caer en tricigo.com = firma inconfundible de ese fallback.
-- **Fix A (Dashboard, NO código):** Authentication → URL Configuration → Redirect URLs → agregar `https://admin.tricigo.com/**`. **NUNCA** por `config.toml`/`config push` (pisaría el Site URL de prod). También desbloquea el reset de contraseña del admin.
-
-**Síntoma 2 (tras A) — `/auth/callback` hace loop a `/login`.**
-- **Causa B (código):** el admin usa `@supabase/ssr` (flujo **PKCE server-side + cookies**, porque su `middleware.ts` exige sesión en cookies). No tenía handler para canjear el `?code=`; redirigía a `/` (protegido) con el code sin canjear → middleware sin sesión → loop. (El web NO sufre esto: usa **implicit flow** client-side, tokens en el hash.)
-- **Fix B (PR #451):** `apps/admin/src/app/auth/callback/route.ts` (route handler GET) → `exchangeCodeForSession(code)` setea las cookies ANTES del middleware; honra `x-forwarded-host` (detrás de nginx); guard de open-redirect en `redirect`. `login/page.tsx` apunta `redirectTo` a `/auth/callback?redirect=<dest>`. `middleware.ts` excluye `auth/callback` del matcher. El `code_verifier` viaja en cookie del dominio admin → el route handler server-side lo lee.
-
-**Síntoma 3 (tras A+B) — 502 en `/auth/callback`.**
-- **Causa C (nginx):** error log = `upstream sent too big header while reading response header`. Al canjear OK, Supabase emite las cookies de sesión (JWT partido en varios `Set-Cookie`); ese response excede el `proxy_buffer_size` default de nginx (4-8k). El web no lo sufre (implicit flow, sin `Set-Cookie` grandes del servidor); el admin usa PKCE server-side.
-- **Fix C (nginx VPS, NO repo):** en `/etc/nginx/sites-available/tricigo.com`, server block `admin.tricigo.com` → `location /`, agregar `proxy_buffer_size 16k;` + `proxy_buffers 8 16k;` + `proxy_busy_buffers_size 32k;`, luego `nginx -t` + `systemctl reload nginx`. (Editar el VPS con `ssh ... "echo <b64> | base64 -d | bash"` evita el quoting hell PowerShell→SSH; backup `.bak` antes; restaurar si `nginx -t` falla.)
-
-**Diagnóstico canónico:**
-- Supabase Auth log (`get_logs service=auth`): `POST /token grant_type=pkce status 200` con `remote_addr` = IP del VPS → el intercambio server-side funcionó; el 502 es post-intercambio (no es el código).
-- `tail /var/log/nginx/error.log` → `upstream sent too big header` = buffer, no la app.
-- **SSH al VPS desde el sandbox SÍ funciona** (`ssh -o BatchMode=yes root@187.77.214.236`): Hostinger filtra las IP de los runners de GitHub, pero NO el sandbox. Oro para diagnosticar prod (`pm2 describe/logs tricigo-admin`, `ss -tlnp`, nginx config/logs, `curl localhost:3002/...`).
-- Riesgo latente de deploy: el proceso PM2 `tricigo-admin` cae a PORT 3000 (default de Next standalone) si el env no llega en un restart → `EADDRINUSE` con `nghttpx` (escucha en :3000). Estable salvo durante **deploys concurrentes** (2 runs de Deploy-Admin a la vez se pisan en el `pm2 delete`/`start`).
-
-**Ruta de detalle de incidente (mismo día, PR #454):** el banner SOS (`SosAlertBanner.tsx`) enlaza a `/incidents/${id}` cuando hay **1 solo** SOS abierto, pero esa ruta de detalle **nunca existió** (solo la lista `/incidents`) → **404**. Fix: `apps/admin/src/app/incidents/[id]/page.tsx` (sigue el patrón de `rides/[id]`) + `adminService.getIncidentDetail(id)` (incidente + nombres reporter/acusado/resolver + resumen del viaje). El banner no se tocó: su enlace ahora resuelve. Lección: cuando un `Link` apunta a `/recurso/[id]`, confirmá que existe `app/recurso/[id]/page.tsx` — el admin tiene vista de detalle solo para `businesses`, `drivers`, `rides`, `users`, `incidents`.
-
----
-
-### `admin.tricigo.com` debe estar en `ALLOWED_ORIGINS` de las Edge Functions (CORS) — verificado 2026-06-23
-
-**Síntoma:** desde el panel admin lanzás una campaña (correo/push) o tocás "Notificar ahora" en Anuncios/Promos y **no llega nada**, pero la UI dice "enviada". Misma **clase de trampa de allowlist** que el login admin (admin.tricigo.com olvidado en las Redirect URLs de Supabase Auth): el subdominio del panel se olvida en una allowlist.
-
-**Causa raíz:** las EFs de notificación (`send-push`, `send-bulk-email`, `send-bulk-sms`, y todas las que usan `getCorsHeaders`) calculan `allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ''` (sin fallback). El secret project-wide `ALLOWED_ORIGINS` tenía `https://tricigo.com,https://www.tricigo.com,http://localhost:3001,http://localhost:3000` pero **NO** `https://admin.tricigo.com`. Resultado: el preflight OPTIONS responde 200 pero con `Access-Control-Allow-Origin` **vacío** → el navegador del admin **bloquea el POST real** → no se envía nada. La firma en los logs de EF es inconfundible: **OPTIONS 200 sin un POST que lo siga**.
-
-**Diagnóstico canónico (sin leer el secret):**
-- Probar el preflight desde el sandbox (read-only): `curl -s -i -X OPTIONS '.../functions/v1/send-bulk-email' -H 'Origin: https://admin.tricigo.com' -H 'Access-Control-Request-Method: POST' | grep -i access-control-allow-origin`. Si NO devuelve el header → el origen no está allowlisted. Un origen de control (`https://tricigo.com`) sí lo devuelve.
-- `get_logs service=edge-function` en el minuto del envío: `OPTIONS 200` de `send-bulk-email`/`send-bulk-sms` **sin POST** = preflight rechazado por el navegador.
-
-**Fix (config, sin deploy de código):** agregar `https://admin.tricigo.com` (y `http://localhost:3002` para dev del admin) al secret. `supabase secrets set` **reemplaza** el valor entero y `secrets list` solo muestra el **hash SHA-256** — para no pisar lo existente, **reconstruir el valor exacto brute-forceando el digest** (`sha256` de permutaciones de los orígenes conocidos hasta matchear el hash de `secrets list`), luego setear la lista completa + los nuevos. Correr el CLI **desde un dir vacío** (`mkdir /tmp/x && cd /tmp/x && npx supabase secrets set ALLOWED_ORIGINS="..." --project-ref lqaufszburqvlslpcuac`) porque desde el repo el CLI parsea `supabase/config.toml` y falla (`email_change` schema drift). El cambio toma efecto **inmediato** (sin redeploy de las EFs). Verificar re-probando el preflight.
-
-**Defecto de código separado (push de Campañas):** la página `apps/admin/.../campaigns/page.tsx` mandaba el push por `notificationService.sendToMultipleUsers` → `sendToUser` → `fetch('https://exp.host/...')` **directo desde el navegador** (cross-origin a Expo → bloqueado; y escribía `notification_log`, no el inbox `notifications`). Arreglar el CORS NO lo desbloquea. Fix: enrutar por la EF `send-push` vía un método nuevo `notificationService.sendCampaignPush(userIds, {...})` (espejo de `broadcastToActiveUsers` con lista explícita; `category:'campaign'`) → entrega service-side **y** persiste al inbox. Anuncios/Promos ya usaban el camino bueno (`broadcastToActiveUsers` → `send-push` vía `functions.invoke`), así que esos los arregla solo el fix de CORS. Bonus UX: el handler contaba "userIds procesados" como entregas y tragaba errores de `fetch` → ahora reporta `{sent}` real y muestra toast de advertencia si 0/0 o error.
-
----
-
-### Checklist de paridad cross-app (auditoría 2026-06-10, PRs PARITY-1/2)
-
-**Regla:** toda feature de pasajero debe existir en paridad **web ↔ app móvil**, con contraparte **driver** (si interactúa) y **admin** (si se gestiona/configura). La auditoría 2026-06-10 (informe en `~/.claude/plans/necesito-un-analisis-para-bright-hamming.md`) encontró la paridad casi perfecta — el único gap funcional era recurrentes en web (cerrado en PARITY-1) — porque ~95% de la lógica vive en `packages/api` y ambas superficies consumen los mismos services.
-
-**Todo PR que toque una feature de pasajero debe responder en su body:**
-1. ¿Existe/actualicé el equivalente en **client** Y en **web**? (si no aplica, decirlo explícitamente — ej. corporativo avanzado con facturas/reportes es web-first por decisión)
-2. ¿El **driver** ve/reacciona correctamente? (card de oferta, viaje activo, wallet, earnings)
-3. ¿El **admin** puede verlo/gestionarlo/configurarlo? (página de detalle/gestión; si agregás un tunable a `platform_config`, sumalo a `KNOWN_KEYS` de `settings/platform-config` + help text es/en/pt en `admin.json` — las filas sin metadata se renderizan crudas)
-4. ¿i18n es/en/pt en los namespaces correctos? (keys de copy real a los 3 locales; labels triviales con `defaultValue`)
-5. ¿Tipos de notificación nuevos mapeados en los **3 inboxes** (client/driver/web: icono + navegación al tocar)? Los inboxes mapean por las categorías reales que `send-push` escribe en `notifications.type` (`ride`, `announcement`, `blog`…), no por el enum legacy.
-
-**Patrón canónico para fixes cross-surface:** PRs apareados como PASS#3 — #477 (client/driver) + #478 (web/admin) — cada uno con branch fresh desde `origin/master`.
-
-**Trampas verificadas al auditar paridad (2026-06-10):**
-- Los agentes Explore reportan gaps falsos con frecuencia — **verificar cada gap con grep/Read directo antes de reportarlo**. De ~14 gaps reportados, 10 eran falsos (la web SÍ tenía shared ride, add-stop en vivo, gift+QR, preview de cancelación, tier badge, anuncios, tags de review; el driver SÍ tenía OTP de entrega+foto; el admin SÍ tenía incidents/[id] y override de nivel).
-- La página admin `settings/platform-config` lista **todas** las filas de `platform_config` (KNOWN_KEYS solo agrega tipo/help) — un tunable "ausente" del UI suele estar presente pero sin metadata.
-- Rutas web espejo de pantallas móviles: la web usa páginas con inline styles + CSS vars (`var(--primary)`, `var(--bg-card)`) y los mismos services de `@tricigo/api` — ver `apps/web/src/app/profile/recurring-rides/page.tsx` como referencia del patrón (flag check con `useFeatureFlag`, auth con `getSession`, `WebSkeletonList`/`WebEmptyState`).
-
-### Contrato de aceptación de T&C del conductor — estado canónico (cerrado 2026-06-12)
-
-**Qué es.** Al completar el registro (status → `under_review`), se genera un **contrato PDF de aceptación de los Términos y Condiciones** y se envía por email al conductor (español) y a administración (**español + rumano** — MACH DIGITAL TECH S.R.L. es rumana). El admin lo ve/descarga/regenera en `drivers/[id]` (sección "Contrato"). PRs #498 (backend) / #499 (admin) / #500 (checkbox app driver); migración `00405` aplicada a prod + EF `generate-driver-contract` deployada 2026-06-12.
-
-**Mecánica.** Trigger `trg_generate_driver_contract` (`AFTER UPDATE OF status`, patrón 00138: vault + `net.http_post`, `EXCEPTION → RETURN NEW`, nunca bloquea onboarding) → EF genera 2 PDFs A4 con pdf-lib (portada con datos del conductor/vehículo + declaración de aceptación + nº `CTR-YYYY-NNNNNN` vía `generate_contract_no()`; **Anexo I = T&C completos**), sube a bucket privado `driver-contracts/{user_id}/…-{es|ro}.pdf`, upsertea `driver_contracts` (UNIQUE driver_id, idempotente; `force` regenera) y manda emails vía Resend directo (from `contratos@tricigo.com`): conductor → PDF ES; admin → **ambos PDFs** a `ADMIN_CONTRACT_EMAIL` env (fallback `soporte@tricigo.com`).
-
-**Gotchas:**
-- **El anexo ES sale del `cms_content('terms').body_es` VIVO** (captura la versión aceptada); **el RO es traducción estática** en `supabase/functions/_shared/driver-contract.ts` (`TERMS_RO_BODY`, basada en el body del 2026-05-30). **Si se editan los T&C en el CMS → actualizar la traducción RO + redeploy de la EF** (el drift se detecta comparando `driver_contracts.terms_updated_at` vs `TERMS_RO_BASED_ON`).
-- **Diacríticos rumanos (ș/ț/ă) NO existen en WinAnsi** → las StandardFonts de pdf-lib no sirven. La EF fetchea DejaVu Sans (jsdelivr, override `CONTRACT_FONT_URL`) con cache por proceso y embebe **subsetted vía `@pdf-lib/fontkit`**; fallback Helvetica + strip de diacríticos para nunca fallar. Verificado: `unicode_font:true`, ~78KB por PDF.
-- **Auth dual de la EF** (`verify_jwt=false`): service-role exacto (trigger) O JWT de usuario con rol admin/super_admin (botón "Generar contrato"). Patrón storage-upload.
-- `driver_profiles.terms_accepted_at` lo estampa el checkbox del onboarding (#500, **requiere rebuild APK**); para builds viejas la EF cae al momento del submit. `submitForVerification` tolera la columna ausente (retry sin ella).
-- Verificación rápida: `SELECT contract_no, accepted_at, pdf_es_path, emailed_admin_at FROM driver_contracts ORDER BY created_at DESC LIMIT 5;` + objetos en `storage.objects WHERE bucket_id='driver-contracts'`.
-
-### Auditoría de frescura de datos (clase "stale-on-mount") — dimensión PERMANENTE
-
-**Clase de bug a chequear en TODA auditoría de UI mobile.** En las apps Expo (cliente/driver), los **tabs no se desmontan** al cambiar de tab. Una pantalla que trae **dato mutable** con `useEffect(() => Service.getX(...), [userId])` (o `[]`) y **no tiene** mecanismo de refresco queda **congelada** en el valor que tenía al abrir la app, hasta un reinicio completo — aunque el dato cambie por fuera (crédito de admin, regalo, pago de viaje, rating, estado de aprobación, penalización, contador). Caso real: el saldo del home no se actualizaba tras un crédito del admin (la billetera sí, porque refetchea al foco) → **PR #631**.
-
-**Regla:** toda pantalla que muestre dato mutable-externamente debe refrescarse al ganar foco + al volver del background. El primitivo canónico es **`useRefreshOnFocus(refetch)`** (`apps/<app>/src/hooks/useRefreshOnFocus.ts` — `useFocusEffect` + listener de `AppState 'active'`; pasar un `refetch` estable con `useCallback`). Para update instantáneo-sin-foco hace falta realtime (`supabase.channel(...postgres_changes...)`), que el codebase evita a propósito (BUG-277) salvo casos puntuales (driver `driver_profiles`, ride offers) — `useRefreshOnFocus` cubre el caso práctico sin el costo/RLS de realtime.
-
-**Cómo barrer (en cada auditoría):**
-1. `grep -rL "useFocusEffect" --include=*.tsx apps/<app>/app` cruzado con pantallas que tengan `useEffect(...Service.get...,[deps])` renderizando dato mutable → candidatas stale-prone.
-2. **Cross-check sibling:** si el mismo dato es reactivo en una pantalla (ej. billetera, `useFocusEffect`) y fetch-once en otra (ej. home, rides) → bug fuerte (asimetría).
-3. **NO confundir** con dato store-synced: lo que vive en `useAuthStore`/`useDriverStore` y se actualiza por `setUser`/realtime (ej. tier/level, nombre, rating del profile-tab del driver) ya es reactivo — no tocar.
-4. Excluir lectura de `AsyncStorage` local single-device (ej. auto-accept): no hay mutación externa, es otra sub-clase.
-
-**Fix canónico:** envolver el fetch existente en un `refetch` (`useCallback`) y llamar `useRefreshOnFocus(refetch)`. Mirar `apps/client/app/(tabs)/wallet.tsx` (useFocusEffect) y `apps/client/app/(tabs)/index.tsx` (#631) como referencia. Cambio mobile → **requiere rebuild de APK**. Estado del barrido + las pantallas migradas: `docs/AUDIT_DATA_FRESHNESS_2026-06-21.md`.
-
-### Contactos de confianza + viaje en vivo — estado canónico (auditado + E2E real 2026-07-02)
-
-**Qué es.** Contactos (máx 5, `trusted_contacts`, RLS own-only) que reciben **SMS automáticos** del viaje del pasajero: al **aceptarse** el viaje (link `https://tricigo.com/track/share/<token>`), al **completarse** ("✅ llegó a su destino"), y en **SOS**. La página pública `apps/web/src/app/track/share/[token]/page.tsx` (sin login) resuelve por RPCs anon token-gated (`get_shared_ride_by_token` + `get_shared_trip_state` polling 3s + waypoints); token de 24 hex generado on-accept (trigger BEFORE), expira 48h post-terminal. Verificado E2E con SMS reales a un número en Brasil (DLR `delivered` + confirmación en mano): PRs #734/#735/#736 + migs 00473/00474/00475, todas aplicadas a prod.
-
-**Arquitectura de envío — REGLA DURA: el SMS a contactos es 100% server-side.** La EF `send-sms` exige `apikey === SERVICE_ROLE_KEY` → **cualquier `functions.invoke('send-sms')` client-side muere con 401 silencioso** (clase de bug que mató 3 features hasta 00473). Canales vivos:
-- accept → `trg_notify_trusted_contacts` → `notify_trusted_contacts_on_accept` (contactos `auto_share=true` del **pasajero**; el driver NO genera estos SMS al conducir)
-- completed → `trg_notify_trusted_contacts_complete` (00473)
-- SOS → trigger safety-net `incident_reports_notify_sos` (throttle 1/60s) **+** EF `broadcast-emergency` (JWT, GPS exacto; la llaman client/driver/web) — redundancia deliberada
-- `notificationService` ya NO tiene sender SMS client-side (removido en #735); si aparece uno nuevo, es bug.
-
-**Lecciones verificadas (reusables):**
-1. **Teléfonos de contacto se normalizan a E.164 en DB** (`trg_trusted_contacts_normalize_phone` → `_normalize_cuban_phone`, espejo del de `users`) + en las 4 UIs con `normalizeCubanPhone`. D7 no entrega números locales de 8 dígitos crudos. Números internacionales con `+` pasan intactos.
-2. **NO abrir un SMS con el emoji 🚨** — los carriers lo filtran silenciosamente AUNQUE el DLR diga `delivered` (A/B verificado: mismo texto sin el emoji SÍ llega; el ✅ no se filtra). Ver 00475. Para diagnósticos de "el SMS no llega pero D7 dice delivered": sospechar filtro de contenido, hacer A/B por `net.http_post` directo a `send-sms`.
-3. **`sms_log.user_id` es nullable desde 00474** — era NOT NULL y el trigger SOS no lo pasaba → la EF tragaba el error del insert y TODO SMS de SOS quedaba sin auditar. El error solo era visible en los logs de Postgres (`null value in column "user_id"`). Los 3 triggers ahora pasan `user_id`.
-4. **Verificación de entrega**: `sms_log` (envío aceptado) + `sms_deliveries` join por `request_id=twilio_sid` (DLR real) + `net._http_response` (respuesta de la EF). `share_access_log` registra aperturas del link vía RPC `log_share_access` (anon, solo tokens que resuelven).
-5. **E2E de viaje por SQL**: INSERT ride `searching` (respetar fare floor `tg_rides_validate_estimated_fare` — pedía ≥3739 CUP triciclo) + UPDATE walk del FSM (`searching→accepted→driver_en_route→arrived_at_pickup→in_progress→completed`). Los triggers disparan igual que en la app; `enforce_ride_update_columns` se salta con `auth.uid()` NULL. Limpieza: borrar incidents→location_events→snapshots→ride→contacto y `SELECT recompute_user_level(<rider>),(<driver user_id>)` para restaurar contadores de tier.
-
-### Login en una app deslogueaba la otra — `verify-otp` rotaba el password cada login (verificado 2026-07-09, PR #782 / EF verify-otp v33)
-
-**Síntoma:** un usuario con el MISMO teléfono en cliente Y conductor: al iniciar sesión en una app se le cerraba la sesión en la otra. Solo afectaba usuarios de **teléfono**, no email/OAuth.
-
-**Causa raíz:** ambas apps son el MISMO `auth.users` (email sintético `phone_<n>@tricigo.app` — correcto y por diseño: un `public.users` por persona, el tier cuenta viajes como rider + driver). La EF `verify-otp` (Strategy A) hacía `admin.updateUserById(userId, { password })` en **cada** login. **En GoTrue, cambiar el password revoca las demás sesiones del usuario** → login en app B mataba la sesión de app A → su auto-refresh (`autoRefreshToken:true`) fallaba → `SIGNED_OUT` → `reset()` de stores → deslogueada. El handler `SIGNED_OUT` de `useAuth.ts` es correcto; el bug era el `SIGNED_OUT` espurio.
-
-**Evidencia decisiva (read-only, prod):** usuarios email/OAuth (no rotan password) tienen hasta 5 sesiones concurrentes en `auth.sessions`; usuarios `phone_*` SIEMPRE tienen exactamente 1. `signInWithPassword` por sí solo NO revoca — solo el CAMBIO de password revoca. La asimetría es la prueba.
-
-**Fix (todo en `supabase/functions/verify-otp/index.ts`):** password **determinístico estable** por usuario = `Otp1_` + HMAC-SHA256(secret, `otp-pw:<userId>`) en hex, `secret = OTP_PASSWORD_SECRET ?? SUPABASE_SERVICE_ROLE_KEY`. Strategy A ahora hace `signInWithPassword(stable)` y solo escribe el password si el signin falla (heal 1 sola vez / seed en `createUser`). Happy path = **cero escrituras de password → cero revocación → ambas apps coexisten**. Se hizo condicional el `updateUserById({phone})` per-login (2ª posible fuente de revocación). Magic-link sigue de fallback (tampoco rota). **Server-side puro: NO requiere rebuild de apps** — los usuarios lo obtienen en su próximo login.
-
-**Verificación E2E (patrón reutilizable, contra prod con teléfono descartable):** sembrar OTP en `otp_codes` (phone `+…` E.164, code, `expires_at=now()+10min`) → `curl` POST a `…/functions/v1/verify-otp` con `{phone,code}` y header `apikey: <publishable>` (la EF es `verify_jwt=false`) → capturar `refresh_token`. Repetir con un 2º OTP (simula la otra app). Confirmar en `auth.sessions`/`auth.refresh_tokens`: **2 sesiones, ambos `revoked=false`**; y refrescar el token del 1er login vía `POST …/auth/v1/token?grant_type=refresh_token` → **200** (con el bug daría 400 `invalid_refresh_token`). Limpieza: `DELETE public.users` → `DELETE auth.users` (cascada sesiones/identidades) → `DELETE otp_codes`.
-
-**Deploy de la EF sin CLI autenticado:** el sandbox NO tenía `SUPABASE_ACCESS_TOKEN` (CLI de Supabase sin login) → se desplegó vía **MCP `deploy_edge_function`** con los 2 archivos del bundle (`functions/verify-otp/index.ts` + `functions/_shared/rate-limiter.ts`, `verify_jwt=false`). Patrón seguro para reconstruir el contenido inline de una EF de auth: escribir la reconstrucción a un temp y `diff` (CR-normalizado, `tr -d '\r'`) contra el archivo del worktree ANTES de desplegar; y `get_edge_function` + diff DESPUÉS para confirmar. Ojo: prod corría `@supabase/supabase-js@2` sin pinear mientras master tiene `@2.108.2` — el deploy alineó prod con master.
-
-**Pendiente / residual:** `OTP_PASSWORD_SECRET` no se pudo setear desde el sandbox (sin CLI auth) → queda para el usuario (dashboard EF secrets o `npx supabase secrets set OTP_PASSWORD_SECRET=$(openssl rand -hex 32) --project-ref lqaufszburqvlslpcuac` desde un dir vacío tras `supabase login`); el fallback a service-role key funciona mientras tanto. Residual aceptado: el 1er login post-deploy de cada usuario existente escribe el password 1 vez (heal → revoca su única sesión previa; invisible). Conflicto latente documentado en el código: el password determinístico clobbea cualquier password propio de `set-password-after-otp` (inactivo hoy: sin login-por-password para phone users).
-
-### Sembrar un viaje de prueba para UN conductor específico (patrón canónico, verificado 2026-07-16)
-
-Para QA manual ("lanzale un viaje al conductor X y que le suene el celu") **sin** que la oferta les llegue a otros conductores reales que estén online.
-
-**El problema:** `INSERT INTO rides (status='searching')` dispara `trg_on_ride_insert_dispatch` → `dispatch_ride(id)` → `find_best_drivers(..., limit 10, radius 5000)` → inserta una fila en `ride_offers` **por cada** conductor elegible del radio. Y `trg_notify_driver_new_offer` (AFTER INSERT en `ride_offers`) manda el push. **Borrar después las ofertas ajenas NO sirve**: el `net.http_post` ya quedó encolado en la misma transacción y el push sale igual al commitear.
-
-**La palanca:** `tg_rides_normalize_scheduling` (BEFORE INSERT) deriva `is_scheduled := (scheduled_at IS NOT NULL AND scheduled_at > now())`, y `on_ride_insert_dispatch` **NO despacha** los programados a futuro. Entonces: crear el ride programado → desprogramarlo → insertar la oferta a mano solo para el conductor objetivo. Todo en **una transacción atómica**: nadie más ve una oferta ni recibe push.
-
-```sql
-BEGIN;
-INSERT INTO rides (
-  id, customer_id, service_type, status, payment_method,
-  pickup_location, pickup_address, dropoff_location, dropoff_address,
-  estimated_fare_cup, estimated_distance_m, estimated_duration_s,
-  passenger_count, ride_mode, scheduled_at
-) VALUES (
-  '<uuid-fijo>', '<customer_id>', 'triciclo_basico', 'searching', 'cash',
-  ST_SetSRID(ST_MakePoint(<lng_pickup>, <lat_pickup>),4326)::geography, '<dirección pickup>',
-  ST_SetSRID(ST_MakePoint(<lng_drop>, <lat_drop>),4326)::geography, '<dirección destino>',
-  <fare>, <dist_m>, <dur_s>, 1, 'passenger',
-  now() + interval '1 hour'          -- ← evita el auto-dispatch
-);
-UPDATE rides SET scheduled_at = NULL, is_scheduled = false WHERE id = '<uuid-fijo>';
-INSERT INTO ride_offers (ride_id, driver_profile_id, composite_score, distance_m, expires_at)
-VALUES ('<uuid-fijo>', '<driver_profile_id>', 0.76, <dist_driver_al_pickup>,
-        now() + interval '2 minutes');   -- el default (offer_ttl_seconds) es 30s: poco para QA
-COMMIT;
-```
-
-**Gotchas verificados:**
-- **El gate de un-viaje-activo se bypassea.** `trg_enforce_one_active_ride_per_customer` es **BEFORE INSERT only** y exceptúa los programados → este patrón puede dejar al pasajero con 2 viajes activos (estado que la app real nunca produce). **Cerrar siempre el viaje anterior antes de lanzar otro** (`admin_cancel_ride`).
-- **Una oferta vencida NO cancela el ride**: el `expires_at` pasa, la oferta desaparece de la pantalla del conductor, pero el ride sigue `searching` y el pasajero sigue ocupado. Cancelar explícito.
-- **Fare floor**: `tg_rides_validate_estimated_fare` rechaza `estimated_fare_cup < min_fare_cup` del `service_type_configs` (triciclo_basico = 1505 al 2026-07-16). Calcular la tarifa con la config viva, no a ojo.
-- **`auth.uid()` NULL (MCP/service-role) es lo que hace funcionar el patrón**: salta el rate-limit (`tg_rides_rate_limit`) y `normalize_scheduling` no resetea campos. Si impersonás a alguien en la misma transacción, cambia el comportamiento.
-- **`ride_offers.driver_profile_id` es `driver_profiles.id`**, NO `users.id`.
-- **No hay ningún gate geográfico**: prod aceptó sin chistar un ride con pickup/dropoff en Brasil (`city_id` NULL). Útil para QA desde el exterior; la tarifa igual sale en CUP (los precios son de la config cubana, no cambian por país).
-- **Limpieza**: `admin_cancel_ride('<uuid>', '<motivo>')` impersonando admin (`set_config('request.jwt.claim.sub', '<admin_user_id>', true)`). Vía admin = **sin evento reputacional** para nadie (ver `cancellation_rating_events`); un `cancel_ride` normal fuera de la ventana de gracia (120s) sí deja marca.
-
-### `rpc_attempt_log` — evidencia forense de qué pasó en un RPC (verificado 2026-07-16)
-
-Varios RPCs críticos (`cancel_ride`, `accept_ride_v2`, …) llaman `log_rpc_attempt(rpc, caller, target, outcome, metadata)`, que escribe en **`public.rpc_attempt_log`** (la tabla NO se llama `rpc_attempts`). `log_rpc_attempt` tiene `EXCEPTION WHEN OTHERS THEN NULL` → nunca puede tumbar al RPC que la llama.
-
-**Es la primera parada cuando el usuario reporta "la app me dijo error X"**: da el `outcome` exacto (`unauthenticated` / `ride_not_found` / `ride_already_closed` / `unauthorized` / `success`) con timestamp y metadata, sin depender de logs del cliente.
-
-```sql
-SELECT rpc_name, caller_uid, target_id, outcome, metadata, created_at
-FROM rpc_attempt_log WHERE created_at > NOW() - interval '30 minutes'
-ORDER BY created_at DESC LIMIT 20;
-```
-
-**Ojo con el timestamp**: `created_at` es `now()` = **hora de inicio de la transacción**, no del INSERT. Dos operaciones concurrentes pueden aparecer en orden contraintuitivo. Y los early-returns (que hacen `RETURN`, no `RAISE`) **sí** quedan registrados; un fallo por excepción de trigger haría rollback y **no** dejaría rastro — la ausencia de fila no prueba que no se intentó.
-
-**Caso real:** el usuario reportó "No se pudo cancelar el viaje" en la app conductor. El log mostró `cancel_ride → ride_already_closed` a las 18:03:03.430, y el `canceled_at` del ride (cancelación admin) a las 18:03:03.515: **una carrera**, no un bug del RPC. Pero el mismo log destapó un bug real: otro conductor canceló OK (`success`) y su app disparó 4 intentos más → 4 × `ride_already_closed` → 4 carteles rojos tras un cancel exitoso (arreglado en #814).
-
-### `ride_already_closed` NO es un fallo — la intención ya está satisfecha (#814)
-
-`cancel_ride` devuelve `{"error":"ride_already_closed","status":"canceled"}` cuando el viaje ya es terminal (la otra parte o un admin lo cerró primero, o es doble-tap). **El viaje SÍ está cancelado.** Tratarlo como error genérico es mentirle al usuario **y** dejar un viaje muerto colgado en pantalla.
-
-**Patrón canónico:** `ride.service.cancelRide` lanza `AppError` con `code: 'RIDE_ALREADY_CLOSED'` (409) + `details.status`. El caller lo trata **como éxito**: mismo teardown que el happy path + mensaje honesto (`driver:trip.cancel_already_closed`). Implementado en `apps/driver/src/hooks/useDriverRide.ts` (`cancelTrip`).
-
-**Deuda conocida:** el cliente (`apps/client/src/hooks/useRide.ts`) y la web (`apps/web/src/app/track/[id]/page.tsx`) **siguen tratándolo como fallo genérico** — el `AppError` tipado ya les deja el camino hecho.
-
-**Lección transversal:** un `catch {}` que se traga el error sin loguear hace el bug indiagnosticable desde la app (era el caso). Loguear siempre con contexto (`rideId`).
-
-### Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16)
-
-El ancla USD del conductor (`wallet_accounts.anchor_usd_cents`) la mantiene **`trg_ledger_maintain_usd_anchor`, un trigger sobre `ledger_entries`** — NO hay trigger sobre `wallet_accounts`. Consecuencia: un `UPDATE` directo del `balance` **no toca el ancla** → queda respaldando un saldo que ya no existe y la próxima revaluación cambiaria regala o destruye valor.
-
-```sql
-BEGIN;
-SELECT set_config('request.jwt.claim.sub', '<admin_user_id>', true);  -- el RPC exige auth.uid() = p_admin_user_id
-SELECT admin_adjust_wallet('<target_user_id>'::uuid, 'tricicoin'::wallet_account_type,
-                           -320733, '<motivo ≥3 chars>', '<admin_user_id>'::uuid);
-COMMIT;
-```
-
-**Detalles del RPC:** acepta montos **negativos** (solo rechaza 0); soporta `customer_cash|driver_cash|corporate_cash|tricicoin`; un admin **no puede** ajustar su propia wallet. En **créditos** inyecta `anchor_directives` (`unbacked_cup_delta`) al metadata de la transacción; en **débitos** no, y el trigger reduce el ancla **proporcionalmente** (verificado: 330,733 CUP / $501.11 → 10,000 CUP / $15.15 = exactamente 10000/330733 del ancla). Deja rastro en `ledger_transactions` (type `adjustment`) + `admin_actions`.
-
-### Auto-launch de oferta en el conductor: 2 canales (realtime frágil vs push fiable) — #807 + #817
-
-**Diagnóstico en vivo 2026-07-16** (dispositivo real, APK 1.2.0, permiso overlay concedido): repro 1 = la app **no** se abrió (solo llegó el push); repro 2 = se abrió **con demora**, el push llegó primero.
-
-**Causa:** el auto-launch de #807 se dispara desde el **WebSocket de Realtime** (`subscribeToNewRides` → `DriverOverlay.bringAppToForeground()`), que (a) se cae en silencio en background — el propio código tiene un poll de respaldo de 30s que **a propósito NO lanza la app**, y (b) aun conectado pierde la carrera contra FCM (socket despriorizado en background + re-fetch del ride antes de lanzar). El push (trigger `trg_notify_driver_new_offer` → EF `send-push`) es el canal rápido y fiable, pero solo visible.
-
-**Rediseño (#817, mergeado, PENDIENTE de activar):** `send-push` manda, para `category='ride_offer'`, un **2º mensaje data-only high-priority** (`type: 'ride_offer_launch'`, solo a devices `platform='android'`) → despierta el background task `apps/driver/src/tasks/rideOfferLaunchTask.ts` (`Notifications.registerTaskAsync` + `TaskManager.defineTask` con import por side-effect en `_layout.tsx`, mismo contrato que el task FD1 de ubicación) → `bringAppToForeground()`. El camino realtime queda como redundancia (launch duplicado = no-op por `SINGLE_TOP` + throttle 3s).
-
-**Para activarlo hacen falta LAS DOS piezas** (ninguna rompe nada por separado): (1) `npx supabase functions deploy send-push --project-ref lqaufszburqvlslpcuac`; (2) **rebuild del APK** conductor (sin OTA). Sin (1), el APK nuevo se comporta como hoy; sin (2), el mensaje no lo escucha nadie.
-
-**Verificado contra el fuente de `expo-notifications@55.0.18`** (no contra la doc — 3 casos borde encontrados así):
-- `FirebaseMessagingDelegate.onMessageReceived` corre los task consumers **incondicionalmente**, también en foreground → el task necesita gate de `AppState`.
-- En **background**, un data-only nunca se presenta (`ExpoHandlingDelegate.shouldPresent()` exige title o text) → **los APKs viejos lo ignoran por completo**. En **foreground** sí llega al handler JS → con `shouldShowAlert:true` mostraría una **notificación vacía**: hay que gatear `ride_offer_launch` en los 3 handlers (driver `useNotifications`, client `useNotifications` **y** client `push.service.ts` — ambos setean el handler global y gana el del import order; el cliente puede recibirlo porque `user_devices` no distingue apps).
-- `RemoteMessageSerializer` espeja el JSON del `data.body` de FCM también como `dataString` (key cross-platform documentada) → sondear ambas.
-
-**Diagnóstico si reaparece "no se abre sola":** (1) ¿aparece la **burbuja flotante** al minimizar? Sí ⇒ el permiso `SYSTEM_ALERT_WINDOW` está OK (misma llave para burbuja y launch) y el problema es el canal, no el permiso. (2) versión del APK ≥ rebuild post-#817. (3) `launch_sent=N/M` en el summary log de `send-push`. (4) Sentry: `logger.warn('[rideOfferLaunch] …')`. El modo de falla es **silencioso-benigno**: siempre queda el push visible.
-
-### `pg_cron` + `net.http_post` es CIEGO a los fallos de la Edge Function (verificado 2026-07-19)
-
-**La trampa.** Un cron que hace `SELECT net.http_post(...)` solo **encola** la request y devuelve un `request_id`. `cron.job_run_details` registra el resultado del `SELECT` (siempre `succeeded`), **nunca el HTTP**. Prueba del incidente: el runid 608668 corrió 36 ms con `status='succeeded'` mientras `net._http_response` id 77583 guardaba `status_code=502` en ese mismo segundo. **91 corridas verdes consecutivas con la función fallando siempre.**
-
-Aplicaba a **7 crons**: 22 (auto-admin), 23 (sync-exchange-rate), 24 (sync-weather), 25 (behavioral-emails), 33/34 (keepwarm, 401 por diseño), 35 (proxy-health). **Los 7 están instrumentados desde las migs 00506/00507** — ver abajo.
-
-> **REGLA: todo cron nuevo que llame a una Edge Function DEBE usar `public.cron_http_post(...)`, nunca `net.http_post` directo.** Si usás el crudo, ese job vuelve a ser invisible y nadie se entera hasta que un usuario reporta el síntoma.
->
-> ```sql
-> SELECT cron.schedule('mi-job', '*/10 * * * *', $$
->   SELECT public.cron_http_post('mi-job',
->     url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/mi-ef',
->     headers := jsonb_build_object('Content-Type','application/json',
->                  'Authorization','Bearer '||get_service_role_key(),
->                  'apikey', get_service_role_key()),
->     body    := '{}'::jsonb);
-> $$);
-> ```
-> Si la EF devuelve algo que **no** es 2xx por diseño (como los keepwarm, que dan 401 a propósito), registrarlo o va a alertar para siempre:
-> `INSERT INTO cron_http_expectations (jobname, ok_statuses, note) VALUES ('mi-job', ARRAY[200,401], 'por qué');`
-
-**Cómo funciona.** `cron_http_post` envuelve `net.http_post` y loguea `request_id → jobname` en `cron_http_calls`; `check_cron_http_failures()` (cron `40 * * * *`) joinea contra `net._http_response` y alerta por email cuando **cambia el conjunto** de jobs fallando (un job que sigue caído no spamea; uno nuevo que se suma sí avisa). Estado en `platform_config.cron_http_health_{status,signature,detail,at}`.
-
-Detalles que hacen falta si algún día se toca:
-- **`net._http_response` NO tiene columna `url`**, y `net.http_request_queue` (que sí la tiene) se vacía al procesarse → después del hecho **no se puede** joinear una respuesta con su job. Por eso el mapeo se registra al llamar.
-- El helper toma **los mismos argumentos nombrados** que `net.http_post`, así que instrumentar un cron existente es una **sustitución textual de prefijo** (headers/body quedan byte-idénticos, no se retipea auth).
-- Dispara primero y loguea después, con el INSERT en su propio bloque de excepción → el peor caso es "sin trackear", nunca "sin enviar".
-- Retención de `net._http_response` = **6 h** → la ventana del reconciliador es 90 min.
-
-**Diagnóstico canónico — NUNCA confiar en `cron.job_run_details` para saber si una EF anduvo:**
-```sql
--- Ahora con atribución por job (lo que antes era imposible):
-SELECT c.jobname, resp.status_code, count(*), max(c.called_at) AS last_seen,
-       left(max(resp.content), 120) AS sample
-FROM cron_http_calls c
-JOIN net._http_response resp ON resp.id = c.request_id
-WHERE c.called_at > now() - interval '6 hours'
-GROUP BY 1,2 ORDER BY last_seen DESC;
-```
-Para lo que quedó fuera de la ventana de 6 h: `get_logs service=edge-function` y filtrar por slug.
-
-**`net._http_response.created` NO es la duración de la llamada** (verificado 2026-07-30). Restarle `cron_http_calls.called_at` da números que parecen latencia y no lo son: es el tick del worker de pg_net. La prueba es que `probe-netopia-proxy-health` arrojó **−0.003 s**, físicamente imposible. Esa métrica falsa hizo creer por un rato que `sync-exchange-rate` respondía en 0.05 s — imposible con su espera obligatoria entre reintentos — y casi lleva a diagnosticar un deploy viejo. **Para duración real usar `execution_time_ms` de `get_logs service=edge-function`**: ahí las mismas corridas medían 5209 ms. Otra vez la lección de *verificar en la superficie correcta*.
-
-**Un 502 de cron NO siempre es un incidente: que el status exprese el invariante, no la suerte de un request.** `sync-exchange-rate` devolvía 502 ante cualquier corrida sin éxito, pero elToque rate-limitea ~75% de los intentos y con ~1 éxito/hora la tasa se mantiene fresquísima contra un techo de 24 h. Resultado: `cron_http_health_status='failing'` permanente mientras `fx_health_status='ok'` — dos watchdogs contradiciéndose y una luz roja que nadie mira. Patrón canónico para cualquier cron de *refresco*: en el fallo, consultar **el estado que el cron mantiene** (¿qué edad tiene el dato?) y devolver **200 `refreshed:false`** mientras el invariante aguante, **502** recién cuando esté en riesgo. Los fallos de **configuración propia** (token ausente, config ilegible) van **siempre a 502**: no se curan solos. **NO usar `cron_http_expectations` para esto** — aceptar 502 como status válido silenciaría también la caída real; la distinción depende de estado, no de código HTTP. Techo duro a respetar: `cron_http_post` pasa `timeout_milliseconds := 30000`; pasarse hace que pg_net registre `status_code NULL` y **se pierda el cuerpo con el diagnóstico**.
-
-**Trampa jsonb: un flag de `platform_config` comparado contra string nunca matchea un boolean.** `platform_config.value` es **jsonb** y PostgREST lo devuelve como tipo JS nativo. `exchange_rate_auto_update` fue sembrado por 00017 como string `'"true"'` pero hoy es **boolean**, así que el `cfg[key] === 'false'` de `sync-exchange-rate` no podía matchear: **el kill switch de FX no apagaba nada**. `auto-admin:37`, `directions-google:107` y `create-stripe-payment-intent:140` ya protegen ambas formas (`=== 'true' || === true`) — esa es la convención. Usar `configFlag()` de `_shared/fx-sync-outcome.ts`. **Deuda conocida:** `sync-weather:114` sigue con la variante débil (cubre string y string entrecomillado, no boolean).
-
-**El `Bearer` de un cron NO es decorativo: el gateway lo valida aunque la EF autorice por `apikey` (incidente 2026-08-17, mig 00567).** A las ~13:45 UTC, `auto-admin` / `sync-exchange-rate` / `sync-weather` pasaron de 200 a **401 `{"code":"UNAUTHORIZED_LEGACY_JWT"}`** en todas sus corridas, sin que nadie tocara nada. Los 4 crons de 00219 mandaban `Authorization: Bearer <legacy ANON JWT hardcodeado>` (el `apikey` sí salía del vault en formato nuevo `sb_secret_*`, y es el que la EF chequea de verdad); ese Bearer existía solo para satisfacer el `verify_jwt=true` del gateway. El legacy anon está `disabled` a nivel proyecto desde BUG-199, pero **el gateway venía grandfathereando los JWT legacy** — riesgo que el propio encabezado de 00219 dejó escrito hace meses — y ese día Supabase dejó de hacerlo. **Diagnóstico en 3 consultas:** (1) `cron_http_calls ⋈ net._http_response` da el minuto exacto del corte por job; (2) `SELECT jobname, command LIKE '%eyJ%' FROM cron.job` parte la lista en dos y **los que fallan son exactamente los que tienen el JWT hardcodeado** — los que usan `get_service_role_key()` (`probe-netopia-proxy-health`, `check-sms-balance`, ambos contra funciones `verify_jwt=true`) seguían en 200 a la misma hora, que es la prueba de que el formato nuevo sirve como Bearer; (3) `pg_proc.prosrc LIKE '%eyJ%'` acota el radio (dio 0 → solo crons). **Regla:** nunca hardcodear un JWT en un cron ni en una función — siempre `'Bearer ' || get_service_role_key()`. Un `apikey` correcto NO te salva del gateway. **Ojo con el orden de daño:** el reloj corre desde el último éxito, no desde el aviso — con FX el techo son 24 h antes de que las recargas devuelvan `503 fx_unavailable`, y el cron diario (`behavioral-emails-daily`) ni siquiera había fallado todavía cuando se detectó.
-
-**Los tests de Edge Functions no los corría nadie** (hasta 2026-07-30). Los 3 proyectos vitest limitan su `include` a `src/**/*.test.ts` de su propio paquete, así que `_shared/demo-otp.test.ts` estuvo huérfano desde que se escribió. Ahora `packages/api/vitest.config.ts` incluye además `../../supabase/functions/_shared/**/*.test.ts`. **Solo aplica a helpers `_shared` puros** — un `index.ts` de EF importa de `https://` y toca `Deno.*`, que vitest no resuelve. Para lógica de EF que valga la pena testear, extraerla a un módulo `_shared` sin imports remotos. Ojo también: **`pnpm check:ef-types` no corre desde el sandbox** (el proxy bloquea `esm.sh`, así que `deno check` no puede bajar los imports remotos); tipo-chequear esos módulos con `npx tsc --noEmit --strict`.
-
-**Incidente que lo destapó (tipo de cambio congelado 4 días, recargas caídas).** Dos capas:
-1. **Bug latente de 4 meses:** `fetchFromAPI` en `sync-exchange-rate` solo aceptaba la forma **anidada** (`d.tasas.USD.median`). La API de elTOQUE devuelve el USD como **número plano**: `{"tasas":{"USD":665.0},...}`. Devolvía `null` en cada corrida y caía al scraper. Prueba dura: `SELECT source, count(*) FROM exchange_rates GROUP BY source` → 2771 filas `eltoque_scraping`, **cero `eltoque_api`, jamás**.
-2. **El gatillo:** el 2026-07-15 `eltoque.com` empezó a responder **403 con `Cf-Mitigated: challenge`** (Cloudflare bot management). Murió el scraper que tapaba el bug → las dos fuentes en `null` → `502 all_methods_failed` → tasa congelada → pasadas 24h, las 4 EFs de pago devuelven `503 fx_unavailable`.
-
-**Lección general — un fallback que nunca se ejerció no es un fallback.** Si tenés 2 fuentes y una tapa a la otra, **verificá que AMBAS hayan escrito alguna vez** (agrupá por `source`/proveedor). Una fuente con 0 filas históricas está rota, no de respaldo. Vale para pagos, SMS, geocoding, push.
-
-**Lo que NO hay que hacer** (verificado, son callejones sin salida):
-- **NO subir `exchange_rate_max_age_hours` para "desbloquear recargas".** Las 4 EFs de pago **hardcodean 24h contra `created_at` y ni leen esa key**. Lo único que toca es `revalue_anchored_wallets`, y subirla **reactivaría la revaluación de dinero contra una tasa vieja** — justo lo que el fail-closed previene. Peor que no hacer nada.
-- **NO cambiar a Stripe.** Mismo gate FX, y `stripe_enabled=false` por el KYC pendiente.
-- **NO revivir el scraper spoofeando headers.** Es un managed challenge de Cloudflare; Supabase Edge sale por rangos de datacenter.
-- **NO tocar `exchange_rates` con INSERT/UPDATE crudo.** Usar siempre `upsert_exchange_rate(...)` — aplica la banda `[100,5000]`, maneja `is_current` y dispara `recompute_cup_from_usd_prices`.
-
-**Watchdog (mig 00503, aplicado).** `check_exchange_rate_freshness()` + cron 36 (`20 * * * *`) alerta por email en **transición** `ok↔stale` (patrón de `proxy-health/index.ts:158-181`, sin spam horario), a las **20 h** (config `fx_stale_alert_hours`) → ~4 h de margen antes de que las recargas se rompan a las 24 h. Estado en `platform_config.fx_health_{status,at,detail}`.
-
-**Por qué el watchdog es SQL puro y NO una Edge Function:** una EF invocada por `net.http_post` **heredaría exactamente la misma ceguera**. La detección corre dentro de la base leyendo `exchange_rates` directo; el único HTTP es el email, que es la *acción*, no la *detección*.
-
-**Cómo probar un alerta sin spamear** (`business_notification_email` son 3 destinatarios reales): correr todo dentro de `BEGIN; ... ROLLBACK;` — `net.http_post` inserta en `net.http_request_queue`, que **es transaccional**, así que el rollback cancela el envío. Verificado: `emails_sent=3` con **cero** requests en `net._http_response`. Confirmar el rollback releyendo las keys de config después.
-
-### Trampa plpgsql: `RAISE EXCEPTION 'texto' USING MESSAGE = …` aborta con 42601 (verificado 2026-07-27, mig 00519)
-
-**Síntoma que ve el usuario final:** un toast con el texto crudo **"RAISE option already specified: MESSAGE"** en vez del mensaje que la función quería dar. Reportado por un conductor al tocar "Llegué al destino".
-
-**Causa:** la cadena de formato de `RAISE EXCEPTION 'texto'` **ya define** la opción `MESSAGE`. Agregar `USING MESSAGE = …` la define por segunda vez y Postgres aborta la sentencia con `42601`. Es error **de runtime** (`exec_stmt_raise`), no de compilación → la función se crea sin chistar, pasa cualquier `check-types`/deploy, y **solo explota cuando esa rama concreta se ejecuta**. Puede vivir meses dormida en una rama de guarda.
-
-```sql
--- Reproducción mínima:
-DO $$ BEGIN RAISE EXCEPTION 'gps_required' USING MESSAGE = 'x'; END $$;
---> ERROR: 42601: RAISE option already specified: MESSAGE
-```
-
-**Forma correcta** (el código legible por máquina va a `DETAIL`, que PostgREST expone como `error.details`):
-
-```sql
-RAISE EXCEPTION USING
-  ERRCODE = 'P0001',
-  MESSAGE = format('Estás a %s m del %s. Acércate más para confirmar.', v_dist, v_target_es),
-  DETAIL  = 'too_far_for_bypass';
-```
-
-**Barrido:** `grep -rn "USING MESSAGE" supabase/migrations/` y revisar cada hit — si la línea del `RAISE` trae además una cadena de formato, está roto. Ojo que **basta con mirar la migración más nueva de cada función**, pero para saber qué corre hoy hay que ir a `pg_get_functiondef` (ver más abajo).
-
-**Amplificador:** `driver.service.updateRideStatus` (y varios services) hacen `throw new Error(error.message)` y la app renderiza `errMsg` **crudo** en el toast. Cualquier `RAISE` mal formado llega tal cual a la pantalla del usuario. Al tocar mensajes de error server-side, recordá que son **copy de UI**: español neutro, accionable.
-
-**Cómo se agrava:** las dos ramas rotas estaban en la verja de proximidad de `update_ride_status_v2`, y el conductor **debe** pasar por `arrived_at_destination` para poder finalizar → el viaje quedaba trabado sin salida. Cuando un guard de estado falla, revisá si el usuario queda en un callejón sin salida, no solo si el mensaje es feo.
-
-**Lección de método (se repitió en esta sesión):** la migración en git **no es** lo que corre en prod. `00233` era la última migración de `update_ride_status_v2` en el repo, pero `00432` había reescrito la función agregando el guard RLC-01. Reescribir desde `00233` habría **borrado ese guard en silencio**. Patrón: transcribir el cuerpo desde `pg_get_functiondef`/`prosrc` vivo, y **probar la fidelidad con hash** — revertir los cambios intencionales sobre el archivo nuevo debe reproducir `md5(prosrc)` y `length(prosrc)` exactos de prod.
-
-### Trampa plpgsql: `make_interval(mins => …)` solo acepta INT — NUMERIC revienta en runtime (00527→00528)
-
-`make_interval(years, months, weeks, days, hours, mins int, secs double precision)`: **solo `secs` es `double precision`; todos los demás campos son `INT`**, y `NUMERIC` NO resuelve implícitamente a `INT`. Como `get_platform_config_numeric()` devuelve `NUMERIC`, esto explota:
-
-```sql
-v_after_min NUMERIC := get_platform_config_numeric('...', 10);
-... now() - make_interval(mins => v_after_min)
---> ERROR 42883: function make_interval(mins => numeric) does not exist
-```
-
-Las funciones hermanas de 00524-00526 zafan porque usan `make_interval(secs => v_x)` con `v_x INT` (INT→double precision **sí** es implícito). Fix: castear a `::int` al asignar, o usar `secs =>`.
-
-**Lo grave es CUÁNDO falla:** plpgsql **no tipa las queries del cuerpo en CREATE**, así que la función se crea sin una queja y solo revienta al ejecutar esa línea. En 00527 eso dejó el cron 10 de auto-offline roto en prod hasta que se corrió la función. **Que `CREATE`/`apply_migration` devuelva éxito NO es evidencia de que una función plpgsql corra** — misma clase que el `RAISE ... USING MESSAGE` de 00519. Después de aplicar una función nueva, **ejecutarla** (en `BEGIN…ROLLBACK` si tiene efectos) antes de darla por buena.
-
-### Trampa plpgsql: una variable `RECORD` hace shadowing del alias SQL con el mismo nombre
-
-**Bug real (mig 00507).** Declarar `r RECORD` para un `FOR` loop **y** usar `r` como alias de tabla en una query de la misma función:
-
-```sql
-DECLARE r RECORD;                               -- para el FOR loop
-...
-SELECT ... FROM net._http_response r WHERE r.status_code IS NULL   -- alias `r`
--- ERROR: record "r" is not assigned yet
-```
-
-plpgsql resuelve `r.status_code` contra la **variable RECORD sin asignar**, no contra el alias SQL. Probado en aislamiento: con `DECLARE r RECORD` da el error; renombrando la variable a `v_row` la misma query funciona.
-
-**Por qué es peligroso:** si la función tiene `EXCEPTION WHEN OTHERS` (como todo watchdog defensivo), el error se traga y la función queda **muda pero rota** — devuelve `{"ok":false,...}` y nadie mira. El watchdog de crons estuvo ciego desde que se aplicó hasta que se corrió a mano.
-
-**Regla:** prefijar SIEMPRE las variables plpgsql (`v_*`, `c_*`) y no usar alias SQL de una sola letra que puedan colisionar. Renombrar de los **dos** lados.
-
-### Trampa plpgsql: `COALESCE(<enum>, 'texto')` revienta en runtime (00555 → #945)
-
-`COALESCE(columna_enum, '—')` **no** devuelve texto: Postgres intenta coercionar el literal **al enum** y lanza `22P02 invalid input value for enum <tipo>: "—"`. Hay que castear primero:
-
-```sql
-COALESCE(v_a.ride_status::text, '—')   -- rides.status es el enum ride_status
-```
-
-**Misma clase que las dos trampas de arriba, y el mismo desenlace:** plpgsql no tipa las sentencias del cuerpo al crear la función, así que el `CREATE` pasa en verde y el error solo aparece al ejecutar esa rama; si la función tiene `EXCEPTION WHEN OTHERS` —lo normal en watchdogs y notificadores defensivos— se lo traga y **falla en silencio para siempre**. En 00555 habría dejado muda la alerta de "la app del conductor murió", que es exactamente el modo de falla que esa migración existía para eliminar.
-
-**Cómo detectarlo antes de escribirlo:** al hacer `COALESCE(x, 'literal')` sobre una columna, comprobar el tipo — `data_type='USER-DEFINED'` significa enum y exige `::text`:
-
-```sql
-SELECT column_name, data_type, udt_name FROM information_schema.columns
-WHERE table_name='<tabla>' AND column_name='<col>';
-```
-
-**Lo que lo cazó no fue la revisión de código sino el ensayo rolleado**: crear la función y **ejecutarla** dentro de `BEGIN … ROLLBACK` antes de aplicar. Vale la pena para cualquier función nueva con lógica no trivial — y es seguro incluso cuando manda correos, porque `net.http_post` encola en `net.http_request_queue`, que es transaccional (verificar después con `SELECT count(*) FROM cron_http_calls WHERE called_at > …`, que debe seguir sin la etiqueta nueva).
-
-### Aplicar migraciones pesadas por MCP: pg-meta corta la conexión a ~4 min y un `ADD COLUMN` + backfill deja a las apps en cola (verificado 2026-09-07, 00579)
-
-**Tres límites distintos, medidos aplicando 00579 (110.289 filas de `cuba_pois`) — el primer intento murió por el 2.º, el segundo por el 3.º, y ambos se revirtieron completos:**
-
-| Límite | Valor | Cómo se ve |
-|---|---|---|
-| Cliente MCP (`apply_migration` / `execute_sql`) | **60 s** | la herramienta devuelve "timed out after 60s" pero **el servidor sigue** — verificar por objeto (`pg_stat_activity`, `to_regclass`), nunca por el error |
-| `statement_timeout` del rol `postgres` del MCP | **2 min por sentencia** | `57014 canceling statement due to statement timeout` en `postgres_logs`; `SET statement_timeout = 0` al inicio del batch SÍ lo desactiva (PG13+ aplica el timeout por sentencia del string, y el SET rige para las siguientes) |
-| pg-meta (el proxy HTTP detrás del MCP) | **~4 min por petición** | `FATAL 08006 connection to client lost` cuando el backend intenta mandar el siguiente `NOTICE` → transacción **abortada**; no lo cura ningún GUC |
-
-**El daño colateral es peor que el timeout.** `ALTER TABLE … ADD COLUMN` toma `AccessExclusiveLock` y lo retiene hasta el commit; si en la misma transacción viene un backfill de minutos, **todas las lecturas de esa tabla desde las apps quedan en cola** y mueren con el `statement_timeout` de 8 s del rol anon — 00579 dejó 22 × `57014` de consultas de usuarios en los logs durante los dos intentos fallidos (búsqueda y reverse geocode de POIs caídos ~8 min en total). Y el costo del backfill en prod no es el del ensayo local: `cuba_pois` tiene 20 índices (3 GIN trgm) → **~2 ms por fila actualizada** (233 s para 110k filas, medido por `auto_explain`) contra milisegundos en el andamio.
-
-**Patrón canónico para una migración con backfill grande (sin tocar el archivo en git, que sigue siendo idempotente y es lo que corre `supabase db push`):**
-1. `apply_migration` con el DDL solo (columnas, funciones, triggers, índices parciales, políticas) + `SET lock_timeout = '10s'` — segundos, lock corto.
-2. El backfill como `UPDATE … WHERE id >= a AND id < b` por rangos de id (**~15k filas ≈ 30 s** a 2 ms/fila), vía `execute_sql`, de a 2-4 rangos disjuntos en paralelo: solo `RowExclusiveLock`, las lecturas siguen fluyendo. Calcular los cortes con `row_number() OVER (ORDER BY id)` — los ids tienen huecos enormes.
-3. `ALTER COLUMN … SET NOT NULL` / `VALIDATE CONSTRAINT` / `ANALYZE` al final, cada uno en su apply.
-4. Un backfill que ya viene en tandas dentro de un `DO` (00580) igual se parte: el `DO` es UNA sentencia y UNA transacción → mismo techo de 4 min y mismo lock hasta el commit. Ejecutar el cuerpo del loop como sentencias sueltas por rango.
-5. Registrar las partes como `<numero>_<nombre>_partN` en `apply_migration`; `schema_migrations` registra por timestamp de todos modos.
-
-**Diagnóstico:** `pg_stat_activity` con `query ILIKE '%<numero>%'` da pid / `xact_age` / `wait_event`; `pg_locks` del pid dice en qué sección va (qué tablas y qué modos tiene tomados); `query_logs` (`source='postgres_logs'`, `parsed.error_severity`) da el `57014` / `08006` exacto y los planes de `auto_explain`. Un `xact_age` que desaparece sin que existan los objetos = rollback silencioso. Las tuplas muertas de los intentos revertidos las limpia autovacuum solo (13k de 110k a los 5 min).
-
-**Medir latencia en prod justo después de un backfill engaña, y la firma para reconocerlo es "mismos buffers, 100× más lento".** Tras 00579-00581, `search_pois_smart('hotel')` daba 2,0-5,2 s por MCP contra ~45 ms del ensayo local con las mismas filas; con plan custom, genérico e inline salía igual de mal, así que no era el plan. La respuesta la dio `auto_explain` con `log_nested_statements = on`, `log_analyze = on` y `log_timing = on` en la sesión (los GUC de auto_explain se pueden setear desde el rol `postgres`; el plan de la sentencia interna de la función queda en `postgres_logs`): el plan en frío (2.463 ms) y el mismo plan 1 s después (140 ms) tienen **nodos idénticos y los mismos `shared hit`** (`idx_pois_location` 1.099 buffers en ambos), pero en frío cada nodo tarda **~100×** (ese índice 684 ms vs 7 ms; `idx_cuba_pois_active` 221 ms vs 2 ms; el index scan por pk 4,6 ms/fila vs 0,03). "Hit" con 100× de costo = páginas frías en memoria / CPU contendida de la instancia, no Postgres ni la consulta. Reglas: (1) A/B siempre dentro de UNA petición multi-sentencia, alternando, leyendo las duraciones anidadas en los logs; (2) descartar `plan_cache_mode` ANTES de tocar código (`SET plan_cache_mode = force_custom_plan` / `force_generic_plan` en la sesión — acá el genérico era 2× peor pero no explicaba nada); (3) el número que ven los usuarios es el caliente (PostgREST mantiene sus conexiones): v2 en prod = 18-27 ms exactas/alias, 96-350 ms keyword/fuzzy. La "primera llamada del día de 3-4 s" que ya tenía v1 es esta misma instancia despertando, y se arregla con cómputo, no con SQL.
-
-### Verificar la superficie correcta (2 incidentes el mismo día, 2026-07-19)
-
-Dos veces en una sesión la verificación fue **real pero sobre la superficie equivocada**, y las dos veces llegó a producción:
-
-| Se verificó | Por qué no sirvió | Qué lo destapó |
-|---|---|---|
-| "los 6 archivos TS parsean" (`node --check`) | valida **sintaxis**, no identificadores → un import faltante parsea perfecto | el output del deploy: la EF rota subió **un archivo menos** al bundle |
-| "la query de detección funciona" (suelta, en rollback) | el shadowing plpgsql **solo existe dentro de la función** | correr la **función desplegada** |
-
-**Regla operativa:** probar **el artefacto que se despliega**, no una pieza suya en un contexto distinto. Corolarios verificados:
-- Un archivo `_shared/` faltante en el output de `supabase functions deploy` **significa que falta un import**. Comparar contra las EFs hermanas.
-- Para una función SQL, ejecutar `SELECT mi_funcion(...)` después de aplicar — no solo su query interna.
-- `pnpm check-types` **no cubre** `supabase/functions` (son Deno, fuera de todo tsconfig). Para eso está `pnpm check:ef-types` (`deno check`, gatea solo TS2304/2305/2307/2552 — los que siempre crashean en runtime — y reporta los ~34 preexistentes sin bloquear).
-
-### Proxy de pagos NETOPIA: las "caídas frecuentes" eran NETOPIA-side + flapping de alertas (v2 por capas, 2026-07-21)
-
-**Diagnóstico verificado.** El VPS/squid/nginx NO se caían (nginx 4 semanas up; squid solo reiniciado por el propio watchdog). Todos los eventos "CAÍDO" desde 2026-07-02 fueron del lado de NETOPIA o transitorios de 1 probe:
-- **2026-07-20 (~40 min, único incidente real):** el edge de NETOPIA aceptaba el túnel pero colgaba `/ui/card` — squid access.log muestra `TCP_TUNNEL/200` con duración ≈25000ms (el `--max-time` del probe). `/pay/` vía nginx respondía 404 normal al mismo tiempo. Los 4 restarts de squid del watchdog no curaron nada.
-- **2026-07-21:** NETOPIA devolvió **502 en `/pay/`** (3 requests). Cero `connect() failed` hacia mobilpay en el error.log de nginx (que SÍ los loguea para otros upstreams) ⇒ el 502 vino del upstream.
-- El alerting v1 **flapeaba**: 2 reporters con alcances distintos (watchdog: squid+npproxy; edge-probe: solo npproxy) sobre UNA key → 10 correos por 1 incidente; y 1 solo probe fallido ya emailaba.
-
-**v2 (mig 00510 + EF `proxy-health` + `ops/squid/healthcheck.sh`):** estado por capa con un solo writer c/u (`netopia_proxy_health_squid`/`_npproxy` ← watchdog; `_edge` ← edge-probe; la key vieja `netopia_proxy_health` queda como rollup worst-of), estados `ok|down|upstream|config` — `upstream` = NETOPIA rota, verificado con **sondas directas desde el VPS** (si NETOPIA falla con y sin el proxy, el proxy es inocente) → NO tocar el VPS; `config` = configuración rota: 403 drift de `x-proxy-secret`, **o** la sonda ni pudo correr por secreto ausente (`NP_PROXY_SECRET` sin setear / `hmac_secret` vacío — HTTP `-` en el journal; ojo: `hmac_secret` vacío también rompe el checkout real, el helper de squid lee el mismo archivo). Debounce: `netopia_proxy_alert_after_s` (default 600s) de caída continua antes del ÚNICO correo; recovery solo si alertó; `edge` solo alerta si el watchdog lleva >15 min mudo (= VPS entero caído). El watchdog **ya NO reinicia** squid/nginx en `upstream`/`config` (solo `down` real, 2 strikes, contadores por capa).
-
-**Ante un correo de alerta:** el correo ya dice la capa, la clasificación y la acción. Si dice `upstream` → esperar a NETOPIA, no tocar nada. Diagnóstico manual: `journalctl -t tricigo-proxy-health -n 30`; squid access.log con `TCP_TUNNEL/200` + ~25s = NETOPIA colgada (no squid); `SELECT key, value FROM platform_config WHERE key LIKE 'netopia_proxy_health%'`. El deploy de la EF es single-file via MCP `deploy_edge_function` (verify_jwt=false — el watchdog manda SOLO `x-proxy-alert-secret`, sin JWT; si verify_jwt quedara en true, el gateway 401ea los reportes del VPS). El script del VPS se aplica con `scp ops/squid/healthcheck.sh root@187.77.214.236:/etc/squid/healthcheck.sh`.
-
-### Red de búsqueda de conductores — estado canónico (mig 00524, 2026-07-30)
-
-**Contexto:** con ~6 conductores online (todos La Habana), la mitad de los viajes de jun-jul 2026 murió con CERO ofertas. Causas: techo de radio 10 km (escalera 5→7.5→10), límite top-10, filtro heartbeat 3 min, y **una-oferta-por-conductor-por-viaje para siempre** (`UNIQUE(ride_id, driver_profile_id)` + `ON CONFLICT DO NOTHING` — las rondas de retry solo alcanzaban conductores NUEVOS).
-
-**Modelo actual (todo `platform_config`, editable en admin sin deploy):**
-| Key | Default | Semántica |
-|---|---|---|
-| `dispatch_stage1_seconds` / `dispatch_stage1_radius_m` | 45 / 8000 | **Apertura por etapas (00525).** Los primeros 45 s el viaje se ofrece SOLO dentro de 8 km (≈24 min de espera al ritmo medido); después se abre a `dispatch_max_radius_m`. El radio depende de la EDAD del viaje (`v_ride.created_at`), no del caller. Cualquiera de las dos en 0 desactiva las etapas. **`stage1_seconds` debe ser ≤ `offer_ttl_seconds`**: si fuera mayor, el primer tick del cron de retry cae dentro de la etapa 1 y gasta una ronda en un no-op (el re-arm está bloqueado por `reoffer_cooldown_s`), retrasando la apertura hasta el tick siguiente. |
-| `dispatch_max_radius_m` | **50000** (00526) | Tope de la etapa abierta. 0 = sin límite (era el default de 00524; **no volver a 0** — ver geofence abajo). Gobierna `dispatch_ride` Y `dispatch_searching_rides_for_driver` (el viejo tope escondido 15/10 km del trigger driver-online también obedece esta key). |
-| `dispatch_offer_limit` | 0 | 0 = oferta a TODOS los elegibles en paralelo. >0 capea (para cuando haya cientos online). |
-| `dispatch_heartbeat_window_s` | 0 | 0 = sin filtro de frescura GPS (revierte conscientemente el endurecimiento R5 #541 — con oferta paralela un fantasma no bloquea a nadie). >0 lo restaura. |
-| `reoffer_cooldown_s` | 120 | Una oferta **expirada** se re-arma (`status→pending`, TTL fresco) en el siguiente retry una vez pasado el cooldown → el conductor distraído vuelve a sonar cada ~2-3 min. **`rejected` JAMÁS se re-ofrece.** El push del re-arm lo dispara `trg_notify_driver_reoffer` (AFTER UPDATE expired→pending, reusa `notify_driver_new_offer()`). El APK renderiza re-arms vía el poll de 30s (el realtime del driver ignora UPDATEs que quedan pending). |
-| `searching_abandon_seconds` | 600 | El pasajero puede backgroundear la app 10 min sin que se cancele la búsqueda (`cleanup_orphan_searching_rides` ya leía la key; antes no existía → default 180). |
-| `reactivation_push_after_s` / `_cooldown_s` / `_enabled` | 60 / 1800 / true | Push a conductores **aprobados+offline** del tipo de vehículo pedido ("Un pasajero está buscando triciclo — Conéctate…"), corre dentro del cron `retry-dispatch-expired-rides` (cada 1 min) vía `notify_offline_drivers_for_searching_rides()`. Cooldown por conductor en la tabla `driver_reactivation_pushes` (RLS sin policies = lock-table). Categoría push `ride_matching` (whitelisteada, pref `ride_updates`, tap = abrir app). SIN filtro geográfico — decisión explícita del usuario con toda la flota en Habana; **deuda consciente:** agregar radio cuando haya oferta multi-provincia. |
-| `offer_ttl_seconds` | **60** | 30 → 45 (00524) → 120 a mano el 30/07 (un conductor había quedado con ~11 s útiles: el push llegó 19 s dentro de una ventana de 30 s) → **60** en 00526. 120 sobre-corrigió: el retry **no re-despacha mientras haya una oferta pendiente**, así que un TTL de 120 s empujaba la apertura de la etapa 2 a los 2-3 min. Al tocar este valor, recordá que **gobierna de facto cuánto dura la ventaja de los cercanos**. |
-
-**Geofence de Cuba (00526) — invariante, no tunable.** `find_best_drivers` exige que el GPS del conductor esté dentro del bbox `lat 19.3..23.7 / lng -85.2..-73.8` (**el mismo bbox del stack de search** — mantener UNA sola definición de "dentro de Cuba"); `notify_offline_drivers_for_searching_rides` aplica el mismo filtro pero **deja pasar `current_location IS NULL`** (conductor recién instalado sin GPS aún es un objetivo legítimo del aviso). Motivo verificado en prod 2026-07-31: el único conductor online en ese momento reportaba GPS en **Ciudad del Este, Paraguay (−25.46 / −54.59), a 6155 km**, y un dispatch rolleado confirmó que con `dispatch_max_radius_m=0` se le creaba oferta real de un viaje en La Habana. "Sin límite" significaba "cualquier punto del país", nunca "otro continente". Cinturón + tirantes deliberado: el geofence caza al que está dentro de 50 km pero en otra isla; el tope caza al que está dentro del bbox pero absurdamente lejos (viaje en La Habana, conductor en Guantánamo ≈ 900 km).
-
-**Invariantes que NO cambiaron:** tipo de vehículo estricto (decisión explícita — sin fallback cross-vehículo), precio/paridad snapshot, gate low-rating rider (1ª ronda restringida), gate un-viaje-activo, exclusión `user_blocks`, fleet restriction.
-
-**Cómo verificar sin molestar conductores reales:** todo dentro de `BEGIN; … ROLLBACK;` — `net.http_post` encola en `net.http_request_queue` (transaccional) → el rollback cancela los pushes. INSERT de un ride searching dispara el dispatch síncrono en la misma txn; se asserta `ride_offers` y se rollbackea. Patrón completo en `docs/superpowers/plans/2026-07-30-driver-network-expansion.md` (Task 5).
-
-**Costo de la espera (medido, no estimado — usar estos números al discutir radios):** en La Habana el trayecto al pickup corre a **~3 min/km** (triciclo y auto por igual). Las ofertas aceptadas históricamente promedian **1.2 km** (4-10 min de espera). Los dos casos largos del historial: **9.7 km → 33 min** (se completó) y **6.9 km → 21 min** (se canceló). De ahí sale el radio de etapa 1: 8 km ≈ 24 min (elegido por el usuario 2026-07-31 sobre una alternativa de 5 km, priorizando que un cercano alcance a tomarlo). Un conductor a 20 km implicaría ~60 min y el pasajero ya está comprometido (dejó de buscar; su única salida es cancelar y empezar de nuevo). Mitigaciones que YA existen: la tarjeta del conductor muestra "AL RECOGER X KM" + un indicador de rentabilidad (ganancia neta ÷ km al recoger), y el pasajero ve el ETA y puede cancelar sin castigo en la ventana de gracia de 120 s. La preferencia por-conductor `max_distance_km` existe y `find_best_drivers` la respeta, pero **0 de 72 conductores la tiene configurada** — válvula sin usar.
-
-**Si el matching se comporta raro:** 1) leer las keys (`SELECT key, value FROM platform_config WHERE key LIKE 'dispatch%' OR key LIKE 'reoffer%' OR key LIKE 'reactivation%'`); 2) recordar que `dispatch_ride(p_ride_id, p_radius_m)` **ignora `p_radius_m`** desde 00524 (vestigial, solo compat de firma); 3) los re-arms NO incrementan el contador "offered" (`tg_ride_offer_increment_offered` es INSERT-only); 4) si un viaje recién creado no le llega a un conductor lejano, es la etapa 1 haciendo su trabajo — se abre a los 45 s.
-
-### Conductores que se caen solos de línea — diagnóstico canónico (2026-07-31)
-
-**El fenómeno, medido:** en 7 días hubo **142 desconexiones FORZADAS vs 56 manuales** — el 72% de las veces que un conductor sale de línea, no lo pidió. Afecta a 15+ conductores (William 16 forzadas/0 manuales, Rey 14/0, Leonardo 9/0) ⇒ sistémico, no un dispositivo. La sesión mediana que muere forzada dura **37 min**. El heartbeat se corta **en seco** (Leonardo: 45 min de latidos cada 60 s → silencio absoluto → cron a los 14.7 min), sin degradación ni reintentos ⇒ **el proceso de la app deja de ejecutarse**; NO es red intermitente (esa deja huecos y recuperaciones).
-
-**La herramienta para investigarlo: `audit_log`.** Guarda cada UPDATE de `driver_profiles` con `old_values`/`new_values`/`changed_by` (~10k filas/día) → reconstruye el historial completo de heartbeats de cualquier conductor. **El discriminador es `changed_by IS NULL` = lo hizo el cron (service-role) ⇒ desconexión FORZADA**; con uuid = el conductor tocó el switch. Sin ese campo no se puede distinguir "se fue" de "se cayó".
-
-**Mecánica.** Heartbeats: `(tabs)/index.tsx` setInterval **120 s** (`.update()` directo) + `useDriverLocation` + el background task (RPC `driver_heartbeat`, throttle 55 s). Corte: cron 10 `auto-offline-stale-drivers` (cada 5 min) → desde 00527 llama a `auto_offline_stale_drivers()`, que además **avisa al conductor por push** (`driver_offline_after_minutes`=10, `driver_offline_notice_enabled`). Antes era un `UPDATE` crudo y **el conductor no se enteraba de nada**. Desde 00529 el push va por `cron_http_post` (labels `driver-offline-notice` / `driver-reactivation-push` en `cron_http_calls`) → el watchdog de crons LO VE fallar; 00527/00528 lo habían dejado con `net.http_post` crudo (violando la regla dura de cron→EF) y la entrega era invisible. **Aviso ≠ push en el celu:** si el conductor no tiene fila en `user_devices` (clase #853, push no re-registra), el aviso queda solo en el buzón in-app — verificado: 2 de 6 avisados de la primera noche no tenían token.
-
-**Causa raíz PROBABLE (sin confirmar).** El foreground service que mantiene vivo el JS arranca solo si el conductor concedió ubicación **en segundo plano ("Siempre")** — el propio código: "startBgLocationTracking whenever the driver is ONLINE **AND background permission is granted**", y el disclosure ofrece "Más tarde" que lo saltea. En Android 11+ ese permiso **no se concede desde el diálogo del sistema**: hay que entrar a Ajustes a mano, y muy poca gente completa ese 2º paso. **Ya descartado:** manifest y config correctos (`FOREGROUND_SERVICE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`, expo-location con `isAndroidForegroundServiceEnabled`, targetSdk 36) y el fix del foreground service existe desde #791 (2026-07-12) — el código está bien escrito, no falta nada ahí.
-
-**Verificación pendiente (10 segundos, sin código):** preguntarle a un conductor conectado si ve la notificación fija *"Estás en línea. Podés recibir viajes con la app en segundo plano"*. Si NO la ve ⇒ el foreground service no corre ⇒ confirmado. Equivalente: Ajustes → Apps → TriciGo Conductor → Permisos → Ubicación; si dice "solo mientras se usa la app", confirmado. Alternativas que ese dato también descartaría: swipe-kill del usuario (mata el foreground service en la mayoría de OEM) y optimización de batería del fabricante (Xiaomi/Huawei).
-
-**Interacción con el dispatch:** `dispatch_heartbeat_window_s=0` (00524) deja elegible al conductor con la app muerta durante los 10-15 min hasta que el cron lo saca. Medido: 0 de 14 ofertas en 7 días cayeron en esa ventana (volumen bajísimo), pero el riesgo crece con la demanda — si aparece, subir esa key a >0 lo cierra sin migración.
-
-### El 74 % de la gente que usa TriciGo no puede recibir un push (medido 2026-09-08, mig 00585)
-
-**El embudo de por qué mueren los viajes.** De 220 viajes: 29 completados (13 %), 20 cancelados ya con conductor, **80 (37 %) recibieron ofertas que nadie tomó** y **89 (41 %) no generaron una sola oferta**. El matcher NO está roto: de los 137 conductores aprobados, **117 pasan todas las verjas** de `find_best_drivers` (vehículo activo, `is_financially_eligible`, `match_score`, geofence, sin viaje en curso). La única que mata es `is_online` — en 14 días hay **1,7 conductores en línea de promedio** y el **35 % de las horas no hay nadie**.
-
-**Las ofertas confirman que es alcance, no desinterés.** Ningún conductor rechazó una oferta jamás (`ride_offers.status`: 81 `expired`, 55 `superseded`, 29 `accepted`, **0 `rejected`**). Las aceptadas venían de conductores a **789 m** de mediana y se contestaron en **13 s**; las vencidas, de conductores a **4.300 m**. Y el pasajero abandona a los **132 s**, antes de que la segunda ronda pueda salir (`offer_ttl_seconds`=60 + `reoffer_cooldown_s`=120).
-
-**La causa alcanzable: 67 de los 91 conductores que trabajaron en 30 días no tienen fila en `user_devices`.** Prueba en vivo en los logs de la EF: `[send-push] summary: sent=11 failed=0 total_tokens=11 targets=51`. Y **52 de las 81 ofertas vencidas** fueron a conductores sin token.
-
-**Descartado con evidencia (no repetir el camino):**
-- *Los tokens se borran* (`DeviceNotRegistered` → `DELETE` en `send-push:423`): `failed=0` en todos los envíos recientes y **cero** líneas `Cleaned N dead token(s)`.
-- *Preferencias*: `ride_offer` está en las categorías **no filtrables** de `FILTERABLE_CATEGORY_TO_PREF`; una oferta se entrega siempre.
-- *Esquema/RLS*: `UNIQUE (user_id, push_token)` existe y las políticas `ud_own`/`ud_admin` son correctas (una policy `FOR ALL` sin `WITH CHECK` reusa el `USING`, así que el upsert propio pasa).
-- *Bug de la app del conductor*: **pasajeros 28 % con token vs conductores 26 %** — idéntico, o sea que es el camino compartido de permiso/registro, no una app. Ese test diferencial es el que ordena el diagnóstico; hacerlo primero.
-- *El soft-ask de agosto lo empeoró*: **descartado el 2026-09-08 por falta de n, RESUCITADO Y CONFIRMADO el 2026-09-10 con la medición correcta** — ver abajo. La lectura vieja comparaba cohortes crudas (n=38 y n=21) sin normalizar exposición.
-
-**La corrección (2026-09-10): NO es un 74 % plano, es una caída con fecha.** Comparar cohortes por "¿tiene token hoy?" está sesgado — un usuario de julio tuvo dos meses de aperturas para conceder el permiso y uno de septiembre tuvo días. La métrica honesta es **la misma ventana para todos: ¿consiguió token dentro de los 7 días de su alta?** (y descartar cohortes con menos de 7 días de antigüedad, para que la ventana esté completa):
-
-| Cohorte de alta | Usuarios | Con token en 7 d |
-|---|---|---|
-| junio | 12 | **50 %** |
-| julio | **302** | **24 %** |
-| agosto | **209** | **7 %** |
-| septiembre | 14 | 7 % |
-
-Julio→agosto es 24 %→7 % con n=302 y n=209: no es ruido. Los **dos roles caen juntos** (conductores que usaron la app de verdad: julio 31/99, agosto 7/73, septiembre 3/36), lo que descarta un bug de una app. Y el registro **no está roto** — entran ~33 tokens por mes, el último de conductor el 2026-09-08.
-
-**Lo que cambió en ese borde:** la app dejó de preguntar. Un `requestPermissionsAsync()` incondicional en el primer arranque fue reemplazado por el soft-ask sheet como ÚNICO camino. El sheet es bueno **recuperando** (deep-link a Ajustes, que es la única vuelta posible tras una negación) pero como único preguntador junta un tercio de las concesiones: cuesta dos taps y un modal se descarta por reflejo.
-
-**Trampa de método que casi arruina la medición dos veces:** (1) cohortes sin normalizar exposición dan una pendiente monótona aunque el comportamiento sea constante; (2) el corte semanal muestra conductores en **0 %** cuatro semanas seguidas, que parece un corte brutal y es solo n≈13 por semana — el agregado mensual lo desmiente. Mirar siempre las dos escalas antes de concluir.
-
-**El arreglo (decisión del usuario 2026-09-10):** volver a preguntar, pero **con sesión iniciada**, no en el arranque en frío como julio. El gate es `shouldSpendPushPrompt` (`packages/utils/src/pushRegistration.ts`, con tests): gasta el prompt de una sola vez **solo mientras el permiso está `undetermined`**. Una negación NUNCA re-pregunta — `requestPermissionsAsync()` ahí resuelve al instante con la misma respuesta y el usuario no ve nada, o sea que parecería que se pregunta mientras se juntan cero concesiones; esos van al deep-link del sheet. Cableado en `useNotificationSetup` de los dos apps.
-
-**Bug concreto arreglado de paso:** el sheet del conductor leía `userId` del closure de render, pero el sheet aparece **1500 ms después del montaje** y el store de auth puede no haber hidratado todavía. En esa ventana caía a un `requestPermissionsAsync()` pelado: preguntaba, **no guardaba token**, y después quemaba el cooldown de 7 días — un conductor que decía que sí quedaba incomunicado una semana sin segunda oportunidad. Ahora el id se lee en el momento del tap (`useAuthStore.getState()`).
-
-**Lo que quedaba y no se podía medir:** el permiso del SO nunca se concedió — pero *denegó*, *nunca se le preguntó* y *falló el registro* se ven **exactamente igual** desde el servidor, porque `user_devices` solo registra ÉXITOS. `registerPushTokenForUser` ya calculaba el motivo y devolvía `'registered' | 'denied' | 'error'`, y **sus tres llamadores tiraban ese valor**, dentro de un `catch {}`. Es la misma clase que "un fallback que nunca se ejerció no es un fallback": lo que no se escribe, no existe.
-
-**00585 lo cierra**: tabla `push_registration_status` (PK `(user_id, app)`) con `outcome` ∈ `registered | never_asked | denied | blocked | error` — `never_asked` = bug nuestro, `blocked` = solo Ajustes lo recupera (Android 13+ no vuelve a preguntar), `error` = plomería rota. El helper puro es `classifyPushPermission` (`packages/utils/src/pushRegistration.ts`): **`canAskAgain` es el campo que decide**, no `status`. Vista `driver_push_reachability` (`security_invoker`) para ver hoy mismo quién está incomunicado, sin esperar ninguna app.
-
-**Dos reglas al instrumentar algo así:** (1) la telemetría corre DENTRO del `try` del que mide, así que si puede lanzar convierte un registro exitoso en `'error'` — la medición corrompiendo su propio número; `report()` es fire-and-forget y `recordPushRegistration` no lanza nunca (ni siquiera si falta la tabla). (2) **No cambies el tipo de retorno**: los llamadores comparan `result === 'denied'` (`apps/{driver,client}/app/profile/settings.tsx`); el outcome fino va al servidor, el retorno queda igual.
-
-**Límite honesto:** esto solo produce datos en los teléfonos que instalen un APK nuevo. La comprobación de 10 segundos que confirma la hipótesis sin código: Ajustes → Apps → TriciGo Conductor → Notificaciones.
-
-**Consultas canónicas:**
-```sql
--- ¿quién no puede recibir una oferta?  (funciona sin tocar las apps)
-SELECT full_name, phone, is_online, push_tokens, last_registration_outcome
-FROM driver_push_reachability WHERE push_tokens = 0 ORDER BY is_online DESC;
-
--- desconexión forzada vs manual: changed_by IS NULL = lo hizo el cron
-SELECT count(*) FILTER (WHERE changed_by IS NULL) AS forzadas, count(*) AS total
-FROM audit_log WHERE table_name='driver_profiles' AND created_at > now()-interval '30 days'
-  AND (old_values->>'is_online') IS DISTINCT FROM (new_values->>'is_online')
-  AND NOT (new_values->>'is_online')::boolean;
-
--- distancia de las ofertas aceptadas vs vencidas (la economía del alcance)
-SELECT status, count(*), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY distance_m)::numeric,0) AS mediana_m
-FROM ride_offers GROUP BY 1;
-```
-
-### La búsqueda NO tiene deadline en el servidor — el cartel de "no hay conductor" era mentira (verificado 2026-09-10)
-
-**`searching_abandon_seconds` NO es "cuánto busca el servidor".** Es la ventana de ABANDONO: `cleanup_orphan_searching_rides` solo cancela viajes cuyo `searching_seen_at` quedó viejo, o sea cuando la app del pasajero **dejó de mirar**. Mientras la pantalla de búsqueda está arriba, `useRideInit` late cada 30 s (`touch_searching_ride`) y esa columna nunca envejece. Y `retry_dispatch_expired_rides` (cron cada minuto) re-despacha **sin tope alguno**: cualquier viaje `searching` cuyo último despacho tenga >30 s y sin oferta viva. Igual `notify_offline_drivers_for_searching_rides`. **Conclusión: con la app abierta, la búsqueda es ilimitada.**
-
-**La app decía lo contrario.** Cliente y web declaraban `searchTimedOut` a los **120 s hardcodeados** y reemplazaban toda la pantalla por "No encontramos conductor" + botón "Reintentar búsqueda" — que llamaba `requestEstimate()` y **no reiniciaba nada**, porque no había nada que reiniciar.
-
-**Medido contra prod (2026-09-10):**
-
-| Señal | Valor |
-|---|---|
-| Aceptación real (`ride_offers.responded_at − rides.created_at`, n=29) | p50 **29 s** · p75 72 s · p90 145 s · máx **1256 s** (completó) |
-| Aceptados DESPUÉS de los 120 s | **6 de 29 (21 %)** |
-| Viajes que recibieron una oferta **nueva** pasados los 120 s | **19 de 111** (la más tardía a 690 s) |
-| Cancelaciones del pasajero entre 122 s y 179 s | **27** — el minuto que se abre justo cuando aparece el cartel |
-
-**Trampa de datos que casi arruina la medición:** `rides.accepted_at − created_at` da p50 = 120 s, y eso es **un artefacto**: 14 viajes sembrados de junio están en exactamente 120 s y 6 en exactamente 180 s, ninguno con fila en `ride_offers`. Filtrar a los que tienen una oferta aceptada real los saca. **Si una distribución te sale en números redondos, sospechá de datos sembrados antes de creerle.**
-
-**Lo que se hizo (PR #996):** se eliminó el estado de timeout en las dos superficies. La espera ahora se narra por etapas puras (`packages/utils/src/searchWait.ts`, `searchWaitStage`): `opening` (<15 s) fija expectativa, `normal` (15-44 s) calla, `extended` (45-179 s) tranquiliza, `long` (≥180 s, apenas sobre el p90) admite que va lento **y dice qué está haciendo el despacho**. La barra llena sobre `SEARCH_TYPICAL_WAIT_S`=120 s (79 % de los aceptados caen adentro) y después pasa a un barrido indeterminado — una barra llena sobre una búsqueda viva se lee como "terminado". La salida del pasajero sigue siendo el botón Cancelar, que ya lleva su propio cronómetro.
-
-**Regla general:** antes de poner un deadline en el cliente, verificá con `pg_get_functiondef` **vivo** si el servidor tiene alguno. Un timeout de UI que no corresponde a un timeout real no es una salvaguarda, es una mentira con botón.
-
-### Un no-op se vuelve regresión cuando el fix lo hace real (verificado 2026-08-06, #926 → PR de revisión)
-
-**Clase de bug, no incidente aislado.** #926 des-condicionó el arranque del foreground service del permiso "Siempre", así que por fin corría. Pero `useDriverRide.ts` lo **detenía** desde 4 lugares al terminar/cancelar un viaje (`stopBgLocationTracking`, líneas 241/859/875/1073) con el conductor todavía en línea. Mientras el servicio no arrancaba nunca, esos stops eran inocuos. Al volverse real, cada finalización de viaje mataba el único latido que sobrevive con la pantalla apagada → el cron sacaba al conductor de línea 10 min después. **El fix creó exactamente el síntoma que venía a eliminar**, y por eso la métrica no se movió (2,16 → 2,06 desconexiones forzadas por conductor y por día, sin mejora).
-
-**Regla:** cuando enciendas algo que estaba apagado de hecho, **buscá todos los sitios que lo apagan** (`grep` del `stop*`/`disable*`/`clear*` correspondiente) y revisá si alguno era inocuo solo porque el sistema estaba muerto. Vale para servicios, suscripciones, timers y flags.
-
-**Dos trampas específicas de este caso, ambas reutilizables:**
-1. **Un viaje terminado sigue teniendo `id`.** El store CONSERVA el viaje `completed` para la pantalla de ganancias, así que `activeTrip?.id` no cambia al finalizar → el efecto de `[driverId, isOnline, activeRideId]` **no vuelve a correr** y nada reinicia nada. Si derivás una dependencia de un viaje activo, filtrá los estados terminales (`completed`/`canceled`) — ver `index.tsx` `trackedRideId`.
-2. **Desatar ≠ detener.** Para "que no siga subiendo contra este ride_id" alcanza con `demoteBgLocationToOnline(driverId)` (persiste ctx con `rideId: null`; la tarea sale temprano en `if (!ctx.rideId) return;` **después** del latido). `stopBgLocationTracking()` queda solo para online→offline y desmontaje.
-
-**Métrica de verificación** (línea base ~2,1/conductor/día): `audit_log` con `table_name='driver_profiles'`, `changed_by IS NULL` = lo hizo el cron ⇒ desconexión forzada; con uuid = el conductor tocó el switch.
-
-### La base colapsó por dos tablas de historial sin retención (verificado 2026-08-31, migs 00576/00577)
-
-**El dueño tuvo que reiniciar la base porque colapsó.** Los logs de Postgres retienen 24 h y el reinicio ya los había tapado, así que la causa exacta no se pudo confirmar — pero la medición dejó un candidato dominante y sin discusión.
-
-| Señal | Valor medido |
-|---|---|
-| Base completa | 2141 MB |
-| `audit_log` | **1178 MB (55 % de la base)** — 413.691 filas, **+4.870/día** |
-| `cron.job_run_details` | **306 MB** — 951.450 filas, **+5.482/día** |
-| Conexiones | **36 de 60** ocupadas en reposo (pools internos de Supabase) |
-
-Esas dos tablas son el **69 % de la base** y crecían **~15,7 MB/día sin techo**. El proyecto tiene 8 crons de limpieza (`otp_codes`, `rpc_attempt_log`, `notifications`, `ride_location_events`…) y **ninguno tocaba estas dos** — eran las únicas sin retención.
-
-**Por qué `audit_log` era tan grande.** De sus 413.691 filas, **408.842 (98,8 %) eran de `driver_profiles`**: los latidos de GPS. Cada latido es un UPDATE y `record_audit()` guardaba el perfil entero DOS veces (`old_values` + `new_values` jsonb) → ~2,8 KB por latido. Desglose por conjunto de columnas que cambian (7 días):
-
-```
-last_heartbeat_at                 53,3 %   telemetría
-current_heading, current_location 41,1 %   telemetría
-(ninguna: UPDATE que no cambió nada) 4,0 %  ruido puro
-auto_offline_at, is_online         0,9 %   ← SEÑAL
-is_online                          0,2 %   ← SEÑAL
-resto (status, approved_at…)       0,2 %   ← SEÑAL
-```
-
-**Qué se conserva.** Las filas de `is_online`/`auto_offline_at` — o sea el diagnóstico de desconexión forzada (`changed_by IS NULL` = lo hizo el cron) que usa la sección de conductores que se caen solos — quedan **intactas y completas**. El historial de latidos se movió a `driver_heartbeat_log` (3 columnas, ~50 B/fila en vez de 2.800): misma capacidad forense al 2 % del costo.
-
-**Patrones reutilizables:**
-
-1. **Al auditar por trigger, el criterio NO es una lista de columnas a ignorar sino comparar la fila ENTERA menos la telemetría:** `(to_jsonb(OLD) - cols) IS NOT DISTINCT FROM (to_jsonb(NEW) - cols)`. Si lo que queda es idéntico, solo cambió telemetría. Cualquier cambio real hace que los restos difieran y la fila se audita completa — imposible perder una señal por olvidarse de listarla. Acotá el corto-circuito con `TG_TABLE_NAME` si la función es compartida (`record_audit()` la usan 5 tablas).
-2. **Purgar SIEMPRE por tandas.** Un `DELETE` único de 400k filas sobre una tabla de 1,1 GB genera ~1,1 GB de WAL de un saque — la misma presión que ya tumbó la base. 20.000 filas por corrida horaria drenan el atraso en menos de un día sin un pico.
-3. **La retención por antigüedad NO alcanza para un atraso reciente.** El bulto arrancaba hace 85 días, o sea que entraba cómodo dentro de 90 días de retención. Hacen falta dos reglas: retención general + retención corta específica para telemetría.
-4. **`DELETE` no devuelve el espacio al disco.** Tras drenar, la tabla sigue ocupando lo mismo pero como espacio *reutilizable*: deja de crecer, que es lo que evita el colapso. Recuperar el GB exige `VACUUM (FULL, ANALYZE)` **a mano**: toma `ACCESS EXCLUSIVE LOCK` y, como 5 tablas escriben ahí por trigger, **frena la app** 1-2 minutos. No automatizarlo.
-5. **`'texto' || NULL` es NULL: un correo HTML armado por concatenación se vuelve NULL entero si falta UN campo**, y se envía vacío sin que nadie se entere. Envolver toda interpolación en `COALESCE` y que el emisor se niegue a mandar cuerpo vacío. Lo cazó un test, no la revisión.
-6. **Un helper de test que hace `IF NOT cond`** trata NULL como "no fallo" → imprime FAIL pero no lo contabiliza, y el resumen miente. Usar `IF cond IS NOT TRUE`.
-
-**Cómo probar migraciones SQL de verdad sin tocar prod (verificado acá).** El sandbox trae `psql` **y** los binarios de Postgres 16 en `/usr/lib/postgresql/16/bin`. Postgres no corre como root, así que hay que crear un usuario (`useradd -m pgtest`) y poner el datadir en **su home** (`/tmp` da `Permission denied` con `su`). Con un andamio de ~60 líneas (schemas `auth`/`cron`/`net`, `platform_config`, `get_platform_config_numeric`, `net.http_post` que INSERTA en una tabla en vez de mandar correos) se corre **la migración verbatim** y se le pasan tests de comportamiento. Así se encontró el bug del NULL. Ojo: no hay PostGIS ni pg_cron — simulá `cron.schedule`/`unschedule` y usá `text` donde prod tiene `geography` (válido cuando la columna se resta antes de comparar, o sea cuando su tipo no puede influir en el resultado).
-
-**Watchdog de salud (00577).** `check_database_health()` cada hora (muestra + alerta **solo en transición** ok↔warn↔critical, patrón 00503) y `send_db_health_digest()` diario a las 07:30 UTC al `business_notification_email`. Es SQL puro y no una Edge Function por la misma razón que 00503: si la base está por colapsar, la EF puede no conseguir conexión justo cuando hay que avisar. El aviso temprano real es la **proyección**: con 7 días de muestras calcula MB/día y pasa a `warn` cuando faltan ≤14 días para el umbral, *antes* de cruzarlo. `db_size_warn_mb`/`crit_mb` (6000/7500) son el **único número asumido y no medido** — Postgres no conoce el tamaño del disco que le dio Supabase; ajustar si el disco real es otro.
-
-### Recordatorio para Claude
-
-**Siempre leer `CLAUDE.md` al empezar** y actualizar esta sección cuando aparezca un nuevo problema, comando útil, o paso de troubleshooting verificado en una sesión real.
+## Cómo está repartido este archivo
+
+Este archivo se carga entero en cada sesión, así que aquí van solo las reglas de siempre y el índice. Los incidentes, los contratos y los números de cada tema están en `docs/claude/`.
+
+- **Antes de tocar un área, busca su tema en el índice y lee las secciones que apliquen.** Para abrir una sección: `grep -n "<título>" CLAUDE.md` dice el archivo, y `grep -n "<título>" docs/claude/<archivo>` la línea. Los archivos son largos: lee la sección, no el archivo entero. Donde un documento o un comentario cite una sección de `CLAUDE.md` por su título, se busca así.
+- **Una lección nueva va en el archivo de su tema,** y su título en el índice de abajo. `packages/utils/src/__tests__/claudeMd.test.ts` falla si falta uno de los dos o si este archivo pasa de 64 KB.
+- **Actualiza la sección que ya habla de eso en vez de agregar otra,** y borra lo que dejó de ser cierto.
+
+## Reglas que valen siempre
+
+**Dinero y viajes**
+- El dinero se mueve solo por funciones del servidor que escriben `ledger_entries`; nunca con un `UPDATE` de `wallet_accounts.balance`. Un pago, un webhook o un bono que llega dos veces cuenta una.
+- Un viaje cambia de estado, tarifa y horas solo por sus RPC. El precio, las promociones y los descuentos los decide el servidor.
+- Un pedido de una app puede llegar repetido: toda escritura nueva reconoce su repetición y contesta lo mismo.
+
+**Base de datos**
+- Producción es una sola y no hay otra base: nada de DDL ni de datos sin el OK de Eduardo para esa acción.
+- El número de una migración se elige mirando `master`, los PR abiertos y producción, y se vuelve a mirar antes de aplicar. Una migración aplicada no se edita.
+- `CREATE OR REPLACE FUNCTION` parte del cuerpo vivo (`pg_get_functiondef`), nunca del archivo de git, y conserva sus líneas `-- 00NNN`.
+- Una tabla nueva lleva RLS y GRANT explícitos en la misma migración, con `service_role` incluido.
+- Una función `SECURITY DEFINER` comprueba quién llama, fija su `search_path` y no la ejecuta `anon` salvo que haga falta. Una política que llama a una función la envuelve: `(SELECT is_admin())`.
+- Todo `UPDATE` y `DELETE` lleva `WHERE`. Que `CREATE FUNCTION` pase no prueba que la función ande: ejecútala en un bloque que se deshaga.
+- Un cron que llama a una Edge Function usa `public.cron_http_post`, y una función de cron no atrapa sus propios errores.
+
+**Edge Functions y acceso**
+- `verify_jwt` solo prueba que hay una sesión: la función decide quién puede llamarla. Se publica desde una exportación con saltos LF, después de comparar con lo que está desplegado.
+- El texto que escribe una persona nunca va tal cual en un SMS, un correo o un HTML. A un correo se le escribe solo si su dueño lo probó.
+- Ninguna clave en el código ni en un log. No se leen todas las filas de `platform_config`: solo las claves que hacen falta. Nunca se rotan ni revocan las claves de firma de los JWT.
+
+**Pantallas**
+- Los textos van en «tú», sin regionalismos, en `es`, `en` y `pt`. La moneda se llama «TriciCoin».
+- Un error nunca se muestra con las palabras del servidor, y sin internet no es «Sesión expirada».
+- El naranja `#FF4D00` lleva texto oscuro encima. El tamaño de un `Pressable` va en un estilo-objeto, no en una función. Lo que se mueve usa `Motion`.
+- Las pestañas de las apps no se desmontan: un dato que cambia por fuera se relee con `useRefreshOnFocus`.
+- Lo que se compara con una hora del servidor usa `serverNowMs()`; lo que se muestra va en hora de Cuba.
+- Cada cambio de pantalla trae su prueba en `src/screens/__tests__/`.
+
+## Índice
+
+Cada línea es el título de una sección y el archivo donde está.
+
+### Local, celular y emulador: [`docs/claude/local-y-emulador.md`](docs/claude/local-y-emulador.md)
+
+- Conceptos base — `localhost` vs IP LAN → `local-y-emulador.md`
+- Levantar Metro de forma limpia (Windows / PowerShell) → `local-y-emulador.md`
+- Después de renombrar o mover la carpeta del repo: reinstalar las dependencias (verificado 2026-12-12) → `local-y-emulador.md`
+- Worktrees frescos: copiar `.env` antes de levantar Metro (verificado 2026-05-28) → `local-y-emulador.md`
+- El watcher de Metro puede morir en silencio: `Bundled (1 module)` eterno (verificado 2026-08-21) → `local-y-emulador.md`
+- Tres caminos para testear desde el celu → `local-y-emulador.md`
+- Dev client del pasajero en el simulador de iOS, con Xcode 27 (verificado 2026-12-06, TG-66) → `local-y-emulador.md`
+- Troubleshooting de conexión celu ↔ Metro → `local-y-emulador.md`
+- ADB Wireless Debugging (camino canónico verificado) → `local-y-emulador.md`
+- "Pantalla en blanco" — protocolo de diagnóstico → `local-y-emulador.md`
+- Pull en otros worktrees después de mergear cambios mobile que dev client necesita → `local-y-emulador.md`
+- `Remove-Item` de PowerShell falla silenciosamente con archivos tracked en git — usar `git rm` → `local-y-emulador.md`
+- `pnpm check-types` requiere `node_modules` en el worktree → `local-y-emulador.md`
+- Smoke test E2E paths cuando el rider OTP no funciona → `local-y-emulador.md`
+- Rondas de prueba en el emulador: cuentas QA, Metro en modo producción y `adb_ui.py` (2026-11-17) → `local-y-emulador.md`
+- Sembrar un viaje de prueba para UN conductor específico (patrón canónico, verificado 2026-07-16) → `local-y-emulador.md`
+
+### Deploy, CI, ramas y credenciales: [`docs/claude/deploy-ci-y-ramas.md`](docs/claude/deploy-ci-y-ramas.md)
+
+- Los controles de cada PR: Build, huella nativa, ensayo de migraciones, y secretos y dependencias → `deploy-ci-y-ramas.md`
+- Deploy web/admin: self-hosted runner en el VPS (GitHub→VPS SSH bloqueado por Hostinger) — verificado 2026-06-03 → `deploy-ci-y-ramas.md`
+- Merges a `master` requieren autorización explícita por PR → `deploy-ci-y-ramas.md`
+- Crear PRs con cuerpo largo en PowerShell → `deploy-ci-y-ramas.md`
+- Eslint: warnings react-hooks/exhaustive-deps preexistentes → `deploy-ci-y-ramas.md`
+- `deploy-web.yml` puede reportar success sin desplegar rutas nuevas → `deploy-ci-y-ramas.md`
+- Sesiones paralelas pueden mergear PRs detrás tuyo → `deploy-ci-y-ramas.md`
+- Credenciales en el repo: es PÚBLICO y lo barren bots (verificado 2026-09-27) → `deploy-ci-y-ramas.md`
+- Patrón "zona de exclusión NETOPIA" para multi-session coordination (PR #192) → `deploy-ci-y-ramas.md`
+- Worktrees compartidos: sesiones paralelas pueden cambiar tu rama (verificado 2026-06-04) → `deploy-ci-y-ramas.md`
+- Dependencias con vulnerabilidades conocidas (revisado 2026-10-12 y 2026-12-06) → `deploy-ci-y-ramas.md`
+- Cadena de suministro de CI: acciones, eas-cli y Python fijados (2026-10-12) → `deploy-ci-y-ramas.md`
+
+### Pruebas: [`docs/claude/pruebas.md`](docs/claude/pruebas.md)
+
+- Tuteo en el texto que sale de SQL: guard de CI y cómo escanear prod (verificado 2026-10-08) → `pruebas.md`
+- Verificar la superficie correcta (2 incidentes el mismo día, 2026-07-19) → `pruebas.md`
+- Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28) → `pruebas.md`
+
+### Migraciones y SQL: [`docs/claude/migraciones-y-sql.md`](docs/claude/migraciones-y-sql.md)
+
+- Pre-flight para elegir número de migración (evitar colisiones) → `migraciones-y-sql.md`
+- Cadenas de `CREATE OR REPLACE FUNCTION` — verificar que el último wins no perdió features → `migraciones-y-sql.md`
+- Tablas nuevas en public: GRANT explícito (Data API, desde el 30-oct-2026) → `migraciones-y-sql.md`
+- MCP migration guard → `migraciones-y-sql.md`
+- Patrón canónico cuando una columna nueva se agrega al payment_intents (o similar tabla crítica) → `migraciones-y-sql.md`
+- MCP migration apply: classifier deniega el primer intento, autorizar via AskUserQuestion explícita → `migraciones-y-sql.md`
+- Sweep de contrato cliente↔prod — el cliente Supabase está SIN tipar (verificado 2026-06-13, PR #517) → `migraciones-y-sql.md`
+- Pattern para CREATE OR REPLACE FUNCTION grandes (≥7k chars) → `migraciones-y-sql.md`
+- Trampa plpgsql: `RAISE EXCEPTION 'texto' USING MESSAGE = …` aborta con 42601 (verificado 2026-07-27, mig 00519) → `migraciones-y-sql.md`
+- Trampa plpgsql: `make_interval(mins => …)` solo acepta INT — NUMERIC revienta en runtime (00527→00528) → `migraciones-y-sql.md`
+- Trampa plpgsql: una variable `RECORD` hace shadowing del alias SQL con el mismo nombre → `migraciones-y-sql.md`
+- Trampa plpgsql: `COALESCE(<enum>, 'texto')` revienta en runtime (00555 → #945) → `migraciones-y-sql.md`
+- Trampa plpgsql: `DELETE/UPDATE … RETURNING … INTO` aborta con 2+ filas aunque no digas `STRICT` (verificado 2026-09-25, mig 00594) → `migraciones-y-sql.md`
+- Un `UPDATE` o `DELETE` sin `WHERE` dentro de una función falla por la API y anda en el SQL Editor (2026-12-24, TG-473) → `migraciones-y-sql.md`
+- Una función de cron no atrapa sus propios errores (00640, 2026-10-08) → `migraciones-y-sql.md`
+- Aplicar migraciones pesadas por MCP: pg-meta corta la conexión a ~4 min y un `ADD COLUMN` + backfill deja a las apps en cola (verificado 2026-09-07, 00579) → `migraciones-y-sql.md`
+- Los REVOKE de una migración de lockdown se verifican en prod, no se asumen (00531 → 00591, 2026-09-15) → `migraciones-y-sql.md`
+- TG-65 después de TG-6: la 00753 se editó para aceptar la 00745 (2026-12-18) → `migraciones-y-sql.md`
+
+### La base, los crons y sus vigilantes: [`docs/claude/base-y-vigilantes.md`](docs/claude/base-y-vigilantes.md)
+
+- `pg_cron` + `net.http_post` es CIEGO a los fallos de la Edge Function (verificado 2026-07-19) → `base-y-vigilantes.md`
+- La base colapsó por dos tablas de historial sin retención (verificado 2026-08-31, migs 00576/00577) → `base-y-vigilantes.md`
+- Tercera tabla de historial sin retención: `admin_actions` (verificado 2026-10-06, mig 00606) → `base-y-vigilantes.md`
+- Cuarta tabla de historial sin retención: `rate_limits` (verificado 2026-10-07, mig 00636) → `base-y-vigilantes.md`
+- Toda alarma del proyecto vivía dentro de pg_cron, así que ninguna puede avisar de una caída de disco (verificado 2026-09-21, `ops/supabase-watchdog/`) → `base-y-vigilantes.md`
+- `spatial_ref_sys`: el advisor es ruido, los GRANT de `anon` no (verificado 2026-10-03) → `base-y-vigilantes.md`
+
+### Dinero: billeteras, cobros y recargas: [`docs/claude/dinero.md`](docs/claude/dinero.md)
+
+- NETOPIA webhook: el atomic claim debe permitir `failed → paid` (bug confirmado en prod 2026-05-23) → `dinero.md`
+- NETOPIA: el país de la tarjeta lo dice quien paga (TG-491, 2026-12-25) → `dinero.md`
+- NETOPIA: el `config.language` controla la UI hosted page, pero NO confirma controlar el email del cardholder → `dinero.md`
+- Patrón "strict pricing parity via snapshot trigger" (PR #183 / 00299) → `dinero.md`
+- Patrón "single-wallet consolidation con alias legacy" (PR #184 / 00300) → `dinero.md`
+- Wallet model — 2 generaciones coexistiendo (verificado 2026-05-28) → `dinero.md`
+- Feature "Regalo" (gift P2P closed-loop) — estado canónico (cerrado 2026-05-29) → `dinero.md`
+- Feature "Compartir viaje" (shared ride) — estado canónico (cerrado 2026-05-29) → `dinero.md`
+- Un viaje que no se cobró nunca aparece como cobrado: `rideCharge` (TG-123, 2026-12-10) → `dinero.md`
+- De qué está hecho un precio: un solo desglose y las mismas palabras (TG-36, 2026-12-23) → `dinero.md`
+- El dinero del viaje en las dos apps: cuánto cobrar y cuánto queda (TG-109, 2026-12-10) → `dinero.md`
+- Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16) → `dinero.md`
+- La vuelta de un pago con tarjeta dice el resultado real (00736, TG-133) → `dinero.md`
+- Proxy de pagos NETOPIA: las "caídas frecuentes" eran NETOPIA-side + flapping de alertas (v2 por capas, 2026-07-21) → `dinero.md`
+- Tarifa declarada por el cliente, promos, referidos y regalos (00631, 2026-10-07) → `dinero.md`
+- Paradas: se cotizan como tarifa directa + el recargo del servidor (00633, 2026-10-07) → `dinero.md`
+- El máximo de 50 km cuenta las paradas (TG-397, 2026-12-23) → `dinero.md`
+- Un viaje con billetera que no alcanza se cobra en efectivo (00637, 2026-10-07) → `dinero.md`
+- Recargas NETOPIA: solo el servidor escribe `payment_intents`, y una devolución sin saldo queda registrada (00639, 2026-10-08) → `dinero.md`
+- La moneda se llama «TriciCoin» en todo lo que se ve (TG-81, 2026-12-08) → `dinero.md`
+
+### Tarifas y clima: [`docs/claude/tarifas.md`](docs/claude/tarifas.md)
+
+- Surge → weather only (00375/00376), pickup area since TG-33 (00870) → `tarifas.md`
+- Tarifas: cómo se fijan y cómo cambiarlas (verificado 2026-09-24, mig 00593) → `tarifas.md`
+
+### Promociones, referidos y marketing: [`docs/claude/promociones-y-marketing.md`](docs/claude/promociones-y-marketing.md)
+
+- Feature "Tier / Niveles de lealtad" (sube con viajes completados) — estado canónico (cerrado 2026-06-03) → `promociones-y-marketing.md`
+- Bonos de una vez por persona: van atados al teléfono confirmado (00658, 2026-10-12) → `promociones-y-marketing.md`
+- Un código de origen puede traer una promoción (00665) → `promociones-y-marketing.md`
+- Marketing maneja promociones y montos de referidos; un código de origen puede pagarle a un chofer nuevo (00666) → `promociones-y-marketing.md`
+- Cupón de disculpa a quien no consiguió chofer (00674) → `promociones-y-marketing.md`
+- Cada validación de un código de promoción queda registrada (00684) → `promociones-y-marketing.md`
+- Disculpa automática cuando no hay chofer (00681) → `promociones-y-marketing.md`
+- Bono de aprobación del conductor (00691) → `promociones-y-marketing.md`
+- Rol `marketing` en el panel admin (00641/00642, PR #1115) → `promociones-y-marketing.md`
+- Campañas: las manda el servidor, a la hora elegida (00649, PR #1129) → `promociones-y-marketing.md`
+- Darse de baja de los correos de marketing (TG-3, 00823, 2026-12-24) → `promociones-y-marketing.md`
+- Segmentos de campañas y página Segmentos (00707, 2026-11-27) → `promociones-y-marketing.md`
+- Envíos masivos del panel: cuentan y piden confirmar (TG-140, 00735) → `promociones-y-marketing.md`
+- Resumen diario del equipo (00656) → `promociones-y-marketing.md`
+
+### Despacho, ofertas y tipos de viaje: [`docs/claude/despacho-y-ofertas.md`](docs/claude/despacho-y-ofertas.md)
+
+- Moto Deportiva: cualquier chofer con moto deportiva (00856, 2026-12-25) → `despacho-y-ofertas.md`
+- Feature "Moto Deportiva" (viaje en la moto del influencer) — estado canónico (rama `feat/moto-deportiva-influencer`, 2026-11-09) → `despacho-y-ofertas.md`
+- Bicicletas y "Solo mensajería" (00779 a 00782, TG-4) → `despacho-y-ofertas.md`
+- Ofertas al conductor y "Sube tu oferta" del pasajero (TG-34: #1302 y 00708, 2026-11-28) → `despacho-y-ofertas.md`
+- El aviso de una oferta dice lo mismo que su tarjeta (TG-102, 00821) → `despacho-y-ofertas.md`
+- «Rechazar» llega al servidor y lanza la ronda siguiente (TG-41, 00711) → `despacho-y-ofertas.md`
+- Patrones reutilizables (de las features Regalo + Compartir viaje) → `despacho-y-ofertas.md`
+- Pausa de ofertas a conductores que cancelan, y el motivo (00726, TG-64) → `despacho-y-ofertas.md`
+- Cuentas de prueba aisladas del despacho (00685) → `despacho-y-ofertas.md`
+- Red de búsqueda de conductores — estado canónico (mig 00524, 2026-07-30) → `despacho-y-ofertas.md`
+- La búsqueda NO tiene deadline en el servidor — el cartel de "no hay conductor" era mentira (verificado 2026-09-10) → `despacho-y-ofertas.md`
+
+### El viaje, de la reserva al cierre: [`docs/claude/viajes.md`](docs/claude/viajes.md)
+
+- Feature "Castigo por cancelar" (reputación, no dinero) — estado canónico (cerrado 2026-06-03) → `viajes.md`
+- Quien pidió el viaje es su pasajero, aunque su cuenta sea de conductor (00826, TG-474) → `viajes.md`
+- Un viaje liberado por silencio vuelve a su conductor (00686, 2026-11-18) → `viajes.md`
+- El rastro de un viaje es el de su chofer actual (00692, 2026-11-20) → `viajes.md`
+- "Ya terminé el viaje": el chofer termina un viaje desde el rastro GPS (00697, 2026-11-21) → `viajes.md`
+- La duración de un viaje la mide el servidor (00744, TG-82) → `viajes.md`
+- El push de «Viaje completado» sale al confirmar (00699, 2026-11-23) → `viajes.md`
+- El conductor ve el paquete en la oferta (00721, 2026-12-05) → `viajes.md`
+- Un pedido puede llegar dos o tres veces: el repetido cuenta uno solo (TG-499, 00863) → `viajes.md`
+- Alrededor de un viaje: tarifa declarada, paradas, reseñas, envíos y viajes programados (00655, 2026-10-11) → `viajes.md`
+- Rastro GPS del viaje y cargo por espera (00659, 2026-10-12) → `viajes.md`
+- Viaje que desaparece al reabrir la app del pasajero: un pedido de una sola vez al arrancar (2026-11-16) → `viajes.md`
+- Un envío se crea con sus datos en una sola llamada (00733, TG-117) → `viajes.md`
+- Envíos: la foto de recogida (00720, 2026-12-05) → `viajes.md`
+- `rpc_attempt_log` — evidencia forense de qué pasó en un RPC (verificado 2026-07-16) → `viajes.md`
+- `ride_already_closed` NO es un fallo — la intención ya está satisfecha (#814) → `viajes.md`
+- El motivo de cancelación se muestra como frase, nunca como el código guardado (TG-98, 2026-12-08) → `viajes.md`
+- El conductor de un viaje terminado, a cualquier edad (00734, TG-149, 2026-12-09) → `viajes.md`
+- Un viaje cambia de estado, tarifa y horas solo por sus RPC (00634, 2026-10-07) → `viajes.md`
+- Viajes programados: el servidor abre la búsqueda a su hora (00739, TG-90 y TG-86, 2026-12-10) → `viajes.md`
+- Viajes en la web: cancelar, calificar y enlaces compartidos (TG-131, 2026-12-10) → `viajes.md`
+
+### App del conductor: [`docs/claude/app-del-conductor.md`](docs/claude/app-del-conductor.md)
+
+- El inicio del conductor fuera de línea, y una hoja que desaparece sola (TG-96, 2026-12-11) → `app-del-conductor.md`
+- Auto-launch de oferta en el conductor: 2 canales (realtime frágil vs push fiable) — #807 + #817 → `app-del-conductor.md`
+- Los sonidos de las apps en iPhone: el modo de audio (2026-12-25) → `app-del-conductor.md`
+- Las ofertas de viaje van por su propio canal de Android (TG-40, 2026-12-04) → `app-del-conductor.md`
+- Las tareas en segundo plano del conductor se definen en la entrada JS, no en `_layout` (verificado 2026-11-21) → `app-del-conductor.md`
+- Cerrar la app del conductor desde recientes no termina el turno (verificado 2026-11-22) → `app-del-conductor.md`
+- Pantalla del viaje del conductor: una distancia por tramo, y «Llegaste» solo después del servidor (TG-78, 2026-12-09) → `app-del-conductor.md`
+- Un conductor que se conecta quieto manda su posición enseguida (TG-77, 2026-12-09) → `app-del-conductor.md`
+- Los botones del viaje del conductor nunca adelantan al servidor, y una respuesta vieja nunca mueve la pantalla (TG-96, TG-76, 00731) → `app-del-conductor.md`
+- Conductores que se caen solos de línea — diagnóstico canónico (2026-07-31) → `app-del-conductor.md`
+- Un no-op se vuelve regresión cuando el fix lo hace real (verificado 2026-08-06, #926 → PR de revisión) → `app-del-conductor.md`
+- Vehículo del conductor: el tipo y la placa se revisan (00650, 2026-10-10) → `app-del-conductor.md`
+- Conductores con varios vehículos (00745, TG-6) → `app-del-conductor.md`
+
+### Panel admin, equipo y soporte: [`docs/claude/panel.md`](docs/claude/panel.md)
+
+- Patrón de Admin map: react-leaflet vs Mapbox-gl-js → `panel.md`
+- Soporte asistido (00628): qué cambió en funciones vivas y cómo se diagnostica (aplicada 2026-10-07) → `panel.md`
+- Soporte con viajes trabados que ya tienen conductor (00660, 2026-10-12) → `panel.md`
+- Acciones de soporte: dicen lo que hacen y se pueden deshacer (TG-139, 00738, 2026-12-10) → `panel.md`
+- Tickets de soporte: avisan al equipo y la respuesta le llega a la persona (00732, TG-94, 2026-12-08) → `panel.md`
+- Login con Google del panel admin (admin.tricigo.com) — 3 capas + ruta de detalle de incidente (verificado 2026-06-06) → `panel.md`
+- `admin.tricigo.com` debe estar en `ALLOWED_ORIGINS` de las Edge Functions (CORS) — verificado 2026-06-23 → `panel.md`
+- Panel admin: middleware, dinero y notificaciones (auditoría 2026-10-07, 00627) → `panel.md`
+- Inicio y campana del panel: cada número enlaza a su lista, con el mismo filtro (00737, TG-137) → `panel.md`
+- Viajes y reportes por provincia (00880, TG-33) → `panel.md`
+- Acciones del panel: aprobar a la vista, lo destructivo en «Más acciones» (TG-140, #1465) → `panel.md`
+- Piezas comunes del panel: ventanas, tablas, avisos y letra grande (TG-15, 2026-12-23) → `panel.md`
+- Velocidad del panel admin: idas y vueltas, no base de datos (medido 2026-10-12) → `panel.md`
+- Nombres de las páginas del panel: una sola lista (TG-148, 2026-12-09) → `panel.md`
+- Rol `operator` en el panel admin (00667/00668, 00671, 00672 y 00673: las cuatro entregas) → `panel.md`
+- Equipo del panel: invitaciones (00661) → `panel.md`
+- Equipo del panel: aceptar con un código por correo (00664) → `panel.md`
+
+### Pantallas, textos y diseño: [`docs/claude/pantallas-y-diseno.md`](docs/claude/pantallas-y-diseno.md)
+
+- Claves i18n: en las tres apps, toda clave está en es, en y pt (TG-92) → `pantallas-y-diseno.md`
+- Un error en pantalla: nunca con las palabras del servidor, y nunca en lugar de la lista (TG-390, 2026-12-23) → `pantallas-y-diseno.md`
+- Universal links + Expo Router: el `pathPrefix` del intent filter debe tener ruta interna que matchee → `pantallas-y-diseno.md`
+- Eliminar feature UI sin tocar la DB (patrón canónico) → `pantallas-y-diseno.md`
+- Fix RN 0.83.x bug: `ReactActivityDelegate.onUserLeaveHint` NPE crash → `pantallas-y-diseno.md`
+- Una función-estilo de `Pressable` PUEDE descartar su bloque de layout — pero NO siempre. Verificar en celu, nunca reescribir en masa → `pantallas-y-diseno.md`
+- Un `Card` no se tiñe por `className`: NativeWind no respeta el orden en que se escriben las clases (verificado 2026-09-27) → `pantallas-y-diseno.md`
+- Animaciones de las apps: `Motion`, nunca `Animated` directo (TG-457, 2026-12-23) → `pantallas-y-diseno.md`
+- Tema de la web: `data-theme` siempre está puesto (TG-125, 2026-12-10) → `pantallas-y-diseno.md`
+- Placeholders de carga: 1,35:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18) → `pantallas-y-diseno.md`
+- Superficies oscuras del pasajero: azul marino, nunca un gris (TG-101, 2026-12-24) → `pantallas-y-diseno.md`
+- `KeyboardAvoidingView` no sirve dentro de `Screen` (Android 2026-11-20, QA R2-07; iPhone 2026-12-10, TG-150) → `pantallas-y-diseno.md`
+- Dónde termina una pantalla abajo (TG-99, 2026-12-10) → `pantallas-y-diseno.md`
+- Un encabezado, el margen de 20 pt y la tipografía de la marca en las apps (TG-104, 2026-12-18) → `pantallas-y-diseno.md`
+- En Android el lector de pantalla lee el texto del campo, no `accessibilityLabel` (TG-315, 2026-12-18) → `pantallas-y-diseno.md`
+- `accessible` en un contenedor esconde sus botones en iPhone (TG-476, 2026-12-24) → `pantallas-y-diseno.md`
+- `Alert.prompt` existe en Android y no hace nada (TG-150, 2026-12-10) → `pantallas-y-diseno.md`
+- Un texto que se achica para entrar puede salir a 4 puntos en iPhone (TG-150, 2026-12-10) → `pantallas-y-diseno.md`
+- Tres medidas que el navegador resuelve bien y el teléfono no (TG-38, 2026-12-26) → `pantallas-y-diseno.md`
+- Un `useTranslation` que se renderiza antes de `initI18n` tira la app (1.8.0 del pasajero, verificado 2026-10-17) → `pantallas-y-diseno.md`
+- Colores de la web: el naranja como texto (TG-57, 2026-12-05) → `pantallas-y-diseno.md`
+- Grises y ámbar legibles en las apps (TG-100, 2026-12-18) → `pantallas-y-diseno.md`
+- Checklist de paridad cross-app (auditoría 2026-06-10, PRs PARITY-1/2) → `pantallas-y-diseno.md`
+- Auditoría de frescura de datos (clase "stale-on-mount") — dimensión PERMANENTE → `pantallas-y-diseno.md`
+- Una sola cola sin conexión, y un fallo definitivo se avisa (TG-334, 2026-12-23) → `pantallas-y-diseno.md`
+
+### Mapas: [`docs/claude/mapas.md`](docs/claude/mapas.md)
+
+- El mapa del pasajero: el encuadre queda en las props de la cámara (TG-150, 2026-12-10) → `mapas.md`
+- El logo y la atribución de Mapbox se ven en todos los mapas (TG-8, 2026-12-26) → `mapas.md`
+- Mapa sin conexión: un paquete por zona y por tema (TG-8, 2026-12-23) → `mapas.md`
+- Los vehículos del mapa: un dibujo por vehículo (TG-8, 2026-12-23) → `mapas.md`
+
+### Direcciones y lugares: [`docs/claude/direcciones-y-lugares.md`](docs/claude/direcciones-y-lugares.md)
+
+- Search de direcciones — estado canónico (Tier 1.5–1.7 · fuzzy 2026-06-01 · campaña de precisión 2026-08-04/05 · huella de landmarks 2026-08-21) → `direcciones-y-lugares.md`
+- POIs — capa de curación (00579–00581, PR-1 de la campaña 2026-09-05) → `direcciones-y-lugares.md`
+
+### Empresas, Negocios y flotas: [`docs/claude/empresas-y-flotas.md`](docs/claude/empresas-y-flotas.md)
+
+- Flotas: una invitación revisada queda congelada para su dueño (00600, verificado 2026-09-25) → `empresas-y-flotas.md`
+- Fleet membership 3-way gate (corporate) → `empresas-y-flotas.md`
+- Empleados de una empresa: quitar, volver a agregar y proteger a quien la creó (00675, 2026-11-05) → `empresas-y-flotas.md`
+- Personas de un negocio del piloto: entran con una invitación (00842, TG-444) → `empresas-y-flotas.md`
+- Locales y permiso para pedir de un negocio del piloto (00843, TG-444) → `empresas-y-flotas.md`
+- `/negocios`: pedir un envío de un negocio del piloto (TG-446, 2027-01-01) → `empresas-y-flotas.md`
+- Envíos de un negocio: quién los ve, los sigue y los cancela (00872, TG-446) → `empresas-y-flotas.md`
+- Un paquete de un negocio que se recogió y no se entregó (00873, TG-447) → `empresas-y-flotas.md`
+- Corregir lo que se le cobró a un negocio, sus disputas y sus reclamos (00875, TG-447) → `empresas-y-flotas.md`
+- Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25) → `empresas-y-flotas.md`
+
+### Push, SMS y correos: [`docs/claude/mensajes.md`](docs/claude/mensajes.md)
+
+- Correo de "nuevo dispositivo" con cuerpo `security_new_device` — trigger huérfano + template key desincronizada (verificado 2026-06-01) → `mensajes.md`
+- Correo de "regalo" con cuerpo `driver_payout` — FAMILIA de 6 triggers de email huérfanos (verificado 2026-06-03, PR #392 / mig 00375) → `mensajes.md`
+- El logo de los correos va en blanco sobre la banda naranja (modo oscuro de Gmail, 2026-11-26) → `mensajes.md`
+- Un envío habla del paquete también en los push (00702, 2026-11-23) → `mensajes.md`
+- Correos del conductor: bienvenida al mandar la solicitud y aprobación al confirmar (00724, TG-3) → `mensajes.md`
+- Contactos de confianza + viaje en vivo — estado canónico (auditado + E2E real 2026-07-02) → `mensajes.md`
+- Envíos: el SMS habla del paquete y los contactos solo se enteran si el remitente va a bordo (00704, 2026-11-23) → `mensajes.md`
+- Envíos: el teléfono del destinatario se guarda con +53 (00717, 2026-12-04) → `mensajes.md`
+- El SMS al destinatario de un envío (00718, 2026-12-04) → `mensajes.md`
+- Los textos de los SMS: tildes, partes y dónde se cambian (00819, TG-3, 2026-12-23) → `mensajes.md`
+- El 74 % de la gente que usa TriciGo no puede recibir un push (medido 2026-09-08, mig 00585) → `mensajes.md`
+- Avisos en el navegador: Web Push (TG-18, 00878, 2027-01-01) → `mensajes.md`
+- Códigos de login: topes por día y por número (2026-10-09) → `mensajes.md`
+- Freno de SMS de login: interruptor, espera de 60 s y código repetido (00705, 2026-11-26) → `mensajes.md`
+- Vigilantes de SMS: saldo agotado, saldo que se acaba y nadie que entra (00710 y 00712, TG-29, 2026-11-28) → `mensajes.md`
+- Un acuse de D7 se guarda una sola vez y en orden (00810, TG-152, 2026-12-23) → `mensajes.md`
+- Un solo envío de SMS para todos: `_shared/sms.ts` y la tabla de rutas (TG-37, entrega 1, 2026-11-29) → `mensajes.md`
+- Digits Cloud, el segundo proveedor de SMS (TG-37, entrega 2, 2026-12-05) → `mensajes.md`
+
+### Acceso, sesiones y privacidad: [`docs/claude/acceso-y-privacidad.md`](docs/claude/acceso-y-privacidad.md)
+
+- Patrones de remediación de seguridad (sesión 2026-05-23) → `acceso-y-privacidad.md`
+- Storage y los JWT ES256: las subidas de cliente van por EF service-role (verificado 2026-06-05; Storage ya los valida desde octubre) → `acceso-y-privacidad.md`
+- Chat, soporte, objetos perdidos e incidentes: qué escribe un cliente (00653, 2026-10-11) → `acceso-y-privacidad.md`
+- Eliminar una cuenta: todo o nada, y no con algo abierto (00657, 2026-10-11) → `acceso-y-privacidad.md`
+- Eliminar una cuenta: los archivos del conductor están bajo `driver_profiles.id` (2026-10-14) → `acceso-y-privacidad.md`
+- Canales de Realtime: cuáles son privados y cómo agregar uno (00626, verificado 2026-10-07) → `acceso-y-privacidad.md`
+- Contrato de aceptación de T&C del conductor — estado canónico (cerrado 2026-06-12) → `acceso-y-privacidad.md`
+- Login en una app deslogueaba la otra — `verify-otp` rotaba el password cada login (verificado 2026-07-09, PR #782 / EF verify-otp v33) → `acceso-y-privacidad.md`
+- Enlaces de login: nunca cambian la sesión de otra cuenta (verificado 2026-10-11) → `acceso-y-privacidad.md`
+- Web: el destino después del login y los teléfonos de otros países (TG-130, 2026-12-09) → `acceso-y-privacidad.md`
+- Una función SECURITY DEFINER se salta la RLS de la tabla que lee (verificado 2026-10-06, mig 00608) → `acceso-y-privacidad.md`
+- Lo que una persona puede leer de otra (00645, 2026-10-08) → `acceso-y-privacidad.md`
+- Patentes de los vehículos: solo las ve quien viajó con ese conductor (00644, 2026-10-08) → `acceso-y-privacidad.md`
+- Texto ajeno dentro de HTML, `<script>` o una redirección (00646, 2026-10-08) → `acceso-y-privacidad.md`
+- Edge Functions: quién puede llamarlas (revisión de las 48 desplegadas, 2026-10-06) → `acceso-y-privacidad.md`
+- Escrituras directas de clientes que decidían dinero o una revisión (00612, 2026-10-06) → `acceso-y-privacidad.md`
+- `users.phone` no prueba que el número sea del usuario (00599, 2026-09-26) → `acceso-y-privacidad.md`
+- `INSERT` en `public.users`: solo el alta lo hace (00605, 2026-09-27) → `acceso-y-privacidad.md`
+- `INSERT` en `ride_disputes`, `customer_profiles` y `rides.wallet_ratio` (00607, 2026-10-05) → `acceso-y-privacidad.md`
+- Sesión fantasma: la app pide como `anon` y la RLS revienta con `permission denied for function current_user_role` (verificado 2026-09-22, mig 00592) → `acceso-y-privacidad.md`
+- Token vencido que la app nunca renueva: un 401 de PostgREST pide sesión nueva (2026-11-27) → `acceso-y-privacidad.md`
+- Sin internet no es «Sesión expirada» (TG-91, 2026-12-08) → `acceso-y-privacidad.md`
+
+### Tiendas y versiones: [`docs/claude/tiendas-y-versiones.md`](docs/claude/tiendas-y-versiones.md)
+
+- Capturas de tienda (store screenshots) — workflow canónico (verificado 2026-06-04) → `tiendas-y-versiones.md`
+- Publicar una versión en las tiendas: qué funcionó y qué no (release 1.7.3, verificado 2026-09-25/27) → `tiendas-y-versiones.md`
+- Source maps de las apps en Sentry: OTA y builds de tienda (TG-55) → `tiendas-y-versiones.md`
+- Qué versión corre cada instalación: `app_opens` (00622, 2026-10-06) → `tiendas-y-versiones.md`
+
+### Analítica de la web: [`docs/claude/web-analitica.md`](docs/claude/web-analitica.md)
+
+- PostHog en la web: solo con consentimiento (TG-16, 2026-12-05) → `web-analitica.md`
+
+### La Piquera, el asistente: [`docs/claude/asistente.md`](docs/claude/asistente.md)
+
+- La Piquera: el asistente automático del conductor (TG-38 y TG-32; 00800 y 00801, 2026-12-23) → `asistente.md`
+
+### Patrones generales: [`docs/claude/patrones.md`](docs/claude/patrones.md)
+
+- Mirror EF helpers: las Edge Functions duplican datasets de `@tricigo/utils` → `patrones.md`
+- Patrón "stale precomputed field" — leer el field mantenido, no el legacy → `patrones.md`
+- Patrón "PR previo cambió X pero olvidó Y" — siempre grep el viejo nombre después de un swap → `patrones.md`
+- Auditoría secuencial pattern — Explore → SQL → Plan → PRs en cadena → `patrones.md`

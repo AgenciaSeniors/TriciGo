@@ -17,7 +17,7 @@ export const fraudService = {
     const supabase = getSupabaseClient();
     let query = supabase
       .from('fraud_alerts')
-      .select('*')
+      .select('*, user:users!fraud_alerts_user_id_fkey(full_name, phone, email, role)')
       .order('created_at', { ascending: false })
       .limit(params?.limit ?? 50);
 
@@ -43,27 +43,6 @@ export const fraudService = {
       .limit(20);
     if (error) throw error;
     return data as FraudAlert[];
-  },
-
-  /**
-   * Resolve a fraud alert.
-   */
-  async resolveAlert(
-    alertId: string,
-    resolvedBy: string,
-    note?: string,
-  ): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from('fraud_alerts')
-      .update({
-        resolved: true,
-        resolved_by: resolvedBy,
-        resolved_at: new Date().toISOString(),
-        resolution_note: note ?? null,
-      })
-      .eq('id', alertId);
-    if (error) throw error;
   },
 
   /**

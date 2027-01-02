@@ -1,10 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import {
   View,
   FlatList,
+  ScrollView,
   TextInput,
   Pressable,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   Alert,
@@ -20,53 +20,55 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useChatStore } from '@/stores/chat.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
+import { useRideChatStatus } from '@/hooks/useRideChatStatus';
+import { chatSenderName } from '@/lib/chatSender';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { useLastMessageInView } from '@tricigo/ui/useLastMessageInView';
 import type { ChatMessage } from '@tricigo/types';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
-import { getQuickRepliesForRole, triggerHaptic } from '@tricigo/utils';
-import { colors } from '@tricigo/theme';
-import NetInfo from '@react-native-community/netinfo';
+import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
+import { colors, cubanDark, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { useThemeStore } from '@/stores/theme.store';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
+import { ownMessageStatus } from '@/lib/chatMessageStatus';
+
+// The rider's own bubble is the brand orange in both themes, and white reaches only
+// 3.33:1 on it: the dark ink of the driver's chat (TG-100, Eduardo 23/12; #1923).
+const OWN_BUBBLE_INK = { color: colors.neutral[950] };
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const { t } = useTranslation('rider');
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const user = useAuthStore((s) => s.user);
   const messages = useChatStore((s) => s.messages);
   // Realtime presence: does the driver have THIS chat open right now?
   const driverInChat = useChatStore((s) => s.remotePresent);
   const [text, setText] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isOffline, setIsOffline] = useState(false);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
+  const lastMessageInView = useLastMessageInView(flatListRef);
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
+  const activeRide = useRideStore((s) => s.activeRide);
 
-  useChatInit(rideId!);
+  // The server only takes messages while the ride is under way (00653) and
+  // answers chat_closed after it. Without the status, the composer stayed on
+  // after the ride ended and every message vanished a second after sending
+  // (QA R6-06). The store has the status of the ride on screen; a chat opened
+  // for another ride (from a notification) asks the server while it is open.
+  const storeStatus =
+    activeRide?.id === rideId ? activeRide.status
+      : rideWithDriver?.id === rideId ? rideWithDriver.status
+        : null;
+  const rideStatus = useRideChatStatus(rideId, storeStatus);
+  const chatOpen = rideStatus == null || isRideChatOpen(rideStatus);
+
+  const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
-
-  // Track loading state — messages arrive via store
-  useEffect(() => {
-    const timer = setTimeout(() => setLoading(false), 1500);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Clear loading once messages arrive
-  useEffect(() => {
-    if (messages.length > 0) setLoading(false);
-  }, [messages]);
-
-  // Network connectivity monitor
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsOffline(!(state.isConnected ?? true));
-    });
-    return () => unsubscribe();
-  }, []);
 
   // Opening the chat IS reading it: stamp read_at server-side (00516). That
   // both clears this rider's unread badge and turns the driver's bubbles
@@ -80,11 +82,29 @@ export default function ChatScreen() {
     chatService.markRead(rideId).catch(() => { /* best-effort */ });
   }, [rideId, messages.length]);
 
-  const quickReplies = getQuickRepliesForRole('rider').map((qr) => ({
-    key: qr.key,
-    icon: qr.icon,
-    label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.key }),
-  }));
+  // A notification may open another ride while its first status read is pending.
+  const quickReplies = getQuickRepliesForRole('rider', rideStatus)
+    .filter(qr => rideStatus != null || !qr.beforePickup)
+    .map(qr => ({
+      key: qr.key,
+      icon: qr.icon,
+      message: qr.message,
+      label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.message }),
+    }));
+
+  // Ignore taps retained by a bar that has been replaced or unmounted.
+  const activeBar = useRef<typeof quickReplies | null>(null);
+  useLayoutEffect(() => {
+    activeBar.current = chatOpen && rideId ? quickReplies : null;
+    return () => { activeBar.current = null; };
+  }, [chatOpen, rideId, quickReplies]);
+
+  function sendQuickReply(_label: string, key: string) {
+    if (activeBar.current !== quickReplies) return;
+    const reply = quickReplies.find(qr => qr.key === key);
+    // TG-158: use the Spanish message, never the translated label or a raw key.
+    if (reply) return sendMessage(reply.message);
+  }
 
   const handleSend = async () => {
     if (!text.trim()) return;
@@ -99,24 +119,40 @@ export default function ChatScreen() {
 
   const renderMessage = ({ item }: { item: ChatMessage }) => {
     const isOwn = item.sender_id === user?.id;
+    // Delivery state, own messages only — the rider has no use for a mark on
+    // a line the driver wrote. A message still on the phone (sending, or in
+    // the offline queue) showed the "sent" check (TG-113).
+    const delivery = isOwn ? ownMessageStatus(item as { read_at?: string | null; _pending?: boolean }) : null;
+    const deliveryLabel =
+      delivery === 'queued'
+        ? t('chat.message_queued', { defaultValue: 'En cola' })
+        : delivery === 'read'
+          ? t('chat.message_read', { defaultValue: 'Leído' })
+          : t('chat.message_sent', { defaultValue: 'Enviado' });
     return (
       <View
         className={`mb-2 max-w-[80%] ${isOwn ? 'self-end' : 'self-start'}`}
         accessible={true}
+        // The row is one accessible element, so a screen reader reads this
+        // label and none of the children: the state goes here, not on the icon.
         accessibilityLabel={
           isOwn
-            ? t('a11y.message_from_you', { ns: 'common', message: item.body })
-            : t('a11y.message_from_other', { ns: 'common', sender: t('chat.chat_driver'), message: item.body })
+            ? `${t('a11y.message_from_you', { ns: 'common', message: item.body })}. ${deliveryLabel}`
+            : t('a11y.message_from_other', {
+                ns: 'common',
+                sender: chatSenderName(rideWithDriver?.driver_name, t('chat.sender_driver', { defaultValue: 'El conductor' })),
+                message: item.body,
+              })
         }
       >
         <View
           className={`px-4 py-2 rounded-2xl ${
-            isOwn ? 'bg-primary-500 rounded-br-sm' : 'bg-neutral-200 dark:bg-neutral-800 rounded-bl-sm'
+            isOwn ? 'bg-primary-500 rounded-br-sm' : 'bg-neutral-200 dark:bg-cuban-dark-elev2 rounded-bl-sm'
           }`}
         >
           <Text
             variant="body"
-            color={isOwn ? 'inverse' : 'primary'}
+            style={isOwn ? OWN_BUBBLE_INK : undefined}
           >
             {item.body}
           </Text>
@@ -126,24 +162,18 @@ export default function ChatScreen() {
             {new Date(item.created_at).toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
-              timeZone: 'America/Havana',
+              timeZone: cubaTimeZone(item.created_at),
             })}
           </Text>
-          {/* Delivery/read state, own messages only — the rider has no use for
-              a check mark on a line the driver wrote. Single = sent, double =
-              the driver opened the chat (read_at, 00516). Parity with the
+          {/* Clock = still on the phone, single check = on the server, double
+              = the driver opened the chat (read_at, 00516). Parity with the
               driver's ChatBubble. */}
-          {isOwn && (
+          {delivery && (
             <Ionicons
-              name={item.read_at ? 'checkmark-done' : 'checkmark'}
+              name={delivery === 'queued' ? 'time-outline' : delivery === 'read' ? 'checkmark-done' : 'checkmark'}
               size={13}
-              color={item.read_at ? colors.primary[500] : colors.neutral[400]}
+              color={delivery === 'read' ? colors.primary[500] : colors.neutral[400]}
               style={{ marginLeft: 4 }}
-              accessibilityLabel={
-                item.read_at
-                  ? t('chat.message_read', { defaultValue: 'Leído' })
-                  : t('chat.message_sent', { defaultValue: 'Enviado' })
-              }
             />
           )}
         </View>
@@ -191,12 +221,12 @@ export default function ChatScreen() {
           onPress: async () => {
             try {
               if (user?.id && rideId) {
-                await incidentService.createSafetyReport({
-                  ride_id: rideId,
-                  reported_by: user.id,
-                  against_user_id: targetId,
-                  type: 'driver_behavior',
-                  description: 'Reportado por el pasajero desde el chat del viaje.',
+                // Shared with the web's chat and ride detail (TG-18).
+                await incidentService.reportRideDriver({
+                  rideId,
+                  reporterId: user.id,
+                  driverUserId: targetId,
+                  origin: 'chat',
                 });
               }
               triggerHaptic('success');
@@ -234,17 +264,15 @@ export default function ChatScreen() {
 
   return (
     <Screen bg="cuban">
-      <KeyboardAvoidingView
-        className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={0}
-      >
+      {/* Not KeyboardAvoidingView: on Android with edge-to-edge it left the
+           input and Send under the keyboard (QA R2-07). */}
+      <KeyboardAwareView>
         {/* Header — UX: a generic "Chat del conductor" gave no context for
              who the rider is actually talking to. If we have the driver's
              name + plate (we always do during an active ride) show them
              so the rider has instant certainty they're messaging the
              right person. Falls back to the generic label pre-match. */}
-        <View className="px-4 py-3 border-b border-neutral-100">
+        <View className="pb-3 border-b border-neutral-100 dark:border-cuban-dark-border" style={{ paddingTop: SCREEN_HEADER_TOP }}>
           <ScreenHeader
             // `string.split()[0]` is typed `string | undefined` under
             // noUncheckedIndexedAccess. It's unreachable in practice
@@ -261,7 +289,7 @@ export default function ChatScreen() {
                 : undefined
             }
             onBack={() => router.back()}
-            className="mb-0"
+            marginBottom={0}
             rightAction={
               driverUserId ? (
                 <Pressable
@@ -269,7 +297,7 @@ export default function ChatScreen() {
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={t('chat.safety_menu_title', { defaultValue: 'Seguridad' })}
-                  className="w-10 h-10 rounded-full items-center justify-center bg-neutral-100 dark:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700"
+                  className="w-10 h-10 rounded-full items-center justify-center bg-neutral-100 dark:bg-cuban-dark-elev1 active:bg-neutral-200 dark:active:bg-cuban-dark-elev2"
                 >
                   <Ionicons name="ellipsis-vertical" size={20} color={colors.neutral[500]} />
                 </Pressable>
@@ -289,36 +317,24 @@ export default function ChatScreen() {
           </View>
         )}
 
-        {/* Offline banner. The previous copy told the rider to retry manually,
-             on the belief that nothing was buffered — but BUG-243 added an
-             auto-draining queue to this very screen's hook, and its own toast
-             already promises "se enviará cuando vuelva la conexión". The banner
-             and the toast contradicted each other two lines apart. The queue is
-             real, so the banner now says so. */}
-        {isOffline && (
-          <View className="bg-red-500 px-4 py-2">
-            <Text variant="caption" color="inverse" className="text-center">
-              {t('chat.offline_banner', { defaultValue: 'Sin conexión. Tus mensajes se enviarán solos al reconectar.' })}
-            </Text>
-          </View>
-        )}
+        {/* No offline strip of its own: OfflineBanner already says it above every
+             screen, and a message sent offline says that it waits (TG-471). */}
 
         {/* Messages */}
-        {loading ? (
-          <View className="flex-1 items-center justify-center">
+        {messages.length === 0 && history.state === 'loading' ? (
+          <View testID="chat-loading" className="flex-1 items-center justify-center">
             <ActivityIndicator size="large" color={colors.brand.orange} />
           </View>
-        ) : error ? (
-          <ErrorState
-            title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
-            description={error}
-            onRetry={() => {
-              setError(null);
-              setLoading(true);
-              setTimeout(() => setLoading(false), 1500);
-            }}
-            retryLabel={t('common.retry', { defaultValue: 'Reintentar' })}
-          />
+        ) : messages.length === 0 && history.state === 'failed' ? (
+          // It scrolls: with large text and the keyboard open it is taller than the room left, and "Reintentar"
+          // stayed behind the input bar. "handled": that button works with the keyboard open.
+          <ScrollView testID="chat-failed" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            <ErrorState
+              title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
+              description={history.error ? t(history.error) : undefined}
+              onRetry={history.retry}
+            />
+          </ScrollView>
         ) : (
         <FlatList
           ref={flatListRef}
@@ -352,9 +368,7 @@ export default function ChatScreen() {
               </Text>
             </View>
           }
-          onContentSizeChange={() =>
-            flatListRef.current?.scrollToEnd({ animated: true })
-          }
+          {...lastMessageInView}
         />
         )}
 
@@ -367,23 +381,35 @@ export default function ChatScreen() {
           </View>
         )}
 
+        {!chatOpen ? (
+          <View className="px-4 py-3 border-t border-neutral-100 dark:border-cuban-dark-border">
+            <Text variant="bodySmall" color="secondary" className="text-center">
+              {t('chat.closed', { defaultValue: 'El chat se cerró al terminar el viaje.' })}
+            </Text>
+          </View>
+        ) : (
+        <>
         {/* Quick replies */}
         <QuickReplyBar
           replies={quickReplies}
-          onPress={(label) => sendMessage(label)}
+          onPress={sendQuickReply}
           variant="light"
         />
 
         {/* Input bar */}
-        <View className="px-4 py-2 border-t border-neutral-100">
+        <View className="px-4 py-2 border-t border-neutral-100 dark:border-cuban-dark-border">
           <View className="flex-row items-center">
             <TextInput
               value={text}
               onChangeText={(v) => { setText(v); notifyTyping(); }}
               placeholder={t('chat.placeholder')}
               accessibilityLabel={t('chat.placeholder')}
-              className="flex-1 bg-neutral-100 dark:bg-neutral-800 rounded-full px-4 py-2 text-base text-neutral-900 dark:text-neutral-100"
-              placeholderTextColor={colors.neutral[400]}
+              className="flex-1 rounded-full px-4 py-2 text-base"
+              style={isDark
+                ? { backgroundColor: cubanDark.bg.elev1, color: colors.neutral[100] }
+                : { backgroundColor: colors.neutral[100], color: colors.neutral[900] }}
+              // 6.8:1 on the light field and 7:1 on the dark one; neutral 400 read at 2.2:1 on the light.
+              placeholderTextColor={isDark ? colors.neutral[400] : colors.neutral[600]}
               multiline
               maxLength={500}
             />
@@ -394,7 +420,7 @@ export default function ChatScreen() {
               onPress={handleSend}
               disabled={!text.trim()}
               className="ml-2"
-              label={t('chat.send', { defaultValue: 'Send' })}
+              label={t('chat.send', { defaultValue: 'Enviar' })}
             />
           </View>
           {/* UX: no counter by default avoids noise, but drivers writing
@@ -411,7 +437,9 @@ export default function ChatScreen() {
             </Text>
           )}
         </View>
-      </KeyboardAvoidingView>
+        </>
+        )}
+      </KeyboardAwareView>
     </Screen>
   );
 }

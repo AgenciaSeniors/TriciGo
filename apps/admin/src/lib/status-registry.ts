@@ -44,7 +44,8 @@ type Domain =
   | 'corporate'
   | 'campaign'
   | 'quest'
-  | 'referral';
+  | 'referral'
+  | 'promotion';
 
 type TFunction = (key: string, options?: { defaultValue?: string }) => string;
 
@@ -71,7 +72,9 @@ const REGISTRY: Record<Domain, Record<string, StatusMeta>> = {
     disputed: { label: 'En disputa', i18nKey: 'status_registry.ride.disputed', tone: 'warning', icon: Scale },
   },
   driver: {
-    pending_verification: { label: 'Verificación pendiente', i18nKey: 'status_registry.driver.pending_verification', tone: 'warning', icon: Clock },
+    pending_verification: { label: 'Registro sin terminar', i18nKey: 'status_registry.driver.pending_verification', tone: 'warning', icon: Clock },
+    under_review: { label: 'En revisión', i18nKey: 'status_registry.driver.under_review', tone: 'info', icon: Clock },
+    approved: { label: 'Aprobado', i18nKey: 'status_registry.driver.approved', tone: 'success', icon: ShieldCheck },
     verified: { label: 'Verificado', i18nKey: 'status_registry.driver.verified', tone: 'success', icon: ShieldCheck },
     rejected: { label: 'Rechazado', i18nKey: 'status_registry.driver.rejected', tone: 'danger', icon: ShieldX },
     suspended: { label: 'Suspendido', i18nKey: 'status_registry.driver.suspended', tone: 'danger', icon: Ban },
@@ -138,7 +141,9 @@ const REGISTRY: Record<Domain, Record<string, StatusMeta>> = {
   campaign: {
     draft: { label: 'Borrador', i18nKey: 'status_registry.campaign.draft', tone: 'default', icon: Clock },
     scheduled: { label: 'Programada', i18nKey: 'status_registry.campaign.scheduled', tone: 'info', icon: Clock },
+    sending: { label: 'Enviando', i18nKey: 'status_registry.campaign.sending', tone: 'info', icon: Clock },
     sent: { label: 'Enviada', i18nKey: 'status_registry.campaign.sent', tone: 'success', icon: CheckCircle2 },
+    failed: { label: 'Falló', i18nKey: 'status_registry.campaign.failed', tone: 'danger', icon: XCircle },
     active: { label: 'Activa', i18nKey: 'status_registry.campaign.active', tone: 'success', icon: Radio },
     paused: { label: 'Pausada', i18nKey: 'status_registry.campaign.paused', tone: 'warning', icon: Clock },
     cancelled: { label: 'Cancelada', i18nKey: 'status_registry.campaign.cancelled', tone: 'danger', icon: XCircle },
@@ -157,6 +162,16 @@ const REGISTRY: Record<Domain, Record<string, StatusMeta>> = {
     rewarded: { label: 'Premiado', i18nKey: 'status_registry.referral.rewarded', tone: 'success', icon: CheckCircle2 },
     invalidated: { label: 'Invalidado', i18nKey: 'status_registry.referral.invalidated', tone: 'danger', icon: XCircle },
   },
+  // Not a stored value: promotionLinkStatus (@tricigo/utils) works it out from the switch, the
+  // dates and the uses left.
+  promotion: {
+    active: { label: 'Activa', i18nKey: 'status_registry.promotion.active', tone: 'success', icon: Radio },
+    scheduled: { label: 'Programada', i18nKey: 'status_registry.promotion.scheduled', tone: 'info', icon: Clock },
+    expired: { label: 'Vencida', i18nKey: 'status_registry.promotion.expired', tone: 'default', icon: XCircle },
+    exhausted: { label: 'Sin usos', i18nKey: 'status_registry.promotion.exhausted', tone: 'warning', icon: Ban },
+    paused: { label: 'Inactiva', i18nKey: 'status_registry.promotion.paused', tone: 'default', icon: XCircle },
+    pending: { label: 'Pendiente de aprobación', i18nKey: 'status_registry.promotion.pending', tone: 'warning', icon: Clock },
+  },
 };
 
 export function getStatusMeta(domain: Domain, status: string | null | undefined): StatusMeta {
@@ -171,8 +186,8 @@ export function getStatusMeta(domain: Domain, status: string | null | undefined)
   const entry = REGISTRY[domain]?.[status];
   if (entry) return entry;
   return {
-    label: status.replace(/_/g, ' '),
-    i18nKey: `status_registry.${domain}.${status}`,
+    label: 'Otro',
+    i18nKey: 'labels.other',
     tone: 'default',
     icon: HelpCircle,
   };

@@ -14,6 +14,7 @@
 //      invoked with `{ template: "<key>", data: {...} }`.
 // ============================================================
 
+import { rideDriverReceiptHtml, rideDriverReceiptSubject, type RideDriverReceiptData } from './ride_driver_receipt.ts';
 import { welcomeHtml, welcomeSubject, type WelcomeData } from './welcome.ts';
 import { winBackHtml, winBackSubject, type WinBackData } from './win_back.ts';
 import {
@@ -101,12 +102,28 @@ import {
   trustedContactRideCompletedSubject,
   type TrustedContactRideCompletedData,
 } from './trusted_contact_ride_completed.ts';
+import {
+  teamInvitationHtml,
+  teamInvitationSubject,
+  type TeamInvitationData,
+} from './team_invitation.ts';
+import {
+  teamInvitationCodeHtml,
+  teamInvitationCodeSubject,
+  type TeamInvitationCodeData,
+} from './team_invitation_code.ts';
+import {
+  driverWelcomeHtml,
+  driverWelcomeSubject,
+  type DriverWelcomeData,
+} from './driver_welcome.ts';
 
 export type TemplateKey =
   | 'welcome'
   | 'win_back'
   | 'wallet_receipt'
   | 'ride_receipt'
+  | 'ride_driver_receipt'
   | 'driver_under_review'
   | 'password_reset'
   | 'email_verification'
@@ -121,7 +138,10 @@ export type TemplateKey =
   | 'driver_suspended'
   | 'driver_document_rejected'
   | 'trusted_contact_ride_started'
-  | 'trusted_contact_ride_completed';
+  | 'trusted_contact_ride_completed'
+  | 'team_invitation'
+  | 'team_invitation_code'
+  | 'driver_welcome';
 
 export interface RenderedTemplate {
   subject: string;
@@ -161,10 +181,14 @@ export function renderTemplate(
         html: walletReceiptHtml(d),
       };
     }
+    case 'ride_driver_receipt': {
+      const d = data as unknown as RideDriverReceiptData;
+      return { subject: subjectOverride ?? rideDriverReceiptSubject(d.locale), html: rideDriverReceiptHtml(d) };
+    }
     case 'ride_receipt': {
       const d = data as RideReceiptData;
       return {
-        subject: subjectOverride ?? rideReceiptSubject,
+        subject: subjectOverride ?? rideReceiptSubject(d.locale),
         html: rideReceiptHtml(d),
       };
     }
@@ -234,7 +258,7 @@ export function renderTemplate(
     case 'driver_approved': {
       const d = data as DriverApprovedData;
       return {
-        subject: subjectOverride ?? driverApprovedSubject,
+        subject: subjectOverride ?? driverApprovedSubject(d),
         html: driverApprovedHtml(d),
       };
     }
@@ -273,6 +297,27 @@ export function renderTemplate(
         html: trustedContactRideCompletedHtml(d),
       };
     }
+    case 'team_invitation': {
+      const d = data as TeamInvitationData;
+      return {
+        subject: subjectOverride ?? teamInvitationSubject(d),
+        html: teamInvitationHtml(d),
+      };
+    }
+    case 'team_invitation_code': {
+      const d = data as TeamInvitationCodeData;
+      return {
+        subject: subjectOverride ?? teamInvitationCodeSubject,
+        html: teamInvitationCodeHtml(d),
+      };
+    }
+    case 'driver_welcome': {
+      const d = data as DriverWelcomeData;
+      return {
+        subject: subjectOverride ?? driverWelcomeSubject,
+        html: driverWelcomeHtml(d),
+      };
+    }
     default: {
       // Exhaustiveness check — TS will flag this if a TemplateKey
       // case is missing above.
@@ -295,6 +340,7 @@ export function isTemplateKey(key: string): key is TemplateKey {
     key === 'win_back' ||
     key === 'wallet_receipt' ||
     key === 'ride_receipt' ||
+    key === 'ride_driver_receipt' ||
     key === 'driver_under_review' ||
     key === 'password_reset' ||
     key === 'email_verification' ||
@@ -309,7 +355,10 @@ export function isTemplateKey(key: string): key is TemplateKey {
     key === 'driver_suspended' ||
     key === 'driver_document_rejected' ||
     key === 'trusted_contact_ride_started' ||
-    key === 'trusted_contact_ride_completed'
+    key === 'trusted_contact_ride_completed' ||
+    key === 'team_invitation' ||
+    key === 'team_invitation_code' ||
+    key === 'driver_welcome'
   );
 }
 
@@ -323,11 +372,13 @@ export { welcomeHtml, welcomeSubject };
 export { winBackHtml, winBackSubject };
 export { walletReceiptHtml, walletReceiptSubject };
 export { rideReceiptHtml, rideReceiptSubject };
+export { rideDriverReceiptHtml, rideDriverReceiptSubject };
 export { driverUnderReviewHtml, driverUnderReviewSubject };
 export type {
   WelcomeData,
   WinBackData,
   WalletReceiptData,
   RideReceiptData,
+  RideDriverReceiptData,
   DriverUnderReviewData,
 };

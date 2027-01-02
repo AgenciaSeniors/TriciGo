@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { readPanelPreference, savePanelPreference } from './panelPreferences';
 
 type Theme = 'light' | 'dark';
 
@@ -20,7 +21,7 @@ const ThemeContext = createContext<ThemeContextType>({
 
 function resolveInitialTheme(): Theme {
   if (typeof window === 'undefined') return 'light';
-  const saved = window.localStorage.getItem(STORAGE_KEY);
+  const saved = readPanelPreference(STORAGE_KEY);
   if (saved === 'light' || saved === 'dark') return saved;
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
@@ -43,7 +44,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next);
     applyTheme(next);
-    window.localStorage.setItem(STORAGE_KEY, next);
+    savePanelPreference(STORAGE_KEY, next);
   }, []);
 
   const toggle = useCallback(() => {

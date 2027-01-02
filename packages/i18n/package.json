@@ -5,9 +5,13 @@
   "scripts": {
     "check-types": "tsc --noEmit"
   },
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./config": "./src/config.ts"
+    "./config": "./src/config.ts",
+    "./admin": "./src/admin.ts",
+    "./web": "./src/web.ts",
+    "./locales/*": "./src/locales/*"
   },
   "dependencies": {
     "i18next": "^24.2.2",

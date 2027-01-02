@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ChatMessage } from '@tricigo/types';
+import { addChatMessage } from '@tricigo/utils';
 
 interface ChatState {
   messages: ChatMessage[];
@@ -27,8 +28,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ messages: messages.length > MAX_MESSAGES ? messages.slice(-MAX_MESSAGES) : messages, isLoading: false }),
   addMessage: (message) => {
     const existing = get().messages;
-    if (existing.some((m) => m.id === message.id)) return;
-    const updated = [...existing, message];
+    const updated = addChatMessage(existing, message);
+    if (updated === existing) return;
     set({
       messages: updated.length > MAX_MESSAGES ? updated.slice(-MAX_MESSAGES) : updated,
       remoteTyping: false, // Clear typing when a message arrives

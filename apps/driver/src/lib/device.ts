@@ -17,7 +17,8 @@ function uuidv4(): string {
   });
 }
 
-function newUuid(): string {
+/** A new id. The app chooses the id of what it creates when a retry must not create it twice. */
+export function newUuid(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   return c?.randomUUID ? c.randomUUID() : uuidv4();
 }
@@ -37,6 +38,41 @@ export async function getOrCreateDeviceId(): Promise<string> {
     return id;
   } catch {
     return newUuid();
+  }
+}
+
+/** The fields getDeviceMaker reads from expo-device. */
+interface ExpoDeviceMaker {
+  manufacturer?: string | null;
+  brand?: string | null;
+  osVersion?: string | null;
+}
+
+/** The phone's maker, brand and OS version, for the overlay permission flow. */
+export interface DeviceMaker {
+  manufacturer: string | null;
+  brand: string | null;
+  osVersion: string | null;
+}
+
+/**
+ * Maker and brand (Xiaomi phones need an extra permission to open the app by
+ * itself) and OS version. Like getDeviceInfo, never throws: without the
+ * ExpoDevice native module everything comes back null. `load` exists so tests
+ * can replace expo-device.
+ */
+export function getDeviceMaker(
+  load: () => ExpoDeviceMaker = () => require('expo-device') as ExpoDeviceMaker,
+): DeviceMaker {
+  try {
+    const device = load();
+    return {
+      manufacturer: device.manufacturer ?? null,
+      brand: device.brand ?? null,
+      osVersion: device.osVersion ?? null,
+    };
+  } catch {
+    return { manufacturer: null, brand: null, osVersion: null };
   }
 }
 

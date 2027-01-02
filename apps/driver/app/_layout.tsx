@@ -1,40 +1,37 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
+import { ThemeProvider } from '@react-navigation/native';
 import { View, ActivityIndicator, AppState } from 'react-native';
 import { useColorScheme } from 'nativewind';
-import { useFonts } from 'expo-font';
-import {
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-  Inter_800ExtraBold,
-} from '@expo-google-fonts/inter';
+import { useAppFonts } from '@/lib/appFonts';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProviders } from '@/providers/app-providers';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useLocationStore } from '@/stores/location.store';
+import { navigationTheme } from '@/lib/navigationTheme';
 import { useThemeStore, useSystemThemeSync } from '@/stores/theme.store';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { getSupabaseClient, driverService } from '@tricigo/api';
+import { retryAccount } from '@/hooks/useAuth';
+import { useLogout } from '@/hooks/useLogout';
+import { AccountUnread } from '@tricigo/ui/AccountUnread';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { initSentry, Sentry } from '@/lib/sentry';
 import Toast from 'react-native-toast-message';
+import { brandToastConfig } from '@tricigo/ui/BrandToast';
 import { registerSoundAssets, setupRuntimeLogging } from '@tricigo/utils';
 import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useAuthDeepLink } from '@/hooks/useAuthDeepLink';
-// FD1: importing for side effect — registers the TaskManager.defineTask
-// call at module scope. Must happen at JS bundle load (before the OS
-// can fire the task), so it lives in _layout (executed early on app
-// boot, including during background-launch recovery).
-import '@/services/locationBackgroundTask';
-// Push-driven offer auto-launch: same side-effect contract as above —
-// defineTask must be registered before FCM can fire the background task.
-import '@/tasks/rideOfferLaunchTask';
-import { AnimatedSplash } from '@/components/AnimatedSplash';
+// The background tasks (location, offer launch, keepalive) are defined by the JS entry point,
+// index.ts, not here: with no screen, expo-router never loads this file.
+import { openingCovers, openingGone, OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
+import { reportOpening } from '@/lib/motion';
+import { useReportAppOpen } from '@/hooks/useReportAppOpen';
+import { takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
+import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { Platform } from 'react-native';
 import '../global.css';
 
@@ -112,6 +109,8 @@ if (Platform.OS !== 'web') {
 function RootNavigator() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const accountUnread = useAuthStore((s) => s.accountUnread);
+  const logout = useLogout();
   const driverProfile = useDriverStore((s) => s.profile);
   const isProfileLoaded = useDriverStore((s) => s.isProfileLoaded);
   const profileLoadError = useDriverStore((s) => s.profileLoadError);
@@ -122,6 +121,9 @@ function RootNavigator() {
 
   // Handle OAuth deep link callbacks (tricigo-driver://auth/callback)
   useAuthDeepLink();
+
+  // Report this open with the app version (who still runs which build).
+  useReportAppOpen();
 
   // Dark mode: sync NativeWind color scheme with theme store
   // Driver app uses forced dark backgrounds (Screen bg="dark") with light NativeWind
@@ -180,9 +182,9 @@ function RootNavigator() {
     (async () => {
       try {
         const Location = await import('expo-location');
-        const perm = await Location.requestForegroundPermissionsAsync();
-        console.log('[DriverLocation] permission status:', perm.status);
-        if (perm.status !== 'granted' || cancelled) return;
+        const status = await ensureForegroundLocationPermission();
+        if (__DEV__) console.log('[DriverLocation] permission status:', status);
+        if (status !== 'granted' || cancelled) return;
 
         // Fast path: last known position (cached by OS from recent GPS use)
         try {
@@ -191,7 +193,7 @@ function RootNavigator() {
             requiredAccuracy: 500,    // ≤500m horizontal accuracy
           });
           if (last && !cancelled) {
-            console.log('[DriverLocation] last known fix:', last.coords.latitude, last.coords.longitude);
+            if (__DEV__) console.log('[DriverLocation] last known fix:', last.coords.latitude, last.coords.longitude);
             useLocationStore.getState().setLocation(
               last.coords.latitude,
               last.coords.longitude,
@@ -199,22 +201,30 @@ function RootNavigator() {
             );
           }
         } catch (e) {
-          console.log('[DriverLocation] getLastKnownPositionAsync error:', String(e));
+          if (__DEV__) console.log('[DriverLocation] getLastKnownPositionAsync error:', String(e));
         }
 
         // Fresh fix: low accuracy is fast (wifi/cell, no satellite wait)
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Low,
-        });
         if (cancelled) return;
-        console.log('[DriverLocation] current fix:', pos.coords.latitude, pos.coords.longitude);
+        const freshFix = (mayShowUserSettingsDialog: boolean) =>
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low, mayShowUserSettingsDialog });
+        // The dialog that turns the location on is a window of the system too:
+        // under the opening, a phone with it off is asked once the opening left.
+        const pos = openingCovers()
+          ? await freshFix(false).catch(async () => {
+              await openingGone();
+              return freshFix(takeSettingsDialogTurn());
+            })
+          : await freshFix(takeSettingsDialogTurn());
+        if (cancelled) return;
+        if (__DEV__) console.log('[DriverLocation] current fix:', pos.coords.latitude, pos.coords.longitude);
         useLocationStore.getState().setLocation(
           pos.coords.latitude,
           pos.coords.longitude,
           pos.coords.heading ?? null,
         );
       } catch (err) {
-        console.log('[DriverLocation] startup fix failed:', String(err));
+        if (__DEV__) console.log('[DriverLocation] startup fix failed:', String(err));
       }
     })();
     return () => { cancelled = true; };
@@ -288,7 +298,8 @@ function RootNavigator() {
     if (!profileLoadError || driverProfile || !authUserId) return;
     const id = setInterval(async () => {
       const result = await driverService.getProfileResilient(authUserId);
-      if (result.ok) setProfile(result.profile);
+      // «No profile» says nothing of whose it was: an answer for the previous account is dropped here.
+      if (result.ok && useDriverStore.getState().ownerId === authUserId) setProfile(result.profile);
     }, 4000);
     return () => clearInterval(id);
   }, [profileLoadError, driverProfile, authUserId, setProfile]);
@@ -298,63 +309,59 @@ function RootNavigator() {
   // blank screen or the onboarding form.
   if (isLoading || (isAuthenticated && !isProfileLoaded)) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.neutral[900] }}>
-        <ActivityIndicator size="large" color={colors.brand.orange} />
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: cubanDark.bg.paper }}>
+        {accountUnread
+          ? <AccountUnread onRetry={retryAccount} onSignOut={logout} forceDark />
+          : <ActivityIndicator size="large" color={colors.brand.orange} />}
       </View>
     );
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="onboarding" />
-      <Stack.Screen name="profile" />
-      <Stack.Screen name="trip" />
-      <Stack.Screen name="chat" />
-      {/* BUG-294: route name must match the actual registered route. The
-          file is `notifications/index.tsx`, so the route registers as
-          `notifications/index`. Declaring just `notifications` here was
-          producing a console warning on every Stack reconcile:
-          `[Layout children]: No route named "notifications" exists in
-          nested children`. */}
-      <Stack.Screen name="notifications/index" />
-      <Stack.Screen name="+not-found" />
-    </Stack>
+    <ThemeProvider value={navigationTheme(resolvedScheme)}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="onboarding" />
+        <Stack.Screen name="profile" />
+        <Stack.Screen name="trip" />
+        <Stack.Screen name="chat" />
+        {/* BUG-294: route name must match the actual registered route. The
+            file is `notifications/index.tsx`, so the route registers as
+            `notifications/index`. Declaring just `notifications` here was
+            producing a console warning on every Stack reconcile:
+            `[Layout children]: No route named "notifications" exists in
+            nested children`. */}
+        <Stack.Screen name="notifications/index" />
+        <Stack.Screen name="+not-found" />
+      </Stack>
+    </ThemeProvider>
   );
 }
 
 // Keep splash screen visible while loading fonts
 SplashScreen.preventAutoHideAsync().catch(() => {});
+// Gone at once when it hides. By default it fades for 400 ms, over the opening
+// that is already moving under it (TG-457).
+SplashScreen.setOptions({ duration: 0, fade: false });
+const hideNativeSplash = () => { SplashScreen.hideAsync().catch(() => {}); };
 
 function RootLayoutInner() {
-  const [fontsLoaded] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
-    Inter_800ExtraBold,
-  });
+  // True once the fonts loaded, or one failed, or they took too long: a font
+  // never keeps the driver on the splash screen.
+  const fontsLoaded = useAppFonts();
 
-  const onLayoutReady = useCallback(async () => {
-    if (fontsLoaded) {
-      await SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded]);
+  // The native splash hides when the pin of the opening is drawn under it, so
+  // the pin never blinks out. After 400 ms it hides anyway.
+  const [openingDrawn, onPinLoad] = useOpeningDrawn(fontsLoaded, hideNativeSplash);
 
-  useEffect(() => {
-    onLayoutReady();
-  }, [onLayoutReady]);
-
-  // BUG-289 — keep the AnimatedSplash overlay visible for 2.5 s after
-  // fonts load so the pulse + dot loader + tagline have time to read.
-  // Was 1.2s but felt rushed once the polished design was in place.
-  const [splashVisible, setSplashVisible] = React.useState(true);
-  useEffect(() => {
-    if (!fontsLoaded) return;
-    const t = setTimeout(() => setSplashVisible(false), 2500);
-    return () => clearTimeout(t);
-  }, [fontsLoaded]);
+  // The opening gives way when its movement is over and the app knows which
+  // screen comes first (the same check RootNavigator makes before its spinner),
+  // and never later than 3 s (TG-457).
+  const sessionResolved = useAuthStore((s) => !s.isLoading);
+  const signedIn = useAuthStore((s) => s.isAuthenticated);
+  const profileLoaded = useDriverStore((s) => s.isProfileLoaded);
+  const [openingVisible, onOpeningMoved] = useOpeningVisible(openingDrawn, sessionResolved && (!signedIn || profileLoaded));
 
   if (!fontsLoaded) {
     return null;
@@ -365,18 +372,25 @@ function RootLayoutInner() {
       <ErrorBoundary onError={(error) => Sentry.captureException(error)}>
         <AppProviders>
           <RootNavigator />
-          <Toast />
+          <Toast config={brandToastConfig} />
         </AppProviders>
       </ErrorBoundary>
-      {/* BUG-289 — branded animated splash overlay. Renders ABOVE the
-          AppProviders so it covers any cold-start flicker, fades out
-          once fonts are loaded + a short hold (so the pulse plays). */}
-      <AnimatedSplash
-        visible={splashVisible}
-        variant="driver"
+      {/* Above everything: continues the native splash and opens onto the app. */}
+      <OpeningSplash
+        visible={openingVisible}
+        playing={openingDrawn}
+        onPinLoad={onPinLoad}
+        onMoved={onOpeningMoved}
         tagline="Modo conductor · Cuba"
-        pinSource={require('../assets/adaptive-icon.png')}
+        pinSource={require('../assets/opening/pin.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}
+        vehicles={{
+          moto: require('../assets/opening/moto.png'),
+          auto: require('../assets/opening/auto.png'),
+          triciclo: require('../assets/opening/triciclo.png'),
+        }}
+        onMeasured={reportOpening}
+        onError={(error) => Sentry.captureException(error)}
       />
     </GestureHandlerRootView>
   );

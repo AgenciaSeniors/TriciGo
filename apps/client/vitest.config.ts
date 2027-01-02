@@ -1,26 +1,35 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
+import { nativeScreenProject } from '@tricigo/screen-test/native';
 
-// Mirrors apps/driver/vitest.config.ts. The client app had no test setup at
-// all, so everything here was covered only by tsc — and tsc cannot tell you
-// that a timer is cleared before it ever fires.
-//
-// Deliberately narrow, for the same reason the driver's is: plain-TypeScript
-// modules. There is no React Native renderer in this repo, so hook *bodies*
-// stay out of reach; logic that needs coverage gets lifted into plain
-// functions (see src/hooks/searchHeartbeat.ts) and tested directly.
+const src = fileURLToPath(new URL('./src', import.meta.url));
+
+// Two projects. `unit`: plain-TypeScript modules and hooks (*.test.ts), as before.
+// `screens`: whole screens rendered into jsdom (*.test.tsx), with
+// react-native as react-native-web and the Expo modules stubbed; see
+// packages/screen-test/src/config.mjs. Screens live in app/, where expo-router turns
+// every file into a route, so their tests live in src/screens/__tests__.
 export default defineConfig({
   test: {
-    globals: true,
-    // plugins/ is included on purpose: the Expo config plugins are build
-    // logic that only runs during prebuild, so a bug there surfaces as a broken
-    // APK rather than a failing test. with-user-leave-hint-safe already shipped
-    // one (an anchor that matched outside the class body on SDK 55).
-    include: ['src/**/*.test.ts', 'plugins/**/*.test.ts'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          globals: true,
+          // plugins/ too: the config plugins only run during prebuild, so a bug there shows
+          // up as a broken APK instead of a failing test.
+          include: ['src/**/*.test.ts', 'plugins/**/*.test.ts'],
+          // Every test file starts from the empty environment CI has (tools/vitest/isolate-env.ts).
+          setupFiles: [fileURLToPath(new URL('../../tools/vitest/isolate-env.setup.ts', import.meta.url))],
+        },
+      },
+      nativeScreenProject(src),
+    ],
   },
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@': src,
     },
   },
 });

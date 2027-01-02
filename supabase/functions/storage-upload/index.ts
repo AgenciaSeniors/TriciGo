@@ -28,10 +28,32 @@
 // we do our OWN Bearer-token auth inside via auth.getUser.
 //
 // Request: multipart/form-data { file, bucket, path, upsert?, contentType? }
-// Returns: { ok: true } | { error } with 4xx/5xx.
+//   upsert is ignored under fleet-docs/: those files are never replaced
+//   (see _shared/fleet-docs.ts), so reusing a name fails the upload and
+//   leaves that file as it was.
+//   Under driver-docs/, a path a driver_documents row points at is refused
+//   with 409 document_locked, except for a platform admin (TG-25, see
+//   _shared/driver-docs.ts). A path with no row keeps upsert, for the retry.
+// Returns: { ok: true } | { error, reason? } with 4xx/5xx.
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { getServiceKey } from '../_shared/service-key.ts';
+import {
+  authorizeFleetDocUpload,
+  FLEET_DOCS_PREFIX,
+  storageUpsert,
+  type FleetDocLookups,
+} from '../_shared/fleet-docs.ts';
+import {
+  checkDriverDocReplace,
+  DOCUMENT_LOCKED_REASON,
+  driverDocTakenVerdict,
+  isDriverDocKey,
+  isStorageDuplicate,
+} from '../_shared/driver-docs.ts';
+import { isAdminRole, isOpsRole } from '../_shared/panel-roles.ts';
+import { safeStoragePath } from '../_shared/storage-path.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 const MAX_BYTES = 15 * 1024 * 1024; // 15 MB — generous cap for ID/vehicle/avatar photos.
@@ -83,16 +105,6 @@ function jsonResponse(req: Request, body: unknown, status: number): Response {
   });
 }
 
-// Split a storage key into NON-EMPTY segments, rejecting traversal / absolute
-// paths. Returns null if the path is unsafe or empty.
-function safeSegments(path: string): string[] | null {
-  if (!path || path.startsWith('/') || path.includes('..') || path.includes('\\')) return null;
-  if (path.includes('%') || path.includes('\0')) return null; // no percent-encoding / null bytes
-  const segs = path.split('/');
-  if (segs.some((s) => s.trim() === '')) return null; // no empty / whitespace-only segments
-  if (segs.length < 1) return null;
-  return segs;
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -103,7 +115,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+  const serviceRoleKey = getServiceKey();
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
   if (!supabaseUrl || !serviceRoleKey || !anonKey) {
     return jsonResponse(req, { error: 'misconfigured' }, 500);
@@ -141,7 +153,7 @@ Deno.serve(async (req: Request) => {
     const file = form.get('file');
     const bucket = String(form.get('bucket') ?? '');
     const path = String(form.get('path') ?? '');
-    const upsert = String(form.get('upsert') ?? 'false') === 'true';
+    const requestedUpsert = String(form.get('upsert') ?? 'false') === 'true';
     const contentType =
       String(form.get('contentType') ?? '') ||
       (file instanceof File ? file.type : '') ||
@@ -153,7 +165,9 @@ Deno.serve(async (req: Request) => {
     if (!bucket) {
       return jsonResponse(req, { error: 'missing_bucket' }, 400);
     }
-    const segs = safeSegments(path);
+    // Only a key the request URL cannot rewrite: everything below authorizes and looks up this
+    // exact string (_shared/storage-path.ts).
+    const segs = safeStoragePath(path);
     if (!segs) {
       return jsonResponse(req, { error: 'invalid_path' }, 400);
     }
@@ -162,11 +176,18 @@ Deno.serve(async (req: Request) => {
     }
 
     // ─── 3. Per-bucket authorization (mirrors each bucket's RLS WITH CHECK) ───
-    const isAdmin = async (): Promise<boolean> => {
-      const { data, error } = await admin.from('users').select('role').eq('id', user.id).maybeSingle();
-      if (error) throw new UploadError(503, 'db_error', error.message);
-      return !!data && ['admin', 'super_admin'].includes(data.role as string);
+    let callerRole: Promise<string | null> | null = null;
+    const role = (): Promise<string | null> => {
+      callerRole ??= (async () => {
+        const { data, error } = await admin.from('users').select('role').eq('id', user.id).maybeSingle();
+        if (error) throw new UploadError(503, 'db_error', error.message);
+        return (data?.role as string | undefined) ?? null;
+      })();
+      return callerRole;
     };
+    const isAdmin = async (): Promise<boolean> => isAdminRole(await role());
+    // 00672: operators upload a driver's documents for them; ops_add_driver_document records them.
+    const isOps = async (): Promise<boolean> => isOpsRole(await role());
     // The caller owns driverId iff it's their own driver_profiles row.
     const ownsDriverProfile = async (driverId: string): Promise<boolean> => {
       if (!driverId) return false;
@@ -179,45 +200,48 @@ Deno.serve(async (req: Request) => {
       if (error) throw new UploadError(503, 'db_error', error.message);
       return !!data?.id;
     };
-    // Corporate fleet license uploads (A6-01): the member must belong to a
-    // fleet of the corporate account named in the path, and the caller must
-    // administer that account (creator or active corp admin) — or be a
-    // platform admin.
-    const canManageFleetMemberDoc = async (corpId: string, memberId: string): Promise<boolean> => {
-      if (!corpId || !memberId) return false;
-      const { data: member, error: memberErr } = await admin
-        .from('fleet_members')
-        .select('id, fleet:driver_fleets!fleet_id(corporate_account_id)')
-        .eq('id', memberId)
-        .maybeSingle();
-      if (memberErr) throw new UploadError(503, 'db_error', memberErr.message);
-      const fleet = member?.fleet as
-        | { corporate_account_id?: string }
-        | { corporate_account_id?: string }[]
-        | null
-        | undefined;
-      const memberCorp = Array.isArray(fleet)
-        ? fleet[0]?.corporate_account_id
-        : fleet?.corporate_account_id;
-      if (!memberCorp || memberCorp !== corpId) return false;
-      if (await isAdmin()) return true;
-      const { data: corp, error: corpErr } = await admin
-        .from('corporate_accounts')
-        .select('created_by')
-        .eq('id', corpId)
-        .maybeSingle();
-      if (corpErr) throw new UploadError(503, 'db_error', corpErr.message);
-      if (corp?.created_by === user.id) return true;
-      const { data: emp, error: empErr } = await admin
-        .from('corporate_employees')
-        .select('id')
-        .eq('corporate_account_id', corpId)
-        .eq('user_id', user.id)
-        .eq('role', 'admin')
-        .eq('is_active', true)
-        .maybeSingle();
-      if (empErr) throw new UploadError(503, 'db_error', empErr.message);
-      return !!emp?.id;
+    // Corporate fleet license uploads (A6-01). The rules live in
+    // _shared/fleet-docs.ts; these are the database reads they run on.
+    const fleetDocLookups: FleetDocLookups = {
+      member: async (memberId) => {
+        const { data: member, error: memberErr } = await admin
+          .from('fleet_members')
+          .select('status, fleet:driver_fleets!fleet_id(corporate_account_id)')
+          .eq('id', memberId)
+          .maybeSingle();
+        if (memberErr) throw new UploadError(503, 'db_error', memberErr.message);
+        if (!member) return null;
+        const fleet = member.fleet as
+          | { corporate_account_id?: string }
+          | { corporate_account_id?: string }[]
+          | null
+          | undefined;
+        const memberCorp = Array.isArray(fleet)
+          ? fleet[0]?.corporate_account_id
+          : fleet?.corporate_account_id;
+        return { corporateAccountId: memberCorp ?? null, status: member.status as string };
+      },
+      isAdmin,
+      // The account's creator, or one of its active corp admins.
+      managesAccount: async (corpId) => {
+        const { data: corp, error: corpErr } = await admin
+          .from('corporate_accounts')
+          .select('created_by')
+          .eq('id', corpId)
+          .maybeSingle();
+        if (corpErr) throw new UploadError(503, 'db_error', corpErr.message);
+        if (corp?.created_by === user.id) return true;
+        const { data: emp, error: empErr } = await admin
+          .from('corporate_employees')
+          .select('id')
+          .eq('corporate_account_id', corpId)
+          .eq('user_id', user.id)
+          .eq('role', 'admin')
+          .eq('is_active', true)
+          .maybeSingle();
+        if (empErr) throw new UploadError(503, 'db_error', empErr.message);
+        return !!emp?.id;
+      },
     };
 
     let authorized = false;
@@ -231,11 +255,17 @@ Deno.serve(async (req: Request) => {
       // RLS only ever covered 'driver-docs'; the EF also allows 'selfie-checks'
       // (closing the long-standing gap where selfie uploads had no INSERT policy).
       if ((segs[0] === 'driver-docs' || segs[0] === 'selfie-checks') && segs.length >= 3) {
-        authorized = (await ownsDriverProfile(segs[1])) || (await isAdmin());
-      } else if (segs[0] === 'fleet-docs' && segs.length >= 4) {
+        authorized = (await ownsDriverProfile(segs[1]))
+          || (segs[0] === 'driver-docs' ? await isOps() : await isAdmin());
+      } else if (segs[0] === FLEET_DOCS_PREFIX && segs.length >= 4) {
         // fleet-docs/{corporateAccountId}/{fleetMemberId}/{file} — corporate
         // fleet member license uploads (fleet.service.uploadMemberLicense).
-        authorized = await canManageFleetMemberDoc(segs[1], segs[2]);
+        // Closed to the account's managers once the admin reviewed the member.
+        const verdict = await authorizeFleetDocUpload(segs[1], segs[2], fleetDocLookups);
+        if (verdict === 'member_reviewed') {
+          return jsonResponse(req, { error: 'member_reviewed' }, 409);
+        }
+        authorized = verdict === 'allowed';
       }
     } else if (bucket === 'dispute-evidence') {
       // disputes/{rideId}/{userId}/{file} — uploader's own folder + party to ride.
@@ -286,12 +316,39 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(req, { error: 'unsupported_media_type' }, 415);
     }
 
+    // A reviewed driver document stays the file the admin saw (TG-25). After the
+    // authorization above, so only someone allowed in the folder learns a row exists.
+    const documentAt = async (storagePath: string) => {
+      const { data, error } = await admin
+        .from('driver_documents')
+        .select('id')
+        .eq('storage_path', storagePath)
+        .limit(1);
+      if (error) throw new UploadError(503, 'db_error', error.message);
+      return (data?.length ?? 0) > 0;
+    };
+    const documentLocked = () => {
+      // The driver profile id only: enough to tell an old app from a crafted request in the logs.
+      console.warn('[storage-upload] document_locked', segs[1]);
+      return jsonResponse(req, { error: 'document_locked', reason: DOCUMENT_LOCKED_REASON }, 409);
+    };
+    const replace = await checkDriverDocReplace(bucket, segs, path, { documentAt, isAdmin });
+    if (replace === 'document_locked') return documentLocked();
+
     // ─── 4. Upload via service-role (bypasses Storage RLS) ───
+    // Driver documents are create-only (TG-25): Storage refuses a taken key at the moment it
+    // writes, so an upload that passed the lookup above while another was still running cannot
+    // land on top of a file registered meanwhile. See driver-docs.ts.
+    const createOnly = isDriverDocKey(bucket, segs);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { error: uploadErr } = await admin.storage.from(bucket).upload(path, bytes, {
       contentType,
-      upsert,
+      upsert: createOnly ? false : storageUpsert(bucket, segs, requestedUpsert),
     });
+    if (uploadErr && createOnly && isStorageDuplicate(uploadErr)) {
+      if ((await driverDocTakenVerdict(path, { documentAt })) === 'document_locked') return documentLocked();
+      return jsonResponse(req, { ok: true, existing: true }, 200);
+    }
     if (uploadErr) {
       const status = (uploadErr as { statusCode?: number | string }).statusCode;
       throw new UploadError(Number(status) || 502, 'upload_failed', uploadErr.message);

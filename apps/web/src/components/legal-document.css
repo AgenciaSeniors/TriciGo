@@ -1,0 +1,9 @@
+.legal-document img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Preserve authored spacing and let the page wrap long references. */
+.legal-document pre {
+  white-space: pre-wrap;
+}

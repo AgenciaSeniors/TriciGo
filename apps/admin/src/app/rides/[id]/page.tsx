@@ -2,15 +2,32 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { RecordSectionState } from '@/components/panel/RecordSectionState';
+import { RideRecordTimeline } from '@/components/panel/RideRecordTimeline';
+import { RideRecordOffers } from '@/components/panel/RideRecordOffers';
+import { RideRecordMap } from '@/components/panel/RideRecordMap';
 import { adminService } from '@tricigo/api/services/admin';
-import { formatCUP } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, rideCharge } from '@tricigo/utils';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { Ride, RidePricingSnapshot, RideStatus, RideTransition } from '@tricigo/types';
+import { rideService, useGuestRidesEnabled } from '@tricigo/api';
 import type { DeliveryDetails, AdminRideMessage } from '@tricigo/api';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
+import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
+import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
+import { notifySupportRidesChanged } from '@/lib/supportRides';
+import { usePanelCan } from '@/lib/usePanelCan';
+import { RideDetailReadOnly } from '@/components/panel/RideDetailReadOnly';
+import { rideTypeLabel } from '@/lib/rideType';
+import { PageTitle } from '@/components/panel/PageTitle';
+import { RideParcel } from '@/components/parcels/RideParcel';
 
 // States from which an admin may cancel a ride (matches valid_transitions
 // rows granting admin/super_admin → canceled, incl. in_progress from mig 00485).
@@ -24,15 +41,15 @@ const CANCELABLE_STATUSES = [
    a raw `arrived_at_destination` showing up in the UI. Keyed by RideStatus,
    the next state added to the union fails the build instead. */
 const STATUS_BADGE: Record<RideStatus, string> = {
-  searching: 'bg-yellow-100 text-yellow-700',
-  accepted: 'bg-blue-100 text-blue-700',
-  driver_en_route: 'bg-blue-100 text-blue-700',
-  arrived_at_pickup: 'bg-blue-100 text-blue-700',
-  in_progress: 'bg-blue-100 text-blue-700',
-  arrived_at_destination: 'bg-blue-100 text-blue-700',
-  completed: 'bg-green-100 text-green-700',
-  canceled: 'bg-red-100 text-red-700',
-  disputed: 'bg-orange-100 text-orange-700',
+  searching: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
+  accepted: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  driver_en_route: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  arrived_at_pickup: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  in_progress: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  arrived_at_destination: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  completed: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  canceled: 'bg-red-500/10 text-red-700 dark:text-red-400',
+  disputed: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
 };
 
 const STATUS_LABEL_KEY: Record<RideStatus, string> = {
@@ -51,15 +68,6 @@ const STATUS_LABEL_KEY: Record<RideStatus, string> = {
   disputed: 'rides.status_disputed',
 };
 
-const PAYMENT_KEY: Record<string, string> = {
-  cash: 'rides.payment_cash',
-  tricicoin: 'rides.payment_tricicoin',
-  mixed: 'rides.payment_mixed',
-  corporate: 'rides.payment_corporate',
-  tropipay: 'rides.payment_tropipay',
-  stripe: 'rides.payment_tropipay',
-};
-
 const PACKAGE_CATEGORY_KEY: Record<string, string> = {
   documentos: 'rides.cargo_cat_documentos',
   paquete_pequeno: 'rides.cargo_cat_paquete_pequeno',
@@ -71,6 +79,9 @@ const PACKAGE_CATEGORY_KEY: Record<string, string> = {
 type RideDetail = {
   ride: Ride;
   transitions: RideTransition[];
+  transitionsUnavailable: boolean;
+  pricingUnavailable: boolean;
+  mapPoints: import('@/components/panel/RideRecordMapCanvas').RideMapPoints;
   pricing: RidePricingSnapshot | null;
   driverInfo: { name: string; phone: string } | null;
   customerInfo: { name: string; phone: string } | null;
@@ -78,30 +89,47 @@ type RideDetail = {
   messages: AdminRideMessage[];
 };
 
-export default function RideDetailPage() {
+function AdminRideDetailPage() {
   const { t } = useTranslation('admin');
+  const { can } = usePanelCan();
   const { showToast } = useToast();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [detail, setDetail] = useState<RideDetail | null>(null);
+  const guestRidesEnabled = useGuestRidesEnabled();
+  const guestRideId = guestRidesEnabled && detail?.ride.id === id
+    && detail.ride.requester_rides_along === false ? id : null;
+  const [guestName, setGuestName] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!guestRideId) return;
+    let current = true;
+    void rideService.getRideGuestDetails(guestRideId).then((guest) => {
+      if (current) setGuestName(guest ? { id: guestRideId, name: guest.passenger_display_name } : null);
+    }).catch(() => { if (current) setGuestName(null); });
+    return () => { current = false; };
+  }, [guestRideId]);
   const [loading, setLoading] = useState(true);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
+  // Only the newest read writes the page.
+  const beginRead = useRequestGuard();
   const refetch = useCallback(async () => {
     if (!id) return;
+    const isLatest = beginRead();
     const data = await adminService.getRideDetail(id);
-    setDetail(data);
-  }, [id]);
+    if (isLatest()) setDetail(data);
+  }, [id, beginRead]);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     async function load() {
       try {
         const data = await adminService.getRideDetail(id);
-        if (!cancelled) setDetail(data);
+        if (!cancelled && isLatest()) setDetail(data);
       } catch (err) {
         // Error handled by UI
       } finally {
@@ -111,16 +139,26 @@ export default function RideDetailPage() {
 
     load();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, beginRead]);
+
+  const closeCancel = useCallback(() => setCancelOpen(false), []);
 
   const handleCancelConfirm = async () => {
-    if (!detail) return;
+    const reason = cancelReason.trim();
+    if (!detail || !isReasonValid(reason)) return;
     try {
-      await adminService.cancelRide(detail.ride.id, cancelReason.trim() || undefined);
+      await adminService.cancelRide(detail.ride.id, reason);
+      // The answer is enough to show it canceled: waiting for the re-read left "Cancelar viaje" on
+      // the page for seconds. The re-read only fills in the rest, and its failure is not the action's.
+      setDetail((prev) => prev && {
+        ...prev,
+        ride: { ...prev.ride, status: 'canceled', cancellation_reason: reason, canceled_at: new Date().toISOString() },
+      });
       showToast('success', t('rides.cancel_success', { defaultValue: 'Viaje cancelado' }));
       setCancelOpen(false);
       setCancelReason('');
-      await refetch();
+      notifySupportRidesChanged();
+      refetch().catch(() => {});
     } catch (err) {
       const code = err instanceof Error ? err.message : 'error';
       const msg =
@@ -128,8 +166,19 @@ export default function RideDetailPage() {
           ? t('rides.cancel_already_closed', { defaultValue: 'El viaje ya estaba cerrado' })
           : code === 'forbidden'
             ? t('rides.cancel_forbidden', { defaultValue: 'No tienes permiso para cancelar viajes' })
-            : t('rides.cancel_error', { defaultValue: 'No se pudo cancelar el viaje' });
+            : code === 'ride_owned_by_other'
+              ? t('rides.cancel_owned_by_other', { defaultValue: 'Este viaje lo atiende otra persona. Tómalo primero desde Asistir si vas a actuar.' })
+            : code === 'parcel_on_board'
+              ? t('rides.cancel_parcel_on_board')
+            : code === 'self_ride'
+              ? t('rides.cancel_self_ride', { defaultValue: 'No puedes cancelar como soporte un viaje en el que eres el pasajero o el conductor' })
+              : t('rides.cancel_error', { defaultValue: 'No se pudo cancelar el viaje' });
       showToast('error', msg);
+      // With the parcel on board, what to do instead is on the page once it is read again.
+      if (code === 'ride_already_closed' || code === 'parcel_on_board') {
+        setCancelOpen(false);
+        refetch().catch(() => {});
+      }
     }
   };
 
@@ -150,7 +199,17 @@ export default function RideDetailPage() {
   }
 
   const { ride, transitions, pricing, driverInfo, customerInfo, delivery, messages } = detail;
-  const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
+  // TG-98: a stored code becomes a sentence; never print it raw.
+  const canceledBecause = cancellationReasonText(ride.cancellation_reason, t, ride);
+  // TG-123: what was charged, or that nothing was. Support settles complaints with this page.
+  const charge = rideCharge(ride);
+  const isCharged = charge.kind === 'charged';
+  const amountLabel = {
+    charged: t('rides.label_total_charged', { defaultValue: 'Total cobrado' }),
+    estimated: t('rides.label_estimated', { defaultValue: 'Estimado' }),
+    not_charged: t('rides.not_charged', { defaultValue: 'No se cobró nada' }),
+    cancellation_fee: t('rides.label_cancellation_fee', { defaultValue: 'Tarifa de cancelación' }),
+  }[charge.kind];
 
   // A cargo ride is stored with the chosen vehicle's slug, so ride_mode is the
   // only way to tell a shipment from a normal ride.
@@ -179,32 +238,53 @@ export default function RideDetailPage() {
     <div className="max-w-4xl">
       <AdminBreadcrumb items={[{ label: 'Viajes', href: '/rides' }, { label: 'Detalle del viaje' }]} />
 
-      <div className="flex items-center justify-between mb-8">
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">{t('rides.ride_detail')} #{ride.id.slice(0, 8)}</h1>
-          <span className={`inline-block mt-2 px-3 py-1 rounded-full text-sm font-medium ${STATUS_BADGE[ride.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
-            {STATUS_LABEL_KEY[ride.status] ? t(STATUS_LABEL_KEY[ride.status]!) : ride.status}
+          <PageTitle eyebrow={t('panel_texts.eyebrow_ride')}>{t('rides.ride_detail')} #{ride.id.slice(0, 8)}</PageTitle>
+          <span className={`mt-2 inline-block rounded-full px-3 py-1 text-sm font-medium ${STATUS_BADGE[ride.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
+            {STATUS_LABEL_KEY[ride.status] ? t(STATUS_LABEL_KEY[ride.status]!) : otherLabel(t)}
           </span>
         </div>
         <div className="text-right">
-          <p className="text-3xl font-bold text-primary-500">{formatCUP(fare)}</p>
-          {ride.final_fare_cup != null && ride.final_fare_cup !== ride.estimated_fare_cup && (
+          {charge.kind === 'not_charged' ? (
+            <>
+              <p className="text-xl font-bold text-ink">{amountLabel}</p>
+              <p className="text-sm text-ink-subtle">{formatCUP(ride.estimated_fare_cup)} {t('rides.estimated')}</p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-ink-muted">{amountLabel}</p>
+              <p className={`text-3xl font-bold ${isCharged ? 'text-primary-500' : 'text-ink'}`}>{formatCUP(charge.cup)}</p>
+            </>
+          )}
+          {isCharged && ride.final_fare_cup !== ride.estimated_fare_cup && (
             <p className="text-sm text-ink-subtle line-through">{formatCUP(ride.estimated_fare_cup)} {t('rides.estimated')}</p>
           )}
-          {CANCELABLE_STATUSES.includes(ride.status) && (
-            <button
-              onClick={() => { setCancelReason(''); setCancelOpen(true); }}
-              className="mt-3 px-4 py-2 text-sm rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium"
-            >
-              {t('rides.cancel_ride', { defaultValue: 'Cancelar viaje' })}
-            </button>
-          )}
+          {/* empty:hidden keeps the row from adding its margin when no button shows */}
+          <div className="mt-3 flex flex-wrap justify-end gap-2 empty:hidden">
+            {canAssistRide(ride.status) && (
+              <Link
+                href={rideAssistHref(ride.id)}
+                className="inline-block px-4 py-2 text-sm rounded-lg bg-primary-600 hover:bg-primary-700 text-white font-medium"
+              >
+                {t('ride_assist.assist_open', { defaultValue: 'Asistir' })}
+              </Link>
+            )}
+            {can('rides.act') && CANCELABLE_STATUSES.includes(ride.status) && (
+              <button
+                onClick={() => { setCancelReason(''); setCancelOpen(true); }}
+                className="px-4 py-2 text-sm rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium"
+              >
+                {t('rides.cancel_ride', { defaultValue: 'Cancelar viaje' })}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {/* Route */}
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+        <div className="admin-card p-6">
           <h2 className="text-lg font-bold mb-4">{t('rides.route_section')}</h2>
           <dl className="space-y-3">
             <div>
@@ -247,36 +327,90 @@ export default function RideDetailPage() {
                 </dd>
               </div>
             </div>
-            <div>
-              <dt className="text-sm text-ink-muted">{t('rides.label_payment_method')}</dt>
-              <dd className="text-sm font-medium">{PAYMENT_KEY[ride.payment_method] ? t(PAYMENT_KEY[ride.payment_method]!) : ride.payment_method}</dd>
+            <div className="flex gap-6">
+              <div>
+                <dt className="text-sm text-ink-muted">{t('rides.col_vehicle', { defaultValue: 'Vehículo' })}</dt>
+                <dd className="text-sm font-medium">{rideTypeLabel(t, ride.service_type, ride.ride_mode)}</dd>
+              </div>
+              <div>
+                <dt className="text-sm text-ink-muted">{t('rides.label_payment_method')}</dt>
+                <dd className="text-sm font-medium">{labelFor(t, PAYMENT_LABEL, ride.payment_method)}</dd>
+              </div>
             </div>
+            {ride.finished_via && (
+              <div>
+                <dt className="text-sm text-ink-muted">{t('rides.label_finished_via', { defaultValue: 'Cómo terminó' })}</dt>
+                <dd className="text-sm font-medium">
+                  {ride.finished_via === 'driver_trail'
+                    ? t('rides.finished_via_driver_trail', { defaultValue: 'Terminado por el chofer con el GPS' })
+                    : ride.finished_via === 'driver_trail_rider_confirmed'
+                      ? t('rides.finished_via_driver_trail_rider_confirmed', { defaultValue: 'Terminado por el chofer, con confirmación del pasajero' })
+                      : t('rides.finished_via_driver_trail_cash_fallback', { defaultValue: 'Cobrado en efectivo: el pasajero no respondió' })}
+                </dd>
+              </div>
+            )}
+            {ride.finish_requested_at && CANCELABLE_STATUSES.includes(ride.status) && (
+              <div>
+                <dt className="text-sm text-ink-muted">{t('rides.label_finish_requested', { defaultValue: 'Fin pedido por el chofer' })}</dt>
+                <dd className="text-sm font-medium">
+                  {formatAdminDate(ride.finish_requested_at)}
+                  <span className="block text-ink-muted">
+                    {/* Same rule as driver_finish_ride (00697): the later answer wins. */}
+                    {ride.finish_rejected_at
+                      && !(ride.finish_confirmed_at && ride.finish_confirmed_at > ride.finish_rejected_at)
+                      ? t('rides.finish_rider_rejected', { defaultValue: 'El pasajero dijo que no' })
+                      : ride.finish_confirmed_at
+                        ? t('rides.finish_rider_confirmed', { defaultValue: 'El pasajero confirmó' })
+                        : t('rides.finish_waiting_rider', { defaultValue: 'Esperando al pasajero' })}
+                  </span>
+                </dd>
+              </div>
+            )}
           </dl>
         </div>
 
         {/* People */}
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+        <div className="admin-card p-6">
           <h2 className="text-lg font-bold mb-4">{t('rides.people_section')}</h2>
           <dl className="space-y-3">
+            {guestRideId && <div>
+              <dt className="text-sm text-ink-muted">{t('guest_ride.title')}</dt>
+              {guestName?.id === guestRideId && <dd className="text-sm font-medium">{guestName.name}</dd>}
+            </div>}
             <div>
-              <dt className="text-sm text-ink-muted">{t('rides.label_customer')}</dt>
+              <dt className="text-sm text-ink-muted">{t(guestRideId ? 'guest_ride.requester' : 'rides.label_customer')}</dt>
               <dd className="text-sm font-medium">
-                {customerInfo ? `${customerInfo.name} (${customerInfo.phone})` : ride.customer_id.slice(0, 8)}
+                <PersonCell
+                  id={ride.customer_id}
+                  person={{ full_name: customerInfo?.name, phone: customerInfo?.phone }}
+                  showPhone
+                />
               </dd>
             </div>
             <div>
               <dt className="text-sm text-ink-muted">{t('rides.label_driver')}</dt>
               <dd className="text-sm font-medium">
-                {driverInfo ? `${driverInfo.name} (${driverInfo.phone})` : ride.driver_id ? ride.driver_id.slice(0, 8) : t('rides.no_driver_assigned')}
+                <PersonCell
+                  driver
+                  id={ride.driver_id}
+                  person={{ full_name: driverInfo?.name, phone: driverInfo?.phone }}
+                  emptyLabel={t('rides.no_driver_assigned')}
+                  showPhone
+                />
               </dd>
             </div>
           </dl>
         </div>
       </div>
 
+      {/* Of a business, and with the driver: nobody can cancel it, and the team decides what happens with it. */}
+      {isCargo && ride.corporate_account_id && (ride.status === 'in_progress' || ride.status === 'arrived_at_destination') && (
+        <RideParcel rideId={ride.id} status={ride.status} onChanged={() => { refetch().catch(() => {}); }} />
+      )}
+
       {/* Shipment (cargo) */}
       {isCargo && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
+        <div className="admin-card p-6 mb-8">
           <h2 className="text-lg font-bold mb-4">{t('rides.cargo_section', { defaultValue: 'Envío' })}</h2>
 
           {/* Blockers first: this is what the admin opened the page for. Icon +
@@ -320,7 +454,7 @@ export default function RideDetailPage() {
                   <dd className="text-sm font-medium">
                     {delivery.package_category && PACKAGE_CATEGORY_KEY[delivery.package_category]
                       ? t(PACKAGE_CATEGORY_KEY[delivery.package_category]!)
-                      : delivery.package_category || '—'}
+                      : delivery.package_category ? otherLabel(t) : '—'}
                   </dd>
                 </div>
                 <div>
@@ -403,7 +537,7 @@ export default function RideDetailPage() {
            faster to scan, unambiguous about who said what, and survives being
            copied into a support ticket — none of which alternating bubbles
            give you. */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
+      <div className="admin-card p-6 mb-8">
         <h2 className="text-lg font-bold mb-4">
           {t('rides.chat_section', { defaultValue: 'Conversación' })}
         </h2>
@@ -462,104 +596,66 @@ export default function RideDetailPage() {
         )}
       </div>
 
-      {/* Pricing snapshot */}
-      {pricing && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
+      {detail.pricingUnavailable && ride.status !== 'canceled' && <section className="mb-5"><h2>{t('panel_view.ride_pricing')}</h2><RecordSectionState retry={() => void refetch()} /></section>}
+      {/* Pricing snapshot. A canceled ride has none to show (TG-123). */}
+      {pricing && ride.status !== 'canceled' && (
+        <div className="admin-card p-6 mb-8">
           <h2 className="text-lg font-bold mb-4">{t('rides.fare_breakdown')}</h2>
           {/* A2 (2026-06-04): split de dinero (reconcilia) en vez de las tasas
               base/per_km/per_min — el snapshot las guarda como DEFAULT del
               servicio, no las de la pricing rule, así que no reflejan lo cobrado.
-              Total − comisión = ganancia del conductor. */}
+              Tarifa − descuento + espera + propina = total; total − comisión =
+              conductor (la propina es entera suya). */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
               <p className="text-sm text-ink-muted">{t('rides.label_trip_fare', { defaultValue: 'Tarifa del viaje' })}</p>
-              <p className="text-sm font-medium">{formatCUP(pricing.subtotal)}</p>
+              <p className="text-sm font-medium">{formatCUP(isCharged ? pricing.subtotal : ride.estimated_fare_cup)}</p>
             </div>
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_total_charged', { defaultValue: 'Total cobrado' })}</p>
-              <p className="text-sm font-medium">{formatCUP(ride.final_fare_cup ?? ride.estimated_fare_cup)}</p>
-            </div>
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_commission')} ({(pricing.commission_rate * 100).toFixed(0)}%)</p>
-              <p className="text-sm font-medium">{formatCUP(pricing.commission_amount)}</p>
-            </div>
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_driver_earnings', { defaultValue: 'Conductor' })}</p>
-              <p className="text-sm font-medium">{formatCUP((ride.final_fare_cup ?? ride.estimated_fare_cup) - pricing.commission_amount)}</p>
-            </div>
-          </div>
-          {ride.discount_amount_cup > 0 && (
-            <p className="text-sm text-green-600 mt-2">{t('rides.label_discount')}: -{formatCUP(ride.discount_amount_cup)}</p>
-          )}
-        </div>
-      )}
-
-      {/* Transitions timeline */}
-      {transitions.length > 0 && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
-          <h2 className="text-lg font-bold mb-4">{t('rides.status_history')}</h2>
-          <div className="space-y-3">
-            {transitions.map((tr) => (
-              <div key={tr.id} className="flex items-center gap-4">
-                <div className="w-2.5 h-2.5 rounded-full bg-primary-500" />
-                <div className="flex-1">
-                  <span className="text-sm font-medium">
-                    {STATUS_LABEL_KEY[tr.to_status] ? t(STATUS_LABEL_KEY[tr.to_status]!) : tr.to_status}
-                  </span>
-                  {tr.reason && (
-                    <span className="text-xs text-ink-subtle ml-2">({tr.reason})</span>
-                  )}
-                </div>
-                <span className="text-xs text-ink-subtle">{formatAdminDate(tr.created_at)}</span>
+            {ride.discount_amount_cup > 0 && (
+              <div>
+                <p className="text-sm text-ink-muted">{t('rides.label_discount')}</p>
+                <p className="text-sm font-medium text-green-700 dark:text-green-600">-{formatCUP(ride.discount_amount_cup)}</p>
               </div>
-            ))}
+            )}
+            {isCharged && ride.wait_time_charge_cup > 0 && (
+              <div>
+                <p className="text-sm text-ink-muted">{t('rides.label_wait', { defaultValue: 'Espera' })}</p>
+                <p className="text-sm font-medium">{formatCUP(ride.wait_time_charge_cup)}</p>
+              </div>
+            )}
+            {isCharged && ride.tip_amount > 0 && (
+              <div>
+                <p className="text-sm text-ink-muted">{t('rides.label_tip', { defaultValue: 'Propina' })}</p>
+                <p className="text-sm font-medium">{formatCUP(ride.tip_amount)}</p>
+              </div>
+            )}
+            <div>
+              <p className="text-sm text-ink-muted">{amountLabel}</p>
+              <p className="text-sm font-medium">{formatCUP(charge.cup)}</p>
+            </div>
+            {/* The commission of the estimate snapshot was never collected. */}
+            {isCharged && pricing.snapshot_type === 'final' && (
+              <>
+                <div>
+                  <p className="text-sm text-ink-muted">{t('rides.label_commission')} ({(pricing.commission_rate * 100).toFixed(0)}%)</p>
+                  <p className="text-sm font-medium">{formatCUP(pricing.commission_amount)}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-ink-muted">{t('rides.label_driver_earnings', { defaultValue: 'Conductor' })}</p>
+                  <p className="text-sm font-medium">{formatCUP(charge.cup - pricing.commission_amount)}</p>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {/* Timestamps grid */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
-        <h2 className="text-lg font-bold mb-4">{t('rides.timestamps')}</h2>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-          <div>
-            <p className="text-sm text-ink-muted">{t('rides.label_created')}</p>
-            <p className="text-sm font-medium">{formatAdminDate(ride.created_at)}</p>
-          </div>
-          {ride.accepted_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_accepted')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.accepted_at)}</p>
-            </div>
-          )}
-          {ride.driver_arrived_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_driver_arrived')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.driver_arrived_at)}</p>
-            </div>
-          )}
-          {ride.pickup_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_pickup')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.pickup_at)}</p>
-            </div>
-          )}
-          {ride.completed_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_completed_at')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.completed_at)}</p>
-            </div>
-          )}
-          {ride.canceled_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_canceled_at')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.canceled_at)}</p>
-              {ride.cancellation_reason && (
-                <p className="text-xs text-ink-subtle">{ride.cancellation_reason}</p>
-              )}
-            </div>
-          )}
-        </div>
+      <div className="mb-8 grid gap-5 lg:grid-cols-2">
+        <RideRecordMap rideId={ride.id} driverId={ride.driver_id} endpoints={detail.mapPoints} refreshKey={detail} />
+        <RideRecordOffers rideId={ride.id} refreshKey={detail} />
       </div>
+      {canceledBecause && <p className="mb-4 text-sm text-ink-muted">{canceledBecause}</p>}
+      <RideRecordTimeline ride={ride} transitions={transitions} unavailable={detail.transitionsUnavailable} retry={() => void refetch()} />
 
       <AdminConfirmModal
         open={cancelOpen}
@@ -574,10 +670,23 @@ export default function RideDetailPage() {
         cancelLabel={t('rides.cancel_dismiss', { defaultValue: 'No, volver' })}
         inputValue={cancelReason}
         onInputChange={setCancelReason}
-        inputPlaceholder={t('rides.cancel_reason_placeholder', { defaultValue: 'Motivo (opcional)' })}
+        inputPlaceholder={t('rides.cancel_reason_placeholder')}
+        confirmDisabled={!isReasonValid(cancelReason)}
         onConfirm={handleCancelConfirm}
-        onCancel={() => setCancelOpen(false)}
+        onCancel={closeCancel}
       />
     </div>
   );
+}
+
+/**
+ * Roles with `detail.full` (admins and the operator) get the full page above, with each action
+ * behind its own capability; marketing gets the read-only view (00663), which reads only the
+ * panel views. The role picks which component mounts, so the hooks of each never change.
+ */
+export default function RideDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const { can, ready } = usePanelCan();
+  if (!ready) return null;
+  return can('detail.full') ? <AdminRideDetailPage key={id} /> : <RideDetailReadOnly key={id} rideId={id} />;
 }

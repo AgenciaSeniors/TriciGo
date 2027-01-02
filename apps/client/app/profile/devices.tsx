@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, ScrollView, Alert, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,11 +10,13 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
+import { colors, cubanDark } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic } from '@tricigo/utils';
+import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel, readErrorKey } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { getOrCreateDeviceId } from '@/lib/device';
@@ -34,7 +36,7 @@ function formatLastSeen(iso: string): string {
   if (Number.isNaN(d.getTime())) return iso;
   try {
     return new Intl.DateTimeFormat('es', {
-      timeZone: 'America/Havana',
+      timeZone: cubaTimeZone(d),
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -47,8 +49,16 @@ function formatLastSeen(iso: string): string {
 }
 
 export default function DevicesScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <DeviceList key={owner} />;
+}
+
+function DeviceList() {
+  const latestRead = useRef(0);
   const { t } = useTranslation('common');
   const tokens = useTokens();
+  // #EF4444 is 3.65:1 on the light paper; its dark step is over 7. On the dark paper it is 5.1.
+  const danger = tokens === cubanDark ? colors.error.DEFAULT : colors.error.dark;
   const reset = useAuthStore((s) => s.reset);
   const [devices, setDevices] = useState<KnownDevice[]>([]);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
@@ -57,22 +67,36 @@ export default function DevicesScreen() {
   const [signingOutAll, setSigningOutAll] = useState(false);
 
   const loadDevices = useCallback(() => {
+    const read = ++latestRead.current;
     setLoading(true);
     setError(null);
-    deviceService
-      .listMyDevices()
-      .then(setDevices)
-      .catch((err) => setError(getErrorMessage(err)))
-      .finally(() => setLoading(false));
+    deviceService.listMyDevices().then(
+      rows => {
+        if (read !== latestRead.current) return;
+        setDevices(rows);
+        setError(null);
+        setLoading(false);
+      },
+      err => {
+        if (read !== latestRead.current) return;
+        setError(readErrorKey(err, 'rider.devices'));
+        setLoading(false);
+      },
+    );
   }, []);
 
   useEffect(() => {
     loadDevices();
+    const reads = latestRead;
+    return () => { reads.current++; };
+  }, [loadDevices]);
+
+  useEffect(() => {
     // Resolve this install's device id so we can flag the matching row.
     getOrCreateDeviceId()
       .then(setCurrentDeviceId)
       .catch(() => {});
-  }, [loadDevices]);
+  }, []);
 
   // Stale-on-mount: refetch the device list on focus / app foreground (a device
   // revoked from another session / admin should drop off without a restart).
@@ -80,7 +104,7 @@ export default function DevicesScreen() {
 
   const handleRevoke = (device: KnownDevice) => {
     const title =
-      [device.model, device.platform].filter(Boolean).join(' · ') ||
+      [device.model, devicePlatformLabel(device.platform)].filter(Boolean).join(' · ') ||
       t('devices.unknown', { defaultValue: 'Dispositivo desconocido' });
     triggerHaptic('warning');
     Alert.alert(
@@ -131,10 +155,12 @@ export default function DevicesScreen() {
               // Global scope: this is the one action where the user
               // explicitly asked to end sessions everywhere. The plain
               // `signOut()` is local-only by design.
+              await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
               await authService.signOutAllDevices();
               // Auth guard handles redirect once the session is cleared.
               reset();
             } catch (err) {
+              restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
               setSigningOutAll(false);
               Alert.alert(
                 t('errors.generic_title', { defaultValue: 'Error' }),
@@ -149,11 +175,12 @@ export default function DevicesScreen() {
 
   if (error) {
     return (
-      <ErrorState
-        title={t('errors.generic_title', { defaultValue: 'Error' })}
-        description={error}
-        onRetry={loadDevices}
-      />
+      <Screen bg="cuban" padded>
+        <View className="pt-4 flex-1">
+          <ScreenHeader title={t('devices.title')} onBack={() => router.back()} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={loadDevices} />
+        </View>
+      </Screen>
     );
   }
 
@@ -189,7 +216,7 @@ export default function DevicesScreen() {
           <ProfileSection>
             {devices.map((device, idx) => {
               const title =
-                [device.model, device.platform].filter(Boolean).join(' · ') ||
+                [device.model, devicePlatformLabel(device.platform)].filter(Boolean).join(' · ') ||
                 t('devices.unknown', { defaultValue: 'Dispositivo desconocido' });
               const isCurrent = currentDeviceId !== null && device.device_id === currentDeviceId;
               const isLast = idx === devices.length - 1;
@@ -225,7 +252,7 @@ export default function DevicesScreen() {
                       </Text>
                       {isCurrent && (
                         <StatusBadge
-                          label={t('devices.this_device', { defaultValue: 'Este dispositivo' })}
+                          label={t('devices.this_device_active', { defaultValue: 'Este dispositivo · Activo ahora' })}
                           variant="success"
                         />
                       )}
@@ -236,22 +263,22 @@ export default function DevicesScreen() {
                       </Text>
                     ) : null}
                     <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                      {t('devices.last_seen', {
+                      {!isCurrent && t('devices.last_seen', {
                         defaultValue: 'Visto por última vez {{when}}',
                         when: formatLastSeen(device.last_seen_at),
                       })}
                     </Text>
                   </View>
-                  <Pressable
+                  {currentDeviceId !== null && !isCurrent && <Pressable
                     onPress={() => handleRevoke(device)}
                     hitSlop={8}
                     accessibilityRole="button"
                     accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                   >
-                    <Text style={{ color: '#EF4444', fontSize: 14, fontWeight: '600' }}>
+                    <Text style={{ color: tokens === cubanDark ? colors.neutral[400] : colors.neutral[600], fontSize: 14, fontWeight: '600' }}>
                       {t('devices.revoke', { defaultValue: 'Quitar' })}
                     </Text>
-                  </Pressable>
+                  </Pressable>}
                 </View>
               );
             })}
@@ -264,31 +291,35 @@ export default function DevicesScreen() {
           disabled={signingOutAll}
           accessibilityRole="button"
           accessibilityLabel={t('devices.sign_out_all', { defaultValue: 'Cerrar sesión en todos' })}
-          style={({ pressed }) => [
-            {
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingVertical: 14,
-              paddingHorizontal: 16,
-              borderRadius: 16,
-              borderWidth: 1,
-              borderColor: '#EF4444',
-              backgroundColor: 'transparent',
-              minHeight: 52,
-              marginTop: 8,
-              marginBottom: 24,
-              opacity: signingOutAll ? 0.6 : 1,
-            },
-            pressed && { opacity: 0.8 },
-          ]}
+          // TG-360: the box lives in a plain style object. Given from a style
+          // function, Android/iOS dropped it in some places (icon above the
+          // text, no border, no margin); only the press feedback stays dynamic.
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingVertical: 14,
+            paddingHorizontal: 16,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: danger,
+            backgroundColor: 'transparent',
+            minHeight: 52,
+            marginTop: 8,
+            marginBottom: 24,
+            opacity: signingOutAll ? 0.6 : 1,
+          }}
         >
-          <Ionicons name="log-out-outline" size={20} color="#EF4444" />
-          <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
-            {signingOutAll
-              ? t('common.processing', { defaultValue: 'Procesando...' })
-              : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
-          </Text>
+          {({ pressed }) => (
+            <View style={{ flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.8 : 1 }}>
+              <Ionicons name="log-out-outline" size={20} color={danger} />
+              <Text style={{ color: danger, fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
+                {signingOutAll
+                  ? t('processing', { defaultValue: 'Procesando…' })
+                  : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
+              </Text>
+            </View>
+          )}
         </Pressable>
       </View>
     </Screen>

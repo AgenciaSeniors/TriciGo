@@ -38,7 +38,7 @@ export function DemoBanner() {
         fontSize: 10,
         fontWeight: 600,
         letterSpacing: 2,
-        color: '#FFFFFF',
+        color: 'var(--on-primary)',
       }}
     >
       {`MODO DEMO · ${DEMO_CITY_LABEL[DEMO_CITY].toUpperCase()} · NO PRODUCCIÓN`}

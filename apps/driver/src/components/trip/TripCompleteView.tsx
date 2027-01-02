@@ -1,26 +1,23 @@
 /**
  * TripCompleteView — Midnight Ember edition (PR-B).
  *
- * Post-trip experience: large earnings amount, trip summary, commission
- * breakdown, mixed-payment cobranza split, tip received banner, surge
- * indicator, optional receipt download (native only), excess-distance
- * justification (BUG-222), rider rating, and the "Listo" CTA.
+ * Post-trip experience: trip summary, the money (TG-109: the cash to collect, the
+ * commission and what stays, as DriverPaymentLine shows them on every trip screen, or
+ * that there is no cash to ask for), how the fare adds up (TG-36), tip received banner, surge
+ * indicator, excess-distance justification (BUG-222), rider rating, the
+ * "Listo" CTA, and the optional receipt download (native only) at the end.
  *
  * v2 tokenization:
- *   - Hero earnings: `state.success` + `text.heroLg` (was raw `#22C55E`
- *     + `variant="h2"`).
  *   - Checkmark circle: `state.success` background (was `bg-success`
  *     Tailwind class).
  *   - Commission card: raw `<View>` + `map.bg.elevated` (was `<Card
  *     forceDark>` + `bg-[#1a1a2e]`).
  *   - Tip card: same migration.
- *   - "Tarifa total" / "Comisión" labels: `text.secondary`.
- *   - Commission deduction value: `state.danger`.
- *   - Net earnings value: `accent[500]` to match the IncomingRideCard
- *     hero color so "Ganas" reads consistently across screens.
+ *   - Money lines: label `text.secondary`, amount `text.primary` (7:1 or
+ *     more on the card; `state.danger` gave 4.3:1).
  */
-import React, { useEffect, useState } from 'react';
-import { View, Platform } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Platform, useWindowDimensions } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
@@ -28,23 +25,103 @@ import * as Sharing from 'expo-sharing';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
-import { formatCUP, formatTRC, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
+import {
+  driverFare, driverFareRows, driverRideAmount, driverRideUnit, fareAmount, formatCUP, chargedMixed, generateReceiptHTML, triggerHaptic,
+} from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, rideService } from '@tricigo/api';
-import type { RideWithRider } from '@tricigo/types';
+import { rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
+import { useDriverFareMoney } from '@tricigo/api/hooks/useDriverFareMoney';
+import { useKeptReview } from '@tricigo/api/hooks/useKeptReview';
+import type { Ride, RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useDriverStore } from '@/stores/driver.store';
+import { TripOffShift } from './TripOffShift';
+import { completedTripDistance } from '@/utils/completedTripDistance';
 import { midnightEmber } from '@tricigo/theme';
+import { isPaidTrip } from '@/utils/tripHistoryStatus';
 import { RiderRatingSheet } from '../RiderRatingSheet';
+import { SubsidyUnreadNotice } from '../earnings/SubsidyUnreadNotice';
+import { DriverPaymentLine } from './DriverPaymentLine';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { WEB_SHEET_HANDLE_H, tripSheetMapTopInset, tripSheetTopInset, tripSummarySnapPoints, webTripSheetMax } from '@/utils/tripSheet';
 
-export function TripCompleteView() {
-  const { t } = useTranslation('driver');
-  const activeTrip = useDriverRideStore((s) => s.activeTrip);
+/** One line of the driver's money. A screen reader hears the words and the amount together. */
+function MoneyRow({ label, amount, said = amount, strong = false }: { label: string; amount: string; said?: string; strong?: boolean }) {
+  const { fontScale } = useWindowDimensions();
+  const variant = strong ? 'body' : 'bodySmall';
+  const fontWeight = strong ? '700' as const : undefined;
+  // With large text an amount goes whole to the next line: "2,600 CUP" broke in two.
+  const largeText = fontScale > 1.3;
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${label}: ${said}`}
+      style={{ flexDirection: 'row', justifyContent: 'space-between', columnGap: 12, marginBottom: 6, ...(largeText ? { flexWrap: 'wrap' } : null) }}
+    >
+      <Text
+        variant={variant}
+        style={{
+          color: strong ? midnightEmber.map.text.primary : midnightEmber.map.text.secondary, fontWeight, flexShrink: 1,
+          ...(largeText ? { flexGrow: 1, flexBasis: '45%', minWidth: 90 * Math.min(fontScale, 2) } : null),
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        variant={variant}
+        style={{
+          color: midnightEmber.map.text.primary, fontWeight, textAlign: 'right', flexShrink: 1,
+          ...(largeText ? { flexShrink: 0, maxWidth: '100%', marginLeft: 'auto' } : null),
+        }}
+      >
+        {amount}
+      </Text>
+    </View>
+  );
+}
+
+interface TripCompleteViewProps {
+  /**
+   * Rendered inside the summary sheet with the sheet's top limit: the trip view passes the sheet
+   * measurer, so the map keeps its camera and «Recentrar» above this sheet once it replaces the
+   * trip sheet (TG-108, R3).
+   */
+  sheetMeasure?: (sheetTopInset: number) => React.ReactNode;
+  /** Web only: the summary panel's rendered height, each time it changes (TG8-08). */
+  onWebHeight?: (height: number) => void;
+  /**
+   * Web only: the measured height of the screen, with the tab bar back once the trip is done. The
+   * summary panel stops under the header and the logo's strip (TG8-08).
+   */
+  webScreenHeight?: number | null;
+  /** Web only: the floating header's measured bottom (TG8-C3-06). */
+  webTopCover?: number | null;
+}
+
+export function TripCompleteView({ sheetMeasure, onWebHeight, webScreenHeight, webTopCover }: TripCompleteViewProps = {}) {
+  const { t, i18n } = useTranslation('driver');
+  const insets = useSafeAreaInsets();
+  const { height: windowH } = useWindowDimensions();
+  const sheetTopInset = tripSheetMapTopInset({ windowH, topInset: tripSheetTopInset(insets.top) });
+  // Where the money card ends inside the sheet: the summary opens tall enough to show it (TG-109).
+  const [moneyBottom, setMoneyBottom] = useState(0);
+  const [bodyTop, setBodyTop] = useState(0);
+  // TG8-08: on the web the panel grows with its content up to 85 %; it stops where the logo's
+  // strip under the floating header begins, like the home sheet. Its content scrolls.
+  // TG8-C3-06/07: the header as measured, and the cap only while the handle and a row fit.
+  const webTop = Math.max(tripSheetTopInset(insets.top), typeof webTopCover === 'number' && Number.isFinite(webTopCover) ? webTopCover : 0);
+  const webMaxHeight = Platform.OS === 'web'
+    ? webTripSheetMax({ screenHeight: webScreenHeight, top: webTop, fixed: WEB_SHEET_HANDLE_H })
+    : undefined;
+  const [sendingReceipt, setSendingReceipt] = useState(false);
+  const receiptInFlight = useRef(false);
+  const activeTrip: (Ride & { commission_amount?: number | null }) | null = useDriverRideStore((s) => s.activeTrip);
   const driverProfile = useDriverStore((s) => s.profile);
   const { clearCompletedTrip } = useDriverRideActions();
-  const [commissionRate, setCommissionRate] = useState(0.15);
+  const moneyRead = useDriverFareMoney(activeTrip);
+  const readMoney = moneyRead.value;
   const [rideWithRider, setRideWithRider] = useState<RideWithRider | null>(null);
   const [showRating, setShowRating] = useState(true);
   // BUG-222: show excess-distance justification modal first if driver
@@ -56,17 +133,6 @@ export function TripCompleteView() {
   // so it sits ABOVE the `if (!activeTrip) return null` guard below —
   // calling useState after an early return violates rules-of-hooks.
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
-
-  useEffect(() => {
-    walletService.getConfigValue('commission_rate')
-      .then((val) => {
-        if (val) {
-          const parsed = parseFloat(String(val).replace(/"/g, ''));
-          if (!isNaN(parsed) && parsed > 0 && parsed < 1) setCommissionRate(parsed);
-        }
-      })
-      .catch(() => { /* best-effort: use default 0.15 */ });
-  }, []);
 
   // Fetch rider info for rating
   useEffect(() => {
@@ -113,29 +179,64 @@ export function TripCompleteView() {
     return () => { cancelled = true; clearInterval(interval); };
   }, [activeTrip?.id, activeTrip?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  async function handleEmailReceipt() {
+    if (!activeTrip || receiptInFlight.current) return;
+    receiptInFlight.current = true;
+    setSendingReceipt(true);
+    try {
+      await notificationService.sendRideReceipt(activeTrip.id, 'driver', i18n.language);
+      Toast.show({ type: 'success', text1: t('trip.email_receipt_sent') });
+    } catch (err) {
+      const reason = rideReceiptErrorReason(err);
+      const message = reason === 'no_proven_email'
+        ? t('trip.email_receipt_no_proven_email')
+        : reason === 'rate_limited'
+          ? t('trip.email_receipt_rate_limited')
+          : t('trip.email_receipt_failed');
+      Toast.show({ type: 'error', text1: message });
+    } finally {
+      receiptInFlight.current = false;
+      setSendingReceipt(false);
+    }
+  }
+
+  // Rated without a connection: there is nothing left to fill in (TG-334).
+  const rated = useKeptReview(activeTrip?.id, driverProfile?.user_id);
   if (!activeTrip) return null;
 
-  const fare = activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup;
-  // BUG-fare-display-parity: usar `commission_amount` snapshoteado del
-  // RPC return (vía driver.completeRide → CompleteRideResult). Antes
-  // recalculaba `fare * commissionRate` LIVE, que driftaba con respecto
-  // al PDF (que usa snapshot). Si la commission_rate cambió post-completion,
-  // hero mostraba un número y PDF otro. Snapshot es la fuente de verdad.
-  const snapshotCommission = (activeTrip as { commission_amount?: number | null }).commission_amount;
-  const commissionAmount = snapshotCommission != null
-    ? snapshotCommission
-    : Math.round(fare * commissionRate);
-  // Tip: 100% para el driver, suma al neto. Antes se mostraba como banner
-  // separado pero la label "Ganancia neta" lo omitía → driver no sabía
-  // si "Ganaste $500" incluía o no la propina.
-  const tipAmount = activeTrip.tip_amount ?? 0;
-  const netEarnings = fare - commissionAmount + tipAmount;
-  const isCash = activeTrip.payment_method === 'cash' || activeTrip.payment_method === 'mixed';
-  // Viajes en TriciCoin: mostrar los montos con etiqueta TRC (1 TRC = 1 CUP,
-  // mismo número) — el conductor cobra en su saldo TriciCoin. Espeja
-  // RideCompleteView (showTrc = payment_method === 'tricicoin').
-  const isTrc = activeTrip.payment_method === 'tricicoin';
-  const fmtMoney = (cup: number) => (isTrc ? formatTRC(cup) : formatCUP(cup));
+  const ratingShown = !showExcessSheet && showRating && !!rideWithRider && !!driverProfile?.user_id;
+  /** The excess-distance reason or the rider's rating is still on screen, with its own button. */
+  const awaitingInput = showExcessSheet || (ratingShown && !rated);
+
+  const paidByCompany = activeTrip.payment_method === 'corporate';
+  // TG-102: the trip's amounts in its unit, as the trip detail and the trips list (driverRideUnit):
+  // TriciCoin when it goes to the driver's TriciCoin balance (1 TriciCoin = 1 CUP, the CUP number),
+  // CUP in cash or mixed.
+  const unit = driverRideUnit(activeTrip);
+  const fmtMoney = (cup: number) => driverRideAmount(activeTrip, cup);
+  // TG-36: the lines of the trip's detail, the PDF and the e-mail. The commission and the subsidy
+  // are the ones the server recorded; until they are read, neither they nor what stays is worked
+  // out here: the general rate gave a wrong commission on a company ride. The answer that closed the
+  // ride already had the commission (TG-109), so on a ride with no discount to cover nothing waits.
+  const discounted = (activeTrip.discount_amount_cup ?? 0) > (activeTrip.shared_ride_discount_cup ?? 0);
+  const money = {
+    commissionCup: readMoney?.commissionCup ?? activeTrip.commission_amount ?? null,
+    commissionRate: readMoney?.commissionRate ?? null,
+    subsidyCup: readMoney ? readMoney.subsidyCup : discounted ? null : 0,
+  };
+  const income = activeTrip.final_fare_cup == null ? null : driverFare(activeTrip, money);
+  // Reading it is not the same as not knowing it. Once a read failed, or came back without the
+  // commission or the subsidy, "Cargando…" would never end: a dash and "Reintentar", as the history,
+  // Ganancias and Mis viajes. After a failure it also asks again on its own.
+  const readEnded = moneyRead.failed || readMoney != null;
+  const commissionUnread = money.commissionCup == null && readEnded;
+  const subsidyUnread = money.subsidyCup == null && readEnded;
+  const moneyUnread = commissionUnread || subsidyUnread;
+  const mixed = chargedMixed(activeTrip);
+  // When there is no cash to ask for, say so. With TriciCoin only once the server says what the
+  // wallet paid: it can fall short and leave a part in cash (00637), and the row starts at 0 and 0.
+  const paidWithTricicoin = income != null
+    && (mixed ? mixed.cashCup === 0 : activeTrip.payment_method === 'tricicoin');
 
   // BUG-291: defensive display clamp. If actual_distance_m landed on a
   // garbage value (e.g. corrupt GPS samples summed to thousands of km)
@@ -150,25 +251,23 @@ export function TripCompleteView() {
     : HARD_DISTANCE_CEILING_M;
   const displayDistanceM = Math.min(rawActualM, sanityCapM);
   const distanceWasCapped = rawActualM > sanityCapM;
+  // TG-96: "0.0 km" when no distance was measured. The estimate, labelled as one, or nothing.
+  const distance = completedTripDistance(displayDistanceM, estimatedM);
+  const distancePart = !distance
+    ? ''
+    : distance.estimated
+      ? `${t('trip.distance_estimated', { km: distance.km, defaultValue: '{{km}} km estimados' })} · `
+      : `${distance.km} km · `;
 
   const handleDownloadReceipt = async () => {
     if (!activeTrip || downloadingReceipt) return;
     setDownloadingReceipt(true);
     try {
       const data = await rideService.getReceiptData(activeTrip.id, 'driver');
-      // Localise the raw payment_method enum on the way out.
-      const paymentLabel =
-        activeTrip.payment_method === 'cash'
-          ? t('payment.cash', { defaultValue: 'Efectivo' })
-          : activeTrip.payment_method === 'corporate'
-            ? t('payment.corporate', { defaultValue: 'Cuenta corporativa' })
-            : activeTrip.payment_method === 'mixed'
-              ? t('payment.mixed', { defaultValue: 'Mixto' })
-              : 'TriciCoin';
-      const html = generateReceiptHTML({ ...data, paymentMethod: paymentLabel });
+      const html = generateReceiptHTML(data, i18n.language);
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Recibo TriciGo' });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: t('trip.receipt_dialog_title', { defaultValue: 'Recibo de TriciGo' }) });
       } else {
         // Print succeeded but Share is unavailable on this device — let
         // the user know the PDF still exists. Previously this silently
@@ -218,33 +317,24 @@ export function TripCompleteView() {
 
   return (
     <DraggableSheet
-      snapPoints={['50%', '90%']}
+      snapPoints={tripSummarySnapPoints({ windowH, topInset: tripSheetTopInset(insets.top), bottomInset: insets.bottom, moneyBottom: moneyBottom > 0 ? bodyTop + moneyBottom : 0 })}
       initialIndex={0}
       theme="dark"
       scrollable
+      // Stops under the floating header and the map band, like the trip sheet (TG-96 point 12,
+      // TG-108): fully up, the camera's center stays in view.
+      topInset={sheetTopInset}
+      onWebHeight={onWebHeight}
+      style={webMaxHeight !== undefined ? { maxHeight: webMaxHeight } : undefined}
     >
-      <View style={{ paddingTop: 24, alignItems: 'center' }}>
-        {/* Earnings hero — large success amount at top */}
-        {activeTrip.final_fare_cup != null && (
-          <Text
-            style={{
-              ...midnightEmber.text.heroLg,
-              color: midnightEmber.state.success,
-              textAlign: 'center',
-              marginBottom: 8,
-            }}
-          >
-            {t('trip.earned_this_ride', {
-              /* BUG-fare-driver-hero-gross: el hero ahora muestra GROSS
-                 (tarifa cobrada al cliente), no el NET. El driver y el
-                 cliente ven el mismo número, y el breakdown abajo aclara
-                 la comisión. El i18n string también cambia: ahora dice
-                 "Tarifa del viaje: $X" en lugar de "+$X este viaje". */
-              amount: fmtMoney(fare),
-            })}
-          </Text>
-        )}
-
+      {sheetMeasure?.(sheetTopInset)}
+      <TripOffShift />
+      {/* Its own top counts for the sheet's height: «Fuera de línea» goes above it (TG-109). */}
+      <View
+        testID="trip-complete-body"
+        style={{ paddingTop: 24, alignItems: 'center' }}
+        onLayout={({ nativeEvent: { layout } }) => setBodyTop(Math.ceil(layout.y))}
+      >
         {/* Checkmark circle */}
         <View
           style={{
@@ -280,7 +370,7 @@ export function TripCompleteView() {
             marginBottom: distanceWasCapped ? 4 : 12,
           }}
         >
-          {fmtMoney(activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup)} · {(displayDistanceM / 1000).toFixed(1)} km · {Math.ceil((activeTrip.actual_duration_s || 0) / 60)} min
+          {distancePart}{Math.ceil((activeTrip.actual_duration_s || 0) / 60)} min
         </Text>
         {distanceWasCapped && (
           <Text
@@ -297,121 +387,78 @@ export function TripCompleteView() {
           </Text>
         )}
 
-        {/* Commission breakdown */}
-        <View style={surfaceCard}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-            <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
-              {t('trip.total_fare', { defaultValue: 'Tarifa total' })}
+        {/* TG-109: the money, with the names the offer and the trip use: the cash to collect leads
+            ("Cobras en efectivo"), then the commission and what stays. It used to show the fare three
+            times ("Tarifa total", the summary line and the lines) before the cash to ask for. */}
+        <View
+          testID="trip-complete-money"
+          style={surfaceCard}
+          onLayout={({ nativeEvent: { layout } }) => setMoneyBottom(Math.ceil(layout.y + layout.height))}
+        >
+          <DriverPaymentLine ride={activeTrip} money={money} lead="auto" part="figures" testID="trip-complete-payment" />
+          {(paidByCompany || paidWithTricicoin) && (
+            <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
+              {t(paidByCompany ? 'trip.no_cash_company' : 'trip.no_cash_tricicoin')}
             </Text>
-            <Text variant="bodySmall" style={{ color: midnightEmber.map.text.primary }}>
-              {fmtMoney(fare)}
-            </Text>
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-            <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
-              {/* BUG-fare-display-parity: % efectivo del snapshot, no
-                  hardcoded 15. Útil cuando ride es corporativo (rate ≠ 15) o
-                  cuando platform_config cambia globalmente. */}
-              {t('trip.platform_commission_pct', {
-                defaultValue: 'Comisión plataforma ({{pct}}%)',
-                pct: Math.round((commissionAmount / Math.max(fare, 1)) * 100),
-              })}
-            </Text>
-            <Text variant="bodySmall" style={{ color: midnightEmber.state.danger }}>
-              {/* BUG-fare-driver-hero-gross: agregar `(= X TC)` para aclarar
-                 que la comisión se descuenta del saldo TriciCoin del driver
-                 (peg 1:1 con CUP, mismo valor numérico). */}
-              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TC)' })}
-            </Text>
-          </View>
-          {tipAmount > 0 && (
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-              <Text variant="bodySmall" style={{ color: midnightEmber.state.success }}>
-                {t('trip.tip', { defaultValue: 'Propina' })}
-              </Text>
-              <Text variant="bodySmall" style={{ color: midnightEmber.state.success }}>
-                +{fmtMoney(tipAmount)}
-              </Text>
-            </View>
           )}
-          {/* BUG-fare-driver-hero-gross: removido el bloque "Te llevas / Cobras
-             en efectivo" + separator anterior. El hero arriba ya muestra el
-             GROSS (lo cobrado al cliente) y el breakdown muestra la comisión.
-             Mostrar también el NET aquí era redundante y confundía. */}
-          <Text
-            variant="caption"
-            style={{ color: midnightEmber.map.text.tertiary, marginTop: 4 }}
-          >
-            {/* Caption siempre visible (no solo en cash): la comisión SIEMPRE
-               se descuenta del saldo TC del driver, independientemente del
-               payment_method (confirmado con user 2026-05-24). */}
-            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TC)' })}
-          </Text>
-          {activeTrip.payment_method === 'mixed' && (
-            <View
-              style={{
-                marginTop: 12,
-                padding: 12,
-                borderRadius: midnightEmber.radius.input,
-                backgroundColor: midnightEmber.map.bg.surface,
-              }}
-            >
-              <Text
-                variant="body"
-                style={{
-                  color: midnightEmber.map.text.primary,
-                  fontWeight: '700',
-                  marginBottom: 4,
-                }}
-              >
-                {t('trip.collect_cash_amount', {
-                  amount: formatCUP(activeTrip.cash_amount_cup ?? Math.round(fare * 0.5)),
-                  defaultValue: `Cobrar $${(activeTrip.cash_amount_cup ?? Math.round(fare * 0.5)).toLocaleString()} en efectivo`,
-                })}
-              </Text>
-              <Text
-                variant="caption"
-                style={{ color: midnightEmber.map.text.tertiary }}
-              >
-                {t('trip.wallet_portion', {
-                  amount: formatCUP(activeTrip.wallet_amount_cup ?? Math.round(fare * 0.5)),
-                  defaultValue: `$${(activeTrip.wallet_amount_cup ?? Math.round(fare * 0.5)).toLocaleString()} del wallet del pasajero`,
-                })}
-              </Text>
-            </View>
+          {mixed && mixed.cashCup > 0 && (
+            <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
+              {t(activeTrip.is_split ? 'trip.wallet_portion_split' : 'trip.wallet_portion', { amount: formatCUP(mixed.walletCup) })}
+            </Text>
           )}
         </View>
+
+        {/* TG-36: how it adds up, line by line, with the words of the trip's detail and the receipts.
+            Only for a fare the server charged: until then the figures above are estimates ("~"). */}
+        {income && <View testID="trip-complete-lines" style={surfaceCard}>
+          {driverFareRows(income, unit).map((row) => (
+            <MoneyRow
+              key={row.word}
+              label={t(`trip.${row.word}`, row.vars)}
+              // The commission in TriciCoin too: that is the balance it comes off (1 TriciCoin = 1 CUP).
+              amount={row.word.startsWith('platform_commission') && unit === 'CUP'
+                ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
+                : row.amount}
+            />
+          ))}
+          {income.commissionCup == null && (commissionUnread
+            ? <MoneyRow label={t('trip.platform_commission')} amount="—" said={t('earnings.amount_unread')} />
+            : <MoneyRow label={t('trip.platform_commission')} amount={t('common:loading')} />)}
+          {(income.keepsCup != null || moneyUnread) && (
+            <View style={{ borderTopWidth: 1, borderTopColor: midnightEmber.map.line.default, paddingTop: 10, marginTop: 4 }}>
+              {income.keepsCup != null
+                ? <MoneyRow label={t('trip.you_keep')} amount={fareAmount(income.keepsCup, unit)} strong />
+                : <MoneyRow label={t('trip.you_keep')} amount="—" said={t('earnings.amount_unread')} strong />}
+            </View>
+          )}
+          <Text variant="caption" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>
+            {/* Always shown, not only on cash: the commission always comes off the driver's
+                TriciCoin balance, whatever the payment method (confirmed with the user, 2026-05-24). */}
+            {t('trip.commission_deducted', { defaultValue: 'La comisión se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
+          </Text>
+          {moneyUnread && (
+            <SubsidyUnreadNotice text={commissionUnread ? t('trip.commission_unread') : undefined} color={midnightEmber.map.text.primary} forceDark retrying={moneyRead.retrying} onRetry={moneyRead.retry} />
+          )}
+        </View>}
 
         {/* Tip received */}
         {(activeTrip.tip_amount ?? 0) > 0 && (
           <View style={surfaceCard}>
             <View
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
               accessibilityRole="alert"
               accessibilityLiveRegion="polite"
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons
-                  name="gift-outline"
-                  size={16}
-                  color={midnightEmber.map.text.primary}
-                />
-                <Text variant="body" style={{ color: midnightEmber.map.text.primary }}>
-                  {t('trip.tip_received', {
-                    amount: formatTRC(activeTrip.tip_amount!),
-                    defaultValue: '¡Recibiste una propina!',
-                  })}
-                </Text>
-              </View>
-              <Text
-                variant="body"
-                style={{ color: midnightEmber.accent[500], fontWeight: '700' }}
-              >
-                +{formatTRC(activeTrip.tip_amount!)}
+              <Ionicons
+                name="gift-outline"
+                size={16}
+                color={midnightEmber.map.text.primary}
+              />
+              <Text variant="body" style={{ flex: 1, color: midnightEmber.map.text.primary }}>
+                {t('trip.tip_received', {
+                  amount: fmtMoney(activeTrip.tip_amount!),
+                  defaultValue: '¡Recibiste una propina de {{amount}}!',
+                })}
               </Text>
             </View>
           </View>
@@ -429,29 +476,8 @@ export function TripCompleteView() {
           >
             {t('trip.surge_active', {
               multiplier: activeTrip.surge_multiplier,
-              defaultValue: `Recargo por mal tiempo ${activeTrip.surge_multiplier}x`,
             })}
           </Text>
-        )}
-
-        {/* Receipt download: native-only.
-            BUG-291: surfaces loading state + error toast (previously silent
-            console.error only, so the QA team saw a button that "does
-            nothing" when generation failed). */}
-        {Platform.OS !== 'web' && (
-          <Button
-            title={downloadingReceipt
-              ? t('trip.downloading_receipt', { defaultValue: 'Generando recibo…' })
-              : t('trip.download_receipt', { defaultValue: 'Descargar recibo' })}
-            variant="outline"
-            size="lg"
-            fullWidth
-            forceDark
-            onPress={handleDownloadReceipt}
-            loading={downloadingReceipt}
-            disabled={downloadingReceipt}
-            className="mb-3"
-          />
         )}
 
         {/* BUG-222: excess-distance justification (shown FIRST, blocks rating) */}
@@ -468,7 +494,7 @@ export function TripCompleteView() {
         )}
 
         {/* Rider rating (only after excess sheet dismissed) */}
-        {!showExcessSheet && showRating && rideWithRider && driverProfile?.user_id && (
+        {ratingShown && rideWithRider && driverProfile?.user_id && (
           <View style={{ width: '100%', marginBottom: 12 }}>
             <RiderRatingSheet
               rideId={activeTrip.id}
@@ -482,10 +508,15 @@ export function TripCompleteView() {
           </View>
         )}
 
+        {/* One main action at a time (TG-114): while the driver still has the
+            excess-distance reason or the rider's rating in front of them, that
+            sheet's button is the main one and "Listo" steps back. */}
         <Button
           title={t('trip.done', { defaultValue: 'Listo' })}
+          variant={awaitingInput ? 'outline' : 'primary'}
           size="lg"
           fullWidth
+          forceDark
           onPress={() => {
             // UX: give positive feedback on trip dismissal instead of an
             // abrupt cut to the home "searching" screen. Haptic + toast
@@ -500,6 +531,42 @@ export function TripCompleteView() {
             clearCompletedTrip();
           }}
         />
+
+        {/* Receipt download: native-only, a text button at the end, under the
+            trip's result and the main action (TG-114: it was the first button
+            on the screen).
+            BUG-291: surfaces loading state + error toast (previously silent
+            console.error only, so the QA team saw a button that "does
+            nothing" when generation failed). */}
+        {Platform.OS !== 'web' && (
+          <Button
+            title={downloadingReceipt
+              ? t('trip.downloading_receipt', { defaultValue: 'Generando recibo…' })
+              : t('trip.download_receipt', { defaultValue: 'Descargar recibo' })}
+            variant="ghost"
+            size="md"
+            fullWidth
+            forceDark
+            onPress={handleDownloadReceipt}
+            loading={downloadingReceipt}
+            disabled={downloadingReceipt}
+            className="mt-2"
+          />
+        )}
+
+        {/* TG-3: the receipt by e-mail, next to the download and as quiet (TG-114). */}
+        {isPaidTrip(activeTrip) && (
+          <Button
+            title={sendingReceipt ? t('trip.email_receipt_sending') : t('trip.email_receipt')}
+            variant="ghost"
+            size="md"
+            fullWidth
+            forceDark
+            onPress={handleEmailReceipt}
+            loading={sendingReceipt}
+            disabled={sendingReceipt}
+          />
+        )}
       </View>
     </DraggableSheet>
   );

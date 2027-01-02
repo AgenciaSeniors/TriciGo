@@ -7,6 +7,13 @@ import { Ionicons } from '@expo/vector-icons';
 // HistoryFilters — Collapsible filter bar for ride/trip history
 // ============================================================
 
+// TG-336: the chips and the toggle were 24 dp tall at 360 dp. The Pressable is
+// the 44 dp touch area (a plain style, never a style function, which can lose
+// its layout on the phone); the pill keeps its size inside it.
+export const HISTORY_FILTER_TOUCH = { minHeight: 44, justifyContent: 'center' } as const;
+// The header row spreads its title and chevron to the two ends, so it keeps space-between.
+export const HISTORY_FILTER_HEADER = { minHeight: 44, justifyContent: 'space-between' } as const;
+
 export interface HistoryFilterState {
   status?: ('completed' | 'canceled')[];
   serviceType?: string;
@@ -34,7 +41,7 @@ export interface HistoryFiltersProps {
     paymentMethod: string;
     clearFilters: string;
   };
-  /** Dark mode (driver app) */
+  /** Dark mode: the navy page and, for the chips, elev2 (TG-101). Only the passenger app passes it. */
   dark?: boolean;
 }
 
@@ -50,62 +57,74 @@ function Chip({
   dark?: boolean;
 }) {
   const bgActive = dark ? 'bg-primary-600' : 'bg-primary-500';
-  const bgInactive = dark ? 'bg-neutral-800' : 'bg-neutral-100';
+  const bgInactive = dark ? 'bg-cuban-dark-elev2' : 'bg-neutral-100';
   const textColor = active ? 'white' : dark ? 'secondary' : 'primary';
 
   return (
     <Pressable
       onPress={onPress}
-      className={`px-3 py-1.5 rounded-full mr-2 ${active ? bgActive : bgInactive}`}
+      className="mr-2"
+      style={HISTORY_FILTER_TOUCH}
       accessibilityRole="radio"
       accessibilityLabel={label}
-      accessibilityState={{ selected: active }}
+      aria-checked={active}
     >
-      <Text
-        variant="caption"
-        color={textColor as any}
-        className={active ? 'font-semibold text-white' : 'font-medium'}
-      >
-        {label}
-      </Text>
+      <View className={`px-3 py-1.5 rounded-full ${active ? bgActive : bgInactive}`}>
+        <Text
+          variant="caption"
+          color={textColor as any}
+          className={active ? 'font-semibold text-white' : 'font-medium'}
+        >
+          {label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
 
+/**
+ * The button of a dropdown filter. Its options render below the row of
+ * dropdowns (see HistoryFilters): an absolute menu inside the horizontal
+ * ScrollView was clipped to the row and never showed (QA R8-03).
+ */
 function DropdownChip({
   label,
   options,
   value,
-  onChange,
+  open,
+  onToggle,
   dark,
 }: {
   label: string;
   options: { value: string; label: string }[];
   value?: string;
-  onChange: (value: string | undefined) => void;
+  open: boolean;
+  onToggle: () => void;
   dark?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const active = value != null;
   const selectedLabel = options.find((o) => o.value === value)?.label;
 
   return (
     <View className="mr-2">
       <Pressable
-        onPress={() => setOpen(!open)}
+        onPress={onToggle}
         accessibilityRole="button"
         accessibilityLabel={selectedLabel ?? label}
         accessibilityState={{ expanded: open }}
-        className={`px-3 py-1.5 rounded-full flex-row items-center ${
-          active
-            ? dark
-              ? 'bg-primary-600'
-              : 'bg-primary-500'
-            : dark
-              ? 'bg-neutral-800'
-              : 'bg-neutral-100'
-        }`}
+        style={HISTORY_FILTER_TOUCH}
       >
+        <View
+          className={`px-3 py-1.5 rounded-full flex-row items-center ${
+            active
+              ? dark
+                ? 'bg-primary-600'
+                : 'bg-primary-500'
+              : dark
+                ? 'bg-cuban-dark-elev2'
+                : 'bg-neutral-100'
+          }`}
+        >
         <Text
           variant="caption"
           color={active ? 'inverse' : dark ? 'secondary' : 'primary'}
@@ -119,42 +138,8 @@ function DropdownChip({
           color={active ? '#fff' : dark ? '#9ca3af' : '#6b7280'}
           style={{ marginLeft: 4 }}
         />
-      </Pressable>
-      {open && (
-        <View
-          className={`absolute top-10 left-0 z-50 rounded-lg shadow-lg min-w-[140px] ${
-            dark ? 'bg-neutral-800' : 'bg-white'
-          }`}
-        >
-          {options.map((opt) => (
-            <Pressable
-              key={opt.value}
-              onPress={() => {
-                onChange(opt.value === value ? undefined : opt.value);
-                setOpen(false);
-              }}
-              accessibilityRole="menuitem"
-              accessibilityLabel={opt.label}
-              accessibilityState={{ selected: opt.value === value }}
-              className={`px-3 py-2 ${
-                opt.value === value
-                  ? dark
-                    ? 'bg-neutral-700'
-                    : 'bg-primary-50'
-                  : ''
-              }`}
-            >
-              <Text
-                variant="caption"
-                color={dark ? 'inverse' : 'primary'}
-                className="font-medium"
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          ))}
         </View>
-      )}
+      </Pressable>
     </View>
   );
 }
@@ -168,6 +153,7 @@ export function HistoryFilters({
   dark = false,
 }: HistoryFiltersProps) {
   const [expanded, setExpanded] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState<'service' | 'payment' | null>(null);
 
   const hasActiveFilters =
     (filters.status && filters.status.length > 0 && filters.status.length < 2) ||
@@ -193,11 +179,12 @@ export function HistoryFilters({
     currentStatuses?.length === 1 && currentStatuses[0] === 'canceled';
 
   return (
-    <View className={`px-4 py-2 ${dark ? 'bg-neutral-900' : 'bg-white'}`}>
+    <View className={`px-4 py-2 ${dark ? 'bg-cuban-dark-paper' : 'bg-white'}`}>
       {/* Header row */}
       <Pressable
         onPress={() => setExpanded(!expanded)}
-        className="flex-row items-center justify-between py-1"
+        className="flex-row items-center justify-between"
+        style={HISTORY_FILTER_HEADER}
         accessibilityRole="button"
         accessibilityLabel={labels.filters}
         accessibilityState={{ expanded }}
@@ -228,7 +215,7 @@ export function HistoryFilters({
 
       {/* Filter chips */}
       {expanded && (
-        <View className="mt-2 gap-3">
+        <View className="gap-1">
           {/* Status chips */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <Chip
@@ -258,7 +245,8 @@ export function HistoryFilters({
                 label={labels.serviceType}
                 options={serviceTypes}
                 value={filters.serviceType}
-                onChange={(v) => onFilterChange({ ...filters, serviceType: v })}
+                open={openDropdown === 'service'}
+                onToggle={() => setOpenDropdown(openDropdown === 'service' ? null : 'service')}
                 dark={dark}
               />
             )}
@@ -267,15 +255,39 @@ export function HistoryFilters({
                 label={labels.paymentMethod}
                 options={paymentMethods}
                 value={filters.paymentMethod}
-                onChange={(v) => onFilterChange({ ...filters, paymentMethod: v })}
+                open={openDropdown === 'payment'}
+                onToggle={() => setOpenDropdown(openDropdown === 'payment' ? null : 'payment')}
                 dark={dark}
               />
             )}
           </ScrollView>
 
+          {/* Options of the open dropdown, wrapped below the row. A second tap
+              on the chosen option clears it. */}
+          {openDropdown && (
+            <View className="flex-row flex-wrap gap-y-2">
+              {(openDropdown === 'service' ? serviceTypes : paymentMethods)?.map((opt) => {
+                const key = openDropdown === 'service' ? 'serviceType' : 'paymentMethod';
+                const selected = filters[key] === opt.value;
+                return (
+                  <Chip
+                    key={opt.value}
+                    label={opt.label}
+                    active={selected}
+                    onPress={() => {
+                      onFilterChange({ ...filters, [key]: selected ? undefined : opt.value });
+                      setOpenDropdown(null);
+                    }}
+                    dark={dark}
+                  />
+                );
+              })}
+            </View>
+          )}
+
           {/* Clear filters */}
           {hasActiveFilters && (
-            <Pressable onPress={clearFilters} className="self-start" accessibilityRole="button" accessibilityLabel={labels.clearFilters}>
+            <Pressable onPress={clearFilters} className="self-start" style={HISTORY_FILTER_TOUCH} accessibilityRole="button" accessibilityLabel={labels.clearFilters}>
               <Text variant="caption" color="accent" className="font-medium">
                 {labels.clearFilters}
               </Text>

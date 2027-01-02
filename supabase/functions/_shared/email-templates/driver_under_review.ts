@@ -14,6 +14,7 @@
 // ============================================================
 
 import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow, WEB_ORIGIN } from './_layout.ts';
+import { cubaTimeZone } from '../cuba-time.ts';
 
 export interface DriverUnderReviewData {
   driver_id: string;
@@ -38,7 +39,7 @@ export function driverUnderReviewHtml(data: DriverUnderReviewData): string {
       Hay un <strong>nuevo conductor</strong> esperando revisión.
     </p>
     <p style="margin: 0 0 24px;">
-      Datos enviados desde la app driver. Confirmá identidad, vehículo y
+      Datos enviados desde la app driver. Confirma identidad, vehículo y
       documentos en el panel.
     </p>
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
@@ -69,7 +70,7 @@ function formatSubmittedAt(iso: string): string {
     return d.toLocaleDateString('es', {
       day: 'numeric', month: 'long', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
-      timeZone: 'America/Havana',
+      timeZone: cubaTimeZone(d),
     });
   } catch {
     return iso;

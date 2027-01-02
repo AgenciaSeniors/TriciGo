@@ -1,18 +1,38 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { colors, midnightEmberScreen, cubanDark } from '@tricigo/theme';
+import type { ChatDelivery } from '@/lib/chatDelivery';
 
 interface ChatBubbleProps {
   message: string;
   timestamp: string;
   isOwn: boolean;
-  isRead?: boolean;
+  /** Own messages: still on the phone (clock), on the server (check) or read by the rider (double check). */
+  delivery?: ChatDelivery;
+  /** What a screen reader says for `delivery` ("En cola", "Enviado", "Leído"). */
+  deliveryLabel?: string;
   senderName?: string;
   theme?: 'light' | 'dark';
 }
 
-export function ChatBubble({ message, timestamp, isOwn, isRead, senderName, theme = 'dark' }: ChatBubbleProps) {
+const DELIVERY_ICON = {
+  queued: 'time-outline',
+  sent: 'checkmark',
+  read: 'checkmark-done',
+} as const;
+
+export function ChatBubble({
+  message,
+  timestamp,
+  isOwn,
+  delivery = 'sent',
+  deliveryLabel,
+  senderName,
+  theme = 'dark',
+}: ChatBubbleProps) {
   const isDark = theme === 'dark';
+  const timestampStyle = isOwn ? styles.ownText : (isDark ? styles.otherTimestampDark : styles.otherTimestampLight);
 
   return (
     <View style={[styles.container, isOwn ? styles.ownContainer : styles.otherContainer]}>
@@ -27,16 +47,20 @@ export function ChatBubble({ message, timestamp, isOwn, isRead, senderName, them
           {message}
         </Text>
         <View style={styles.metaRow}>
-          <Text style={[styles.timestamp, isOwn ? styles.ownTimestamp : (isDark ? styles.otherTimestampDark : styles.otherTimestampLight)]}>
+          <Text style={[styles.timestamp, timestampStyle]}>
             {timestamp}
           </Text>
+          {/* A message still on the phone (sending, or in the offline queue)
+              showed the "sent" check (TG-113): it gets a clock until the
+              server row replaces it. */}
           {isOwn && (
-            <Ionicons
-              name={isRead ? 'checkmark-done' : 'checkmark'}
-              size={14}
-              color={isRead ? '#BFDBFE' : 'rgba(255,255,255,0.8)'}
-              style={{ marginLeft: 4 }}
-            />
+            <View accessible={!!deliveryLabel} accessibilityLabel={deliveryLabel} style={{ marginLeft: 4 }}>
+              <Ionicons
+                name={DELIVERY_ICON[delivery]}
+                size={14}
+                color={midnightEmberScreen.text.onAccent}
+              />
+            </View>
           )}
         </View>
       </View>
@@ -69,11 +93,11 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   ownBubble: {
-    backgroundColor: '#FF4D00',
+    backgroundColor: colors.brand.orange,
     borderBottomRightRadius: 4,
   },
   otherBubbleDark: {
-    backgroundColor: '#1c1c24',
+    backgroundColor: cubanDark.bg.elev1,
     borderBottomLeftRadius: 4,
   },
   otherBubbleLight: {
@@ -86,7 +110,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter',
   },
   ownText: {
-    color: '#FFFFFF',
+    color: midnightEmberScreen.text.onAccent,
   },
   otherTextDark: {
     color: '#F1F1F3',
@@ -104,13 +128,10 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: 'Inter',
   },
-  ownTimestamp: {
-    color: 'rgba(255,255,255,0.85)',
-  },
   otherTimestampDark: {
     color: 'rgba(255,255,255,0.6)',
   },
   otherTimestampLight: {
-    color: '#9CA3AF',
+    color: midnightEmberScreen.text.secondary,
   },
 });

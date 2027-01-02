@@ -60,10 +60,40 @@ export interface RideSplit {
   created_at: string;
 }
 
+/**
+ * A split invite as the invitee's card shows it: the caller's own unanswered
+ * invite of a ride still in progress (get_my_split_invites, migration 00616).
+ */
+export interface SplitInvite extends RideSplit {
+  /** Name of who sent the invite; absent if that account is inactive */
+  inviter_name?: string;
+  rides: {
+    status: RideStatus;
+    pickup_address: string;
+    dropoff_address: string;
+    estimated_fare_trc: number | null;
+    /**
+     * The net estimate, if the server sends it: what complete_ride_and_pay
+     * splits is the fare minus the discount (00537). get_my_split_invites
+     * (00616) returns neither field today, so both are absent and the card
+     * shows only the share.
+     */
+    estimated_fare_cup?: number | null;
+    discount_amount_cup?: number | null;
+  };
+}
+
 export interface Ride {
   id: string;
   customer_id: string;
   driver_id: string | null;
+  /** 00713: the vehicle that serves the ride (null without a driver). Absent before 00713. */
+  vehicle_id?: string | null;
+  /**
+   * 00856: that vehicle was an approved sport moto when this driver got the ride (the rider of a
+   * regular moto ride is told). It stays when the mark goes away. Absent before 00856.
+   */
+  vehicle_is_sport?: boolean | null;
   service_type: ServiceTypeSlug;
   status: RideStatus;
   payment_method: PaymentMethod;
@@ -83,17 +113,35 @@ export interface Ride {
 
   // Estimates (set at request time)
   estimated_fare_cup: number;
+  /** 00708 (TG-34): total raise the rider made, in % of the fare before it (0-50). */
+  fare_raise_pct?: number;
+  /** 00708: the raise in CUP, already inside estimated_fare_cup. */
+  fare_raise_cup?: number;
+  /** 00708: when the rider last raised. */
+  fare_raised_at?: string | null;
   estimated_distance_m: number;
   estimated_duration_s: number;
 
   // Actuals (set at completion)
   final_fare_cup: number | null;
   actual_distance_m: number | null;
+  /** 00744 (TG-82): measured on the server, from pickup_at to the first arrival at the destination
+   *  after it (or the completion). null when the server cannot know it: never the estimate. */
   actual_duration_s: number | null;
 
   // Scheduling
   scheduled_at: string | null;
+  /** Server-owned payable prices before/after the scheduled re-quote (00868). */
+  scheduled_quoted_fare_cup?: number | null;
+  scheduled_repriced_fare_cup?: number | null;
+  scheduled_price_rose?: boolean | null;
   is_scheduled: boolean;
+  /** The search of a scheduled ride is open: the server looks for a driver. */
+  scheduled_notified?: boolean | null;
+  /** 00739: when that search opened. Null for a ride asked for now, and before its time. */
+  search_started_at?: string | null;
+  /** Absent on a server from before 00769. Only explicit false identifies a guest ride. */
+  requester_rides_along?: boolean;
 
   // Timestamps
   accepted_at: string | null;
@@ -117,6 +165,8 @@ export interface Ride {
   // Promo
   promo_code_id: string | null;
   discount_amount_cup: number;
+  /** The part of the discount that comes from a partner place (00559). TriciGo pays it to the driver, like a promo code's. */
+  partner_discount_cup?: number;
 
   // Compartir viaje (shared ride) — 00347
   shared_ride?: boolean;
@@ -146,6 +196,11 @@ export interface Ride {
 
   created_at: string;
   updated_at: string;
+  /**
+   * Grows on every change of the ride (00731, global sequence). The driver app applies a snapshot
+   * only when its version is greater than the last one it applied (TG-96). Absent before 00731.
+   */
+  version?: number;
 
   // Corporate
   corporate_account_id: string | null;
@@ -192,9 +247,26 @@ export interface Ride {
   // but their GPS puts them too far from the pickup. The rider gets a modal
   // ("¿Tu conductor está acá?") and confirms via rider_confirm_driver_arrival.
   gps_override_requested_at?: string | null;
+  /** 00537: the driver marked the arrival more than 500 m from the destination pin. */
+  completed_far_from_pin?: boolean | null;
   gps_override_confirmed_at?: string | null;
+  /**
+   * TG-160 (00783): the current request's opaque UUID, its leg, and the saved refusal with
+   * its own UUID. Undefined while 00783 is not applied; never parse these as dates or numbers.
+   */
+  gps_override_request_id?: string | null;
+  gps_override_target?: 'pickup' | 'destination' | null;
+  gps_override_rejection_id?: string | null;
+  gps_override_rejected_at?: string | null;
   /** Distance (m) between the driver's reported GPS and the pickup point. */
   gps_check_distance_m?: number | null;
+  // 00697: "Ya terminé el viaje". driver_finish_ride sets finish_requested_at on a ride that
+  // needs the passenger's OK; rider_respond_ride_finish sets one of the two answers.
+  finish_requested_at?: string | null;
+  finish_confirmed_at?: string | null;
+  finish_rejected_at?: string | null;
+  /** How driver_finish_ride closed the ride; null for every other ride. */
+  finished_via?: 'driver_trail' | 'driver_trail_rider_confirmed' | 'driver_trail_cash_fallback' | null;
 
   // BUG-222: excess distance fields — set by complete_ride_and_pay when the
   // driver traveled more than 1.3× the estimated distance.
@@ -324,8 +396,11 @@ export interface CompleteRideResult {
   /** @deprecated Use quota_deduction_amount instead */
   commission_amount: number;
   driver_earnings: number;
-  payment_method: string;
-  share_token: string;
+  /** 00636: 'mixed' when the rider's wallet could not cover a TriciCoin fare
+   *  and the rest is cash (see cash_amount_cup). */
+  payment_method: PaymentMethod;
+  /** The link the ride already had; null when the rider closed it (00831). */
+  share_token: string | null;
   surge_multiplier: number;
   driver_custom_rate_cup: number | null;
   payment_status: PaymentStatus;
@@ -352,6 +427,17 @@ export interface CompleteRideResult {
   server_distance_m?: number | null;
   /** 00537: distance exactly as the app reported it (audit). */
   reported_distance_m?: number | null;
+  /** 00744 (TG-82): seconds from the pickup to the arrival at the destination, measured on the
+   *  server (rides.actual_duration_s). null when the server cannot know it. Missing before 00744. */
+  actual_duration_s?: number | null;
+  /** The waiting at the pickup that the fare includes (calculate_wait_charge), in CUP. */
+  wait_time_charge_cup?: number | null;
+  /** Minutes of that waiting. complete_ride_and_pay does not return them: they are on the ride
+   *  row (rides.wait_time_minutes), and the app fills them from it. */
+  wait_time_minutes?: number | null;
+  /** 00299: true when the fare is the estimate snapshot's (the agreed price, plus the wait); false
+   *  when the ride had no snapshot and the server charged it from the distance (legacy path). */
+  strict_parity_applied?: boolean | null;
 }
 
 /** Ride with joined rider info for driver display */
@@ -401,6 +487,11 @@ export type CancellationReasonCode =
   | 'driver_delay'
   | 'wrong_price'
   | 'other'
+  // Driver reasons added by 00726 (TG-64). They count like the others.
+  | 'too_far'
+  | 'accepted_by_mistake'
+  | 'rider_asked'
+  | 'cant_find_rider'
   // Exentos — no penalizan la reputación.
   | 'no_show'
   | 'passenger_gone'
@@ -418,10 +509,80 @@ export const PASSENGER_CANCELLATION_REASONS: readonly CancellationReasonCode[] =
   'changed_plans', 'driver_delay', 'wrong_price', 'safety', 'other',
 ];
 
-/** Reasons a DRIVER can pick when cancelling. `no_show` is sent by the "passenger no-show" button. */
+/**
+ * Reasons a DRIVER can pick in the cancel sheet (00726). `no_show` is not in the list: only the
+ * "passenger did not show up" button sends it, and the server counts it as exempt only when the
+ * driver arrived, waited and was near the pickup.
+ */
 export const DRIVER_CANCELLATION_REASONS: readonly CancellationReasonCode[] = [
-  'no_show', 'breakdown', 'safety', 'emergency', 'changed_plans', 'other',
+  'too_far', 'accepted_by_mistake', 'rider_asked', 'cant_find_rider',
+  'breakdown', 'safety', 'emergency', 'changed_plans', 'other',
 ];
+
+/** Longest text a driver can add to a cancellation (00726). */
+export const DRIVER_CANCEL_NOTE_MAX = 300;
+
+/** Driver reasons that need the text (00726: "other" says nothing without it). */
+export const DRIVER_CANCEL_NOTE_REQUIRED: readonly CancellationReasonCode[] = ['other'];
+
+/**
+ * How the server judged a driver's cancellation (00726):
+ * counted / quick_repeat start or lengthen a pause of offers; grace (the first minutes after
+ * accepting), exempt_reason (breakdown, safety, emergency), no_show_verified and trip_done (the GPS
+ * trail reached the destination: sent to review) do not; history is a cancellation from before 00726.
+ */
+export type DriverCancellationKind =
+  | 'counted' | 'quick_repeat' | 'grace' | 'exempt_reason' | 'no_show_verified' | 'trip_done' | 'history';
+
+/** What the cancel sheet shows before the driver confirms (preview_driver_cancellation). */
+export interface DriverCancellationPreview {
+  kind: DriverCancellationKind;
+  counted: boolean;
+  /** Which counted cancellation in the window this would be (1, 2, 3...), or null. */
+  strike: number | null;
+  /** Minutes without offers this cancellation starts; 0 when it does not pause. */
+  pause_minutes: number;
+  /** When the pause would end (the longest active one wins), or null. */
+  pause_until: string | null;
+  /** Seconds after accepting that still count as the grace window. */
+  grace_seconds: number | null;
+  window_days: number | null;
+  /**
+   * When this verdict changes by itself (the grace window ends, the no-show wait is over), or null.
+   */
+  changes_at: string | null;
+  /**
+   * How long the verdict still held when the server answered, by the server's clock, or null. The
+   * sheet asks again that long after the answer arrives, so the phone's clock does not move it. It
+   * only keeps the line fresh: the server checks the confirmed consequence itself (verdict_changed).
+   */
+  changes_in_ms: number | null;
+}
+
+/**
+ * The consequence the cancel sheet showed, sent with the confirmation (00726): the server compares
+ * it with the verdict it would apply now, by its own clock, and cancels nothing when they differ.
+ */
+export interface DriverCancellationExpectation {
+  kind: DriverCancellationKind;
+  pause_minutes: number;
+}
+
+/** What the server did with a driver's cancellation (cancel_ride's driver_cancellation). */
+export interface DriverCancellationResult {
+  kind: DriverCancellationKind;
+  counted: boolean;
+  strike: number | null;
+  pause_minutes: number;
+  pause_until: string | null;
+  needs_review: boolean;
+}
+
+/** The driver's active pause of offers (get_my_offer_pause). */
+export interface DriverOfferPause {
+  paused_until: string;
+  strike: number | null;
+}
 
 /** True when a reason code is exempt from the reputation penalty. */
 export function isExemptCancellationReason(code?: string | null): boolean {

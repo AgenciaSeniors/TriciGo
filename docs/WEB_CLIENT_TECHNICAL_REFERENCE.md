@@ -269,8 +269,12 @@ When `ride.ride_mode === 'cargo'`, the track page shows:
 
 5. Weather surge (global; zone + demand surge removed — migs 00375/00376):
    - RPC: get_weather_surge()  (no params, city-wide)
-   - Reads platform_config.weather_surge_multiplier (written by sync-weather EF)
-   - Returns multiplier (1.0 = no surge); only bad weather (rain/storm/cold) raises fares
+   - Reads platform_config.weather_surge_multiplier (written by sync-weather EF,
+     worst of 5 Havana points)
+   - While weather_manual_surge_until is in the future (set by ops staff through
+     set_manual_rain_surge, mig 00775), returns the larger of that value and
+     weather_manual_surge_multiplier
+   - Returns multiplier (1.0 = no surge, capped at 3.0); only bad weather (rain/storm/cold) raises fares
 
 6. A/B pricing experiments:
    - Check pricing_experiments for active experiment on service_type

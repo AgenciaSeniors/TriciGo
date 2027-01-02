@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { normalizeCubanPhone } from '@tricigo/utils';
+import { ValidationError } from './errors';
+import { allowsGuestRide, isValidContactPhone, normalizeContactPhone, normalizeCubanPhone, normalizeGuestRideName } from '@tricigo/utils';
 import type { DisputeReason, TicketCategory } from '@tricigo/types';
 
 /**
@@ -14,7 +15,18 @@ import type { DisputeReason, TicketCategory } from '@tricigo/types';
 type AssertNever<T extends never> = T;
 
 // Base validators
-export const uuidSchema = z.string().uuid('ID inválido');
+// guid(), not uuid(): since zod 4, uuid() only accepts RFC 9562 ids, and the
+// seeded system accounts (…0001 platform, …0099 anonymous) are not. guid() is
+// the 8-4-4-4-12 hex check zod 3's uuid() did.
+export const uuidSchema = z.string().guid('ID inválido');
+// A UTC ("Z") ISO timestamp, as zod 3's datetime() took it: seconds and their
+// fraction optional, offsets and zone-less times rejected. zod 4's datetime()
+// requires the seconds (RFC 3339), so "2026-12-24T15:30Z" needs the second
+// option, which is minute precision only.
+const utcDateTimeSchema = z.union(
+  [z.iso.datetime(), z.iso.datetime({ precision: -1 })],
+  { error: 'Invalid ISO datetime' },
+);
 // Accept any of the three ways a Cuban user types their number — "+53 5/6XXXXXXX",
 // "53 5/6XXXXXXX" (no +) or the bare local "5/6XXXXXXX" — and canonicalize to E.164
 // "+53 5/6XXXXXXX" BEFORE the strict regex runs. Cuban mobiles start with 5 (legacy)
@@ -24,6 +36,13 @@ export const uuidSchema = z.string().uuid('ID inválido');
 export const cubanPhoneSchema = z.preprocess(
   (v) => (typeof v === 'string' ? normalizeCubanPhone(v.trim()) : v),
   z.string().regex(/^\+53[56]\d{7}$/, 'Número cubano inválido (+53 5XXXXXXX o 6XXXXXXX)'),
+);
+
+// The phone of another person (trusted or emergency contact, gift recipient): a Cuban
+// mobile or a number from abroad in E.164. The same rule the forms check (TG-130).
+export const contactPhoneSchema = z.preprocess(
+  (v) => (typeof v === 'string' ? normalizeContactPhone(v) : v),
+  z.string().refine((v) => isValidContactPhone(v), 'Teléfono inválido: escribe un móvil cubano o, si es de otro país, + y el código del país'),
 );
 
 // Demo mode: when EXPO_PUBLIC_DEMO_MODE=true, relax geographic bounds to global
@@ -37,7 +56,7 @@ export const cubaLngSchema = IS_DEMO
   : z.number().min(-85.0).max(-74.0);
 
 // Enums
-export const serviceTypeSchema = z.enum(['triciclo_basico', 'triciclo_premium', 'triciclo_cargo', 'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria']);
+export const serviceTypeSchema = z.enum(['triciclo_basico', 'triciclo_premium', 'triciclo_cargo', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'bicicleta_envio', 'mensajeria']);
 export const paymentMethodSchema = z.enum(['cash', 'tricicoin', 'mixed', 'corporate']);
 
 // Ride schemas
@@ -68,8 +87,11 @@ export const createRideSchema = z.object({
   // sino cae al `service_type_configs.min_fare_cup` live.
   min_fare_cup: z.number().nonnegative().max(100000).optional(),
   surge_multiplier: z.number().min(0.5).max(5).optional(),
+  // 00633: the part of estimated_fare_cup that prices the stops. createRide
+  // inserts the fare without it; the server adds it when the stops go in.
+  stops_surcharge_cup: z.number().int().nonnegative().max(1000000).optional(),
   pricing_rule_id: z.string().optional(),
-  scheduled_at: z.string().datetime().optional(),
+  scheduled_at: utcDateTimeSchema.optional(),
   promo_code_id: uuidSchema.optional(),
   discount_amount_cup: z.number().nonnegative().optional(),
   waypoints: z.array(z.object({
@@ -81,8 +103,11 @@ export const createRideSchema = z.object({
   corporate_account_id: uuidSchema.optional(),
   insurance_selected: z.boolean().optional(),
   insurance_premium_cup: z.number().nonnegative().optional(),
-  rider_preferences: z.record(z.unknown()).optional(),
+  rider_preferences: z.record(z.string(), z.unknown()).optional(),
   ride_mode: z.enum(['passenger', 'cargo']).optional(),
+  requester_rides_along: z.boolean().optional(),
+  passenger_name: z.string().optional(),
+  passenger_phone: z.string().optional(),
   // Ratio of fare to pay via wallet (TriciCoin) vs cash, for mixed payment.
   // 0 = all cash, 1 = all wallet. Defaults to 0 on rides without wallet split.
   wallet_ratio: z.number().min(0).max(1).optional(),
@@ -92,6 +117,11 @@ export const createRideSchema = z.object({
   // discount is computed server-side (trigger 00347) — not trusted here.
   share_ride: z.boolean().optional(),
   declared_passengers: z.number().int().min(1).max(8).optional(),
+  // TG-478: how many people travel, the rider included. On a shared ride
+  // declared_passengers is that number.
+  passenger_count: z.number().int().min(1).max(8).optional(),
+  // The limits of the delivery forms (DELIVERY_MAX_* in @tricigo/utils
+  // deliveryForm.ts); src/__tests__/deliveryLimits.test.ts keeps them equal.
   delivery_details: z.object({
     package_description: z.string().min(1).max(1000),
     recipient_name: z.string().min(1).max(200),
@@ -105,6 +135,27 @@ export const createRideSchema = z.object({
     client_accompanies: z.boolean().optional(),
     delivery_vehicle_type: z.string().max(50).optional().nullable(),
   }).optional(),
+}).superRefine((ride, ctx) => {
+  if (ride.requester_rides_along !== false) {
+    if (ride.passenger_name !== undefined || ride.passenger_phone !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['requester_rides_along'], message: 'Guest contact requires a guest ride' });
+    }
+    return;
+  }
+  if (!allowsGuestRide({
+    cargo: ride.ride_mode === 'cargo' || !!ride.delivery_details
+      || ride.service_type === 'mensajeria' || ride.service_type === 'triciclo_cargo',
+    scheduled: !!ride.scheduled_at,
+    shared: ride.share_ride,
+    corporate: !!ride.corporate_account_id,
+    paymentMethod: ride.payment_method,
+  })) ctx.addIssue({ code: 'custom', path: ['requester_rides_along'], message: 'Invalid guest ride options' });
+  if (!normalizeGuestRideName(ride.passenger_name ?? '')) {
+    ctx.addIssue({ code: 'custom', path: ['passenger_name'], message: 'Invalid guest name' });
+  }
+  if (!isValidContactPhone(ride.passenger_phone ?? '')) {
+    ctx.addIssue({ code: 'custom', path: ['passenger_phone'], message: 'Invalid guest phone' });
+  }
 });
 
 // Wallet schemas
@@ -113,11 +164,14 @@ export const rechargeSchema = z.object({
   amount: z.number().positive().min(100).max(50000), // CUP limits
 });
 
+/** The largest gift, in TriciCoin. */
+export const GIFT_MAX_TRC = 100_000;
+
 // Gift ("Regalo") — closed-loop user-to-user transfer (00343).
 export const sendGiftSchema = z.object({
   fromUserId: uuidSchema,
   toUserId: uuidSchema,
-  amount: z.number().int().positive().min(1).max(100000),
+  amount: z.number().int().positive().min(1).max(GIFT_MAX_TRC),
   note: z.string().max(500).optional(),
   // Source wallet the gift is debited from, by app context: the driver app
   // sends 'tricicoin', the client/web apps send 'customer_cash'. Optional —
@@ -169,11 +223,16 @@ type _DisputeReasonParity = AssertNever<
   Exclude<DisputeReason, (typeof DISPUTE_REASONS)[number]>
 >;
 
+export const DISPUTE_DESCRIPTION_MIN = 10;
+export const DISPUTE_DESCRIPTION_MAX = 2000;
+
 export const createDisputeSchema = z.object({
   ride_id: uuidSchema,
   opened_by: uuidSchema,
   reason: z.enum(DISPUTE_REASONS),
-  description: z.string().min(10).max(2000),
+  description: z.string()
+    .min(DISPUTE_DESCRIPTION_MIN, `Describe el problema con al menos ${DISPUTE_DESCRIPTION_MIN} caracteres.`)
+    .max(DISPUTE_DESCRIPTION_MAX, `La descripción no puede tener más de ${DISPUTE_DESCRIPTION_MAX} caracteres.`),
   evidence_urls: z.array(z.string().url()).max(5).optional(),
 });
 
@@ -181,7 +240,8 @@ export const createDisputeSchema = z.object({
 export const sendMessageSchema = z.object({
   rideId: uuidSchema,
   senderId: uuidSchema,
-  body: z.string().min(1).max(5000).regex(/^[^\x00-\x08\x0B\x0C\x0E-\x1F]*$/, 'Caracteres no permitidos'),
+  body: z.string().min(1).max(1000).regex(/^[^\x00-\x08\x0B\x0C\x0E-\x1F]*$/, 'Caracteres no permitidos'),
+  clientKey: z.string().min(1).max(100).optional(),
 });
 
 // Notification schema
@@ -218,6 +278,7 @@ type _TicketCategoryParity = AssertNever<
 >;
 
 export const createTicketSchema = z.object({
+  id: uuidSchema.optional(),
   user_id: uuidSchema,
   ride_id: uuidSchema.optional(),
   category: z.enum(TICKET_CATEGORIES),
@@ -248,11 +309,6 @@ export const updateProfileSchema = z.object({
     kind: z.enum(['home', 'work', 'other']).optional(),
     details: z.string().trim().max(200).optional().nullable(),
   })).max(20).optional(),
-  emergency_contact: z.object({
-    name: z.string().min(1).max(200),
-    phone: cubanPhoneSchema,
-    relationship: z.string().max(50).optional(),
-  }).optional(),
 });
 
 // Referral schema
@@ -265,7 +321,7 @@ export const applyReferralSchema = z.object({
 export const addContactSchema = z.object({
   user_id: uuidSchema,
   name: z.string().min(1).max(200),
-  phone: cubanPhoneSchema,
+  phone: contactPhoneSchema,
   // Optional: when present, ride notifications go to email instead of SMS
   // (cost saving, mig 00497). Empty string = SMS fallback (current behavior).
   email: z.string().trim().toLowerCase().email().max(320).optional().or(z.literal('')),
@@ -297,8 +353,9 @@ export const findDriversSchema = z.object({
 export function validate<T>(schema: z.ZodSchema<T>, data: unknown): T {
   const result = schema.safeParse(data);
   if (!result.success) {
-    const msg = result.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ');
-    throw new Error(`Validation error: ${msg}`);
+    const issues = result.error.issues;
+    const msg = [...new Set(issues.map(i => i.message))].join('; ');
+    throw new ValidationError(msg, { issues });
   }
   return result.data;
 }

@@ -1,3 +1,5 @@
+import type { PanelPerson } from '@tricigo/types';
+import { optionalRead } from './_optional-read';
 import { getSupabaseClient } from '../client';
 
 /**
@@ -107,7 +109,39 @@ export interface PoiListResult {
 
 const PAGE_SIZE = 50;
 
+export interface PoiSubmission {
+  id: string;
+  submitted_by: string;
+  name: string;
+  tricigo_category: string;
+  lat: number;
+  lng: number;
+  address: string | null;
+  notes: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'duplicate';
+  submitter_role: 'driver' | 'client' | null;
+  created_at: string;
+  moderator_id: string | null;
+  moderated_at: string | null;
+  rejection_reason: string | null;
+  promoted_poi_id: number | null;
+  person: PanelPerson | null;
+  attributionUnavailable: boolean;
+}
+
 export const poiService = {
+  /** Submission RPC has an auth.users FK, so public attribution is a separate optional batch. */
+  async listSubmissions(status: 'pending' | 'approved' | 'rejected' | 'all'): Promise<PoiSubmission[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('list_poi_submissions', { p_status: status, p_limit: 100, p_offset: 0 });
+    if (error) throw error;
+    const rows = (data ?? []) as PoiSubmission[];
+    const ids = [...new Set(rows.map(row => row.submitted_by).filter(Boolean))];
+    const people = ids.length ? await optionalRead(supabase.from('users').select('id,full_name,phone,email,role').in('id', ids)) : { data: [], error: null };
+    const byId = new Map<string, PanelPerson>((people.error ? [] : people.data ?? []).map(person => [person.id, person]));
+    return rows.map(row => ({ ...row, person: byId.get(row.submitted_by) ?? null, attributionUnavailable: !byId.has(row.submitted_by) }));
+  },
+
   /**
    * List POIs for the admin table. Returns up to PAGE_SIZE rows + the
    * total matching count (so the table can render pagination). Wraps the

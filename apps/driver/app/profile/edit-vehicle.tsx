@@ -1,142 +1,144 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { View, Pressable, Alert, Image, Platform, useColorScheme } from 'react-native';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { View, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
-import Toast from 'react-native-toast-message';
-import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
-import { Screen } from '@tricigo/ui/Screen';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
-import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { isValidPlateNumber } from '@tricigo/utils';
+import { requiredDocumentTypes, vehicleChangeNeedsReview } from '@tricigo/utils';
+import type { DocumentType, Vehicle } from '@tricigo/types';
 import { useDriverStore } from '@/stores/driver.store';
-import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
+import { useDriverRideStore } from '@/stores/ride.store';
+import { changeWorkVehicle } from '@/services/workVehicle';
 import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
-import type { VehicleType, DocumentType } from '@tricigo/types';
+  VehicleFields,
+  EMPTY_VEHICLE_FIELDS,
+  validateVehicleFields,
+  liveFieldErrors,
+  VEHICLE_FIELD_KEYS,
+  vehicleNumbers,
+  isBicycleFields,
+  type VehicleFieldsValue,
+} from '@/components/vehicle/VehicleFields';
+import { vehicleChoices } from '@/components/vehicle/vehicleConfigs';
+import { useBicycleSupported } from '@/hooks/useBicycleSupported';
+import { usePhotoSlots, type PhotoSlot } from '@/components/vehicle/usePhotoSlots';
+import { PhotoSlotRow } from '@/components/vehicle/PhotoSlotRow';
+import { platePayload, plateFormState } from '@/lib/vehiclePlate';
+import { sportPayload } from '@/components/vehicle/SportMotoField';
+import type { VehicleSportStatus } from '@tricigo/types';
+import { vehicleErrorText } from '@/lib/vehicleLabel';
 
 const RECOVERY_FLOW = 'edit-vehicle-photo';
 
-// ── Vehicle type configs ──────────────────────────────────────────────────────
-const VEHICLE_CONFIGS = [
-  {
-    vehicleType: 'triciclo' as VehicleType,
-    label: 'Triciclo',
-    defaultCapacity: 3,
-    maxCapacity: 8,
-    image: require('../../assets/vehicles/selection/triciclo.png'),
-    accent: midnightEmber.accent[500],
-  },
-  {
-    vehicleType: 'moto' as VehicleType,
-    label: 'Moto',
-    defaultCapacity: 1,
-    maxCapacity: 1,
-    image: require('../../assets/vehicles/selection/moto.png'),
-    accent: midnightEmber.state.info,
-  },
-  {
-    vehicleType: 'auto' as VehicleType,
-    label: 'Auto',
-    defaultCapacity: 4,
-    maxCapacity: 16,
-    // Web.docx 2026-05-08: "auto es el almendrón cubano". Mirror
-    // onboarding/vehicle-info.tsx so the post-onboarding edit screen
-    // shows the same Auto image as the registration step.
-    image: require('../../assets/vehicles/selection/auto.png'),
-    accent: midnightEmber.state.success,
-  },
-  {
-    // 00263: 'confort' is now a first-class vehicle_type; this
-    // selector mirrors the onboarding screen so a driver can
-    // upgrade an existing 'auto' to 'confort' (or vice versa)
-    // post-onboarding without losing the slug.
-    vehicleType: 'confort' as VehicleType,
-    label: 'Confort',
-    defaultCapacity: 4,
-    maxCapacity: 16,
-    image: require('../../assets/vehicles/selection/confort.png'),
-    accent: '#A855F7',
-  },
-];
+/** The ride states in which the vehicle the driver works with cannot change its type or plate. */
+const TRIP_IN_PROGRESS = new Set(['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination']);
 
 // ── Photo doc types ───────────────────────────────────────────────────────────
-interface PhotoDoc {
+interface PhotoDoc extends PhotoSlot {
   type: DocumentType;
-  labelKey: string;
-  defaultLabel: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  uri: string | null;
-  uploading: boolean;
-  uploaded: boolean;
-  error: string | null;
+  icon: 'car' | 'document-text' | 'id-card';
 }
 
 const INITIAL_PHOTOS: PhotoDoc[] = [
-  { type: 'vehicle_photo', labelKey: 'profile.vehicle_photo_label', defaultLabel: 'Foto del vehículo', icon: 'car', uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'vehicle_registration', labelKey: 'profile.plate_photo', defaultLabel: 'Foto de matrícula', icon: 'document-text', uri: null, uploading: false, uploaded: false, error: null },
-  { type: 'drivers_license', labelKey: 'profile.license_photo', defaultLabel: 'Licencia de conducir', icon: 'id-card', uri: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_photo', icon: 'car', uri: null, documentId: null, uploading: false, uploaded: false, error: null },
+  { type: 'vehicle_registration', icon: 'document-text', uri: null, documentId: null, uploading: false, uploaded: false, error: null },
+  { type: 'drivers_license', icon: 'id-card', uri: null, documentId: null, uploading: false, uploaded: false, error: null },
 ];
 
+/** The photos that belong to the vehicle (00745 ties them to its id); the license is the driver's. */
+const VEHICLE_DOCUMENTS = new Set<DocumentType>(['vehicle_photo', 'vehicle_registration', 'operating_license']);
+
+/**
+ * Edit one of the driver's vehicles: `?vehicleId=` from "Mis vehículos", else
+ * the one he works with. A new type or plate sends that vehicle back to review
+ * (00745), so the screen asks first.
+ */
 export default function EditVehicleScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const { vehicleId: vehicleIdParam } = useLocalSearchParams<{ vehicleId?: string }>();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
+  const driverStatus = useDriverStore((s) => s.profile?.status);
+  const isOnline = useDriverStore((s) => s.isOnline);
+  const tripStatus = useDriverRideStore((s) => s.activeTrip?.status);
+  const onTrip = !!tripStatus && TRIP_IN_PROGRESS.has(tripStatus);
+  // Type and plate as loaded, and whether it is the vehicle he works with.
+  const savedRef = useRef<{ type: string; plate: string; hasPlate: boolean; chosen: boolean; approved: boolean } | null>(null);
 
-  // Vehicle fields
   const [vehicleId, setVehicleId] = useState<string | null>(null);
-  const [vehicleType, setVehicleType] = useState<VehicleType | null>(null);
-  const [make, setMake] = useState('');
-  const [model, setModel] = useState('');
-  const [year, setYear] = useState('');
-  const [color, setColor] = useState('');
-  const [plateNumber, setPlateNumber] = useState('');
-  const [capacity, setCapacity] = useState('');
-
-  // Verification photos
-  const [photos, setPhotos] = useState<PhotoDoc[]>(INITIAL_PHOTOS);
+  const [fields, setFields] = useState<VehicleFieldsValue>(EMPTY_VEHICLE_FIELDS);
+  const [savedSport, setSavedSport] = useState<{ status: VehicleSportStatus | null; reason: string | null }>();
+  // Bound to the vehicle this screen opened: a photo recovered after Android killed the app goes
+  // back only to that vehicle's form, never to another one's (00745).
+  /** This save asks for a review of the mark: a new one, or one that was not approved. */
+  const asksForSport = fields.type === 'moto' && fields.sport && savedSport?.status !== 'approved' && savedSport?.status !== 'pending';
+  /** This save takes an approved mark off a moto that stays one. */
+  const dropsSport = fields.type === 'moto' && !fields.sport && savedSport?.status === 'approved';
+  const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<PhotoDoc>(RECOVERY_FLOW, INITIAL_PHOTOS, vehicleId);
+  // TG-4: the bicycle only once the server takes it, or when it is already this vehicle; a bicycle
+  // needs only its own photo.
+  const bicycleSupported = useBicycleSupported();
+  const isPhotoNeeded = (photo: PhotoDoc) => requiredDocumentTypes(fields.type).includes(photo.type);
+  // An approved vehicle that keeps its type and plate is not reviewed again, so a photo is welcome but not asked for.
+  // Only a moto that is marked as a sport one is reviewed, by its own photo. Every save asked for the three, also to
+  // take that mark off.
+  const keepsApproval = (): boolean => {
+    const saved = savedRef.current;
+    return !!saved?.approved && !!fields.type
+      && !vehicleChangeNeedsReview(saved, { type: fields.type, plate: platePayload(fields.plate, fields.hasPlate, fields.type).plate_number });
+  };
+  const isPhotoRequired = (photo: PhotoDoc) => isPhotoNeeded(photo) && (!keepsApproval() || (asksForSport && photo.type === 'vehicle_photo'));
 
   // UI state
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Load current vehicle data. Returns the vehicle id (or null).
+  // Load the vehicle. Returns its id (or null).
   //
   // This used to swallow a failed getVehicle() and release the loading gate
-  // anyway, leaving the whole form rendered with vehicleId=null. `handleSave`
-  // opens with `if (!vehicleId … ) return`, so the driver could pick a type,
-  // retype make/model/year/colour/plate/capacity, attach all three photos,
-  // press Guardar — and get nothing. No toast, no spinner, no error: the
-  // button was simply dead. On Cuban connections one failed GET was enough.
-  //
-  // Same bug the sibling screen already fixed and documented in
-  // profile/cargo-settings.tsx; this one never got the treatment.
+  // anyway, leaving the whole form rendered with vehicleId=null, and "Guardar"
+  // did nothing at all. On Cuban connections one failed GET was enough. Same
+  // fix as profile/cargo-settings.tsx.
   const loadVehicle = useCallback(async (): Promise<string | null> => {
     if (!driverId) return null;
     try {
-      const v = await driverService.getVehicle(driverId);
+      const v: Vehicle | null = vehicleIdParam
+        ? (await driverService.getVehicles(driverId)).find((x) => x.id === vehicleIdParam) ?? null
+        : await driverService.getVehicle(driverId);
       if (v) {
+        const plate = plateFormState(v);
         setVehicleId(v.id);
-        setVehicleType(v.type);
-        setMake(v.make);
-        setModel(v.model);
-        setYear(String(v.year));
-        setColor(v.color);
-        setPlateNumber(v.plate_number);
-        setCapacity(String(v.capacity));
+        setFields({
+          type: v.type,
+          make: v.make,
+          model: v.model,
+          year: String(v.year),
+          color: v.color,
+          plate: plate.plate,
+          hasPlate: plate.hasPlate,
+          capacity: String(v.capacity),
+          sport: v.sport_status != null,
+        });
+        setSavedSport({ status: v.sport_status ?? null, reason: v.sport_reason ?? null });
+        savedRef.current = { type: v.type, plate: v.plate_number, hasPlate: plate.hasPlate, chosen: v.is_active, approved: v.review_status === 'approved' };
+      } else if (vehicleIdParam) {
+        // Deleted, or not his: nothing to edit here.
+        Alert.alert('', t('vehicles.not_found', { defaultValue: 'No encontramos ese vehículo en tu cuenta.' }), [
+          { text: 'OK', onPress: () => router.back() },
+        ]);
       }
       return v?.id ?? null;
     } catch {
@@ -144,132 +146,49 @@ export default function EditVehicleScreen() {
     } finally {
       setLoading(false);
     }
-  }, [driverId]);
+  }, [driverId, vehicleIdParam, t]);
 
   useEffect(() => {
     void loadVehicle();
   }, [loadVehicle]);
 
-  // ── Type selection ────────────────────────────────────────────────────────
-  const handleTypeSelect = useCallback((config: typeof VEHICLE_CONFIGS[number]) => {
-    setVehicleType(config.vehicleType);
-    if (config.vehicleType === 'moto') {
-      setCapacity('1');
+  const photoLabel = (photo: PhotoDoc): string => {
+    switch (photo.type) {
+      case 'vehicle_photo':
+        return t('profile.vehicle_photo_label', { defaultValue: 'Foto del vehículo' });
+      case 'vehicle_registration':
+        return fields.hasPlate
+          ? t('profile.plate_photo', { defaultValue: 'Foto de matrícula' })
+          : t('vehicles.doc_registration_no_plate', { defaultValue: 'Circulación o factura de compra' });
+      default:
+        return t('profile.license_photo', { defaultValue: 'Licencia de conducir' });
     }
-  }, []);
+  };
 
-  // ── Photo picking ─────────────────────────────────────────────────────────
-  // Shared tail of pickPhoto (compress + fill the slot) — also the re-entry
-  // point for the recovery path after Android killed the app mid-capture.
-  const applyPickedPhoto = useCallback(async (index: number, asset: ImagePicker.ImagePickerAsset) => {
-    // Compress now (while the user is still looking at the picker) so
-    // the subsequent save uploads a small file. Cuba connectivity:
-    // 3 × 4 MB vehicle photos takes forever on edge/3G.
-    const compressed = await compressDocument(asset.uri, asset.mimeType ?? 'image/jpeg');
-    if (compressed.wasCompressed && compressed.originalBytes > 0) {
-      Toast.show({
-        type: 'info',
-        text1: t('onboarding.document_compressed', { defaultValue: 'Imagen optimizada' }),
-        text2: formatSizeDelta(compressed.originalBytes, compressed.compressedBytes),
-        visibilityTime: 2000,
-      });
-    }
-    setPhotos((prev) => prev.map((p, i) =>
-      i === index ? { ...p, uri: compressed.uri, uploaded: false, error: null } : p,
-    ));
-  }, [t]);
-
-  const pickPhoto = useCallback(async (index: number, source: 'camera' | 'gallery' = 'gallery') => {
-    // Ask for the right permission first (Apple 2.1(a) — avoid the iOS
-    // "Missing camera or camera roll permission" throw).
-    const useCamera = source === 'camera' && Platform.OS !== 'web';
-    if (!(await ensurePickerPermission(useCamera ? 'camera' : 'gallery', tc))) return;
-    try {
-      // Mark the launch so the relaunched app can recover the photo if the OS
-      // kills our process while the camera/gallery is open (cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW, { index: String(index) });
-      const result = useCamera
-        ? await ImagePicker.launchCameraAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            allowsEditing: false,
-          })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            // Vehicle photos are rectangular — skip the forced OS square crop
-            // (the crop window was too cramped to frame the whole vehicle).
-            allowsEditing: false,
-          });
-      await clearPickerMarker(); // returned alive — no recovery needed
-
-      if (result.canceled || !result.assets?.[0]) return;
-      await applyPickedPhoto(index, result.assets[0]);
-    } catch {
-      Alert.alert('Error', tc('errors.generic'));
-    }
-  }, [tc, applyPickedPhoto]);
-
-  // Recovery: if Android killed the app while the picker was open for one of
-  // the 3 verification slots, restore the photo into its slot on remount.
-  // consumeRecoveredPickerAsset is one-shot, so effect re-runs are no-ops.
-  useEffect(() => {
-    let cancelled = false;
-    consumeRecoveredPickerAsset(RECOVERY_FLOW).then((rec) => {
-      if (cancelled || !rec) return;
-      const index = Number.parseInt(rec.meta.index ?? '', 10);
-      if (!Number.isInteger(index) || index < 0 || index > 2) return;
-      void applyPickedPhoto(index, rec.asset);
-    });
-    return () => { cancelled = true; };
-  }, [applyPickedPhoto]);
-
-  // Let the driver take the photo with the camera instead of the gallery. On many
-  // Android phones the gallery is Google Photos, which fails to load on Cuba's
-  // connection and shows "Se produjo un error, vuelve a intentarlo más tarde";
-  // the camera bypasses it entirely.
-  const choosePhotoSource = useCallback((index: number) => {
-    Alert.alert(
-      t('profile.vehicle_photo_label', { defaultValue: 'Foto del vehículo' }),
-      t('onboarding.choose_photo_source', { defaultValue: '¿Cómo quieres agregar la foto?' }),
-      [
-        { text: t('onboarding.take_photo', { defaultValue: 'Tomar foto' }), onPress: () => pickPhoto(index, 'camera') },
-        { text: t('onboarding.pick_from_gallery', { defaultValue: 'Seleccionar de galería' }), onPress: () => pickPhoto(index, 'gallery') },
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
-      ],
-    );
-  }, [pickPhoto, t]);
+  // TG-337: a flagged field loses its error as soon as its value is right (a plate kept as saved
+  // included); the photos error stays until the next "Guardar".
+  const shownErrors = liveFieldErrors(errors, validateVehicleFields(fields, t, savedRef.current), VEHICLE_FIELD_KEYS);
 
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = (): boolean => {
-    const e: Record<string, string> = {};
-    if (!vehicleType) e.type = t('onboarding.error_vehicle_type_required', { defaultValue: 'Selecciona un tipo' });
-    if (!make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'Marca requerida' });
-    if (!model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'Modelo requerido' });
-    const y = parseInt(year, 10);
-    if (!y || y < 1990 || y > new Date().getFullYear()) e.year = t('onboarding.error_year_invalid', { defaultValue: 'Año inválido' });
-    if (!color.trim()) e.color = t('onboarding.error_color_required', { defaultValue: 'Color requerido' });
-    if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid', { defaultValue: 'Placa inválida' });
-    const c = parseInt(capacity, 10);
-    const config = VEHICLE_CONFIGS.find((cfg) => cfg.vehicleType === vehicleType);
-    const maxCap = config?.maxCapacity ?? 16;
-    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { defaultValue: 'Capacidad inválida' });
-
-    // Check all 3 photos
-    const allPhotosSelected = photos.every((p) => p.uri);
-    if (!allPhotosSelected) e.photos = t('profile.all_photos_required', { defaultValue: 'Debes subir las 3 fotos de verificación' });
-
+    const e = validateVehicleFields(fields, t, savedRef.current);
+    // The photos this save needs: the three, or only its own for a bicycle (TG-4) or a sport mark.
+    if (!photos.filter(isPhotoRequired).every((p) => p.uri)) {
+      e.photos = photos.filter(isPhotoRequired).length === 1
+        ? isBicycleFields(fields) ? t('profile.bicycle_photo_required') : t('vehicles.sport_photo_required')
+        : t('profile.all_photos_required', { defaultValue: 'Debes subir las 3 fotos de verificación' });
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
 
   // ── Save ──────────────────────────────────────────────────────────────────
   const handleSave = async () => {
-    if (!driverId || !vehicleType) return;
+    if (!driverId || !fields.type) return;
     if (!validate()) return;
 
     // If the vehicle never loaded, retry once here rather than returning in
-    // silence — otherwise the button looks dead. Mirrors cargo-settings.
+    // silence: otherwise the button looks dead. Mirrors cargo-settings.
     let vId = vehicleId;
     if (!vId) {
       vId = await loadVehicle();
@@ -284,59 +203,129 @@ export default function EditVehicleScreen() {
       }
     }
 
+    // A new type or plate sends this vehicle back to review (00745): say so before saving.
+    const saved = savedRef.current;
+    const plate = platePayload(fields.plate, fields.hasPlate, fields.type);
+    const changesTypeOrPlate = saved !== null
+      && vehicleChangeNeedsReview(saved, { type: fields.type, plate: plate.plate_number });
+    // A suspended driver cannot change them at all (vehicle_change_while_suspended): say it before
+    // uploading the photos, as the trip and online checks below do.
+    if (changesTypeOrPlate && driverStatus === 'suspended') {
+      Alert.alert('', t('vehicles.change_suspended', {
+        defaultValue: 'Tu cuenta está suspendida: para cambiar el tipo o la chapa del vehículo, escribe a soporte.',
+      }));
+      return;
+    }
+    const needsReview = driverStatus === 'approved' && changesTypeOrPlate;
+    if (!needsReview) {
+      if (!dropsSport) {
+        await saveVehicle(vId, false);
+        return;
+      }
+      // An approved mark that goes off comes back only through another review.
+      const sameId = vId;
+      Alert.alert(t('vehicles.sport_off_title'), t('vehicles.sport_off_body'), [
+        { text: tc('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('vehicles.sport_off_ok'), onPress: () => { void saveVehicle(sameId, false); } },
+      ]);
+      return;
+    }
+    // The server refuses it for the vehicle he works with while online or on a
+    // trip; say it before uploading three photos for nothing.
+    if (saved?.chosen && (onTrip || isOnline)) {
+      Alert.alert(
+        '',
+        onTrip
+          ? t('vehicles.change_trip_hint', {
+              defaultValue: 'Termina el viaje en curso antes de cambiar el tipo o la chapa del vehículo.',
+            })
+          : t('vehicles.change_offline_hint', {
+              defaultValue: 'Desconéctate antes de cambiar el tipo o la chapa del vehículo con el que trabajas.',
+            }),
+      );
+      return;
+    }
+    const confirmedId = vId;
+    Alert.alert(
+      t('profile.vehicle_review_confirm_title', { defaultValue: '¿Cambiar el tipo o la chapa?' }),
+      t('profile.vehicle_review_confirm_body', {
+        defaultValue: 'Este vehículo vuelve a revisión: mientras tanto no podrás trabajar con él.',
+      }),
+      [
+        { text: tc('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        {
+          text: t('profile.vehicle_review_confirm_ok', { defaultValue: 'Enviar a revisión' }),
+          onPress: () => { void saveVehicle(confirmedId, true); },
+        },
+      ],
+    );
+  };
+
+  const saveVehicle = async (vId: string, needsReview: boolean) => {
+    if (!driverId || !fields.type) return;
     setSaving(true);
     try {
-      // 1. Upload all verification photos
-      for (let i = 0; i < photos.length; i++) {
-        const photo = photos[i]!;
-        if (!photo.uri) continue;
-
-        setPhotos((prev) => prev.map((p, idx) =>
-          idx === i ? { ...p, uploading: true } : p,
+      // 1. Upload the verification photos still missing: the vehicle's with its id, the license
+      // without. A retry keeps each photo's document id, so none is saved twice.
+      // A photo picked during the upload is uploaded too, and each upload is bound to its photo.
+      const failed = await uploadMissing((photo) => driverService.uploadDocument(
+        driverId,
+        photo.type,
+        photo.uri!,
+        `${photo.type}.jpg`,
+        'image/jpeg',
+        VEHICLE_DOCUMENTS.has(photo.type) ? vId : undefined,
+        photo.documentId!,
+      ), isPhotoNeeded);
+      if (failed) {
+        setPhotos((prev) => prev.map((p) =>
+          p.documentId === failed.slot.documentId ? { ...p, error: tc('errors.generic') } : p,
         ));
-
-        try {
-          const fileName = `${photo.type}-${Date.now()}.jpg`;
-          await driverService.uploadDocument(driverId, photo.type, photo.uri, fileName);
-          setPhotos((prev) => prev.map((p, idx) =>
-            idx === i ? { ...p, uploading: false, uploaded: true } : p,
-          ));
-        } catch {
-          setPhotos((prev) => prev.map((p, idx) =>
-            idx === i ? { ...p, uploading: false, error: tc('errors.generic') } : p,
-          ));
-          setSaving(false);
-          Alert.alert('Error', tc('errors.generic'));
-          return;
-        }
+        setSaving(false);
+        Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), tc('errors.generic'));
+        return;
       }
 
       // 2. Update vehicle data
-      await driverService.updateVehicle(vId, {
-        type: vehicleType,
-        make: make.trim(),
-        model: model.trim(),
-        year: parseInt(year, 10),
-        color: color.trim(),
-        plate_number: plateNumber.trim().toUpperCase(),
-        capacity: parseInt(capacity, 10),
+      const plate = platePayload(fields.plate, fields.hasPlate, fields.type);
+      const update = () => driverService.updateVehicle(vId, {
+        type: fields.type!,
+        make: fields.make.trim(),
+        model: fields.model.trim(),
+        ...vehicleNumbers(fields),
+        color: fields.color.trim(),
+        ...plate,
+        ...sportPayload(fields.type, fields.sport),
       });
+      // The next accept announces the vehicle as it is now; one that went back
+      // to review is not the one he works with any more (the server un-chose it).
+      const updated = savedRef.current?.chosen
+        ? await changeWorkVehicle(driverId, update, (v) => (v.is_active ? v : null))
+        : await update();
+      savedRef.current = { type: fields.type, plate: plate.plate_number, hasPlate: plate.has_plate, chosen: updated.is_active, approved: updated.review_status === 'approved' };
+      setSavedSport({ status: updated.sport_status ?? null, reason: null });
 
       Alert.alert(
         '',
-        t('profile.vehicle_update_success', { defaultValue: 'Vehículo actualizado. Pendiente de verificación.' }),
+        needsReview
+          ? t('profile.vehicle_review_sent', {
+              defaultValue: 'Enviamos el cambio a revisión. Te avisamos cuando lo aprobemos.',
+            })
+          : asksForSport && updated.sport_status === 'pending'
+            ? t('vehicles.sport_sent')
+            : t('profile.vehicle_update_success', { defaultValue: 'Vehículo actualizado.' }),
         [{ text: 'OK', onPress: () => router.back() }],
       );
-    } catch {
-      Alert.alert('Error', tc('errors.generic'));
+    } catch (err) {
+      Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), vehicleErrorText(err, t));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         {/* Header */}
         <ProfileScreenHeader
@@ -346,131 +335,18 @@ export default function EditVehicleScreen() {
 
         {loading ? (
           <View className="items-center py-20">
-            <Text variant="body" color="primary" className="opacity-50">...</Text>
+            <Text variant="body" color="secondary">...</Text>
           </View>
         ) : (
           <>
-            {/* ── Vehicle Type Selector ── */}
-            <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
-              <View className="flex-row items-center mb-3">
-                <Ionicons name="car-sport" size={20} color={midnightEmber.accent[500]} />
-                <Text variant="body" color="primary" className="ml-2 font-semibold">
-                  {t('onboarding.vehicle_type', { defaultValue: 'Tipo de vehículo' })}
-                </Text>
-              </View>
-              <View className="flex-row flex-wrap gap-3">
-                {VEHICLE_CONFIGS.map((config) => {
-                  const isSelected = vehicleType === config.vehicleType;
-                  return (
-                    <Pressable
-                      key={config.vehicleType}
-                      onPress={() => handleTypeSelect(config)}
-                      style={{
-                        width: '30%',
-                        borderWidth: 2,
-                        borderColor: isSelected ? config.accent : midnightEmber.screen.line.default,
-                        borderRadius: 12,
-                        backgroundColor: isSelected ? `${config.accent}15` : midnightEmber.screen.bg.canvas,
-                        padding: 12,
-                        alignItems: 'center',
-                      }}
-                    >
-                      <Image
-                        source={config.image}
-                        style={{ width: 48, height: 48, marginBottom: 4 }}
-                        resizeMode="contain"
-                      />
-                      <Text
-                        variant="caption"
-                        style={{ color: isSelected ? config.accent : midnightEmber.screen.text.primary, fontWeight: '700' }}
-                      >
-                        {config.label}
-                      </Text>
-                      {isSelected && (
-                        <View style={{ position: 'absolute', top: 4, right: 4 }}>
-                          <Ionicons name="checkmark-circle" size={16} color={config.accent} />
-                        </View>
-                      )}
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {errors.type ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-2">{errors.type}</Text>
-              ) : null}
-            </Card>
-
-            {/* ── Vehicle Details ── */}
-            <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
-              <View className="flex-row items-center mb-3">
-                <Ionicons name="information-circle" size={20} color="#3B82F6" />
-                <Text variant="body" color="primary" className="ml-2 font-semibold">
-                  {t('onboarding.step_vehicle', { defaultValue: 'Detalles del vehículo' })}
-                </Text>
-              </View>
-              <Input
-                label={t('onboarding.vehicle_make', { defaultValue: 'Marca' })}
-                value={make}
-                onChangeText={setMake}
-                placeholder="Custom"
-                variant="light"
-              />
-              {errors.make ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.make}</Text> : null}
-
-              <Input
-                label={t('onboarding.vehicle_model', { defaultValue: 'Modelo' })}
-                value={model}
-                onChangeText={setModel}
-                placeholder="Triciclo Eléctrico"
-                variant="light"
-              />
-              {errors.model ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.model}</Text> : null}
-
-              <View className="flex-row gap-3">
-                <View className="flex-1">
-                  <Input
-                    label={t('onboarding.vehicle_year', { defaultValue: 'Año' })}
-                    value={year}
-                    onChangeText={setYear}
-                    keyboardType="number-pad"
-                    placeholder="2024"
-                    variant="light"
-                  />
-                  {errors.year ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.year}</Text> : null}
-                </View>
-                <View className="flex-1">
-                  <Input
-                    label={t('onboarding.vehicle_color', { defaultValue: 'Color' })}
-                    value={color}
-                    onChangeText={setColor}
-                    placeholder="Azul"
-                    variant="light"
-                  />
-                  {errors.color ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.color}</Text> : null}
-                </View>
-              </View>
-
-              <Input
-                label={t('onboarding.plate_number', { defaultValue: 'Número de placa' })}
-                value={plateNumber}
-                onChangeText={setPlateNumber}
-                autoCapitalize="characters"
-                placeholder="P123456"
-                variant="light"
-              />
-              {errors.plate ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.plate}</Text> : null}
-
-              <Input
-                label={t('onboarding.max_passengers', { defaultValue: 'Capacidad de pasajeros' })}
-                value={capacity}
-                onChangeText={setCapacity}
-                keyboardType="number-pad"
-                placeholder="4"
-                editable={vehicleType !== 'moto'}
-                variant="light"
-              />
-              {errors.capacity ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.capacity}</Text> : null}
-            </Card>
+            <VehicleFields
+              value={fields}
+              onChange={(patch) => setFields((prev) => ({ ...prev, ...patch }))}
+              errors={shownErrors}
+              choices={vehicleChoices(bicycleSupported, savedRef.current?.type)}
+              typeLocked={saving}
+              savedSport={savedSport}
+            />
 
             {/* ── Verification Photos ── */}
             <Card theme="light" variant="filled" padding="md" className="mb-6 bg-white">
@@ -480,55 +356,25 @@ export default function EditVehicleScreen() {
                   {t('profile.verification_photos', { defaultValue: 'Fotos de verificación' })}
                 </Text>
               </View>
-              <Text variant="caption" color="primary" className="opacity-40 mb-4">
-                {t('profile.verification_photos_desc', { defaultValue: 'Sube las fotos requeridas para verificar el cambio' })}
+              <Text variant="caption" color="secondary" className="mb-4">
+                {!keepsApproval()
+                  ? t('profile.verification_photos_desc', { defaultValue: 'Sube las fotos requeridas para verificar el cambio' })
+                  : asksForSport ? t('vehicles.photos_for_sport') : t('vehicles.photos_optional')}
               </Text>
 
-              {photos.map((photo, index) => (
-                <Pressable
+              {photos.map((photo, index) => isPhotoNeeded(photo) && (
+                <PhotoSlotRow
                   key={photo.type}
-                  onPress={() => choosePhotoSource(index)}
-                  className="flex-row items-center p-3 rounded-xl mb-3"
-                  style={{ backgroundColor: midnightEmber.screen.bg.sunken }}
-                >
-                  {photo.uri ? (
-                    <Image
-                      source={{ uri: photo.uri }}
-                      style={{ width: 48, height: 48, borderRadius: 8, marginRight: 12 }}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <View className="w-12 h-12 rounded-lg items-center justify-center mr-3" style={{ backgroundColor: midnightEmber.screen.line.default }}>
-                      <Ionicons name={photo.icon} size={20} color={midnightEmber.screen.text.tertiary} />
-                    </View>
-                  )}
-                  <View className="flex-1">
-                    <Text variant="body" color="primary">
-                      {t(photo.labelKey, { defaultValue: photo.defaultLabel })}
-                    </Text>
-                    <Text variant="caption" color="primary" className="opacity-50">
-                      {photo.uploading
-                        ? '...'
-                        : photo.uploaded
-                          ? t('profile.photo_uploaded', { defaultValue: 'Foto subida' })
-                          : photo.uri
-                            ? t('profile.change_photo_label', { defaultValue: 'Cambiar' })
-                            : t('profile.photo_required', { defaultValue: 'Foto requerida' })}
-                    </Text>
-                    {photo.error ? (
-                      <Text variant="caption" style={{ color: midnightEmber.state.danger }}>{photo.error}</Text>
-                    ) : null}
-                  </View>
-                  <Ionicons
-                    name={photo.uri ? 'checkmark-circle' : 'add-circle-outline'}
-                    size={24}
-                    color={photo.uri ? midnightEmber.state.success : midnightEmber.screen.text.tertiary}
-                  />
-                </Pressable>
+                  label={photoLabel(photo)}
+                  icon={photo.icon}
+                  slot={photo}
+                  optional={!isPhotoRequired(photo)}
+                  onPress={() => choosePhotoSource(index, photoLabel(photo))}
+                />
               ))}
 
-              {errors.photos ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{errors.photos}</Text>
+              {shownErrors.photos ? (
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">{shownErrors.photos}</Text>
               ) : null}
             </Card>
 

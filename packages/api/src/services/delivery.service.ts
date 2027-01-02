@@ -5,6 +5,24 @@
 
 import { getSupabaseClient } from '../client';
 import type { PackageCategory, VehicleType } from '@tricigo/types';
+import type { VehicleCargoCapabilities } from '@tricigo/utils';
+import { AppError } from '../errors';
+
+/**
+ * The `{ error }` code an Edge Function answered with a non-2xx status. supabase-js wraps that
+ * answer in a FunctionsHttpError with the raw Response on `error.context`. Null when there is
+ * no JSON body with a string code (a network error, a gateway page).
+ */
+async function readFunctionErrorCode(error: unknown): Promise<string | null> {
+  const ctx = (error as { context?: Response } | null)?.context;
+  if (!ctx || typeof ctx.clone !== 'function') return null;
+  try {
+    const body = (await ctx.clone().json()) as { error?: unknown } | null;
+    return typeof body?.error === 'string' && body.error ? body.error : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface DeliveryDetails {
   id: string;
@@ -80,6 +98,11 @@ export interface PublicDeliveryView {
   delivery_photo_url: string | null;
 }
 
+/** Who sends a shipment of a business (00844). `name` is null when TriciGo staff wrote no name for it. */
+export interface DeliveryBusiness {
+  name: string | null;
+}
+
 /** Result of validate_delivery_otp RPC. */
 export interface ValidateOtpResult {
   success: boolean;
@@ -95,6 +118,41 @@ export interface ValidateOtpResult {
     the driver how long the wait is instead of just saying "error". */
 export const DELIVERY_OTP_LOCKOUT_SECONDS = 600;
 
+/**
+ * The package of a delivery as a driver with a pending offer sees it (00721):
+ * never the recipient, the delivery code, the photos or the instructions.
+ */
+export interface OfferPackage {
+  package_description: string | null;
+  package_category: string | null;
+  estimated_weight_kg: number | null;
+  package_length_cm: number | null;
+  package_width_cm: number | null;
+  package_height_cm: number | null;
+  client_accompanies: boolean | null;
+}
+
+/**
+ * The delivery_details columns a rider writes for a new delivery, without
+ * ride_id. One shape for both ways a delivery is created: the separate insert
+ * below and create_ride_with_delivery (00733), which takes it as p_delivery.
+ */
+export function deliveryDetailsRow(params: Omit<CreateDeliveryParams, 'ride_id'>) {
+  return {
+    package_description: params.package_description,
+    recipient_name: params.recipient_name,
+    recipient_phone: params.recipient_phone,
+    estimated_weight_kg: params.estimated_weight_kg ?? null,
+    special_instructions: params.special_instructions ?? null,
+    package_category: params.package_category ?? null,
+    package_length_cm: params.package_length_cm ?? null,
+    package_width_cm: params.package_width_cm ?? null,
+    package_height_cm: params.package_height_cm ?? null,
+    client_accompanies: params.client_accompanies ?? false,
+    delivery_vehicle_type: params.delivery_vehicle_type ?? null,
+  };
+}
+
 export const deliveryService = {
   /**
    * Create delivery details for a ride.
@@ -104,20 +162,7 @@ export const deliveryService = {
 
     const { data, error } = await supabase
       .from('delivery_details')
-      .insert({
-        ride_id: params.ride_id,
-        package_description: params.package_description,
-        recipient_name: params.recipient_name,
-        recipient_phone: params.recipient_phone,
-        estimated_weight_kg: params.estimated_weight_kg ?? null,
-        special_instructions: params.special_instructions ?? null,
-        package_category: params.package_category ?? null,
-        package_length_cm: params.package_length_cm ?? null,
-        package_width_cm: params.package_width_cm ?? null,
-        package_height_cm: params.package_height_cm ?? null,
-        client_accompanies: params.client_accompanies ?? false,
-        delivery_vehicle_type: params.delivery_vehicle_type ?? null,
-      })
+      .insert({ ride_id: params.ride_id, ...deliveryDetailsRow(params) })
       .select()
       .single();
 
@@ -247,6 +292,21 @@ export const deliveryService = {
   },
 
   /**
+   * The business behind a tracking link (00844), or null when the delivery is not a shipment of a
+   * business, the link no longer opens, or the function is not there yet.
+   */
+  async getDeliveryBusinessByToken(token: string): Promise<DeliveryBusiness | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_delivery_business_by_token', { p_token: token });
+    if (error) {
+      if (error.code === 'PGRST202') return null;
+      throw new Error(error.message);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as { business_name: string | null } | null | undefined;
+    return row ? { name: row.business_name ?? null } : null;
+  },
+
+  /**
    * Upload a delivery photo to Supabase Storage.
    * @param phase 'pickup' or 'delivery' — determines which column is updated
    */
@@ -275,9 +335,139 @@ export const deliveryService = {
     const { data, error } = await supabase.functions.invoke('upload-delivery-photo', {
       body: formData,
     });
-    if (error) throw error;
+    if (error) {
+      // A non-2xx answer from the function carries { error: <code> } (wrong_ride_status when
+      // the ride left the step, file_too_large…): pass the code on so the sheet can say what
+      // happened (TG-9). Without a JSON body (network, gateway) the error stays as it was.
+      const code = await readFunctionErrorCode(error);
+      if (code) {
+        const status = (error as { context?: Response }).context?.status ?? 400;
+        throw new AppError(`upload-delivery-photo: ${code}`, code, status);
+      }
+      throw error;
+    }
     if (data?.error) throw new Error(String(data.error));
 
     return (data?.publicUrl ?? '') as string;
   },
+
+  /**
+   * The package of a delivery this driver was offered (get_offer_package,
+   * 00721), for the offer card. Null when there is nothing to show: the
+   * function is missing (migration not applied yet), the offer is gone, or any
+   * other error. The offer card must never break over it.
+   */
+  async getOfferPackage(rideId: string): Promise<OfferPackage | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_offer_package', { p_ride_id: rideId });
+    if (error) return null;
+    const row = (Array.isArray(data) ? data[0] : data) as OfferPackage | null | undefined;
+    if (!row) return null;
+    return {
+      ...row,
+      estimated_weight_kg: row.estimated_weight_kg == null ? null : Number(row.estimated_weight_kg),
+    };
+  },
+
+  /**
+   * Whether this account can send a package by bicycle (TG-4): everyone once
+   * platform_config.bicicleta_public is true, and test accounts before that.
+   * Only decides what the pickers show: the server refuses the order itself
+   * (bicycle_not_available, 00780). False before that migration.
+   */
+  async canOrderBicycle(userId: string): Promise<boolean> {
+    const supabase = getSupabaseClient();
+    const config = await supabase.from('platform_config').select('value').eq('key', 'bicicleta_public').maybeSingle();
+    if (config.error) throw config.error;
+    // No row: the migration is not applied, and the bicycle has no price either.
+    if (!config.data) return false;
+    // The panel saves every setting as text.
+    if (String(config.data.value).trim().toLowerCase() === 'true') return true;
+    const account = await supabase.from('users').select('is_test').eq('id', userId).maybeSingle();
+    if (account.error) throw account.error;
+    return account.data?.is_test === true;
+  },
+
+  /**
+   * Cargo capabilities per vehicle type, for the delivery vehicle selector.
+   *
+   * Since 00644 a rider reads only the vehicles of drivers they rode with, so
+   * the capabilities come from get_cargo_vehicle_caps(), which aggregates every
+   * active cargo vehicle server-side and returns no plate, photo or driver id.
+   * While that function is missing (migration not applied yet) this falls
+   * back to aggregating the vehicles table, as the app did before.
+   */
+  async getCargoVehicleCaps(): Promise<VehicleCargoCapabilities[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_cargo_vehicle_caps');
+    if (!error) {
+      return ((data ?? []) as CargoCapsRow[]).map((row) => ({
+        type: row.vehicle_type as VehicleType,
+        maxWeightKg: row.max_weight_kg == null ? null : Number(row.max_weight_kg),
+        maxLengthCm: row.max_length_cm,
+        maxWidthCm: row.max_width_cm,
+        maxHeightCm: row.max_height_cm,
+        acceptedCategories: (row.accepted_categories ?? []) as PackageCategory[],
+        availableCount: row.available_count,
+      }));
+    }
+    if (error.code !== 'PGRST202') throw new Error(error.message);
+
+    const { data: rows, error: fetchError } = await supabase
+      .from('vehicles')
+      .select('type, max_cargo_weight_kg, max_cargo_length_cm, max_cargo_width_cm, max_cargo_height_cm, accepted_cargo_categories')
+      .eq('accepts_cargo', true)
+      .eq('is_active', true);
+    if (fetchError) throw new Error(fetchError.message);
+    return aggregateCargoCaps((rows ?? []) as CargoVehicleRow[]);
+  },
 };
+
+interface CargoCapsRow {
+  vehicle_type: string;
+  max_weight_kg: number | string | null;
+  max_length_cm: number | null;
+  max_width_cm: number | null;
+  max_height_cm: number | null;
+  accepted_categories: string[] | null;
+  available_count: number;
+}
+
+interface CargoVehicleRow {
+  type: VehicleType;
+  max_cargo_weight_kg: number | null;
+  max_cargo_length_cm: number | null;
+  max_cargo_width_cm: number | null;
+  max_cargo_height_cm: number | null;
+  accepted_cargo_categories: PackageCategory[] | null;
+}
+
+/** Same aggregation as get_cargo_vehicle_caps: the largest of each dimension
+ *  (ignoring empty ones) and the union of categories, per vehicle type. */
+function aggregateCargoCaps(rows: CargoVehicleRow[]): VehicleCargoCapabilities[] {
+  const larger = (a: number | null, b: number | null) => (b == null ? a : a == null ? b : Math.max(a, b));
+  const byType = new Map<VehicleType, VehicleCargoCapabilities>();
+  for (const v of rows) {
+    const cats = v.accepted_cargo_categories ?? [];
+    const existing = byType.get(v.type);
+    if (!existing) {
+      byType.set(v.type, {
+        type: v.type,
+        maxWeightKg: v.max_cargo_weight_kg ?? null,
+        maxLengthCm: v.max_cargo_length_cm ?? null,
+        maxWidthCm: v.max_cargo_width_cm ?? null,
+        maxHeightCm: v.max_cargo_height_cm ?? null,
+        acceptedCategories: [...new Set(cats)],
+        availableCount: 1,
+      });
+      continue;
+    }
+    existing.availableCount += 1;
+    existing.maxWeightKg = larger(existing.maxWeightKg, v.max_cargo_weight_kg);
+    existing.maxLengthCm = larger(existing.maxLengthCm, v.max_cargo_length_cm);
+    existing.maxWidthCm = larger(existing.maxWidthCm, v.max_cargo_width_cm);
+    existing.maxHeightCm = larger(existing.maxHeightCm, v.max_cargo_height_cm);
+    existing.acceptedCategories = [...new Set([...existing.acceptedCategories, ...cats])];
+  }
+  return [...byType.values()];
+}

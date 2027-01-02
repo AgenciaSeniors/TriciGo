@@ -4,6 +4,10 @@
 // ============================================================
 
 import { classifyWalletTxn, type WalletTxnView } from './ledger';
+import { cubaTimeZone } from './date';
+import { TRICICOIN_NAME } from './currency';
+import { csvCell } from './csvCell';
+import { rideCharge, riderExpectedFareTrc } from './farePresentation';
 
 interface ExportableRide {
   id: string;
@@ -16,6 +20,8 @@ interface ExportableRide {
   final_fare_cup: number | null;
   estimated_fare_trc: number | null;
   final_fare_trc: number | null;
+  discount_amount_cup?: number | null;
+  cancellation_fee_cup?: number | null;
   estimated_distance_m: number;
   actual_distance_m: number | null;
   estimated_duration_s: number;
@@ -34,7 +40,7 @@ const HEADERS_ES = [
   'Recogida',
   'Destino',
   'Tarifa CUP',
-  'Tarifa TRC',
+  `Tarifa ${TRICICOIN_NAME}`,
   'Distancia (km)',
   'Duración (min)',
 ];
@@ -48,43 +54,59 @@ const HEADERS_EN = [
   'Pickup',
   'Dropoff',
   'Fare CUP',
-  'Fare TRC',
+  `Fare ${TRICICOIN_NAME}`,
   'Distance (km)',
   'Duration (min)',
 ];
 
+/**
+ * How a row of the ride history shows its status. A disputed ride was
+ * completed and is under review (opening a dispute moves it to 'disputed',
+ * and resolving the dispute moves it back to 'completed'): it keeps its
+ * place in the history with its own label, not as a cancelled one.
+ */
+export type RideHistoryStatus = 'completed' | 'canceled' | 'disputed';
+
+export function rideHistoryStatus(status: string): RideHistoryStatus {
+  if (status === 'completed' || status === 'disputed') return status;
+  return 'canceled';
+}
+
 const STATUS_LABELS: Record<string, Record<string, string>> = {
-  es: { completed: 'Completado', canceled: 'Cancelado' },
-  en: { completed: 'Completed', canceled: 'Canceled' },
+  es: { completed: 'Completado', canceled: 'Cancelado', disputed: 'En disputa' },
+  en: { completed: 'Completed', canceled: 'Canceled', disputed: 'Disputed' },
 };
 
 const PAYMENT_LABELS: Record<string, Record<string, string>> = {
-  es: { cash: 'Efectivo', tricicoin: 'TriciCoin', mixed: 'Mixto', stripe: 'Tarjeta', tropipay: 'Tarjeta (legacy)', corporate: 'Corporativo' },
-  en: { cash: 'Cash', tricicoin: 'TriciCoin', mixed: 'Mixed', stripe: 'Card', tropipay: 'Card (legacy)', corporate: 'Corporate' },
+  es: { cash: 'Efectivo', tricicoin: TRICICOIN_NAME, mixed: 'Mixto', stripe: 'Tarjeta', tropipay: 'Tarjeta (legacy)', corporate: 'Corporativo' },
+  en: { cash: 'Cash', tricicoin: TRICICOIN_NAME, mixed: 'Mixed', stripe: 'Card', tropipay: 'Card (legacy)', corporate: 'Corporate' },
 };
 
 const SERVICE_LABELS: Record<string, Record<string, string>> = {
   es: {
-    triciclo_basico: 'Triciclo Básico',
+    triciclo_basico: 'Triciclo',
     triciclo_premium: 'Triciclo Premium',
     moto_standard: 'Moto',
+    moto_deportiva: 'Moto Deportiva',
     auto_standard: 'Auto',
+    bicicleta_envio: 'Bicicleta',
     mensajeria: 'Mensajería',
   },
   en: {
-    triciclo_basico: 'Basic Triciclo',
+    triciclo_basico: 'Tricycle',
     triciclo_premium: 'Premium Triciclo',
     moto_standard: 'Moto',
+    moto_deportiva: 'Sport Motorbike',
     auto_standard: 'Auto',
+    bicicleta_envio: 'Bicycle',
     mensajeria: 'Delivery',
   },
 };
 
+// Text in these exports is typed by people (addresses, gift notes from other users): csvCell also
+// keeps a cell that starts like a formula from running in the spreadsheet (TG-97).
 function escapeCsv(value: string): string {
-  if (value.includes(',') || value.includes('"') || value.includes('\n')) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
+  return csvCell(value);
 }
 
 function formatDate(dateStr: string): string {
@@ -97,8 +119,21 @@ function formatDate(dateStr: string): string {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'America/Havana',
+    timeZone: cubaTimeZone(d),
   });
+}
+
+/**
+ * The two fare cells of a ride, without the tip. A canceled ride was not
+ * charged, so it exports 0 and never its estimate (TG-123); a ride with
+ * nothing charged yet leaves the cells empty.
+ */
+function fareCells(ride: ExportableRide): [cup: string, trc: string] {
+  const { kind, cup } = rideCharge(ride);
+  if (kind === 'estimated') return ['', ''];
+  // TRC is stored 1:1 with CUP as whole units since mig 00379: never ÷100.
+  if (kind !== 'charged') return [String(cup), String(cup)];
+  return [String(ride.final_fare_cup ?? cup), String(riderExpectedFareTrc(ride) ?? 0)];
 }
 
 /**
@@ -112,8 +147,7 @@ export function generateHistoryCSV(
   const lines: string[] = [headers.join(',')];
 
   for (const ride of rides) {
-    const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
-    const fareTrc = ride.final_fare_trc ?? ride.estimated_fare_trc ?? 0;
+    const [fareCup, fareTrc] = fareCells(ride);
     const distanceKm = ((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1);
     const durationMin = Math.round(
       (ride.actual_duration_s ?? ride.estimated_duration_s) / 60,
@@ -122,17 +156,14 @@ export function generateHistoryCSV(
 
     const row = [
       ride.id.slice(0, 8),
-      date,
+      escapeCsv(date),
       STATUS_LABELS[locale]?.[ride.status] ?? ride.status,
       SERVICE_LABELS[locale]?.[ride.service_type] ?? ride.service_type,
       PAYMENT_LABELS[locale]?.[ride.payment_method] ?? ride.payment_method,
       escapeCsv(ride.pickup_address),
       escapeCsv(ride.dropoff_address),
-      fare.toString(),
-      // TRC is stored 1:1 with CUP as whole units since mig 00379 — the old
-      // ÷100 was a leftover of the retired TRC-centavos model and exported
-      // amounts 100× too small.
-      fareTrc.toString(),
+      fareCup,
+      fareTrc,
       distanceKm,
       durationMin.toString(),
     ];
@@ -161,8 +192,8 @@ interface ExportableLedgerTransaction {
   }>;
 }
 
-const WALLET_HEADERS_ES = ['Fecha', 'Tipo', 'Descripción', 'Monto (TRC)', 'Balance (TRC)'];
-const WALLET_HEADERS_EN = ['Date', 'Type', 'Description', 'Amount (TRC)', 'Balance (TRC)'];
+const WALLET_HEADERS_ES = ['Fecha', 'Tipo', 'Descripción', `Monto (${TRICICOIN_NAME})`, `Balance (${TRICICOIN_NAME})`];
+const WALLET_HEADERS_EN = ['Date', 'Type', 'Description', `Amount (${TRICICOIN_NAME})`, `Balance (${TRICICOIN_NAME})`];
 
 // Direction-aware label from the shared classifier kind (same criterion as the
 // in-app surfaces; plain strings because the CSV has no i18n `t()`).

@@ -5,13 +5,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient, referralService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
+import { codeFromParam } from '@/lib/codeParam';
 
 // Mirror of the key used by /login and /auth/callback so the code
 // survives an OAuth round-trip.
 const PENDING_REFERRAL_KEY = 'tricigo_pending_referral';
 
-type Status = 'idle' | 'applying' | 'applied' | 'failed' | 'guest';
+type Status = 'idle' | 'applying' | 'applied' | 'source' | 'failed' | 'guest';
 
 /**
  * Web landing page for referral deep links.
@@ -34,9 +35,8 @@ export default function ReferralLandingPage() {
   const params = useParams();
   const router = useRouter();
   const { t } = useTranslation('web');
-  const rawCode = (params.code as string) ?? '';
-  const code = rawCode.trim().toUpperCase();
-  const appDeepLink = `tricigo://refer/${code}`;
+  const code = codeFromParam(params.code).toUpperCase();
+  const appDeepLink = `tricigo://refer/${encodeURIComponent(code)}`;
 
   const [status, setStatus] = useState<Status>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -75,8 +75,10 @@ export default function ReferralLandingPage() {
         // the rider knows why no bonus was credited.
         setStatus('applying');
         try {
-          await referralService.applyReferralCode(uid, code);
-          setStatus('applied');
+          // applyInviteCode (00619) also takes an acquisition code
+          // (influencer, QR bag, ...), which only records the source.
+          const result = await referralService.applyInviteCode(uid, code);
+          setStatus(result.kind === 'source' ? 'source' : 'applied');
           // Brief pause so the success state is readable, then route
           // to /book where the rider will likely act next.
           setTimeout(() => router.replace('/book'), 1800);
@@ -91,8 +93,10 @@ export default function ReferralLandingPage() {
     })();
   }, [code, router, t]);
 
+  // 'source': an acquisition code (influencer, QR bag, ...) was recorded.
+  const succeeded = status === 'applied' || status === 'source';
   const iconBg =
-    status === 'applied'
+    succeeded
       ? 'rgba(34, 197, 94, 0.12)'
       : status === 'failed'
         ? 'rgba(239, 68, 68, 0.12)'
@@ -122,9 +126,9 @@ export default function ReferralLandingPage() {
       >
         {/* Brand */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
-          <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
-          </h1>
+          <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
+          </div>
         </div>
 
         {/* Icon shifts with the status so the page feels alive even
@@ -142,26 +146,30 @@ export default function ReferralLandingPage() {
           }}
         >
           <span style={{ fontSize: '2.25rem', lineHeight: 1 }}>
-            {status === 'applied' ? '✓' : status === 'failed' ? '!' : '🎁'}
+            {succeeded ? '✓' : status === 'failed' ? '!' : '🎁'}
           </span>
         </div>
 
-        <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
-          {status === 'applied'
+        <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
+          {status === 'source'
+            ? t('profile.invite_code_source_applied', { ns: 'common', defaultValue: '¡Gracias! Ya sabemos cómo nos conociste.' })
+            : status === 'applied'
             ? t('refer.applied_title', { defaultValue: '¡Código aplicado!' })
             : status === 'failed'
               ? t('refer.failed_title', { defaultValue: 'No se pudo aplicar' })
               : t('refer.invited_title', { defaultValue: '¡Te invitaron a TriciGo!' })}
-        </h2>
+        </h1>
 
         <p style={{ color: 'var(--text-secondary)', margin: '0 0 var(--space-sm)', lineHeight: 1.5 }}>
-          {status === 'applied'
+          {status === 'source'
+            ? t('refer.source_desc', { defaultValue: 'Ya puedes pedir tu primer viaje.' })
+            : status === 'applied'
             ? t('refer.applied_desc', { defaultValue: 'Tu invitador recibirá su bono cuando completes tu primer viaje.' })
             : status === 'failed'
               ? (errorMsg ?? t('refer.failed_desc', { defaultValue: 'Inténtalo de nuevo más tarde.' }))
               : status === 'applying'
                 ? t('refer.applying', { defaultValue: 'Aplicando código...' })
-                : t('refer.invited_desc', { defaultValue: 'Cuando completes tu primer viaje, tu invitador recibirá un bono en TriciCoins.' })}
+                : t('refer.invited_desc', { defaultValue: 'Cuando completes tu primer viaje, tu invitador recibirá un bono en TriciCoin.' })}
         </p>
 
         {/* Code chip — always visible so the rider can copy it
@@ -183,7 +191,7 @@ export default function ReferralLandingPage() {
               fontSize: 'var(--text-2xl)',
               fontWeight: 800,
               letterSpacing: '0.15em',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               fontFamily: 'monospace',
               margin: 0,
             }}
@@ -196,7 +204,7 @@ export default function ReferralLandingPage() {
             the native app — Universal Links handle the mobile case;
             on desktop the link is a no-op fallback under the visible
             web actions. */}
-        {status === 'applied' && (
+        {succeeded && (
           <Link href="/book" className="btn-base btn-primary-solid" style={primaryCtaStyle}>
             {t('refer.cta_book', { defaultValue: 'Pedir mi primer viaje' })}
           </Link>
@@ -204,7 +212,7 @@ export default function ReferralLandingPage() {
 
         {status === 'guest' && (
           <>
-            <Link href={`/login?ref=${code}`} className="btn-base btn-primary-solid" style={primaryCtaStyle}>
+            <Link href={`/login?ref=${encodeURIComponent(code)}`} className="btn-base btn-primary-solid" style={primaryCtaStyle}>
               {t('refer.cta_login', { defaultValue: 'Iniciar sesión y aplicar' })}
             </Link>
             <a href={appDeepLink} className="btn-base btn-secondary-outline" style={primaryCtaStyle}>
@@ -221,28 +229,42 @@ export default function ReferralLandingPage() {
 
         {/* Fallback note + brand link, always visible. */}
         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)', marginTop: 'var(--space-md)' }}>
-          {t('refer.no_app', { defaultValue: '¿No tienes la app? Descargala desde la App Store o Google Play.' })}
+          {t('refer.no_app', { defaultValue: '¿No tienes la app? Descárgala desde la App Store o Google Play.' })}
         </p>
-        <a
-          href="https://play.google.com/store/apps/details?id=app.tricigo.client"
-          target="_blank"
-          rel="noopener noreferrer"
+        {/* Both store links: App Store search autocorrects "TriciGo" to
+            "trivago" in many storefronts, and in-app browsers (WhatsApp)
+            don't show the Smart App Banner, so iPhone users need a link. */}
+        <div
           style={{
-            fontSize: 'var(--text-sm)',
-            color: 'var(--primary)',
-            fontWeight: 600,
-            textDecoration: 'none',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+            gap: 'var(--space-md)',
             marginTop: 'var(--space-sm)',
-            display: 'inline-block',
           }}
         >
-          {t('refer.download_play', { defaultValue: 'Descargar en Google Play' })}
-        </a>
+          <a
+            href="https://play.google.com/store/apps/details?id=app.tricigo.client"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={storeLinkStyle}
+          >
+            {t('refer.download_play', { defaultValue: 'Descargar en Google Play' })}
+          </a>
+          <a
+            href="https://apps.apple.com/app/id6785157005"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={storeLinkStyle}
+          >
+            {t('refer.download_app_store', { defaultValue: 'Descargar en la App Store' })}
+          </a>
+        </div>
         <Link
           href="/"
           style={{
             fontSize: 'var(--text-sm)',
-            color: 'var(--primary)',
+            color: 'var(--primary-text)',
             textDecoration: 'none',
             marginTop: 'var(--space-md)',
             display: 'inline-block',
@@ -268,4 +290,12 @@ const primaryCtaStyle: CSSProperties = {
   borderRadius: 'var(--radius-lg)',
   fontSize: 'var(--text-lg)',
   marginBottom: 'var(--space-sm)',
+};
+
+/** Text-style store links under the "no app?" note. */
+const storeLinkStyle: CSSProperties = {
+  fontSize: 'var(--text-sm)',
+  color: 'var(--primary-text)',
+  fontWeight: 600,
+  textDecoration: 'none',
 };

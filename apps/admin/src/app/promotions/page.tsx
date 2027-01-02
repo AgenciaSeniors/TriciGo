@@ -1,15 +1,23 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Ticket, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Clock, Ticket, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { promotionService, notificationService } from '@tricigo/api';
+import { promotionService, notificationService, PushBatchError } from '@tricigo/api';
 import type { Promotion, PromotionType } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, promotionLinkStatus } from '@tricigo/utils';
+import { havanaLocalToUtcIso, utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
-import { formatAdminDate } from '@/lib/formatDate';
+import { PeriodCell } from '@/components/data/PeriodCell';
+import { StatusBadge } from '@/components/data/StatusBadge';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { contentWindow } from '@/lib/contentWindow';
+import { formatAdminDate, formatAdminDay } from '@/lib/formatDate';
+import { usePanelCan } from '@/lib/usePanelCan';
 
 type FormState = {
   code: string;
@@ -26,6 +34,7 @@ type FormState = {
   notify_on_publish: boolean;
   first_ride_only: boolean;
   is_public: boolean;
+  grant_only: boolean;
 };
 
 const emptyForm: FormState = {
@@ -40,22 +49,55 @@ const emptyForm: FormState = {
   title_es: '',
   body_es: '',
   image_url: '',
-  notify_on_publish: true,
+  notify_on_publish: false,
   first_ride_only: false,
   is_public: true,
+  grant_only: false,
 };
 
 const PAGE_SIZE = 20;
 
+// The datetime-local fields are Havana wall-clock time, whatever the browser's time zone.
+// Before, the form showed the stored UTC time and saved what it showed in the browser's zone,
+// so every untouched save moved the date 4-5 hours later.
 function isoToInput(iso: string | null): string {
   if (!iso) return '';
-  return iso.slice(0, 16);
+  return utcIsoToHavanaLocal(iso);
 }
 
+/** Null when empty or not 'YYYY-MM-DDTHH:mm' (havanaLocalToUtcIso throws on anything else). */
 function inputToIso(value: string): string | null {
   if (!value) return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  try {
+    return havanaLocalToUtcIso(value);
+  } catch {
+    return null;
+  }
+}
+
+// promotionService.approve matched nothing: the promotion was edited (a new revision) or
+// switched on by someone else after this list loaded it (00642).
+function promotionChanged(e: unknown): boolean {
+  return (e as { code?: string } | null)?.code === 'PROMOTION_CHANGED';
+}
+
+// The Sidebar listens for this and recounts its "waiting for approval" dot right away.
+function announcePromotionsChanged() {
+  window.dispatchEvent(new Event('tricigo:promotions-changed'));
+}
+
+/**
+ * A push to everyone only makes sense for a promotion everyone can use now. A private code
+ * (influencer, partner, apology coupon) must never be broadcast.
+ */
+function canAnnounce(p: Promotion): boolean {
+  return isBroadcastable(p) && contentWindow(p.valid_from, p.valid_until) === 'open';
+}
+
+/** The apps do not list a promotion without uses left either (get_active_promotions). */
+function isBroadcastable(p: Promotion): boolean {
+  const usedUp = p.max_uses != null && p.current_uses >= p.max_uses;
+  return p.is_active && p.is_public !== false && !p.grant_only && !usedUp;
 }
 
 export default function PromotionsAdminPage() {
@@ -66,13 +108,26 @@ export default function PromotionsAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  // One request per Save (R1-01 of #2023): the ref stops the second click before React renders.
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Pick<Promotion, 'id' | 'revision' | 'is_active'> | null>(null);
+  const editingId = editing?.id;
   const [form, setForm] = useState<FormState>({ ...emptyForm });
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   const [deleteModalId, setDeleteModalId] = useState<string | null>(null);
-  const [notifyTarget, setNotifyTarget] = useState<Promotion | null>(null);
-  const [notifying, setNotifying] = useState(false);
+  const [notifyTarget, setNotifyTarget] = useState<{ item: Promotion; justPublished: boolean } | null>(null);
+  // 00666: marketing runs promotions like an admin (create active, activate, pause, edit live,
+  // notify). The server still refuses deleting a used one (promo_delete_blocked), and its Spanish
+  // message reaches the toast through getErrorMessage. The pending-approval count stays admin-only:
+  // only drafts saved before 00666 can be pending.
+  const { can } = usePanelCan();
+  // Marketing and admins write promotions; only admins see what waits for approval (00668).
+  const canWrite = can('promotions.write');
+  const canApprove = can('promotions.approve');
+  const [pendingCount, setPendingCount] = useState(0);
 
   const typeLabel = useCallback(
     (type: PromotionType) =>
@@ -92,19 +147,29 @@ export default function PromotionsAdminPage() {
     return `${p.discount_percent ?? 0}%`;
   }, []);
 
+  const beginRequest = useRequestGuard();
   const loadItems = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      const data = await promotionService.getAll(page, PAGE_SIZE);
-      setItems(data);
+      const [result, pending] = await Promise.all([
+        fetchPageWithLookahead(promotionService.getAll, page, PAGE_SIZE),
+        canApprove ? promotionService.countPendingApproval() : null,
+      ]);
+      if (!isLatest()) return;
+      setItems(result.rows);
+      setHasMore(result.hasMore);
+      if (pending !== null) setPendingCount(pending);
     } catch (err) {
+      if (!isLatest()) return;
       setItems([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page, t]);
+  }, [beginRequest, page, canApprove]);
 
   useEffect(() => {
     void loadItems();
@@ -112,37 +177,23 @@ export default function PromotionsAdminPage() {
 
   const resetForm = () => {
     setForm({ ...emptyForm });
-    setEditingId(null);
+    setEditing(null);
     setShowForm(false);
   };
 
-  // Fire the "notify on publish" push exactly once — only when the promo
-  // is active, opted in, and not yet notified. Manual "Notificar ahora"
-  // (handleNotify) handles re-sends and also stamps notified_at, so the
-  // two paths can't double-fire.
-  const maybeNotifyOnPublish = async (p: Promotion) => {
-    // A private code (influencer / partner) must never be broadcast — the
-    // whole point is that only the people the influencer reaches have it.
-    if (p.is_public === false) return;
-    if (!p.is_active || !p.notify_on_publish || p.notified_at) return;
-    try {
-      const { targeted } = await notificationService.broadcastToActiveUsers({
-        title: p.title_es || p.code,
-        body: p.body_es ?? '',
-        contentType: 'promo',
-        contentId: p.id,
-      });
-      await promotionService.update(p.id, { notified_at: new Date().toISOString() });
-      showToast('success', t('promotions.toast_auto_notified', {
-        defaultValue: 'Publicada y notificada a {{count}} usuarios',
-        count: targeted,
-      }));
-    } catch {
-      showToast('error', t('promotions.auto_notify_error', {
-        defaultValue: 'Guardada, pero no se pudo enviar la notificación.',
-      }));
+  // "Notificar al publicar" does not send by itself: activating opens the same confirmation as
+  // "Notificar ahora", with how many people it reaches.
+  const offerNotifyOnPublish = useCallback((p: Promotion) => {
+    if (!isBroadcastable(p) || !p.notify_on_publish || p.notified_at) return;
+    if (canAnnounce(p)) {
+      setNotifyTarget({ item: p, justPublished: true });
+    } else if (contentWindow(p.valid_from, p.valid_until) === 'upcoming') {
+      showToast('warning', t('audience_confirm.starts_later', {
+        defaultValue: 'Todavía no empieza, así que ahora no se avisa a nadie. Desde el {{when}} puedes hacerlo con «Notificar ahora».',
+        when: formatAdminDate(p.valid_from),
+      }), 8000);
     }
-  };
+  }, [showToast, t]);
 
   /**
    * Reject the input combinations that silently produced a dead code.
@@ -186,18 +237,21 @@ export default function PromotionsAdminPage() {
     }
     if (until && new Date(until) <= new Date() && form.is_active) {
       return t('promotions.error_window_past', {
-        defaultValue: 'La fecha "vigente hasta" ya pasó — el código nacería vencido',
+        defaultValue: 'La fecha "vigente hasta" ya pasó: el código nacería vencido',
       });
     }
     return null;
   };
 
   const handleSave = async () => {
+    if (savingRef.current) return;
     const invalid = validateForm();
     if (invalid) {
       showToast('error', invalid);
       return;
     }
+    savingRef.current = true;
+    setSaving(true);
     try {
       // bonus_credit is percentage-based server-side (validate_promo_code and
       // the rides trigger read discount_percent for it) — only fixed_discount
@@ -210,38 +264,55 @@ export default function PromotionsAdminPage() {
         discount_percent: isPct ? Number(form.discount_percent) || 0 : null,
         discount_fixed_cup: isPct ? null : Number(form.discount_fixed_cup) || 0,
         max_uses: form.max_uses.trim() ? Number(form.max_uses) : null,
-        is_active: form.is_active,
         valid_from: inputToIso(form.valid_from) ?? new Date().toISOString(),
         valid_until: inputToIso(form.valid_until),
         title_es: form.title_es.trim() || null,
         body_es: form.body_es.trim() || null,
         image_url: form.image_url.trim() || null,
-        // A private code is never broadcast, so the publish push is forced off.
-        notify_on_publish: form.is_public ? form.notify_on_publish : false,
-        first_ride_only: form.first_ride_only,
-        is_public: form.is_public,
+        // An apology coupon is always private and valid beyond the first ride (00674).
+        notify_on_publish: form.is_public && !form.grant_only ? form.notify_on_publish : false,
+        first_ride_only: form.grant_only ? false : form.first_ride_only,
+        is_public: form.grant_only ? false : form.is_public,
       };
+      // 00666: marketing sends is_active like an admin; the server no longer keeps its saves off.
+      const payload = { ...base, is_active: form.is_active };
       // The column-missing retry for `first_ride_only` (00482) / `is_public`
       // (00519) lives in promotionService — it strips those columns and
       // retries so the promo still saves before the migration lands.
-      if (editingId) {
-        await promotionService.update(editingId, base);
+      if (editing) {
+        const updated = await promotionService.saveEdit(editing, payload);
         showToast('success', t('promotions.toast_updated', { defaultValue: 'Promoción actualizada' }));
-        const prev = items.find((i) => i.id === editingId);
-        await maybeNotifyOnPublish({
-          ...(prev as Promotion),
-          ...base,
-          id: editingId,
-          notified_at: prev?.notified_at ?? null,
-        });
+        offerNotifyOnPublish(updated);
       } else {
-        const created = await promotionService.create({ ...base, notified_at: null });
-        showToast('success', t('promotions.toast_created', { defaultValue: 'Promoción creada' }));
-        await maybeNotifyOnPublish(created);
+        // grant_only is chosen once at creation. Ordinary promotions omit it so they
+        // still save before 00674; updates never carry this immutable flag.
+        const created = await promotionService.create({
+          ...payload,
+          ...(form.grant_only ? { grant_only: true } : {}),
+          notified_at: null,
+        });
+        if (payload.is_active && !created.is_active) {
+          // A server still on 00642 saves marketing's promotions switched off, without an error.
+          // Say so, and send no publish push: offerNotifyOnPublish skips an inactive promotion.
+          showToast('warning', t('promotions.toast_saved_inactive', {
+            defaultValue: 'Promoción guardada, pero quedó apagada. Un administrador tiene que activarla.',
+          }), 8000);
+        } else {
+          showToast('success', t('promotions.toast_created', { defaultValue: 'Promoción creada' }));
+          offerNotifyOnPublish(created);
+        }
       }
+      // A save can switch on a draft left pending before 00666: the Sidebar recounts its dot.
+      announcePromotionsChanged();
       resetForm();
       await loadItems();
     } catch (err) {
+      if (promotionChanged(err)) {
+        resetForm();
+        showToast('error', t('promotions.edit_conflict'));
+        await loadItems();
+        return;
+      }
       // `promotions_code_key` UNIQUE(code) → the raw Postgres text
       // ("duplicate key value violates unique constraint …") was shown to the
       // admin verbatim. Say what actually happened.
@@ -257,6 +328,9 @@ export default function PromotionsAdminPage() {
             })
           : raw,
       );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -277,8 +351,9 @@ export default function PromotionsAdminPage() {
       first_ride_only: p.first_ride_only ?? false,
       // Pre-00519 rows have no column → they are public marketing codes.
       is_public: p.is_public ?? true,
+      grant_only: p.grant_only ?? false,
     });
-    setEditingId(p.id);
+    setEditing({ id: p.id, revision: p.revision, is_active: p.is_active });
     setShowForm(true);
   };
 
@@ -286,6 +361,7 @@ export default function PromotionsAdminPage() {
     try {
       await promotionService.remove(id);
       showToast('success', t('promotions.toast_deleted', { defaultValue: 'Promoción eliminada' }));
+      announcePromotionsChanged();
       await loadItems();
     } catch (err) {
       // A promo already redeemed in rides / recorded in promotion_uses keeps its
@@ -299,7 +375,7 @@ export default function PromotionsAdminPage() {
         isFkBlocked
           ? t('promotions.delete_in_use', {
               defaultValue:
-                'No se puede eliminar: esta promoción ya se usó en viajes. Desactivala en lugar de borrarla.',
+                'No se puede eliminar: esta promoción ya se usó en viajes. Desactívala en lugar de borrarla.',
             })
           : raw,
       );
@@ -307,14 +383,14 @@ export default function PromotionsAdminPage() {
   };
 
   const handleNotify = async (p: Promotion) => {
-    if (p.is_public === false) {
-      showToast('error', t('promotions.notify_private_blocked', {
-        defaultValue: 'Es un código privado: no se difunde por push. Márcalo como público si quieres anunciarlo.',
-      }));
+    // Again: it can end while the dialog is open.
+    if (!canAnnounce(p)) {
       setNotifyTarget(null);
+      showToast('warning', t('audience_confirm.ended_meanwhile', {
+        defaultValue: 'Terminó mientras confirmabas, así que no se avisó a nadie.',
+      }), 8000);
       return;
     }
-    setNotifying(true);
     try {
       const { targeted } = await notificationService.broadcastToActiveUsers({
         title: p.title_es || p.code,
@@ -322,9 +398,11 @@ export default function PromotionsAdminPage() {
         contentType: 'promo',
         contentId: p.id,
       });
-      // Stamp notified_at so the auto "notify on publish" path won't
-      // double-fire a promo that was already manually notified.
-      await promotionService.update(p.id, { notified_at: new Date().toISOString() });
+      // Stamp notified_at so publishing again does not offer it. The push already went out: a failed
+      // stamp must not show as a failed send, which would invite sending it twice.
+      await promotionService.update(p.id, { notified_at: new Date().toISOString() }).catch((err: unknown) => {
+        console.warn('[notify] could not stamp notified_at:', getErrorMessage(err));
+      });
       showToast(
         'success',
         targeted > 0
@@ -340,29 +418,45 @@ export default function PromotionsAdminPage() {
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error
-          ? err.message
-          : t('promotions.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
+        err instanceof PushBatchError
+          ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+          : err instanceof Error
+            ? err.message
+            : t('promotions.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
-    } finally {
-      setNotifying(false);
     }
   };
 
-  const handleToggleActive = async (p: Promotion) => {
+  // Admins and marketing (00666). Turning a promotion on switches on the version this list shows:
+  // approve() refuses one that changed since (00642), and the server stamps who turned it on.
+  const handleToggleActive = useCallback(async (p: Promotion) => {
     try {
-      await promotionService.setActive(p.id, !p.is_active);
-      showToast('success', p.is_active
-        ? t('promotions.toast_deactivated', { defaultValue: 'Promoción desactivada' })
-        : t('promotions.toast_activated', { defaultValue: 'Promoción activada' }),
-      );
-      // Activating (was inactive) is a "publish" event → maybe auto-notify.
-      if (!p.is_active) await maybeNotifyOnPublish({ ...p, is_active: true });
+      if (p.is_active) {
+        // pause() turns it off only if it is on right now. False: someone already turned it off
+        // after this list loaded, so there is nothing to announce; just show the current list.
+        const paused = await promotionService.pause(p.id);
+        if (paused) {
+          showToast('success', t('promotions.toast_deactivated', { defaultValue: 'Promoción desactivada' }));
+        }
+      } else {
+        await promotionService.approve(p.id, p.revision ?? 0);
+        announcePromotionsChanged();
+        showToast('success', t('promotions.toast_activated', { defaultValue: 'Promoción activada' }));
+        // Activating (was inactive) is a "publish" event → maybe offer the push.
+        offerNotifyOnPublish({ ...p, is_active: true });
+      }
       await loadItems();
     } catch (err) {
+      if (promotionChanged(err)) {
+        showToast('error', t('promotions.changed_since_loaded', {
+          defaultValue: 'La promoción cambió mientras la revisabas. Revisa la versión nueva antes de activarla.',
+        }));
+        await loadItems();
+        return;
+      }
       showToast('error', getErrorMessage(err));
     }
-  };
+  }, [showToast, t, offerNotifyOnPublish, loadItems]);
 
   const sortedItems = useMemo(() => {
     if (!sort) return items;
@@ -380,18 +474,24 @@ export default function PromotionsAdminPage() {
     () => [
       {
         id: 'code',
+        truncate: { maxWidth: '15rem', text: (p) => [p.code, p.title_es].filter(Boolean).join(' · ') },
         header: t('promotions.col_code', { defaultValue: 'Código' }),
         cell: (p) => (
           <span className="flex min-w-0 flex-col">
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate font-mono font-medium text-ink">{p.code}</span>
               {p.is_public === false && (
-                <span className="shrink-0 rounded-full bg-surface-sunken px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-ink-muted">
+                <span className="shrink-0 rounded-full bg-surface-sunken px-1.5 py-0.5 text-9 font-medium uppercase tracking-wide text-ink-muted">
                   {t('promotions.badge_private', { defaultValue: 'Privado' })}
                 </span>
               )}
+              {p.grant_only && (
+                <span className="shrink-0 rounded-full bg-primary-500/10 px-1.5 py-0.5 text-9 font-medium uppercase tracking-wide text-primary-700 dark:text-primary-400">
+                  {t('promotions.badge_grant_only', { defaultValue: 'Disculpa' })}
+                </span>
+              )}
             </span>
-            {p.title_es && <span className="truncate text-[11px] text-ink-muted">{p.title_es}</span>}
+            {p.title_es && <span className="truncate text-11 text-ink-muted">{p.title_es}</span>}
           </span>
         ),
         primary: true,
@@ -401,9 +501,12 @@ export default function PromotionsAdminPage() {
         id: 'type',
         header: t('promotions.col_type', { defaultValue: 'Tipo' }),
         cell: (p) => (
-          <span className="flex min-w-0 flex-col">
-            <span className="text-ink">{typeLabel(p.type)}</span>
-            <span className="font-mono text-[11px] text-ink-muted">{discountLabel(p)}</span>
+          // One line on a wide screen, but the bonus: its label is too long to keep whole.
+          <span className={`flex flex-wrap items-baseline gap-x-1.5 ${p.type === 'bonus_credit' ? '' : 'xl:min-w-max'}`}>
+            <span className="text-ink">
+              {p.type === 'fixed_discount' ? t('promotions.type_fixed_short', { defaultValue: 'Fijo' }) : typeLabel(p.type)}
+            </span>
+            <span className="whitespace-nowrap font-mono text-11 text-ink-muted">{discountLabel(p)}</span>
           </span>
         ),
         hideBelow: 'md',
@@ -411,23 +514,35 @@ export default function PromotionsAdminPage() {
       {
         id: 'is_active',
         header: t('promotions.col_status', { defaultValue: 'Estado' }),
-        cell: (p) =>
-          p.is_active ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-              {t('promotions.status_active', { defaultValue: 'Activa' })}
+        // The dates and the uses count too: with the switch alone, one that has not started or has
+        // already ended read "Activa" (TG-142).
+        cell: (p) => {
+          const status = promotionLinkStatus(p);
+          return (
+            <span className="flex flex-col items-start gap-1">
+              <StatusBadge domain="promotion" status={status} labelOnly />
+              {status === 'pending' && canWrite && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleToggleActive(p);
+                  }}
+                  className="rounded-full bg-ink px-2.5 py-0.5 text-10.5 font-medium text-surface transition-opacity hover:opacity-90"
+                >
+                  {t('promotions.action_approve', { defaultValue: 'Aprobar y activar' })}
+                </button>
+              )}
             </span>
-          ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-              {t('promotions.status_inactive', { defaultValue: 'Inactiva' })}
-            </span>
-          ),
-        width: '110px',
+          );
+        },
+        width: '170px',
       },
       {
         id: 'uses',
         header: t('promotions.col_uses', { defaultValue: 'Usos' }),
         cell: (p) => (
-          <span className="font-mono text-ink-muted">
+          <span className="font-mono text-ink-muted xl:whitespace-nowrap">
             {p.current_uses}
             {p.max_uses != null ? ` / ${p.max_uses}` : ''}
           </span>
@@ -438,48 +553,44 @@ export default function PromotionsAdminPage() {
       {
         id: 'valid',
         header: t('promotions.col_valid', { defaultValue: 'Vigencia' }),
-        cell: (p) => (
-          <span className="text-[11px] text-ink-muted">
-            {p.valid_from ? formatAdminDate(p.valid_from) : '—'}
-            <span className="mx-1 text-ink-subtle">→</span>
-            {p.valid_until ? formatAdminDate(p.valid_until) : '∞'}
-          </span>
-        ),
+        cell: (p) => <PeriodCell from={p.valid_from} until={p.valid_until} />,
         hideBelow: 'lg',
       },
       {
         id: 'created_at',
         header: t('promotions.col_created', { defaultValue: 'Creada' }),
-        cell: (p) => <span className="text-ink-muted">{formatAdminDate(p.created_at)}</span>,
-        hideBelow: 'lg',
+        cell: (p) => (
+          <span className="whitespace-nowrap text-ink-muted" title={formatAdminDate(p.created_at)}>{formatAdminDay(p.created_at)}</span>
+        ),
+        hideBelow: 'xl',
         sortKey: 'created_at',
-        width: '170px',
+        width: '110px',
       },
     ],
-    [t, typeLabel, discountLabel],
+    [t, typeLabel, discountLabel, handleToggleActive, canWrite],
   );
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('promotions.page_eyebrow', { defaultValue: 'Crecimiento · códigos promo' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('promotions.title', { defaultValue: 'Promociones' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('promotions.page_description', { defaultValue: 'Códigos de descuento y bonos. Activa una para avisar a todos por push.' })}
           </p>
         </div>
-        {!showForm && (
+        {canWrite && !showForm && (
           <button
             onClick={() => {
               resetForm();
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('promotions.new', { defaultValue: 'Nueva promoción' })}
@@ -487,15 +598,26 @@ export default function PromotionsAdminPage() {
         )}
       </div>
 
+      {canApprove && pendingCount > 0 && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-13 font-medium text-amber-800 dark:text-amber-400"
+        >
+          <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {t('promotions.pending_strip', { defaultValue: 'Promociones esperando aprobación: {{count}}', count: pendingCount })}
+        </div>
+      )}
+
       {showForm && (
         <div className="admin-card p-5 animate-fade-in">
           <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
               {editingId
                 ? t('promotions.editing', { defaultValue: 'Editando promoción' })
                 : t('promotions.new', { defaultValue: 'Nueva promoción' })}
             </p>
             <button
+              disabled={saving}
               onClick={resetForm}
               className="rounded-md p-1.5 text-ink-muted hover:bg-surface-sunken hover:text-ink"
               aria-label={t('promotions.close', { defaultValue: 'Cerrar' })}
@@ -524,8 +646,8 @@ export default function PromotionsAdminPage() {
                 <option value="bonus_credit">{t('promotions.type_bonus', { defaultValue: 'Bono % (descuento en viaje)' })}</option>
               </select>
               {form.type === 'bonus_credit' && (
-                <p className="mt-1 text-[11px] text-ink-muted">
-                  {t('promotions.type_bonus_hint', { defaultValue: 'Se aplica como % de descuento sobre el viaje — NO acredita saldo a la billetera.' })}
+                <p className="mt-1 text-11 text-ink-muted">
+                  {t('panel_texts.promotions_type_bonus_hint')}
                 </p>
               )}
             </Field>
@@ -560,7 +682,7 @@ export default function PromotionsAdminPage() {
                 className={inputCls}
               />
             </Field>
-            <Field label={t('promotions.field_valid_from', { defaultValue: 'Vigente desde' })}>
+            <Field label={t('promotions.field_valid_from', { defaultValue: 'Vigente desde (hora de Cuba)' })}>
               <input
                 type="datetime-local"
                 value={form.valid_from}
@@ -568,7 +690,7 @@ export default function PromotionsAdminPage() {
                 className={inputCls}
               />
             </Field>
-            <Field label={t('promotions.field_valid_until', { defaultValue: 'Vigente hasta (opcional)' })}>
+            <Field label={t('promotions.field_valid_until', { defaultValue: 'Vigente hasta (hora de Cuba, opcional)' })}>
               <input
                 type="datetime-local"
                 value={form.valid_until}
@@ -602,7 +724,7 @@ export default function PromotionsAdminPage() {
               />
             </Field>
             <Field label={t('promotions.field_active', { defaultValue: 'Activa' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.is_active}
@@ -613,12 +735,13 @@ export default function PromotionsAdminPage() {
               </label>
             </Field>
             <Field label={t('promotions.field_first_ride_only', { defaultValue: 'Solo primer viaje' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.first_ride_only}
+                  disabled={form.grant_only}
                   onChange={(e) => setForm({ ...form, first_ride_only: e.target.checked })}
-                  className="h-4 w-4 rounded border-line"
+                  className="h-4 w-4 rounded border-line disabled:opacity-50"
                 />
                 {/* The old copy ended in "(requiere mig 00482)" — an internal note
                     that leaked into the panel. 00482 has been live for a while
@@ -628,17 +751,42 @@ export default function PromotionsAdminPage() {
                 {t('promotions.first_ride_only_help', { defaultValue: 'Solo lo pueden usar personas que todavía no completaron ningún viaje' })}
               </label>
             </Field>
+            <Field label={t('promotions.field_grant_only', { defaultValue: 'Cupón de disculpa' })}>
+              <label className={`inline-flex items-center gap-2 text-13 ${editingId ? 'text-ink-subtle' : 'text-ink'}`}>
+                <input
+                  type="checkbox"
+                  checked={form.grant_only}
+                  disabled={!!editingId}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      grant_only: e.target.checked,
+                      is_public: e.target.checked ? false : form.is_public,
+                      first_ride_only: e.target.checked ? false : form.first_ride_only,
+                      notify_on_publish: e.target.checked ? false : form.notify_on_publish,
+                    })
+                  }
+                  className="h-4 w-4 rounded border-line disabled:opacity-50"
+                />
+                {editingId
+                  ? t('promotions.grant_only_locked', { defaultValue: 'Se elige al crear la promoción' })
+                  : t('promotions.grant_only_help', {
+                      defaultValue: 'Solo lo usa quien lo recibe de soporte desde Sin chofer. No se publica.',
+                    })}
+              </label>
+            </Field>
             <Field label={t('promotions.field_visibility', { defaultValue: 'Visibilidad' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={!form.is_public}
+                  disabled={form.grant_only}
                   onChange={(e) => setForm({ ...form, is_public: !e.target.checked })}
-                  className="h-4 w-4 rounded border-line"
+                  className="h-4 w-4 rounded border-line disabled:opacity-50"
                 />
                 {t('promotions.private_help', { defaultValue: 'Código privado (influencer / partner)' })}
               </label>
-              <p className="mt-1 text-[11px] text-ink-muted">
+              <p className="mt-1 text-11 text-ink-muted">
                 {form.is_public
                   ? t('promotions.public_hint', {
                       defaultValue: 'Público: aparece en el carrusel PROMOS del inicio de todos los usuarios.',
@@ -649,7 +797,7 @@ export default function PromotionsAdminPage() {
               </p>
             </Field>
             <Field label={t('promotions.field_notify_on_publish', { defaultValue: 'Notificar al publicar' })}>
-              <label className={`inline-flex items-center gap-2 text-[13px] ${form.is_public ? 'text-ink' : 'text-ink-subtle'}`}>
+              <label className={`inline-flex items-center gap-2 text-13 ${form.is_public ? 'text-ink' : 'text-ink-subtle'}`}>
                 <input
                   type="checkbox"
                   checked={form.is_public && form.notify_on_publish}
@@ -658,22 +806,24 @@ export default function PromotionsAdminPage() {
                   className="h-4 w-4 rounded border-line disabled:opacity-50"
                 />
                 {form.is_public
-                  ? t('promotions.notify_on_publish_help', { defaultValue: 'Envía un push a todos al activarla (una sola vez)' })
+                  ? t('promotions.notify_on_publish_help', { defaultValue: 'Al activarla te dice a cuántas personas llega y te pide confirmar' })
                   : t('promotions.notify_disabled_private', { defaultValue: 'No disponible para códigos privados' })}
               </label>
             </Field>
           </div>
 
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button
+              disabled={saving}
               onClick={resetForm}
-              className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
+              className="rounded-full border border-line bg-surface px-4 py-1.5 text-12.5 font-medium text-ink hover:bg-surface-sunken"
             >
               {t('promotions.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
+              disabled={saving}
               onClick={() => void handleSave()}
-              className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+              className="rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
             >
               {t('promotions.save', { defaultValue: 'Guardar' })}
             </button>
@@ -692,34 +842,42 @@ export default function PromotionsAdminPage() {
           icon: Ticket,
           title: t('promotions.empty_title', { defaultValue: 'Sin promociones' }),
           body: t('promotions.empty_body', { defaultValue: 'Crea la primera para ofrecer un descuento y avisar a todos.' }),
-          action: {
+          action: canWrite ? {
             label: t('promotions.new', { defaultValue: 'Nueva promoción' }),
             onClick: () => {
               resetForm();
               setShowForm(true);
             },
-          },
+          } : undefined,
         }}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: items.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
+        pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
-        rowActions={[
+        rowActions={canWrite && !saving ? [
           { label: t('promotions.action_edit', { defaultValue: 'Editar' }), onClick: (p) => handleEdit(p) },
           {
-            label: t('promotions.action_toggle', { defaultValue: 'Activar/Desactivar' }),
+            label: t('promotions.action_activate', { defaultValue: 'Activar' }),
+            visible: (p) => !p.is_active,
+            onClick: (p) => void handleToggleActive(p),
+          },
+          {
+            label: t('promotions.action_deactivate', { defaultValue: 'Desactivar' }),
+            visible: (p) => p.is_active,
             onClick: (p) => void handleToggleActive(p),
           },
           {
             label: t('promotions.action_notify', { defaultValue: 'Notificar ahora' }),
-            onClick: (p) => setNotifyTarget(p),
+            visible: canAnnounce,
+            onClick: (p) => setNotifyTarget({ item: p, justPublished: false }),
           },
           {
             label: t('promotions.action_delete', { defaultValue: 'Eliminar' }),
             tone: 'danger',
             onClick: (p) => setDeleteModalId(p.id),
           },
-        ]}
+        ] : undefined}
       />
 
       <AdminConfirmModal
@@ -736,32 +894,18 @@ export default function PromotionsAdminPage() {
         onCancel={() => setDeleteModalId(null)}
       />
 
-      <AdminConfirmModal
-        open={!!notifyTarget}
-        title={t('promotions.notify_title', { defaultValue: 'Enviar notificación push' })}
-        message={
-          notifyTarget
-            ? t('promotions.notify_confirm', {
-                defaultValue:
-                  'Se enviará una notificación a todos los usuarios activos en los últimos 30 días con notificaciones habilitadas.\n\nTítulo: "{{title}}"\nCuerpo: "{{body}}"',
-                title: notifyTarget.title_es || notifyTarget.code,
-                body: notifyTarget.body_es ?? '(sin cuerpo)',
-              })
-            : ''
-        }
-        confirmLabel={
-          notifying
-            ? t('promotions.notifying', { defaultValue: 'Enviando…' })
-            : t('promotions.notify_confirm_btn', { defaultValue: 'Enviar' })
-        }
-        onConfirm={async () => {
-          if (notifyTarget && !notifying) {
-            await handleNotify(notifyTarget);
+      <NotifyAllModal
+        notice={
+          notifyTarget && {
+            title: notifyTarget.item.title_es || notifyTarget.item.code,
+            body: notifyTarget.item.body_es,
           }
+        }
+        justPublished={notifyTarget?.justPublished ?? false}
+        onConfirm={async () => {
+          if (notifyTarget) await handleNotify(notifyTarget.item);
         }}
-        onCancel={() => {
-          if (!notifying) setNotifyTarget(null);
-        }}
+        onCancel={() => setNotifyTarget(null)}
       />
     </div>
   );
@@ -770,13 +914,13 @@ export default function PromotionsAdminPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
+      <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
       {children}
     </label>
   );
 }
 
 const inputCls =
-  'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
 const textareaCls =
-  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-13 text-ink focus:border-primary-500 focus:outline-none';

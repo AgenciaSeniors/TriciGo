@@ -1,21 +1,26 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Alert, Pressable, TextInput } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ActivityIndicator, View, Alert, Pressable, TextInput } from 'react-native';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
+import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
-import { formatTRC, getErrorMessage } from '@tricigo/utils';
+import { CORPORATE_RIDE_KINDS, RECHARGE_LIMITS, checkRechargeAmount, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone, formatPhoneForDisplay, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { useAuthStore } from '@/stores/auth.store';
+import { useCompanyBilling } from '@/hooks/useCompanyBilling';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { corporateService, paymentService, invoiceService } from '@tricigo/api';
+import { AppError, authService, CORPORATE_RIDES_CHANGED, corporateService, paymentService, invoiceService, isBillingCountryNeeded, type CorporateRequestOutcome } from '@tricigo/api';
+import { corporateRequests } from '@/lib/corporateRequests';
 import CorporateRequestForm from '@/components/CorporateRequestForm';
+import { corporateStatusBadge } from '@/utils/corporateStatus';
 import { useNetopiaCheckout } from '@/components/NetopiaCheckout';
 import * as Sharing from 'expo-sharing';
 import Toast from 'react-native-toast-message';
@@ -24,26 +29,27 @@ import Toast from 'react-native-toast-message';
 // throws at runtime.
 import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '@tricigo/theme';
-import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
+import { colors, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, EmployeeReport } from '@tricigo/types';
 
-const ALL_SERVICE_TYPES = [
-  'triciclo_basico', 'triciclo_premium', 'triciclo_cargo',
-  'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria',
-] as const;
-
-const SERVICE_LABELS: Record<string, string> = {
-  triciclo_basico: 'Triciclo Básico',
-  triciclo_premium: 'Triciclo Premium',
-  triciclo_cargo: 'Triciclo Cargo',
-  moto_standard: 'Moto',
-  auto_standard: 'Auto',
-  auto_confort: 'Confort',
-  mensajeria: 'Mensajería',
+const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
+  triciclo_premium: { labelKey: 'service_type.triciclo_premium', defaultLabel: 'Triciclo Premium' },
+  moto_standard: { labelKey: 'service_type.moto_standard', defaultLabel: 'Moto' },
+  auto_standard: { labelKey: 'service_type.auto_standard', defaultLabel: 'Auto' },
+  auto_confort: { labelKey: 'service_type.auto_confort', defaultLabel: 'Confort' },
+  mensajeria: { labelKey: 'service_type.mensajeria', defaultLabel: 'Mensajería' },
 };
+
+/** Put a word in bold inside a translated sentence: `{{name}}` is replaced by this mark, then split on it. */
+const NAME_MARK = '\u2063';
 
 export default function CorporateProfileScreen() {
   const { t } = useTranslation('rider');
+  const serviceLabel = (svc: string) => {
+    const entry = SERVICE_LABELS[svc];
+    return entry ? t(entry.labelKey, { defaultValue: entry.defaultLabel }) : svc;
+  };
   const router = useRouter();
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
@@ -54,29 +60,79 @@ export default function CorporateProfileScreen() {
 
   // Pending/rejected request status — only shown when the user has no
   // approved memberships to render the dashboard for.
-  const [requestStatus, setRequestStatus] = useState<CorporateAccount | null>(null);
+  // Each status read keeps the account it was read for. Only the signed-in
+  // account's read is shown: after a sign out or another account signs in,
+  // the previous account's request (approved, pending or rejected) and its
+  // company name are never shown, and they come back if it signs in again
+  // (TG-273 B1).
+  const [requestRead, setRequestRead] = useState<{ ownerId: string; row: CorporateAccount | null; failed: boolean } | null>(null);
+  const requestOwn = userId && requestRead?.ownerId === userId ? requestRead : null;
+  const requestStatus = requestOwn?.row ?? null;
+  const requestReadFailed = requestOwn?.failed ?? false;
   const [requestLoading, setRequestLoading] = useState(true);
   const [requestVersion, setRequestVersion] = useState(0);
+  // A request the form sent or recovered (TG-273). Shown here until the status
+  // read shows that same account, and its stored pointer is dropped only then:
+  // a failed status read never turns it back into an empty form.
+  const [confirmed, setConfirmed] = useState<CorporateRequestOutcome | null>(null);
+  const onRequestSubmitted = useCallback((outcome: CorporateRequestOutcome) => {
+    setConfirmed(outcome);
+    setRequestVersion((v) => v + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     if (!userId) return;
+    const ownerId = userId;
     setRequestLoading(true);
-    corporateService.getRequestStatus(userId)
-      .then((data) => { if (!cancelled) setRequestStatus(data); })
-      .catch(() => { if (!cancelled) setRequestStatus(null); })
+    corporateService.getRequestStatus(ownerId)
+      .then((data) => { if (!cancelled) setRequestRead({ ownerId, row: data, failed: false }); })
+      .catch(() => { if (!cancelled) setRequestRead({ ownerId, row: null, failed: true }); })
       .finally(() => { if (!cancelled) setRequestLoading(false); });
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
 
-  // Stale-on-mount: on focus / app foreground, re-check the request status (bump
-  // the version) and re-fetch the accounts list, so an admin approval/denial
-  // shows without a full restart.
-  const refetchCorporate = useCallback(() => {
+  // TG-273. The confirmation is the signed-in account's only: a previous
+  // account's confirmation is never shown to, or confirmed by, the next one.
+  const ownConfirmed = confirmed && confirmed.ownerId === userId ? confirmed : null;
+  // The server's current version of that request, when the status read has it.
+  const confirmedStatus = ownConfirmed && requestStatus?.id === ownConfirmed.accountId ? requestStatus : null;
+  // An approved request shows as its account in the list. Until the list has
+  // it, the confirmation stays (with the approved status) and the pointer
+  // stays: an approved request is never offered as a new empty form.
+  const confirmedInList = !!ownConfirmed && accounts.some((a) => a.id === ownConfirmed.accountId);
+  const confirmedPresented = !!ownConfirmed
+    && (confirmedInList || (!!confirmedStatus && confirmedStatus.status !== 'approved'));
+  useEffect(() => {
+    if (userId && ownConfirmed && confirmedPresented) {
+      void corporateRequests.confirm(userId, ownConfirmed);
+    }
+  }, [userId, ownConfirmed, confirmedPresented]);
+  const showConfirmed = !!ownConfirmed && !confirmedPresented;
+  // Approved but not in the list yet: read the list again.
+  const approvedNotListed = requestStatus?.status === 'approved' && !accounts.some((a) => a.id === requestStatus.id);
+  useEffect(() => {
+    if (userId && approvedNotListed) refetchAccounts();
+  }, [userId, approvedNotListed, requestStatus, refetchAccounts]);
+  const refreshRequest = useCallback(() => {
     setRequestVersion((v) => v + 1);
     refetchAccounts();
   }, [refetchAccounts]);
+
+  // Stale-on-mount: on focus / app foreground, re-check the request status (bump
+  // the version) and re-fetch the accounts list, so an admin approval/denial
+  // shows without a full restart.
+  // An open "Facturación" is read again too: its figures are as old as the rest.
+  const readOpenBillingRef = useRef<() => void>(() => {});
+  const refetchCorporate = useCallback(() => {
+    setRequestVersion((v) => v + 1);
+    refetchAccounts();
+    readOpenBillingRef.current();
+  }, [refetchAccounts]);
   useRefreshOnFocus(refetchCorporate);
+
+  // The person whose open rides are being read, before the question that removes them.
+  const [readingRidesOf, setReadingRidesOf] = useState<string | null>(null);
 
   // Role map: accountId -> role (loaded eagerly)
   const [roleMap, setRoleMap] = useState<Record<string, CorporateEmployeeRole | null>>({});
@@ -117,14 +173,25 @@ export default function CorporateProfileScreen() {
 
   // Billing state
   const [billingExpanded, setBillingExpanded] = useState<string | null>(null);
-  const [billingSummary, setBillingSummary] = useState<CorporateBillingSummary | null>(null);
-  const [corporateBalance, setCorporateBalance] = useState<number | null>(null);
-  const [corporateRides, setCorporateRides] = useState<CorporateRide[]>([]);
-  const [loadingBilling, setLoadingBilling] = useState(false);
+  const { billingOf, readBilling, readCredited } = useCompanyBilling();
+  const [retryingBilling, setRetryingBilling] = useState<string | null>(null);
+  // For what ends after a wait (a payment takes up to 40 s): the list and the section of now.
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
+  readOpenBillingRef.current = () => { if (billingExpanded) void readBilling(billingExpanded); };
+  // The month ended with the section open.
+  const openMonthEnded = billingExpanded !== null && billingOf(billingExpanded).monthEnded;
+  useEffect(() => { if (openMonthEnded) readOpenBillingRef.current(); }, [openMonthEnded]);
 
   // Recharge state
   const [rechargeAmount, setRechargeAmount] = useState('');
-  const [recharging, setRecharging] = useState(false);
+  // Whose payment is on its way: somebody else who signs in meanwhile can pay (TG-493).
+  const [rechargingFor, setRechargingFor] = useState<string | null>(null);
+  const recharging = !!userId && rechargingFor === userId;
+  // TG-491: the card of whoever pays for the company. Starts with the country of the phone they confirmed.
+  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange, recharging);
+  const [choosingCountry, setChoosingCountry] = useState(false);
+  const [countryMissing, setCountryMissing] = useState(false);
 
   // Invoice state
   const [generatingInvoice, setGeneratingInvoice] = useState(false);
@@ -172,28 +239,45 @@ export default function CorporateProfileScreen() {
       setNewRole('employee');
       await loadEmployees(expandedAccountId);
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      const code = err instanceof Error ? err.message : '';
+      Alert.alert(
+        t('common:errors.generic_title', { defaultValue: 'Error' }),
+        code === 'USER_NOT_FOUND'
+          ? t('corporate.employee_not_found', { defaultValue: 'No hay ninguna cuenta TriciGo con ese teléfono confirmado.' })
+          : code === 'EMPLOYEE_ALREADY_EXISTS'
+            ? t('corporate.employee_exists', { defaultValue: 'Esa persona ya es empleada de esta empresa.' })
+            : getErrorMessage(err),
+      );
     } finally {
       setAddingEmployee(false);
     }
   };
 
-  const handleRemoveEmployee = (empUserId: string, empName: string) => {
-    if (!expandedAccountId) return;
+  /** The question, with what happens to the person's rides (TG-492): `rides` is null while the server has no rule for them. */
+  const askToRemove = (accountId: string, empUserId: string, empName: string, rides: CompanyOpenRides | null, changed = false) => {
     Alert.alert(
-      t('corporate.remove_employee_title', { defaultValue: 'Remover empleado' }),
-      t('corporate.remove_employee_confirm', { defaultValue: 'Remover a {{name}}?', name: empName }),
+      t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' }),
+      [
+        t('corporate.remove_employee_confirm', { defaultValue: '¿Quitar a {{name}}?', name: empName }),
+        ...(changed ? [t('common:company_rides.changed')] : []),
+        ...(rides ? removedPersonRidesText(t, rides) : []),
+      ].join('\n\n'),
       [
         { text: t('common:cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
-          text: t('common:delete', { defaultValue: 'Eliminar' }),
+          text: t('corporate.remove_employee_button'),
           style: 'destructive',
           onPress: async () => {
             try {
-              await corporateService.removeEmployee(expandedAccountId, empUserId);
-              await loadEmployees(expandedAccountId);
-            } catch {
-              Alert.alert(t('common:error', { defaultValue: 'Error' }), t('common:errors.corporate_load_failed', { defaultValue: 'Error al cargar cuenta corporativa' }));
+              await corporateService.removeEmployee(accountId, empUserId, rides);
+              await loadEmployees(accountId);
+            } catch (err) {
+              // A driver took one meanwhile: the person decides again, with the numbers of now.
+              if (err instanceof AppError && err.code === CORPORATE_RIDES_CHANGED) {
+                askToRemove(accountId, empUserId, empName, err.details as unknown as CompanyOpenRides, true);
+                return;
+              }
+              Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err, t));
             }
           },
         },
@@ -201,30 +285,42 @@ export default function CorporateProfileScreen() {
     );
   };
 
-  const handleToggleBilling = useCallback(async (accountId: string) => {
+  const roleName = (role: CorporateEmployeeRole) => role === 'admin'
+    ? t('corporate.role_admin', { defaultValue: 'Administrador' })
+    : t('corporate.role_employee', { defaultValue: 'Empleado' });
+
+  const handleRemoveEmployee = async (empUserId: string, empName: string) => {
+    if (!expandedAccountId) return;
+    setReadingRidesOf(empUserId);
+    try {
+      askToRemove(expandedAccountId, empUserId, empName, await corporateService.getOpenRides(expandedAccountId, empUserId));
+    } catch (err) {
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err, t));
+    } finally {
+      setReadingRidesOf(null);
+    }
+  };
+
+  const handleToggleBilling = (accountId: string) => {
     if (billingExpanded === accountId) {
       setBillingExpanded(null);
       return;
     }
     setBillingExpanded(accountId);
-    setLoadingBilling(true);
-    try {
-      const [summary, balance, rides] = await Promise.all([
-        corporateService.getBillingSummary(accountId),
-        corporateService.getCorporateBalance(accountId),
-        corporateService.getCorporateRides(accountId, 0, 10),
-      ]);
-      setBillingSummary(summary);
-      setCorporateBalance(balance);
-      setCorporateRides(rides);
-    } catch {
-      setBillingSummary(null);
-      setCorporateBalance(null);
-      setCorporateRides([]);
-    } finally {
-      setLoadingBilling(false);
-    }
-  }, [billingExpanded]);
+    void readBilling(accountId);
+  };
+
+  /** The companies of one creator share a wallet: a payment to one changes the balance of all. */
+  const readCreditedWallet = (accountId: string) => {
+    const owner = accountsRef.current.find((a) => a.id === accountId)?.created_by;
+    return readCredited(accountId, accountsRef.current.filter((a) => owner && a.created_by === owner).map((a) => a.id));
+  };
+
+  const retryBilling = async (accountId: string) => {
+    setRetryingBilling(accountId);
+    await readBilling(accountId);
+    setRetryingBilling((now) => (now === accountId ? null : now));
+  };
 
   const handleDownloadInvoice = async (accountId: string) => {
     setGeneratingInvoice(true);
@@ -241,7 +337,7 @@ export default function CorporateProfileScreen() {
 
       doc.setFontSize(11);
       doc.text(data.account_name, 14, 40);
-      if (data.tax_id) doc.text(`RUC/NIT: ${data.tax_id}`, 14, 46);
+      if (data.tax_id) doc.text(`NIT: ${data.tax_id}`, 14, 46);
 
       doc.setFontSize(12);
       doc.text(`Período: ${data.period}`, 130, 40);
@@ -253,13 +349,13 @@ export default function CorporateProfileScreen() {
       doc.setFont('helvetica', 'bold');
       doc.text('Fecha', 16, startY + 5.5);
       doc.text('Empleado', 50, startY + 5.5);
-      doc.text('Monto TRC', 160, startY + 5.5);
+      doc.text('Monto TriciCoin', 160, startY + 5.5);
 
       doc.setFont('helvetica', 'normal');
       let y = startY + 14;
       for (const item of data.items) {
         if (y > 270) { doc.addPage(); y = 20; }
-        doc.text(new Date(item.date).toLocaleDateString('es-CU', { day: '2-digit', month: 'short', timeZone: 'America/Havana' }), 16, y);
+        doc.text(new Date(item.date).toLocaleDateString('es-CU', { day: '2-digit', month: 'short', timeZone: cubaTimeZone(item.date) }), 16, y);
         doc.text(item.employee_name.substring(0, 30), 50, y);
         doc.text(item.fare_trc.toFixed(2), 160, y);
         y += 7;
@@ -270,7 +366,7 @@ export default function CorporateProfileScreen() {
       y += 8;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
-      doc.text(`Total: ${data.total_trc.toFixed(2)} TRC (${data.total_rides} viajes)`, 14, y);
+      doc.text(`Total: ${data.total_trc.toFixed(2)} TriciCoin (${data.total_rides} viajes)`, 14, y);
 
       // Bugfix: `.split(',')[1]` can be `undefined` under
       // noUncheckedIndexedAccess; writeAsStringAsync requires a string.
@@ -289,7 +385,7 @@ export default function CorporateProfileScreen() {
         Alert.alert('PDF', t('corporate.invoice_saved', { defaultValue: 'Factura generada' }));
       }
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setGeneratingInvoice(false);
     }
@@ -305,32 +401,24 @@ export default function CorporateProfileScreen() {
   // catches the universal-link return and redirects here with ?intent=.
   const RETURN_URL_BASE = 'https://tricigo.com/app/client/profile/corporate';
 
-  const refreshBilling = useCallback(async (accountId: string) => {
-    try {
-      const [summary, balance, rides] = await Promise.all([
-        corporateService.getBillingSummary(accountId),
-        corporateService.getCorporateBalance(accountId),
-        corporateService.getCorporateRides(accountId, 0, 10),
-      ]);
-      setBillingSummary(summary);
-      setCorporateBalance(balance);
-      setCorporateRides(rides);
-    } catch {
-      // best-effort refresh
-    }
-  }, []);
-
   const handleRecharge = async (accountId: string) => {
     if (!userId) return;
-    const amountUsd = parseFloat(rechargeAmount.trim());
-    if (!Number.isFinite(amountUsd) || amountUsd < 100 || amountUsd > 10000) {
+    // "100,50" is 100.50, as on the web; "10,000" and "100abc" are refused, never turned into another amount.
+    const { amountUsd } = checkRechargeAmount(rechargeAmount, RECHARGE_LIMITS.corporate);
+    if (amountUsd === null) {
       Alert.alert(
-        t('common:error', { defaultValue: 'Error' }),
+        t('common:errors.generic_title', { defaultValue: 'Error' }),
         t('corporate.recharge_invalid_range', { defaultValue: 'Monto inválido (rango: $100–$10,000 USD)' }),
       );
       return;
     }
-    setRecharging(true);
+    if (!cardCountryPayment) {
+      setCountryMissing(true);
+      return;
+    }
+    // Once another account signs in, nothing of this payment is theirs. The server follows it on its own.
+    const isTheirs = () => useAuthStore.getState().user?.id !== userId;
+    setRechargingFor(userId);
     try {
       // 1. Create intent — corporate_account_id triggers corp routing
       // PERF: mint the proxy creds in parallel with the intent creation.
@@ -339,11 +427,13 @@ export default function CorporateProfileScreen() {
           provider: 'netopia',
           userId,
           amountUsd,
+          ...cardCountryPayment,
           corporateAccountId: accountId,
           returnUrl: RETURN_URL_BASE,
         }),
         prewarmNetopiaProxy(),
       ]);
+      if (isTheirs()) return;
       if (!result.redirectUrl) {
         throw new Error(
           t('common:wallet.recharge_no_url', { defaultValue: 'El procesador no devolvió URL de pago' }),
@@ -352,12 +442,14 @@ export default function CorporateProfileScreen() {
 
       // 2. Open the hosted page in the in-app NETOPIA checkout WebView (VPS
       //    CONNECT proxy when enabled, else falls back to WebBrowser).
-      await presentNetopiaCheckout({
+      const outcome = await presentNetopiaCheckout({
+        account: userId,
         url: result.redirectUrl,
         returnUrlBase: RETURN_URL_BASE,
         intentId: result.intentId,
         amountUsd,
       });
+      if (outcome === 'abandoned' || isTheirs()) return;
 
       // 3. Always poll — browser dismissal type is not a reliable signal.
       Toast.show({
@@ -365,6 +457,7 @@ export default function CorporateProfileScreen() {
         text1: t('common:wallet.processing_recharge', { defaultValue: 'Verificando tu pago…' }),
       });
       const final = await paymentService.pollIntentStatus(result.intentId, 20, 2000);
+      if (isTheirs()) return;
 
       if (final.status === 'completed') {
         Toast.show({
@@ -372,10 +465,10 @@ export default function CorporateProfileScreen() {
           text1: t('corporate.recharge_success', { defaultValue: 'Recarga exitosa' }),
         });
         setRechargeAmount('');
-        await refreshBilling(accountId);
+        await readCreditedWallet(accountId);
       } else if (final.status === 'failed') {
         Alert.alert(
-          t('common:error', { defaultValue: 'Error' }),
+          t('common:errors.generic_title', { defaultValue: 'Error' }),
           t('corporate.recharge_failed', { defaultValue: 'El pago no se procesó.' }),
         );
       } else {
@@ -385,9 +478,16 @@ export default function CorporateProfileScreen() {
         );
       }
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      if (isTheirs()) return;
+      // The country on the form is not the one of the phone any more: it shows it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        refusedCardCountry(err.country);
+        setCountryMissing(true);
+        return;
+      }
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
-      setRecharging(false);
+      setRechargingFor((who) => (who === userId ? null : who));
     }
   };
 
@@ -395,9 +495,14 @@ export default function CorporateProfileScreen() {
   // present on mount, poll status and refresh balance. The bridge route
   // (apps/client/app/app/client/profile/corporate.tsx) forwards us here.
   const { intent: returnIntent } = useLocalSearchParams<{ intent?: string }>();
+  const hasAccounts = accounts.length > 0;
+  const handledIntent = useRef<string | null>(null);
   useEffect(() => {
-    if (!returnIntent || accounts.length === 0) return;
+    // The list can arrive after the screen: the payment waits for it, and is asked about once.
+    if (!returnIntent || !hasAccounts || handledIntent.current === returnIntent) return;
+    handledIntent.current = returnIntent;
     let cancelled = false;
+    let answered = false;
     (async () => {
       Toast.show({
         type: 'info',
@@ -406,6 +511,7 @@ export default function CorporateProfileScreen() {
       try {
         const final = await paymentService.pollIntentStatus(returnIntent, 20, 2000);
         if (cancelled) return;
+        answered = true;
         if (final.status === 'completed') {
           Toast.show({
             type: 'success',
@@ -415,16 +521,19 @@ export default function CorporateProfileScreen() {
           const intentCorpId = final.corporate_account_id;
           if (intentCorpId) {
             setBillingExpanded(intentCorpId);
-            await refreshBilling(intentCorpId);
+            await Promise.all([readBilling(intentCorpId), readCreditedWallet(intentCorpId)]);
           }
         }
       } catch {
         // silent on return-url poll failure
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (!answered) handledIntent.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [returnIntent]);
+  }, [returnIntent, hasAccounts]);
 
   const handleToggleReports = useCallback(async (accountId: string) => {
     if (reportsExpanded === accountId) {
@@ -461,7 +570,7 @@ export default function CorporateProfileScreen() {
       setPolicyForm({
         monthly_budget_trc: acc.monthly_budget_trc,
         per_ride_cap_trc: acc.per_ride_cap_trc,
-        allowed_service_types: [...acc.allowed_service_types],
+        allowed_service_types: corporateAllowedKinds(acc.allowed_service_types),
         allowed_hours_start: acc.allowed_hours_start ?? '',
         allowed_hours_end: acc.allowed_hours_end ?? '',
       });
@@ -492,8 +601,9 @@ export default function CorporateProfileScreen() {
         t('corporate.policies_saved_msg', { defaultValue: 'Las políticas se actualizaron correctamente' }),
       );
       setPolicyExpanded(null);
+      refetchAccounts();
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setSavingPolicy(false);
     }
@@ -502,10 +612,37 @@ export default function CorporateProfileScreen() {
   return (
     <Screen bg="cuban" padded scroll>
       {netopiaCheckoutElement}
-      <ScreenHeader
-        title={t('corporate.title', { defaultValue: 'Cuenta Corporativa' })}
-        onBack={() => router.back()}
-      />
+      <View style={{ paddingTop: SCREEN_HEADER_TOP }}>
+        <ScreenHeader
+          title={t('corporate.title', { defaultValue: 'Cuenta Corporativa' })}
+          onBack={() => router.back()}
+        />
+      </View>
+
+      {/* A fleet of drivers is separate from a company for rides, so this stays
+          whatever the state of the request or the accounts below. */}
+      <Pressable
+        onPress={() => router.push('/profile/fleet')}
+        accessibilityRole="button"
+        accessibilityLabel={t('driver:fleet.entry_title', { defaultValue: 'Flota de conductores' })}
+        accessibilityHint={t('driver:fleet.entry_subtitle', { defaultValue: 'Registra tu flota o mira tus conductores' })}
+        style={{ minHeight: 44, marginTop: 16 }}
+      >
+        <Card variant="outlined" padding="lg">
+          <View className="flex-row items-center gap-3">
+            <Ionicons name="car-sport-outline" size={22} color={colors.primary[500]} />
+            <View className="flex-1">
+              <Text variant="body" className="font-semibold">
+                {t('driver:fleet.entry_title', { defaultValue: 'Flota de conductores' })}
+              </Text>
+              <Text variant="caption" color="secondary">
+                {t('driver:fleet.entry_subtitle', { defaultValue: 'Registra tu flota o mira tus conductores' })}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.neutral[400]} />
+          </View>
+        </Card>
+      </Pressable>
 
       {loading && (
         <Text variant="body" color="secondary" className="text-center mt-8">
@@ -513,21 +650,55 @@ export default function CorporateProfileScreen() {
         </Text>
       )}
 
-      {!loading && accounts.length === 0 && !requestLoading && (
+      {!loading && accounts.length === 0 && !!userId && requestOwn && !requestLoading && (
         <>
+          {showConfirmed && ownConfirmed && (
+            <ConfirmedRequest
+              outcome={confirmedStatus ? { ...ownConfirmed, status: confirmedStatus.status, name: confirmedStatus.name ?? ownConfirmed.name } : ownConfirmed}
+              statusUnavailable={requestReadFailed || !confirmedStatus}
+              onRefresh={refreshRequest}
+            />
+          )}
+
+          {/* Approved, the account is not in the list yet: never a new form. */}
+          {!showConfirmed && requestStatus?.status === 'approved' && (
+            <ConfirmedRequest
+              outcome={{ ownerId: requestOwn.ownerId, requestId: '', accountId: requestStatus.id, status: 'approved', name: requestStatus.name ?? null, kind: 'accepted' }}
+              statusUnavailable={false}
+              onRefresh={refreshRequest}
+            />
+          )}
+
           {/* Pending review */}
-          {requestStatus?.status === 'pending' && (
+          {!showConfirmed && requestStatus?.status === 'pending' && (
             <Card variant="outlined" padding="lg" className="mt-6">
               <View className="flex-row items-center gap-2 mb-2">
                 <Ionicons name="hourglass-outline" size={20} color={colors.primary[500]} />
-                <Text variant="h4">Solicitud en revisión</Text>
+                <Text variant="h4">
+                  {t('corporate.request_pending_title', { defaultValue: 'Solicitud en revisión' })}
+                </Text>
               </View>
               <Text variant="bodySmall" color="secondary" className="mb-3">
-                Recibimos tu solicitud para <Text className="font-semibold">{requestStatus.name}</Text>. Nuestro equipo la está revisando y te contactaremos en 1–2 días hábiles.
+                {(() => {
+                  const [before, after = ''] = t('corporate.request_received_body', {
+                    defaultValue:
+                      'Recibimos tu solicitud para {{name}}. Nuestro equipo la está revisando y te contactaremos en 1–2 días hábiles.',
+                    name: NAME_MARK,
+                  }).split(NAME_MARK);
+                  return (
+                    <>
+                      {before}
+                      <Text className="font-semibold">{requestStatus.name}</Text>
+                      {after}
+                    </>
+                  );
+                })()}
               </Text>
-              <View className="border-t border-neutral-100 dark:border-neutral-800 pt-3">
-                <Text variant="caption" color="secondary">Contacto registrado</Text>
-                <Text variant="body">{requestStatus.contact_phone}</Text>
+              <View className="border-t border-neutral-100 dark:border-cuban-dark-border pt-3">
+                <Text variant="caption" color="secondary">
+                  {t('corporate.request_contact_label', { defaultValue: 'Contacto registrado' })}
+                </Text>
+                <Text variant="body">{formatPhoneForDisplay(requestStatus.contact_phone)}</Text>
                 {requestStatus.contact_email && (
                   <Text variant="bodySmall" color="secondary">{requestStatus.contact_email}</Text>
                 )}
@@ -536,39 +707,50 @@ export default function CorporateProfileScreen() {
           )}
 
           {/* Rejected — allow resubmit */}
-          {requestStatus?.status === 'rejected' && (
+          {!showConfirmed && requestStatus?.status === 'rejected' && (
             <View className="mt-6">
-              <Card variant="filled" padding="lg" className="mb-3 bg-error-50 dark:bg-error-900/20">
+              {/* `!` is load-bearing: NativeWind resolves same-specificity classes by
+                  CSS order, and Tailwind emits bg-error-* before the filled
+                  variant's bg-neutral-*, so without it the card stays neutral. */}
+              <Card variant="filled" padding="lg" className="mb-3 !bg-error-light dark:!bg-error/20">
                 <View className="flex-row items-center gap-2 mb-2">
                   <Ionicons name="close-circle-outline" size={20} color={colors.error.DEFAULT} />
-                  <Text variant="h4" color="error">Solicitud rechazada</Text>
+                  <Text variant="h4" color="error">
+                    {t('corporate.request_rejected_title', { defaultValue: 'Solicitud rechazada' })}
+                  </Text>
                 </View>
                 {requestStatus.suspended_reason && (
                   <Text variant="bodySmall" color="secondary">
-                    Motivo: {(() => {
-                      try {
-                        const parsed = JSON.parse(requestStatus.suspended_reason);
-                        return parsed?.reason ?? requestStatus.suspended_reason;
-                      } catch {
-                        return requestStatus.suspended_reason;
-                      }
-                    })()}
+                    {t('corporate.request_rejected_reason', {
+                      defaultValue: 'Motivo: {{reason}}',
+                      reason: (() => {
+                        try {
+                          const parsed = JSON.parse(requestStatus.suspended_reason);
+                          return parsed?.reason ?? requestStatus.suspended_reason;
+                        } catch {
+                          return requestStatus.suspended_reason;
+                        }
+                      })(),
+                    })}
                   </Text>
                 )}
                 <Text variant="bodySmall" color="secondary" className="mt-2">
-                  Puedes corregir los datos y volver a enviar la solicitud.
+                  {t('corporate.request_rejected_hint', {
+                    defaultValue: 'Puedes corregir los datos y volver a enviar la solicitud.',
+                  })}
                 </Text>
               </Card>
               <CorporateRequestForm
-                onSubmitted={() => setRequestVersion((v) => v + 1)}
+                onSubmitted={onRequestSubmitted}
+                shownAccountId={requestStatus.id}
               />
             </View>
           )}
 
           {/* No request yet — show form */}
-          {!requestStatus && (
+          {!showConfirmed && !requestStatus && (
             <CorporateRequestForm
-              onSubmitted={() => setRequestVersion((v) => v + 1)}
+              onSubmitted={onRequestSubmitted}
             />
           )}
         </>
@@ -576,17 +758,18 @@ export default function CorporateProfileScreen() {
 
       {accounts.map((acc) => {
         const isAdmin = roleMap[acc.id] === 'admin';
+        const { month: monthRead, balance: balanceRead } = billingOf(acc.id);
+        const month = monthRead && monthRead.value;
+        const balance = balanceRead && balanceRead.value;
+        const statusBadge = corporateStatusBadge(acc.status);
         return (
         <Card key={acc.id} variant="outlined" padding="lg" className="mb-4 mt-4">
-          <View className="flex-row items-center justify-between mb-3">
+          {/* With a large font, or a long name, the state goes under the name whole. */}
+          <View className="flex-row items-center justify-between mb-3" style={{ flexWrap: 'wrap', columnGap: 8, rowGap: 4 }}>
             <Text variant="h4">{acc.name}</Text>
             <StatusBadge
-              label={acc.status}
-              /* Bugfix: compared against 'active' but CorporateAccountStatus
-                 is 'pending' | 'approved' | 'suspended' | 'rejected' —
-                 so the success variant never triggered and approved
-                 accounts silently rendered as yellow "warning". */
-              variant={acc.status === 'approved' ? 'success' : acc.status === 'suspended' || acc.status === 'rejected' ? 'error' : 'warning'}
+              label={t(statusBadge.labelKey, { defaultValue: statusBadge.label })}
+              variant={statusBadge.variant}
             />
           </View>
 
@@ -594,7 +777,7 @@ export default function CorporateProfileScreen() {
             <Text variant="caption" color="secondary">
               {t('corporate.contact', { defaultValue: 'Contacto' })}
             </Text>
-            <Text variant="body">{acc.contact_phone}</Text>
+            <Text variant="body">{formatPhoneForDisplay(acc.contact_phone)}</Text>
             {acc.contact_email && (
               <Text variant="bodySmall" color="secondary">{acc.contact_email}</Text>
             )}
@@ -634,7 +817,9 @@ export default function CorporateProfileScreen() {
               <Text variant="caption" color="secondary">
                 {t('corporate.allowed_services', { defaultValue: 'Servicios permitidos' })}
               </Text>
-              <Text variant="body">{acc.allowed_service_types.join(', ')}</Text>
+              <Text variant="body">
+                {corporateAllowedKinds(acc.allowed_service_types).map((svc) => serviceLabel(svc)).join(', ')}
+              </Text>
             </View>
           )}
 
@@ -650,7 +835,7 @@ export default function CorporateProfileScreen() {
           {/* Employee management toggle */}
           <Pressable
             onPress={() => handleToggleEmployees(acc.id)}
-            className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
+            className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100 dark:border-cuban-dark-border"
             accessibilityRole="button"
             accessibilityLabel={t('corporate.employees_section', { defaultValue: 'Empleados' })}
           >
@@ -680,17 +865,17 @@ export default function CorporateProfileScreen() {
                 </Text>
               ) : (
                 employees.map((emp) => (
-                  <View key={emp.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50">
+                  <View key={emp.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50 dark:border-cuban-dark-border">
                     <View className="flex-1 mr-2">
                       <Text variant="bodySmall" className="font-medium">
-                        {emp.users?.full_name || emp.users?.phone || '—'}
+                        {emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone) || '—'}
                       </Text>
-                      <View className="flex-row items-center gap-2">
+                      <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
                         <Text variant="caption" color="secondary">
-                          {emp.users?.phone}
+                          {formatPhoneForDisplay(emp.users?.phone)}
                         </Text>
                         <StatusBadge
-                          label={emp.role}
+                          label={roleName(emp.role)}
                           variant={emp.role === 'admin' ? 'info' : 'neutral'}
                         />
                         {!emp.is_active && (
@@ -698,14 +883,18 @@ export default function CorporateProfileScreen() {
                         )}
                       </View>
                     </View>
-                    {isAdmin && emp.user_id !== userId && emp.is_active && (
+                    {isAdmin && emp.user_id !== userId && emp.user_id !== acc.created_by && emp.is_active && (
                       <Pressable
-                        onPress={() => handleRemoveEmployee(emp.user_id, emp.users?.full_name || emp.users?.phone)}
-                        hitSlop={8}
+                        onPress={() => { void handleRemoveEmployee(emp.user_id, emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone)); }}
+                        hitSlop={11}
+                        disabled={readingRidesOf !== null}
                         accessibilityRole="button"
-                        accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Remover empleado' })}
+                        accessibilityState={{ busy: readingRidesOf === emp.user_id, disabled: readingRidesOf !== null }}
+                        accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' })}
                       >
-                        <Ionicons name="close-circle-outline" size={22} color={colors.error.DEFAULT} />
+                        {readingRidesOf === emp.user_id
+                          ? <ActivityIndicator size="small" color={colors.error.DEFAULT} />
+                          : <Ionicons name="close-circle-outline" size={22} color={colors.error.DEFAULT} />}
                       </Pressable>
                     )}
                   </View>
@@ -730,9 +919,9 @@ export default function CorporateProfileScreen() {
             <>
               <Pressable
                 onPress={() => handleTogglePolicy(acc)}
-                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
+                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                 accessibilityRole="button"
-                accessibilityLabel={t('corporate.policies_section', { defaultValue: 'Políticas' })}
+                accessibilityLabel={t('corporate.policies_section', { defaultValue: 'Editar políticas' })}
               >
                 <View className="flex-row items-center gap-2">
                   <Ionicons name="settings-outline" size={18} color={colors.neutral[500]} />
@@ -750,14 +939,14 @@ export default function CorporateProfileScreen() {
               {policyExpanded === acc.id && (
                 <View className="mt-2 mb-2">
                   <Input
-                    label={t('corporate.monthly_budget', { defaultValue: 'Presupuesto mensual (TRC)' })}
+                    label={t('corporate.monthly_budget', { defaultValue: 'Presupuesto mensual (TriciCoin)' })}
                     value={String(policyForm.monthly_budget_trc)}
                     onChangeText={(v) => setPolicyForm((p) => ({ ...p, monthly_budget_trc: parseFloat(v) || 0 }))}
                     keyboardType="numeric"
                   />
                   <View className="h-3" />
                   <Input
-                    label={t('corporate.ride_cap', { defaultValue: 'Tope por viaje (TRC)' })}
+                    label={t('corporate.ride_cap', { defaultValue: 'Tope por viaje (TriciCoin)' })}
                     value={String(policyForm.per_ride_cap_trc)}
                     onChangeText={(v) => setPolicyForm((p) => ({ ...p, per_ride_cap_trc: parseFloat(v) || 0 }))}
                     keyboardType="numeric"
@@ -767,7 +956,7 @@ export default function CorporateProfileScreen() {
                     {t('corporate.allowed_services_label', { defaultValue: 'Servicios permitidos' })}
                   </Text>
                   <View className="flex-row flex-wrap gap-2 mb-3">
-                    {ALL_SERVICE_TYPES.map((svc) => {
+                    {CORPORATE_RIDE_KINDS.map((svc) => {
                       const selected = policyForm.allowed_service_types.includes(svc);
                       return (
                         <Pressable
@@ -776,13 +965,13 @@ export default function CorporateProfileScreen() {
                           className={`px-3 py-1.5 rounded-lg border ${
                             selected
                               ? 'bg-primary-500 border-primary-500'
-                              : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                              : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                           }`}
                           accessibilityRole="checkbox"
                           accessibilityState={{ checked: selected }}
                         >
                           <Text variant="caption" color={selected ? 'inverse' : 'secondary'}>
-                            {SERVICE_LABELS[svc] || svc}
+                            {serviceLabel(svc)}
                           </Text>
                         </Pressable>
                       );
@@ -847,7 +1036,7 @@ export default function CorporateProfileScreen() {
             <>
               <Pressable
                 onPress={() => handleToggleBilling(acc.id)}
-                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
+                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                 accessibilityRole="button"
                 accessibilityLabel={t('corporate.billing_section', { defaultValue: 'Facturación' })}
               >
@@ -866,49 +1055,85 @@ export default function CorporateProfileScreen() {
 
               {billingExpanded === acc.id && (
                 <View className="mt-2">
-                  {loadingBilling ? (
+                  {month === undefined && balance === undefined ? (
                     <Text variant="bodySmall" color="secondary" className="text-center py-3">
                       {t('common:loading', { defaultValue: 'Cargando...' })}
                     </Text>
                   ) : (
                     <>
-                      {/* Billing summary card */}
-                      {billingSummary && (
-                        <Card variant="filled" padding="md" className="mb-3 bg-primary-50">
+                      {/* Billing summary card: what could not be read says so, never a 0 (TG-459) */}
+                      <Card variant="filled" padding="md" className="mb-3 bg-primary-50">
+                        {month ? (
                           <View className="flex-row justify-between mb-2">
                             <View>
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_total_rides', { defaultValue: 'Viajes este mes' })}
                               </Text>
-                              <Text variant="h4">{billingSummary.total_rides}</Text>
+                              <Text variant="h4">{month.summary.total_rides}</Text>
                             </View>
                             <View className="items-end">
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_total_spent', { defaultValue: 'Total gastado' })}
                               </Text>
-                              <Text variant="h4" color="accent">{formatTRC(billingSummary.total_spent_trc)}</Text>
+                              <Text variant="h4" color="accent">{formatTRC(month.summary.total_spent_trc)}</Text>
                             </View>
                           </View>
-                          <View className="flex-row justify-between">
-                            <View>
+                        ) : (
+                          <Text variant="body" className="mb-2" accessibilityRole={month === null ? 'alert' : undefined}>
+                            {month === null ? t('corporate.billing_load_error') : t('common:loading')}
+                          </Text>
+                        )}
+                        {monthRead?.lastKnown && (
+                          <Text variant="caption" color="secondary" className="mb-2" accessibilityLiveRegion="polite">
+                            {t('corporate.billing_last_known')}
+                          </Text>
+                        )}
+                        <View className="flex-row justify-between">
+                          {month && (
+                            <View className="flex-1 pr-3">
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_budget_remaining', { defaultValue: 'Presupuesto restante' })}
                               </Text>
                               <Text variant="body" className="font-semibold">
-                                {formatTRC(billingSummary.budget_remaining_trc)}
+                                {month.summary.budget_remaining_trc < 0
+                                  ? t('corporate.billing_unlimited')
+                                  : formatTRC(month.summary.budget_remaining_trc)}
                               </Text>
                             </View>
-                            {corporateBalance !== null && (
-                              <View className="items-end">
-                                <Text variant="caption" color="secondary">
-                                  {t('corporate.billing_balance', { defaultValue: 'Balance corporativo' })}
-                                </Text>
-                                <Text variant="body" className="font-semibold">{formatTRC(corporateBalance)}</Text>
-                              </View>
+                          )}
+                          <View className={month ? 'flex-1 items-end' : 'flex-1'}>
+                            <Text variant="caption" color="secondary">
+                              {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
+                            </Text>
+                            {typeof balance !== 'number' ? (
+                              <Text
+                                variant="body"
+                                className={month ? 'text-right' : undefined}
+                                accessibilityRole={balance === null ? 'alert' : undefined}
+                              >
+                                {balance === null ? t('corporate.balance_load_error') : t('common:loading')}
+                              </Text>
+                            ) : (
+                              <Text variant="body" className="font-semibold">{formatTRC(balance)}</Text>
                             )}
                           </View>
-                        </Card>
-                      )}
+                        </View>
+                        {balanceRead?.lastKnown && (
+                          <Text variant="caption" color="secondary" className="mt-1" accessibilityLiveRegion="polite">
+                            {t('home.balance_last_known')}
+                          </Text>
+                        )}
+                        {(month === null || balance === null || monthRead?.lastKnown || balanceRead?.lastKnown) && (
+                          <Button
+                            title={t('common:retry')}
+                            variant="outline"
+                            size="md"
+                            className="mt-3"
+                            loading={retryingBilling === acc.id}
+                            onPress={() => { void retryBilling(acc.id); }}
+                          />
+                        )}
+                      </Card>
 
                       {/* Recharge button (admin) — corporate $100–$10,000 USD per PR F design */}
                       <View className="mb-3">
@@ -922,6 +1147,14 @@ export default function CorporateProfileScreen() {
                         <Text variant="caption" color="secondary" className="mt-1">
                           {t('corporate.recharge_range_hint', { defaultValue: 'Rango: $100 – $10,000 USD' })}
                         </Text>
+                        <View className="mt-3">
+                          <CardCountryField
+                            value={cardCountry}
+                            onPress={() => setChoosingCountry(true)}
+                            disabled={recharging}
+                            error={!countryMissing ? null : !cardCountry ? t('common:wallet.card_country_required') : cardCountryChanged ? t('common:wallet.card_country_changed') : null}
+                          />
+                        </View>
                         <View className="mt-2">
                           <Button
                             title={recharging
@@ -986,32 +1219,26 @@ export default function CorporateProfileScreen() {
                       </View>
 
                       {/* Recent corporate rides */}
-                      {corporateRides.length > 0 && (
+                      {month && month.rides.length > 0 && (
                         <View>
                           <Text variant="bodySmall" color="secondary" className="mb-2">
                             {t('corporate.billing_recent_rides', { defaultValue: 'Viajes recientes' })}
                           </Text>
-                          {corporateRides.map((ride) => (
-                            <View key={ride.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50">
+                          {month.rides.map((ride) => (
+                            <View key={ride.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50 dark:border-cuban-dark-border">
                               <Text variant="caption" color="secondary">
                                 {new Date(ride.created_at).toLocaleDateString('es-CU', {
                                   day: 'numeric',
                                   month: 'short',
                                   hour: '2-digit',
                                   minute: '2-digit',
-                                  timeZone: 'America/Havana',
+                                  timeZone: cubaTimeZone(ride.created_at),
                                 })}
                               </Text>
                               <Text variant="bodySmall" className="font-medium">{formatTRC(ride.fare_trc)}</Text>
                             </View>
                           ))}
                         </View>
-                      )}
-
-                      {!billingSummary && corporateRides.length === 0 && (
-                        <Text variant="bodySmall" color="secondary" className="text-center py-3">
-                          {t('corporate.billing_no_data', { defaultValue: 'Sin datos de facturación' })}
-                        </Text>
                       )}
                     </>
                   )}
@@ -1025,9 +1252,9 @@ export default function CorporateProfileScreen() {
             <>
               <Pressable
                 onPress={() => handleToggleReports(acc.id)}
-                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
+                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                 accessibilityRole="button"
-                accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes' })}
+                accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes por empleado' })}
               >
                 <View className="flex-row items-center gap-2">
                   <Ionicons name="bar-chart-outline" size={18} color={colors.neutral[500]} />
@@ -1082,10 +1309,10 @@ export default function CorporateProfileScreen() {
                     </Text>
                   ) : (
                     employeeReports.map((r) => (
-                      <Card key={r.user_id} variant="filled" padding="sm" className="mb-2 bg-neutral-50 dark:bg-neutral-800">
+                      <Card key={r.user_id} variant="filled" padding="sm" className="mb-2 bg-neutral-50 dark:bg-cuban-dark-elev2">
                         <View className="flex-row justify-between items-center mb-1">
                           <Text variant="bodySmall" className="font-semibold">{r.name}</Text>
-                          <Text variant="caption" color="secondary">{r.phone}</Text>
+                          <Text variant="caption" color="secondary">{formatPhoneForDisplay(r.phone)}</Text>
                         </View>
                         <View className="flex-row justify-between">
                           <View>
@@ -1118,15 +1345,24 @@ export default function CorporateProfileScreen() {
         );
       })}
 
+      {/* The country of the card (TG-491) */}
+      <BottomSheet avoidKeyboard visible={choosingCountry} onClose={() => setChoosingCountry(false)}>
+        <CardCountryPicker
+          value={cardCountry}
+          onChoose={(code) => { chooseCardCountry(code); setCountryMissing(false); setChoosingCountry(false); }}
+          onCancel={() => setChoosingCountry(false)}
+        />
+      </BottomSheet>
+
       {/* Add employee bottom sheet */}
-      <BottomSheet visible={addSheetVisible} onClose={() => setAddSheetVisible(false)}>
+      <BottomSheet avoidKeyboard visible={addSheetVisible} onClose={() => setAddSheetVisible(false)}>
         <Text className="text-lg font-bold mb-4">
           {t('corporate.add_employee', { defaultValue: 'Agregar empleado' })}
         </Text>
 
         <Input
           label={t('corporate.employee_phone', { defaultValue: 'Teléfono del empleado' })}
-          placeholder="+53 5XXXXXXX o 6XXXXXXX"
+          placeholder={t('common:contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
           value={newPhone}
           onChangeText={setNewPhone}
           keyboardType="phone-pad"
@@ -1143,15 +1379,13 @@ export default function CorporateProfileScreen() {
               className={`flex-1 py-2 rounded-lg border items-center ${
                 newRole === role
                   ? 'bg-primary-500/10 border-primary-500'
-                  : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                  : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
               }`}
               accessibilityRole="radio"
               accessibilityState={{ selected: newRole === role }}
             >
               <Text variant="bodySmall" color={newRole === role ? 'accent' : 'secondary'}>
-                {role === 'admin'
-                  ? t('corporate.role_admin', { defaultValue: 'Administrador' })
-                  : t('corporate.role_employee', { defaultValue: 'Empleado' })}
+                {roleName(role)}
               </Text>
             </Pressable>
           ))}
@@ -1170,5 +1404,43 @@ export default function CorporateProfileScreen() {
         </View>
       </BottomSheet>
     </Screen>
+  );
+}
+
+/** A request the server has, shown until the status read catches up (TG-273). */
+function ConfirmedRequest({ outcome, statusUnavailable, onRefresh }: {
+  outcome: CorporateRequestOutcome;
+  statusUnavailable: boolean;
+  onRefresh: () => void;
+}) {
+  const { t } = useTranslation('rider');
+  const title = outcome.status === 'approved'
+    ? t('corporate.result_title_approved')
+    : outcome.status === 'rejected'
+      ? t('corporate.result_title_rejected')
+      : t('corporate.result_title_pending');
+  const desc = outcome.status === 'approved'
+    ? t('corporate.result_approved_desc')
+    : outcome.status === 'rejected'
+      ? t('corporate.result_rejected_desc')
+      : t('corporate.result_pending_desc');
+  const note = outcome.kind === 'conflict'
+    ? t('corporate.result_conflict_note')
+    : outcome.kind === 'recovered'
+      ? t('corporate.result_recovered_note')
+      : null;
+  return (
+    <Card variant="outlined" padding="lg" className="mt-6">
+      <Text variant="h4" className="mb-2">{title}</Text>
+      {outcome.name && (
+        <Text variant="body" className="mb-2">{t('corporate.result_name', { name: outcome.name })}</Text>
+      )}
+      {note && <Text variant="bodySmall" color="secondary" className="mb-2">{note}</Text>}
+      <Text variant="bodySmall" color="secondary" className="mb-3">{desc}</Text>
+      {statusUnavailable && (
+        <Text variant="bodySmall" color="secondary" className="mb-3">{t('corporate.result_status_unavailable')}</Text>
+      )}
+      <Button title={t('corporate.result_refresh')} variant="outline" size="sm" onPress={onRefresh} />
+    </Card>
   );
 }

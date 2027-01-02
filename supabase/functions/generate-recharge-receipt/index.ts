@@ -33,6 +33,7 @@ import {
   WEB_ORIGIN,
 } from '../_shared/brand.ts';
 import { realEmail } from '../_shared/email-guard.ts';
+import { fetchMailableEmail } from '../_shared/mailable-emails.ts';
 // Import directly from the template module (not the registry index) so this
 // function's deploy bundle stays narrow — we don't need welcome / win_back /
 // ride_receipt / driver_under_review here.
@@ -40,6 +41,8 @@ import {
   walletReceiptHtml,
   walletReceiptSubject,
 } from '../_shared/email-templates/wallet_receipt.ts';
+import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { cubaTimeZone } from '../_shared/cuba-time.ts';
 
 // ── Constants from spec §10 ──
 const FEE_PCT = 0.03;
@@ -123,9 +126,9 @@ Deno.serve(async (req) => {
     if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
 
     // ── Auth gate: service_role only ──
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const serviceRoleKey = getServiceKey();
     const apiKey = req.headers.get('apikey') ?? '';
-    if (apiKey !== serviceRoleKey) {
+    if (!isServiceKeyToken(apiKey)) {
       return jsonResponse({ error: 'Forbidden: internal-only' }, 403);
     }
 
@@ -184,21 +187,15 @@ Deno.serve(async (req) => {
     if (userErr) throw userErr;
     const userRow = user as UserRow;
 
-    // Receipt recipient: prefer public.users.email, but fall back to the
-    // canonical auth.users.email. Phone-signup users often have an email
-    // only there (kept in sync going forward by migration 00358); without
-    // this fallback the user's receipt was silently skipped.
-    // realEmail() filters the synthetic phone-OTP placeholder
-    // (phone_<n>@tricigo.app) → treated as "no email" so we never email a
-    // non-existent address that bounces.
-    let recipientEmail: string | null = realEmail(userRow.email);
-    if (!recipientEmail) {
-      const { data: authUser } = await supabase.auth.admin.getUserById(piRow.user_id);
-      recipientEmail = realEmail(authUser?.user?.email);
-    }
+    // Receipt recipient: only an address its owner proved (00635,
+    // mailable_user_emails). users.email is written before its owner confirms
+    // it, so the typed address may be a stranger's. The old fallback to
+    // auth.users.email is gone: for phone accounts it holds the synthetic
+    // placeholder or an address typed before 2026-10-06, unproven either way.
+    const recipientEmail: string | null = await fetchMailableEmail(supabase, piRow.user_id);
     if (!recipientEmail) {
       console.warn(
-        `[generate-recharge-receipt] no email for user ${piRow.user_id} — user receipt NOT sent (admin copy still sent)`,
+        `[generate-recharge-receipt] no proven email for user ${piRow.user_id} — user receipt NOT sent (admin copy still sent)`,
       );
     }
 
@@ -307,6 +304,7 @@ Deno.serve(async (req) => {
             user: { full_name: userRow.full_name, email: recipientEmail, id: userRow.id },
             amounts,
             payerName,
+            paidByOther: isDiaspora,
           }),
           attachmentBase64: pdfBase64,
           attachmentFilename: `${receiptNo}.pdf`,
@@ -485,8 +483,8 @@ async function buildReceiptPdf(args: PdfArgs): Promise<Uint8Array> {
   page.drawText('RECARGA CONFIRMADA', {
     x: left, y: y - 22, size: 10, font: helvBold, color: rgb(1, 1, 1),
   });
-  // RECARGA V2: TC = CUP (no decimals). Format with es grouping so
-  // 10500 reads as "10.500 TC". 1 TC == 1 CUP, so the wallet "TriciCoin"
+  // RECARGA V2: TriciCoin = CUP (no decimals), written as in the apps and in the
+  // e-mail that carries this PDF: "10,500". 1 TriciCoin == 1 CUP, so the wallet "TriciCoin"
   // figure equals the CUP equivalent at the snapshot rate.
   const tcLabel = `${formatTcAmount(amounts.tcCredited)} TriciCoin acreditados`;
   page.drawText(tcLabel, {
@@ -519,9 +517,11 @@ async function buildReceiptPdf(args: PdfArgs): Promise<Uint8Array> {
   // as TC directly to avoid double-accounting USD and TC on the same row.
   y = drawSectionHeader(page, helvBold, 'Detalle de la transacción', left, y, ink, primary);
   y = drawRow(page, helv, helvBold, 'Recarga solicitada', fmtUsd(amounts.usdRequested), left, right, y, text, muted);
-  y = drawRow(page, helv, helvBold, 'Comisión de servicio (3%)', fmtUsd(amounts.feeUsd), left, right, y, text, muted);
-  y = drawRow(page, helv, helvBold, 'Cargo total a tu tarjeta', fmtUsd(amounts.usdCharged), left, right, y, ink, muted, true);
-  y = drawTotalRow(page, helvBold, 'TriciCoin acreditados', `${formatTcAmount(amounts.tcCredited)} TC`, left, right, y, primary, ink);
+  // One PDF for whoever paid and, for a diaspora recharge, for the recipient too: no "tu tarjeta",
+  // and no fixed "(3%)" (the fee has a $0.50 minimum, or the intent's own fee_usd).
+  y = drawRow(page, helv, helvBold, 'Comisión de servicio', fmtUsd(amounts.feeUsd), left, right, y, text, muted);
+  y = drawRow(page, helv, helvBold, 'Cargo total a la tarjeta', fmtUsd(amounts.usdCharged), left, right, y, ink, muted, true);
+  y = drawTotalRow(page, helvBold, 'TriciCoin acreditados', `${formatTcAmount(amounts.tcCredited)} TriciCoin`, left, right, y, primary, ink);
   if (amounts.exchangeRate > 0) {
     y = drawHelperLine(
       page,
@@ -725,30 +725,30 @@ function formatDateLong(iso: string): string {
   // We want "Domingo 11 de mayo de 2026, 14:30" — the native
   // toLocaleDateString lowercases the weekday, so we stitch the parts
   // manually to guarantee output stability across Deno/V8 minor
-  // versions. Dates are rendered in America/Havana (local operating time).
-  const havanaDate = new Date(d.toLocaleString('en-US', { timeZone: 'America/Havana' }));
+  // versions. Dates are rendered in Cuba's clock (cubaTimeZone; local operating time).
+  const havanaDate = new Date(d.toLocaleString('en-US', { timeZone: cubaTimeZone(d) }));
   const weekday = WEEKDAY_ES[havanaDate.getDay()] ?? '';
   const datePart = d.toLocaleDateString('es', {
     day: 'numeric', month: 'long', year: 'numeric',
-    timeZone: 'America/Havana',
+    timeZone: cubaTimeZone(d),
   });
   const timePart = d.toLocaleTimeString('es', {
     hour: '2-digit', minute: '2-digit', hour12: false,
-    timeZone: 'America/Havana',
+    timeZone: cubaTimeZone(d),
   });
   return `${weekday} ${datePart}, ${timePart}`;
 }
 
 function formatCup(cup: number): string {
-  return new Intl.NumberFormat('es', { maximumFractionDigits: 0 }).format(Math.round(cup)) + ' CUP';
+  return new Intl.NumberFormat('es-CU', { maximumFractionDigits: 0 }).format(Math.round(cup)) + ' CUP';
 }
 
 // RECARGA V2: TC = CUP. The wallet stores integer CUP, so format with
-// the es thousands separator and zero decimals. The internal
+// the thousands separator of the apps (es-CU: "10,500") and zero decimals. The internal
 // representation may include a trailing .00 (from numeric columns),
 // hence the Math.round to drop float noise before grouping.
 function formatTcAmount(tc: number): string {
-  return new Intl.NumberFormat('es', { maximumFractionDigits: 0 }).format(Math.round(tc));
+  return new Intl.NumberFormat('es-CU', { maximumFractionDigits: 0 }).format(Math.round(tc));
 }
 
 function capitalize(s: string): string {

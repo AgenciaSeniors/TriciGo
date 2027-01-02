@@ -36,6 +36,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { decodeProtectedHeader, importX509 } from 'https://esm.sh/jose@5.9.6';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
 import { translateNetopiaError } from '../_shared/netopia-errors.ts';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { requeryNetopiaStatus } from '../_shared/netopia-status.ts';
+import { claimFilter, unclaimedReply } from '../_shared/payment-intent-claim.ts';
+import { owedNotice, recoveredNotice, shortfallOf } from '../_shared/recharge-shortfall.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -211,90 +215,6 @@ async function verifyNetopiaIpnToken(args: {
   }
 }
 
-/** Base URL for the NETOPIA v2 status re-query, per environment (env-overridable). */
-function netopiaStatusBase(env: 'sandbox' | 'live'): string {
-  // Match create-netopia-payment-intent's host per environment. LIVE routes
-  // through the VPS nginx proxy (tricigo.com/np-proxy/* → secure.mobilpay.ro/pay/*)
-  // because NETOPIA's live edge blocks Supabase's datacenter IPs with a 403; the
-  // VPS static IP is not blocked. Guarded by x-proxy-secret (see requeryNetopiaStatus).
-  // SANDBOX stays direct (secure.sandbox.netopia-payments.com, no proxy). Both
-  // overridable via env var.
-  if (env === 'live') {
-    return Deno.env.get('NETOPIA_LIVE_STATUS_BASE') ?? 'https://tricigo.com/np-proxy';
-  }
-  return Deno.env.get('NETOPIA_SANDBOX_STATUS_BASE') ?? 'https://secure.sandbox.netopia-payments.com';
-}
-
-/**
- * Server-to-server re-query of a payment's authoritative status (WPS-01 gate).
- *
- * POST {base}/operation/status with the RAW secret API key in the Authorization
- * header (no "Bearer") and body { posID, ntpID, orderID }. The trusted response's
- * payment.status is what we gate on (3=paid, 5=confirmed). This is forgery-proof:
- * an attacker cannot make NETOPIA report a paid transaction it never processed.
- * Never throws — any failure maps to confirmedPaid=false so the caller fails closed.
- *
- * Source: NETOPIA Go/PHP/Python SDKs (client.GetStatus / Status::getStatus).
- */
-async function requeryNetopiaStatus(args: {
-  env: 'sandbox' | 'live';
-  apiKey: string;
-  posSignature: string;
-  ntpId: string;
-  orderId: string;
-}): Promise<{ status: number | null; confirmedPaid: boolean; reason: string; httpStatus?: number }> {
-  try {
-    if (!args.apiKey) return { status: null, confirmedPaid: false, reason: 'api key not configured' };
-    if (!args.posSignature) return { status: null, confirmedPaid: false, reason: 'POS signature not configured' };
-    const url = `${netopiaStatusBase(args.env)}/operation/status`;
-
-    let resp: Response;
-    try {
-      resp = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': args.apiKey, // raw API key, no "Bearer" (v2.x scheme)
-          // LIVE routes through the VPS nginx proxy (see netopiaStatusBase); the
-          // proxy forwards only when this shared secret matches. No-op in sandbox.
-          ...(args.env === 'live' && Deno.env.get('NETOPIA_PROXY_SECRET')
-            ? { 'x-proxy-secret': Deno.env.get('NETOPIA_PROXY_SECRET')! }
-            : {}),
-        },
-        body: JSON.stringify({ posID: args.posSignature, ntpID: args.ntpId, orderID: args.orderId }),
-        signal: AbortSignal.timeout(15000),
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'TimeoutError') {
-        return { status: null, confirmedPaid: false, reason: 'status re-query timed out after 15s' };
-      }
-      throw err;
-    }
-
-    const text = await resp.text();
-    let parsed: { payment?: { status?: number }; error?: { code?: string; message?: string } } = {};
-    try {
-      parsed = text ? JSON.parse(text) : {};
-    } catch {
-      return {
-        status: null,
-        confirmedPaid: false,
-        reason: `non-JSON status response (HTTP ${resp.status}): ${text.slice(0, 200)}`,
-        httpStatus: resp.status,
-      };
-    }
-    const st = typeof parsed?.payment?.status === 'number' ? parsed.payment.status : null;
-    if (st === null) {
-      const errInfo = parsed?.error?.code ?? parsed?.error?.message ?? 'none';
-      return { status: null, confirmedPaid: false, reason: `no payment.status (HTTP ${resp.status}, error=${errInfo})`, httpStatus: resp.status };
-    }
-    return { status: st, confirmedPaid: st === 3 || st === 5, reason: 'ok', httpStatus: resp.status };
-  } catch (err) {
-    return { status: null, confirmedPaid: false, reason: `status re-query error: ${String((err as Error)?.message ?? err)}` };
-  }
-}
-
 Deno.serve(async (req) => {
   const corsHeaders = getCorsHeaders(req);
 
@@ -320,7 +240,7 @@ Deno.serve(async (req) => {
     if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const serviceRoleKey = getServiceKey();
     const supabase = createClient(supabaseUrl, serviceRoleKey);
 
     // ── 1. Parse body ──
@@ -367,7 +287,7 @@ Deno.serve(async (req) => {
     // refuse the recovery.
     const { data: existingIntent } = await supabase
       .from('payment_intents')
-      .select('id, status, user_id, amount_cup, intent_type, corporate_account_id, payment_provider, stripe_payment_intent_id, metadata')
+      .select('id, status, user_id, amount_cup, intent_type, recharge_type, corporate_account_id, payment_provider, stripe_payment_intent_id, metadata')
       .eq('id', orderId)
       .single();
 
@@ -385,6 +305,39 @@ Deno.serve(async (req) => {
       console.error(`[netopia] payment_intent ${orderId} belongs to ${existingIntent.payment_provider}, not netopia`);
       return new Response(
         JSON.stringify({ error: 'Provider mismatch' }),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+
+    // ── 2a. One NETOPIA transaction belongs to one intent ──
+    // create-netopia-*-intent stores each order's ntpID when NETOPIA opens it,
+    // and the payer gets it back in the response. The status re-query below
+    // only says whether that ntpID is paid, not for which order, so without
+    // this check one real payment could be posted again under the orderID of
+    // any unpaid intent and credit it. A genuine IPN never carries another
+    // intent's ntpID.
+    const { data: ntpOwner, error: ntpOwnerErr } = await supabase
+      .from('payment_intents')
+      .select('id')
+      .eq('stripe_payment_intent_id', ntpId)
+      .neq('id', orderId)
+      .limit(1)
+      .maybeSingle();
+    if (ntpOwnerErr) {
+      // Fail closed: NETOPIA retries a non-2xx IPN.
+      console.error(`[netopia] ntpID ownership check failed for intent ${orderId}:`, ntpOwnerErr.message);
+      return new Response(
+        JSON.stringify({ error: 'ntpid_check_unavailable' }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+    if (ntpOwner) {
+      console.error(
+        `[netopia] CRITICAL: IPN for intent ${orderId} carries ntpID=${ntpId}, which belongs to intent ${ntpOwner.id} — ` +
+        `refusing (ip=${clientIP})`,
+      );
+      return new Response(
+        JSON.stringify({ error: 'ntpid_belongs_to_another_order' }),
         { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
     }
@@ -538,32 +491,67 @@ Deno.serve(async (req) => {
       if (existingIntent.status === 'expired') {
         console.warn(`[netopia] Recovering intent ${orderId} from 'expired' → 'paid' (ntpID=${ntpId}) — paid IPN arrived after the 1h expiry cron`);
       }
+      // Claim (see _shared/payment-intent-claim.ts): a claimable status, or a
+      // 'processing' row whose run died. A fresh 'processing' row belongs to a
+      // run that is still crediting it: NETOPIA must retry, not get the ACK.
+      const claimedAt = new Date();
       const { data: claimed, error: claimError } = await supabase
         .from('payment_intents')
         .update({
           status: 'processing',
           error_message: null,
-          updated_at: new Date().toISOString(),
+          updated_at: claimedAt.toISOString(),
         })
         .eq('id', orderId)
-        .in('status', ['pending', 'created', 'failed', 'expired'])
+        .or(claimFilter(claimedAt))
         .select();
 
-      if (claimError || !claimed || claimed.length === 0) {
-        console.log(`[netopia] Intent ${orderId} already claimed — replay skipped`);
+      if (claimError) {
+        console.error(`[netopia] Claim failed for intent ${orderId}:`, claimError.message);
+        return new Response(
+          JSON.stringify({ error: 'claim_error' }),
+          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+      if (!claimed || claimed.length === 0) {
+        const { data: current, error: readError } = await supabase
+          .from('payment_intents')
+          .select('status')
+          .eq('id', orderId)
+          .maybeSingle();
+        if (readError) {
+          console.error(`[netopia] Could not read intent ${orderId} after an empty claim:`, readError.message);
+          return new Response(
+            JSON.stringify({ error: 'claim_status_error' }),
+            { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+          );
+        }
+        if (unclaimedReply(current?.status as string | undefined) === 'retry') {
+          console.warn(`[netopia] Intent ${orderId} is being processed by another run — asking NETOPIA to retry`);
+          return new Response(
+            JSON.stringify({ error: 'intent_processing' }),
+            { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+          );
+        }
+        console.log(`[netopia] Intent ${orderId} is ${current?.status ?? 'gone'} — replay skipped`);
         return new Response(JSON.stringify(ACK_OK), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
 
-      // Persist NETOPIA's ntpID and card details before crediting.
+      // Persist NETOPIA's ntpID and card details before crediting. A notice without the card
+      // (check-netopia-payment's, when the status had none) leaves the stored card as it is.
+      const issuer = ipn.payment?.instrument?.issuer;
+      const panMasked = ipn.payment?.instrument?.panMasked;
+      const cardBrand = typeof issuer === 'string' && issuer ? issuer : null;
+      const cardLast4 = typeof panMasked === 'string' ? panMasked.slice(-4) || null : null;
       try {
         await supabase
           .from('payment_intents')
           .update({
             stripe_payment_intent_id: ntpId,
-            card_brand: ipn.payment?.instrument?.issuer ?? null,
-            card_last4: (ipn.payment?.instrument?.panMasked ?? '').slice(-4) || null,
+            ...(cardBrand ? { card_brand: cardBrand } : {}),
+            ...(cardLast4 ? { card_last4: cardLast4 } : {}),
             webhook_payload: ipnStored,
           })
           .eq('id', orderId);
@@ -592,6 +580,25 @@ Deno.serve(async (req) => {
 
       if (processError) {
         console.error('[netopia] Error processing recharge:', processError);
+        // Give the claim back so NETOPIA's retry can credit it. Only a row that
+        // is still 'processing': if the RPC committed and only its answer was
+        // lost, the row is 'completed' and stays so. 'pending', not the prior
+        // status: going back to 'failed' would fire the failure push and e-mail.
+        const { data: released, error: releaseError } = await supabase
+          .from('payment_intents')
+          .update({
+            status: 'pending',
+            error_message: `credit_failed: ${String(processError.message ?? '').slice(0, 300)}`,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', orderId)
+          .eq('status', 'processing')
+          .select('id');
+        if (releaseError) {
+          console.error(`[netopia] Could not release the claim on ${orderId} (it is claimable again in 10 min):`, releaseError.message);
+        } else {
+          console.warn(`[netopia] Released the claim on ${orderId}: ${released?.length ?? 0} row(s) back to pending`);
+        }
         return new Response(
           JSON.stringify({ error: 'process_error', detail: processError.message }),
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
@@ -600,11 +607,24 @@ Deno.serve(async (req) => {
 
       console.log(`[netopia] Recharge processed: ${orderId} → txn ${txnId}`);
 
+      // TG-133: NETOPIA had said this payment ended without a charge, and the payer
+      // may have been offered to pay again. The credit stands, they paid; but 4 or
+      // 23 is then not final. Its own read: before 00736 the column does not exist.
+      const { data: closedRow } = await supabase
+        .from('payment_intents')
+        .select('provider_closed_at')
+        .eq('id', orderId)
+        .maybeSingle();
+      if (closedRow?.provider_closed_at) {
+        console.error(`[netopia] CRITICAL: intent ${orderId} was paid after NETOPIA said it was closed (ntpID=${ntpId})`);
+      }
+
       // Diaspora recharge: surface who paid in the push ("X te recargó …").
       // Ordinary in-app recharges have no payer_name → generic push.
       const intentMeta = (existingIntent.metadata ?? null) as Record<string, unknown> | null;
       const piPayerName = typeof intentMeta?.payer_name === 'string' ? (intentMeta.payer_name as string) : null;
-      await sendPaymentNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, true, null, piPayerName);
+      const covered = recoveredNotice(await shortfallOf(supabase, orderId, existingIntent), 'CUP');
+      await sendPaymentNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, true, null, piPayerName, covered);
 
       // Asynchronously trigger the receipt PDF. Mirror of the Stripe webhook
       // flow that was removed during the cutover (PR #137). The receipt EF
@@ -636,11 +656,26 @@ Deno.serve(async (req) => {
       const failReason = ipn.payment?.message ?? `NETOPIA status ${ipn.payment?.status}`;
       const providerCode = ipn.payment?.code ?? null;
 
+      // Failed IPNs are not confirmed with NETOPIA, so one must not replace the
+      // ntpID this intent already holds. A forged failed IPN with a junk ntpID
+      // would otherwise unbind the real one, and the one-ntpID-one-intent check
+      // above could no longer stop that payment from being posted under
+      // another order. Acknowledge and change nothing.
+      const storedNtp = existingIntent.stripe_payment_intent_id as string | null;
+      if (storedNtp && storedNtp !== ntpId) {
+        console.error(
+          `[netopia] failed IPN for intent ${orderId} carries ntpID=${ntpId} but the intent holds ${storedNtp} — ignored (ip=${clientIP})`,
+        );
+        return new Response(JSON.stringify(ACK_OK), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
       // Best-effort update including the new provider_error_code column
       // (migration 00286). If the column doesn't exist yet in this env
       // (pre-migration deploy), retry without it so the webhook still
       // marks the intent failed and notifies the user.
-      const { error: updateErr } = await supabase
+      const { data: failedRows, error: updateErr } = await supabase
         .from('payment_intents')
         .update({
           status: 'failed',
@@ -651,11 +686,13 @@ Deno.serve(async (req) => {
           updated_at: new Date().toISOString(),
         })
         .eq('id', orderId)
-        .in('status', ['created', 'pending', 'processing']);
+        .in('status', ['created', 'pending', 'processing'])
+        .select('id');
+      let transitioned = (failedRows?.length ?? 0) > 0;
 
       if (updateErr && /provider_error_code|column.*does not exist|schema cache/i.test(updateErr.message)) {
         console.warn(`[netopia] provider_error_code column missing — retrying without it (apply migration 00286): ${updateErr.message}`);
-        await supabase
+        const { data: retryRows } = await supabase
           .from('payment_intents')
           .update({
             status: 'failed',
@@ -665,14 +702,23 @@ Deno.serve(async (req) => {
             updated_at: new Date().toISOString(),
           })
           .eq('id', orderId)
-          .in('status', ['created', 'pending', 'processing']);
+          .in('status', ['created', 'pending', 'processing'])
+          .select('id');
+        transitioned = (retryRows?.length ?? 0) > 0;
       } else if (updateErr) {
         console.error('[netopia] failed-branch update error:', updateErr);
       }
 
-      const failMeta = (existingIntent.metadata ?? null) as Record<string, unknown> | null;
-      const failPayerName = typeof failMeta?.payer_name === 'string' ? (failMeta.payer_name as string) : null;
-      await sendPaymentNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, false, failReason, failPayerName);
+      // Notify only when this IPN actually moved the intent to 'failed'. Failed
+      // IPNs are not confirmed with NETOPIA, so a repeated one (or a forged one
+      // for an intent that is already failed or completed) must not push again.
+      if (transitioned) {
+        const failMeta = (existingIntent.metadata ?? null) as Record<string, unknown> | null;
+        const failPayerName = typeof failMeta?.payer_name === 'string' ? (failMeta.payer_name as string) : null;
+        await sendPaymentNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, false, failReason, failPayerName);
+      } else {
+        console.log(`[netopia] failed IPN for ${orderId} changed nothing (status=${existingIntent.status}) — no push`);
+      }
 
       console.log(`[netopia] Payment failed: ${orderId} — ${failReason} (provider_code=${providerCode ?? 'none'})`);
 
@@ -738,7 +784,8 @@ Deno.serve(async (req) => {
         })
         .eq('id', orderId);
 
-      await sendRefundNotification(supabase, existingIntent.user_id, existingIntent.amount_cup);
+      const owed = owedNotice(await shortfallOf(supabase, orderId, existingIntent));
+      await sendRefundNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, owed);
 
       console.log(`[netopia] Refund processed for ${orderId}`);
 
@@ -779,6 +826,7 @@ async function sendPaymentNotification(
   success: boolean,
   failReason?: string | null,
   payerName?: string | null,
+  covered = '',
 ): Promise<void> {
   try {
     const formattedAmount = amountCup.toLocaleString('es-CU');
@@ -796,7 +844,7 @@ async function sendPaymentNotification(
       // payerName → the original generic wording.
       body = payerName
         ? `${payerName} te recargó ${formattedAmount} CUP a tu billetera.`
-        : `Tu recarga de ${formattedAmount} CUP ha sido acreditada a tu wallet.`;
+        : `Tu recarga de ${formattedAmount} CUP ha sido acreditada a tu wallet.${covered}`;
     } else if (payerName) {
       // Diaspora failure: the recipient is a third party to the payment. Name who
       // tried, but do NOT surface the payer's card-decline reason (their private
@@ -816,7 +864,7 @@ async function sendPaymentNotification(
     //   • category validation against VALID_CATEGORIES
     // Previously we called Expo's API directly and bypassed all three.
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const serviceRoleKey = getServiceKey();
     await fetch(`${supabaseUrl}/functions/v1/send-push`, {
       method: 'POST',
       headers: {
@@ -846,6 +894,7 @@ async function sendRefundNotification(
   _supabase: ReturnType<typeof createClient>,
   userId: string,
   amountCup: number,
+  owed = '',
 ): Promise<void> {
   try {
     const formattedAmount = amountCup.toLocaleString('es-CU');
@@ -853,7 +902,7 @@ async function sendRefundNotification(
     // Route through send-push EF (same reasoning as sendPaymentNotification):
     // dead token cleanup + inbox persistence + category validation.
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const serviceRoleKey = getServiceKey();
     await fetch(`${supabaseUrl}/functions/v1/send-push`, {
       method: 'POST',
       headers: {
@@ -864,7 +913,7 @@ async function sendRefundNotification(
       body: JSON.stringify({
         user_id: userId,
         title: 'Recarga reembolsada',
-        body: `Tu recarga de ${formattedAmount} CUP fue reembolsada. Si tienes dudas, escríbenos a soporte@tricigo.com.`,
+        body: `Tu recarga de ${formattedAmount} CUP fue reembolsada.${owed} Si tienes dudas, escríbenos a soporte@tricigo.com.`,
         category: 'wallet_recharge_refund',
         data: { type: 'wallet_recharge_refund', provider: 'netopia' },
       }),

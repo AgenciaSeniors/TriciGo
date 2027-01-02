@@ -1,10 +1,8 @@
 // ============================================================
 // Wallet driver — Cuban Modern premium redesign (post-PR #231)
 //
-// Visual layer: paleta cubanLight/cubanDark (warm cream + navy + gold),
-// LinearGradient hero balance card con orange glow radial, CTA "Recargar
-// wallet" con halo naranja + spring animation, StatCards Cuban-styled,
-// stagger fade-in entrance, transactions con pill "Comprobante" gold.
+// Visual layer: cubanLight/cubanDark palette, a flat balance card,
+// separate actions, and a staggered entrance.
 //
 // Lógica intacta: fetchData (post-00324 RPC fix), Toast on error,
 // pagination, refresh, CSV export, receipt download, useColorScheme.
@@ -26,47 +24,84 @@ import {
   Linking,
   Animated,
   Easing,
-  StyleSheet,
   useColorScheme,
   useWindowDimensions,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSD, trcToUsd, DEFAULT_EXCHANGE_RATE, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
-import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, walletTxnIcon, getErrorMessage, movementNote, movementNoteLines } from '@tricigo/utils';
+import { colors, cubanLight, cubanDark, darkColors, SCREEN_GUTTER } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
-import type { LedgerTransaction, WalletSummary } from '@tricigo/types';
+import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
+import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
+import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
+import { readDriverMovements, movementView, type DriverMovement } from '@/utils/driverMovements';
+import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, movementRowWords } from '@/utils/movementRow';
+import type { WalletMovementCursor, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 
 const PAGE_SIZE = 20;
 
+/** The widest label of the two in the three languages, at the normal text size ("Recarregar"). */
+const QUICK_ACTION_LABEL_WIDTH = 86;
+const QUICK_ACTION_STYLE = {
+  flexGrow: 1,
+  flexShrink: 1,
+  justifyContent: 'center',
+  alignItems: 'center',
+  borderRadius: 20,
+  overflow: 'hidden',
+  minHeight: 96,
+  paddingVertical: 18,
+  paddingHorizontal: 12,
+} as const;
+
+/** The box of a quick action while it is touched, under its content: iOS has no ripple (TG-103). */
+const QUICK_ACTION_PRESSED_FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
+
+/**
+ * Pressed feedback for the quick actions. android_ripple only paints on Android, so iOS
+ * needs its own; a slight scale keeps the label's opacity, and so its contrast (TG-103).
+ * It scales the content, from the Pressable's children function: the button's box stays in a
+ * plain style object, because on iPhone a style function lost the size, border and fill of
+ * other buttons (TG-150; pressableShape.test.ts).
+ */
+const QUICK_ACTION_PRESSED_SCALE = 0.96;
+
 // Tabular-nums style for number alignment (CUP, USD totals)
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
 
 export default function WalletScreen() {
-  const { t } = useTranslation('driver');
   const userId = useAuthStore((s) => s.user?.id);
+  return <WalletView key={userId} userId={userId} />;
+}
+
+function WalletView({ userId }: { userId?: string }) {
+  const { t, i18n } = useTranslation('driver');
+  const assistant = useAssistantEntry();
+  const averageCommission = useRecentCommission();
 
   // Cuban Modern palette — warm cream light / navy profundo dark
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
-  // Quick-actions bar: each half gets an explicit px width (window - the 16px
-  // horizontal inset on each side, split in two). The Pressables use a PLAIN
-  // object style for width — a function-style array (`({pressed}) => [...]`)
-  // silently drops layout props (width/flex) in this RN. See CLAUDE.md.
-  const { width: windowWidth } = useWindowDimensions();
-  const quickActionHalf = (windowWidth - 32) / 2;
+  const giftLabelColor = isDark ? darkColors.text.tertiary : palette.ink.subtle;
+  const { fontScale } = useWindowDimensions();
+  // Each action asks for the room its label needs with the text of this phone, and the row wraps: with
+  // large text they go one under the other, with the same width, and no word is broken in two.
+  const quickActionBasis = QUICK_ACTION_LABEL_WIDTH * fontScale + 2 * QUICK_ACTION_STYLE.paddingHorizontal;
 
   // RN-style shadows (cuban*.shadow.hero is CSS string syntax — not portable)
   const HERO_SHADOW = {
@@ -83,36 +118,29 @@ export default function WalletScreen() {
     shadowRadius: 8,
     elevation: 2,
   };
-  // Unified neutral shadow for the Recargar+Regalar segmented bar (half warm /
-  // half cool, so the elevation is neutral, not an orange halo).
-  const QUICK_ACTIONS_SHADOW = {
-    shadowColor: '#1A1414',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: isDark ? 0.4 : 0.16,
-    shadowRadius: 14,
-    elevation: 6,
-  };
 
   const [summary, setSummary] = useState<WalletSummary | null>(null);
-  const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
-  const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
-  // 00444: USD anchor (cents) for the tricicoin wallet — the protected dollar
-  // value shown under the CUP balance. Null until the anchor is set.
+  const [{ accountId: transactionAccountId, rows: transactions }, setTransactionPage] = useState<{
+    accountId: string | null;
+    rows: DriverMovement[];
+  }>({ accountId: null, rows: [] });
+  const rides = useDriverWalletRides(userId, transactionAccountId, transactions);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
+  // 00444: USD anchor (cents) for the tricicoin wallet — the part of the balance
+  // with a protected dollar value. Null until the anchor is set. unbacked_cup
+  // (00446) is the rest of the balance: promos, bonuses, admin credits (TG-97).
   const [anchorUsdCents, setAnchorUsdCents] = useState<number | null>(null);
+  const [unbackedCup, setUnbackedCup] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  // A ref, not state, and deliberately so. This value is never read during
-  // render — only inside `fetchData` — but as state it put `page` in that
-  // callback's dependency list, which made paging self-cancelling:
-  // handleLoadMore → fetchData(false) → setPage(prev + 1) → `page` changes →
-  // `fetchData` gets a new identity → the focus effect below (keyed on
-  // `fetchData`) re-fires while the screen is still focused → fetchData(true)
-  // → setTransactions(firstPage). Every appended page was discarded the
-  // instant it arrived and the list snapped back to the newest 20 rows, so
-  // older movements were unreachable. Four live accounts already hold more
-  // than 20 entries. A ref carries the cursor without re-triggering anything.
-  const pageRef = useRef(1);
-  const [hasMore, setHasMore] = useState(true);
+  // Keep the continuation out of the focus effect dependencies.
+  const continuation = useRef<{ accountId: string; cursor: WalletMovementCursor | null } | null>(null);
+  const generation = useRef(0);
+  const pending = useRef(false);
+  const exportBusy = useRef(false);
+  const focusSession = useRef<object | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
 
   // RECARGA V2 PARITY: map payment_intent_id → receipt metadata so we
   // can render a "Comprobante" pill on each tricicoin recharge txn.
@@ -123,39 +151,44 @@ export default function WalletScreen() {
   const [openingReceipt, setOpeningReceipt] = useState<string | null>(null);
 
   const fetchData = useCallback(async (reset = false) => {
-    if (!userId) return;
+    if (!userId || (!reset && pending.current)) return;
+    pending.current = true;
+    const mine = ++generation.current;
+    const current = () => generation.current === mine && useAuthStore.getState().user?.id === userId;
+    refreshUsdRate();
     try {
-      const p = reset ? 0 : pageRef.current;
       // 00300: single-wallet driver model → tricicoin es la única fuente.
       // 00444: also read the USD anchor to show the protected dollar value.
-      const [summaryData, rateData, balanceData] = await Promise.all([
+      const [summaryData, balanceData] = await Promise.all([
         walletService.getSummary(userId, 'tricicoin'),
-        exchangeRateService.getUsdCupRate().catch(() => DEFAULT_EXCHANGE_RATE),
         walletService.getBalance(userId, 'tricicoin').catch(() => null),
       ]);
+      if (!current()) return;
+      const accountId = summaryData.account_id;
+      const previous = continuation.current;
+      const restart = reset || previous?.accountId !== accountId;
+      if (previous?.accountId !== accountId) {
+        continuation.current = null;
+        setTransactionPage({ accountId, rows: [] });
+        setReceiptByPiId(new Map());
+      }
       setSummary(summaryData);
-      setExchangeRate(rateData);
       setAnchorUsdCents(balanceData?.anchorUsdCents ?? null);
-
-      let txData: LedgerTransaction[] = [];
-      if (summaryData.account_id) {
-        txData = await walletService.getTransactions(summaryData.account_id, p, PAGE_SIZE);
-      }
-
-      if (reset) {
-        setTransactions(txData);
-        pageRef.current = 1;
-      } else {
-        // Dedup by id when appending: a focus-refetch or page overlap can
-        // re-deliver rows already in state, which would collide on the
-        // FlatList key (item.id) → "two children with the same key".
-        setTransactions((prev) => {
-          const seen = new Set(prev.map((tx) => tx.id));
-          return [...prev, ...txData.filter((tx) => !seen.has(tx.id))];
-        });
-        pageRef.current += 1;
-      }
-      setHasMore(txData.length === PAGE_SIZE);
+      setUnbackedCup(balanceData?.unbackedCup ?? null);
+      const cursor = restart ? null : previous?.cursor;
+      if (!restart && !cursor) return;
+      const page = accountId
+        ? await readDriverMovements(accountId, PAGE_SIZE, cursor ?? null, current)
+        : { rows: [], next: null };
+      if (!page || !current()) return;
+      continuation.current = accountId ? { accountId, cursor: page.next } : null;
+      setTransactionPage(prev => {
+        if (restart || prev.accountId !== accountId) return { accountId, rows: page.rows };
+        const seen = new Set(prev.rows.map(tx => tx.id));
+        return { accountId, rows: [...prev.rows, ...page.rows.filter(tx => !seen.has(tx.id))] };
+      });
+      setHasMore(page.next !== null);
+      setHistoryError(false);
 
       // Best-effort receipt map (NETOPIA recharges → PDF link)
       if (reset) {
@@ -168,13 +201,14 @@ export default function WalletScreen() {
               pdf_storage_path: r.pdf_storage_path,
             });
           }
-          setReceiptByPiId(map);
+          if (current()) setReceiptByPiId(map);
         } catch {
           // Non-fatal
         }
       }
     } catch (err) {
-      // 00324: surface RPC errors via Toast (no more silent zeroes)
+      if (!current()) return;
+      setHistoryError(true);
       console.error('[Wallet] fetchData error:', err);
       Toast.show({
         type: 'error',
@@ -183,24 +217,24 @@ export default function WalletScreen() {
         visibilityTime: 4500,
       });
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) {
+        pending.current = false;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [userId, t]);
+  }, [userId, t, refreshUsdRate]);
 
-  useEffect(() => {
-    fetchData(true);
-  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Refetch whenever the Wallet tab regains focus. The common flow is
-  // "user opens /wallet/recharge, completes payment, taps back" — the
-  // wallet screen stays mounted in that case and the [userId] effect
-  // above does NOT re-run. Without this hook, the new recharge txn
-  // never appears in the Movimientos list until the user pull-to-
-  // refreshes manually. Bug observed 2026-05-27 (intent bf2840ba).
+  // The initial focus also performs the first read.
   useFocusEffect(
     useCallback(() => {
+      focusSession.current = {};
       fetchData(true);
+      return () => {
+        focusSession.current = null;
+        generation.current++;
+        pending.current = false;
+      };
     }, [fetchData])
   );
 
@@ -210,7 +244,7 @@ export default function WalletScreen() {
   };
 
   const handleLoadMore = () => {
-    if (hasMore && !loading) fetchData(false);
+    if (focusSession.current && hasMore && !loading && !historyError) fetchData(false);
   };
 
   const openReceiptNative = useCallback(async (storagePath: string, receiptNo: string) => {
@@ -229,7 +263,9 @@ export default function WalletScreen() {
     }
   }, [t]);
 
-  const handleExportCSV = useCallback(async () => {
+  const canExport = !!summary?.account_id && transactionAccountId === summary.account_id && !historyError;
+  const handleExportCSV = async () => {
+    if (exportBusy.current) return;
     if (!summary?.account_id) {
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
@@ -237,42 +273,70 @@ export default function WalletScreen() {
       );
       return;
     }
+    const accountId = summary.account_id;
+    const session = focusSession.current;
+    const current = () => session !== null && focusSession.current === session
+      && useAuthStore.getState().user?.id === userId
+      && continuation.current?.accountId === accountId;
+    exportBusy.current = true;
     try {
-      const rows = await walletService.getTransactions(summary.account_id, 0, 1000);
+      const page = await readDriverMovements(accountId, 1000, null, current);
+      if (!page || !current()) return;
+      const { rows } = page;
       if (!rows.length) {
         Alert.alert(
           t('wallet.export_empty_title', { defaultValue: 'Nada para exportar' }),
-          t('wallet.export_empty', { defaultValue: 'Aun no tienes transacciones.' }),
+          t('wallet.export_empty', { defaultValue: 'Aún no tienes transacciones.' }),
         );
         return;
       }
-      const csv = generateWalletCSV(
-        rows as Array<LedgerTransaction & { reference_type?: string | null; metadata?: Record<string, unknown> | null; ledger_entries?: { account_id?: string | null; amount: number; balance_after?: number | null }[] }>,
-        summary.account_id,
-        'es',
-      );
+      const locale = i18n.language;
+      const header = [
+        t('wallet.csv_date'),
+        t('wallet.csv_type'),
+        t('wallet.csv_description'),
+        `${t('wallet.csv_amount')} (${TRICICOIN_NAME})`,
+        `${t('wallet.csv_balance')} (${TRICICOIN_NAME})`,
+      ];
+      // Keep the existing five columns. The movement reader does not disclose
+      // per-leg balances. Never substitute the current balance.
+      const csv = [header, ...rows.map(row => {
+        const label = driverTxLabel(movementView(row));
+        return [
+          new Date(row.created_at).toLocaleString(locale, { timeZone: cubaTimeZone(row.created_at) }),
+          label, movementNote(row, label) ?? '', row.net_amount, '',
+        ];
+      })].map(line => line.map(csvCell).join(',')).join('\n');
       const cacheDir = FileSystem.cacheDirectory;
       if (!cacheDir) {
-        Alert.alert('Error', 'No se puede acceder al almacenamiento');
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('common.storage_unavailable', { defaultValue: 'No se puede acceder al almacenamiento' }),
+        );
         return;
       }
       const today = new Date().toISOString().slice(0, 10);
-      const fileUri = `${cacheDir}tricigo-wallet-${today}.csv`;
+      const fileUri = `${cacheDir}tricigo-wallet-${today}-${Date.now()}.csv`;
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar wallet' });
+      if (!current()) return;
+      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('wallet.export_dialog_title', { defaultValue: 'Exportar movimientos' }) });
     } catch (err) {
+      if (!current()) return;
       console.error('Error exporting wallet CSV:', err);
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
         t('wallet.export_failed', { defaultValue: 'No se pudo exportar el CSV' }),
       );
+    } finally {
+      exportBusy.current = false;
     }
-  }, [summary?.account_id, t]);
+  };
 
   // Label from the shared classifier kind (fixes "Transferencia enviada" on a
   // received gift, and tips that leaked through as "Ajuste"). Icons come from
   // the shared walletTxnIcon(view) helper.
-  const driverTxLabel = (view: { kind: string; isCredit: boolean }): string => {
+  const driverTxLabel = (view: { kind: string; isCredit: boolean; giftReversal: boolean }): string => {
+    if (view.giftReversal) return t('common:wallet.txn_gift_reversal', { defaultValue: 'Regalo revertido' });
     switch (view.kind) {
       case 'recharge': return t('earnings.tx_recharge', { defaultValue: 'Recarga' });
       case 'ride':
@@ -299,45 +363,48 @@ export default function WalletScreen() {
     }
   };
 
-  const renderTransaction = ({ item }: {
-    item: LedgerTransaction & {
-      ledger_entries?: { account_id?: string; amount: number }[];
-      reference_type?: string | null;
-      reference_id?: string | null;
-    };
-  }) => {
-    // Net effect of this transaction on the CURRENT wallet account. A single
-    // ledger transaction can touch this account more than once (a mixed-ride
-    // payment credits the wallet portion AND debits the commission in one
-    // transaction) or touch other accounts too (a tip debits the rider and
-    // credits the driver). Reading ledger_entries[0] blindly showed the wrong
-    // entry — e.g. a received tip rendered as "Ajuste −778" instead of
-    // "Propina +778", and a mixed ride showed "+0". Sum the signed entries
-    // that belong to THIS account.
-    const view = classifyWalletTxn(item, summary?.account_id);
+  const renderTransaction = ({ item }: { item: DriverMovement }) => {
+    const view = movementView(item);
     const { signedAmount, isCredit } = view;
     const txColor = isCredit ? colors.success.DEFAULT : colors.error.DEFAULT;
     const txLabel = driverTxLabel(view);
-    const receipt = item.type === 'recharge'
-      && item.reference_type === 'payment_intent'
-      && item.reference_id
-      ? receiptByPiId.get(item.reference_id)
+    const receipt = view.kind === 'recharge' && item.payment_intent_id
+      ? receiptByPiId.get(item.payment_intent_id)
       : null;
     const canDownload = !!receipt?.pdf_storage_path;
+    const ride = view.kind === 'commission' && item.ride_id
+      ? rides?.get(item.ride_id)
+      : undefined;
+    const date = formatWalletMovementDate(item.created_at);
+    const details = ride ? walletRidePresentation(ride, date, t) : undefined;
+    const title = details ? `${txLabel} · ${details.label}` : txLabel;
+    const note = movementNote(item, txLabel);
+    const amount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`;
+    const Row = ride ? Pressable : View;
+    const lastLine = (!details || details.cashLabel) && (
+      <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: note ? 0 : 2, ...(note && MOVEMENT_ROW_WHOLE_LINE) }}>
+        {details?.cashLabel ?? date}
+      </Text>
+    );
 
     return (
       <View
         style={{
-          marginHorizontal: 16,
+          marginHorizontal: SCREEN_GUTTER,
           marginBottom: 8,
           backgroundColor: palette.bg.elev1,
           borderRadius: 14,
           ...CARD_SHADOW,
         }}
-        accessible
-        accessibilityLabel={`${txLabel}: ${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}>
+        {/* The movement is one piece for a screen reader, and its receipt button is another. */}
+        <Row
+          onPress={ride ? () => router.push(`/trip/${ride.id}`) : undefined}
+          accessibilityRole={ride ? 'button' : undefined}
+          accessible
+          accessibilityLabel={details || note ? [title, note, details?.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
+          style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}
+        >
           <View
             style={{
               width: 40,
@@ -351,56 +418,64 @@ export default function WalletScreen() {
           >
             <Ionicons name={walletTxnIcon(view) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
-              {txLabel}
+          <View style={MOVEMENT_ROW}>
+            <View style={movementRowWords(fontScale)}>
+              <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
+                {title}
+              </Text>
+              {!note && lastLine}
+            </View>
+            <Text color="error" style={[{ ...MOVEMENT_ROW_AMOUNT, fontWeight: '700', fontSize: 15, ...TABULAR }, isCredit && { color: colors.success.DEFAULT }]}>
+              {amount}
             </Text>
-            <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
-              {new Date(item.created_at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Havana' })}
-            </Text>
+            {note && (
+              <Text numberOfLines={movementNoteLines(fontScale)} style={{ ...MOVEMENT_ROW_WHOLE_LINE, color: palette.ink.secondary, fontSize: 13 }}>
+                {note}
+              </Text>
+            )}
+            {note && lastLine}
           </View>
-          <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
-            {view.isZero ? '' : isCredit ? '+' : '−'}{formatCUP(Math.abs(signedAmount))}
-          </Text>
-        </View>
+        </Row>
         {canDownload && receipt && (
           <Pressable
             onPress={() => openReceiptNative(receipt.pdf_storage_path!, receipt.receipt_no)}
             disabled={openingReceipt === receipt.receipt_no}
-            style={({ pressed }) => [
-              { paddingHorizontal: 14, paddingBottom: 12, marginTop: -4 },
-              pressed && { opacity: 0.65 },
-            ]}
+            // A plain style: iOS dropped this layout from a style function, and the pill touched the
+            // edge of the card and was 29 points tall. The 44 points overlap the row's own margin.
+            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, marginTop: -12, marginBottom: 2 }}
             accessibilityRole="button"
             accessibilityLabel={t('wallet.download_receipt_aria', {
               defaultValue: 'Descargar comprobante {{no}}',
               no: receipt.receipt_no,
             })}
           >
-            <View
-              style={{
-                alignSelf: 'flex-start',
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: palette.accent.warm,
-                borderRadius: 9999,
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                marginLeft: 52, // aligns with text start (icon 40 + margin 12)
-              }}
-            >
-              <Ionicons
-                name={openingReceipt === receipt.receipt_no ? 'hourglass-outline' : 'document-text-outline'}
-                size={11}
-                color="#FFFFFF"
-                style={{ marginRight: 4 }}
-              />
-              <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
-                {openingReceipt === receipt.receipt_no
-                  ? t('wallet.opening_receipt', { defaultValue: 'Abriendo…' })
-                  : `${t('wallet.download_receipt', { defaultValue: 'Comprobante' })} ${receipt.receipt_no}`}
-              </Text>
-            </View>
+            {({ pressed }) => (
+              <View
+                style={{
+                  alignSelf: 'flex-start',
+                  opacity: pressed ? 0.65 : 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: palette.accent.warm,
+                  borderRadius: 9999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  marginLeft: 52, // aligns with text start (icon 40 + margin 12)
+                }}
+              >
+                <Ionicons
+                  name={openingReceipt === receipt.receipt_no ? 'hourglass-outline' : 'document-text-outline'}
+                  size={11}
+                  color={colors.brand.black}
+                  style={{ marginRight: 4 }}
+                />
+                <Text style={{ color: colors.brand.black, fontSize: 11, fontWeight: '700' }}>
+                  {openingReceipt === receipt.receipt_no
+                    ? t('wallet.opening_receipt', { defaultValue: 'Abriendo…' })
+                    : `${t('wallet.download_receipt', { defaultValue: 'Comprobante' })} ${receipt.receipt_no}`}
+                </Text>
+              </View>
+            )}
           </Pressable>
         )}
       </View>
@@ -418,10 +493,10 @@ export default function WalletScreen() {
   ]).current;
   useEffect(() => {
     if (!loading) {
-      Animated.stagger(
+      Motion.stagger(
         80,
         fadeAnim.map((a) =>
-          Animated.timing(a, {
+          Motion.timing(a, {
             toValue: 1,
             duration: 380,
             useNativeDriver: true,
@@ -443,12 +518,13 @@ export default function WalletScreen() {
   if (loading) {
     return (
       <Screen
-        bg={isDark ? 'dark' : 'white'}
+        bg="cuban"
         statusBarStyle={isDark ? 'light-content' : 'dark-content'}
+        padded={false}
       >
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingTop: 16 }}>
           <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
-            {t('wallet.title', { defaultValue: 'Billetera' })}
+            {t('wallet.balance_title', { defaultValue: 'TriciCoin' })}
           </Text>
           {/* Hero skeleton */}
           <View style={{ height: 160, borderRadius: 24, backgroundColor: palette.bg.elev1, marginBottom: 20, ...CARD_SHADOW }} />
@@ -465,15 +541,30 @@ export default function WalletScreen() {
   }
 
   const balance = summary?.available_balance ?? 0;
+  const tripsCovered = balance > 0 ? coveredTrips(balance, averageCommission) : null;
   const held = summary?.held_balance ?? 0;
   const totalEarned = summary?.total_earned ?? 0;
   const totalSpent = summary?.total_spent ?? 0;
+  // TG-97 (approved 2026-12-06): the dollars of the whole balance at the day's rate and, apart,
+  // the part with a protected value. The anchor alone next to the balance read as if 5,371 CUP
+  // were worth $1.48, when only 1,446 of them were anchored.
+  const usd = isUsableUsdCupRate(exchangeRate)
+    ? walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup }) : null;
+  const balanceUsdLine = usd && `≈ ${formatUSDWithCode(usd.equivalentUsd)}${
+    usd.allProtected
+      ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`
+      : usd.protectedUsd != null
+        ? ` · ${t('wallet.usd_protected_part', { amount: formatUSDWithCode(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        : ''
+  }`;
 
   return (
     <Screen
-      bg={isDark ? 'dark' : 'white'}
+      bg="cuban"
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
+      padded={false}
     >
+      {/* TG-104 R1-01: the cream page runs to the edges; the list carries the 20 pt gutter. */}
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <FlatList
           data={transactions}
@@ -490,15 +581,15 @@ export default function WalletScreen() {
           }
           contentContainerStyle={{ paddingBottom: 32 }}
           ListHeaderComponent={
-            <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+            <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: 16 }}>
               {/* Header — title + export CSV */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
                 <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
-                  {t('wallet.title', { defaultValue: 'Billetera' })}
+                  {t('wallet.balance_title', { defaultValue: 'TriciCoin' })}
                 </Text>
                 <Pressable
                   onPress={handleExportCSV}
-                  disabled={!summary?.account_id}
+                  disabled={!canExport}
                   style={({ pressed }) => [
                     {
                       width: 40,
@@ -507,11 +598,12 @@ export default function WalletScreen() {
                       backgroundColor: palette.bg.elev2,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      opacity: !summary?.account_id ? 0.4 : 1,
+                      opacity: !canExport ? 0.4 : 1,
                     },
                     pressed && { transform: [{ scale: 0.94 }] },
                   ]}
                   accessibilityRole="button"
+                  accessibilityHint={t('wallet.export_limit')}
                   accessibilityLabel={t('wallet.export_csv', { defaultValue: 'Exportar CSV' })}
                 >
                   <Ionicons name="download-outline" size={18} color={palette.ink.secondary} />
@@ -519,23 +611,7 @@ export default function WalletScreen() {
               </View>
 
               {/* ── Hero Balance Card ──────────────────────────────── */}
-              <Animated.View style={[sectionStyle(0), { borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
-                {/* Layer 1: base gradient */}
-                <LinearGradient
-                  colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={StyleSheet.absoluteFillObject}
-                />
-                {/* Layer 2: orange glow accent (top-right corner) */}
-                <LinearGradient
-                  colors={[palette.accent.orangeGlow, 'transparent']}
-                  start={{ x: 1, y: 0 }}
-                  end={{ x: 0.3, y: 0.7 }}
-                  style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
-                  pointerEvents="none"
-                />
-                {/* Layer 3: content */}
+              <Animated.View style={[sectionStyle(0), { backgroundColor: palette.bg.elev1, borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
                 <View style={{ padding: 24 }}>
                   <Text
                     style={{
@@ -547,7 +623,7 @@ export default function WalletScreen() {
                       marginBottom: 10,
                     }}
                   >
-                    {t('wallet.balance_label', { defaultValue: 'Crédito de comisión' })}
+                    {t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
                   </Text>
                   <Text
                     style={{
@@ -563,7 +639,7 @@ export default function WalletScreen() {
                   >
                     {formatCUP(balance)}
                   </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+                  {balanceUsdLine && <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
                     <View
                       style={{
                         width: 6,
@@ -577,13 +653,26 @@ export default function WalletScreen() {
                       style={{
                         fontSize: 15,
                         fontWeight: '600',
-                        color: palette.accent.warm,
+                        color: palette.accent.warmText,
                         ...TABULAR,
                       }}
                     >
-                      ≈ {formatUSD(anchorUsdCents != null ? anchorUsdCents / 100 : trcToUsd(balance, exchangeRate))}{anchorUsdCents != null ? ` · ${t('wallet.usd_protected', { defaultValue: 'valor protegido' })}` : ''}
+                      {balanceUsdLine}
                     </Text>
-                  </View>
+                  </View>}
+                  {/* elTOQUE's terms ask to be named: once in the page, under the dollars (TG-489). */}
+                  {balanceUsdLine && rateFromElToque && (
+                    <Text style={{ fontSize: 12, color: palette.ink.secondary, marginTop: 4, marginLeft: 14 }}>
+                      {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+                    </Text>
+                  )}
+                  {tripsCovered != null && (
+                    <Text style={{ color: palette.ink.secondary, marginTop: 8 }}>
+                      {tripsCovered === 0
+                        ? t('wallet.coverage_top_up')
+                        : t('wallet.coverage_trips', { count: tripsCovered })}
+                    </Text>
+                  )}
                   {held > 0 && (
                     <View
                       style={{
@@ -606,100 +695,97 @@ export default function WalletScreen() {
                 </View>
               </Animated.View>
 
-              {/* ── Quick actions: Recargar + Regalar as ONE continuous 50/50
-                  segmented bar (warm orange half + cool dusk half, flush, no
-                  gap, rounded outer corners). Entrance fade/translate stays on
-                  the outer Animated.View; the inner View clips the two gradients
-                  (overflow:'hidden' can't share a View with a shadow). Half
-                  widths are px via a PLAIN object style — function-style arrays
-                  drop width/flex in this RN (see CLAUDE.md). Gift is closed-loop:
-                  a driver gifts TriciCoin to another active TriciGo user. */}
               <Animated.View
                 style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: 12,
                   opacity: fadeAnim[1]!,
                   marginBottom: 24,
                   transform: [{ translateY: sectionTranslateY(1) }],
                 }}
               >
-                <View style={{ borderRadius: 20, ...QUICK_ACTIONS_SHADOW }}>
-                  <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
-                    <Pressable
-                      onPress={() => router.push('/wallet/recharge')}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('wallet.recharge', { defaultValue: 'Recargar wallet' })}
-                      style={{ width: quickActionHalf }}
-                      android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                <Pressable
+                  onPress={() => router.push('/wallet/recharge')}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('wallet.recharge_a11y', { defaultValue: 'Recargar saldo' })}
+                  style={{
+                    ...QUICK_ACTION_STYLE,
+                    flexBasis: quickActionBasis,
+                    backgroundColor: colors.brand.orange,
+                  }}
+                  android_ripple={{ color: palette.line, foreground: true }}
+                >
+                  {({ pressed }) => (
+                    <View
+                      style={{
+                        alignItems: 'center',
+                        transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                      }}
                     >
-                      {({ pressed }) => (
-                        <LinearGradient
-                          colors={[colors.brand.orange, palette.accent.warm]}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
-                          style={{
-                            width: '100%',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            paddingVertical: 18,
-                            paddingHorizontal: 12,
-                            minHeight: 96,
-                            opacity: pressed ? 0.9 : 1,
-                          }}
-                        >
-                          <Ionicons name="add-circle" size={28} color="#FFFFFF" />
-                          <Text
-                            style={{
-                              color: '#FFFFFF',
-                              fontFamily: 'Inter_700Bold',
-                              fontSize: 15,
-                              marginTop: 8,
-                              letterSpacing: 0.3,
-                              textAlign: 'center',
-                            }}
-                          >
-                            {t('wallet.recharge', { defaultValue: 'Recargar' })}
-                          </Text>
-                        </LinearGradient>
-                      )}
-                    </Pressable>
+                      <Ionicons name="add-circle" size={28} color={colors.brand.black} />
+                      <Text
+                        style={{
+                          color: colors.brand.black,
+                          fontFamily: 'Inter_700Bold',
+                          fontSize: 15,
+                          marginTop: 8,
+                          letterSpacing: 0.3,
+                          textAlign: 'center',
+                        }}
+                      >
+                        {t('wallet.recharge', { defaultValue: 'Recargar' })}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
 
-                    <Pressable
-                      onPress={() => router.push('/wallet/gift')}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                      style={{ width: quickActionHalf }}
-                      android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
-                    >
-                      {({ pressed }) => (
-                        <LinearGradient
-                          colors={[palette.accent.duskDeep, palette.accent.dusk]}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
+                <Pressable
+                  onPress={() => router.push('/wallet/gift')}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
+                  style={{
+                    ...QUICK_ACTION_STYLE,
+                    flexBasis: quickActionBasis,
+                    backgroundColor: palette.bg.elev2,
+                  }}
+                  android_ripple={{ color: palette.line, foreground: true }}
+                >
+                  {({ pressed }) => (
+                    <>
+                      {pressed && <View style={{ ...QUICK_ACTION_PRESSED_FILL, backgroundColor: palette.accent.orangeGlow }} />}
+                      <View
+                        style={{
+                          alignItems: 'center',
+                          transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                        }}
+                      >
+                        <Ionicons name="gift" size={28} color={pressed ? palette.ink.primary : giftLabelColor} />
+                        <Text
                           style={{
-                            width: '100%',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            paddingVertical: 18,
-                            paddingHorizontal: 12,
-                            minHeight: 96,
-                            opacity: pressed ? 0.9 : 1,
+                            color: pressed ? palette.ink.primary : giftLabelColor,
+                            fontFamily: 'Inter_700Bold',
+                            fontSize: 15,
+                            marginTop: 8,
+                            letterSpacing: 0.3,
+                            textAlign: 'center',
                           }}
                         >
-                          <Ionicons name="gift" size={28} color="#FFFFFF" />
-                          <Text style={{ color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
-                            {t('wallet.gift', { defaultValue: 'Regalar' })}
-                          </Text>
-                        </LinearGradient>
-                      )}
-                    </Pressable>
-                  </View>
-                </View>
+                          {t('wallet.gift', { defaultValue: 'Regalar' })}
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                </Pressable>
               </Animated.View>
+
+              {assistant ? <AssistantCard title={t('assistant.entry_wallet')} character={assistant.character} style={{ marginBottom: 20 }} /> : null}
 
               {/* ── Stats row ──────────────────────────────────────── */}
               <Animated.View style={[sectionStyle(2), { flexDirection: 'row', gap: 12, marginBottom: 24 }]}>
                 {[
-                  { label: t('wallet.total_earned', { defaultValue: 'Total ganado' }), value: totalEarned, icon: 'trending-up' as const, tint: '#22C55E' },
-                  { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: totalSpent, icon: 'trending-down' as const, tint: '#EF4444' },
+                  { label: t('wallet.total_earned', { defaultValue: 'Entró' }), value: totalEarned, icon: 'trending-up' as const, tint: '#22C55E' },
+                  { label: t('wallet.total_spent', { defaultValue: 'Salió' }), value: totalSpent, icon: 'trending-down' as const, tint: '#EF4444' },
                 ].map((stat) => (
                   <View
                     key={stat.label}
@@ -744,6 +830,7 @@ export default function WalletScreen() {
                 ))}
               </Animated.View>
 
+              <Text style={{ color: palette.ink.primary, marginBottom: 8 }}>{t('wallet.export_limit')}</Text>
               {/* ── Transactions section header ─────────────────────── */}
               <Animated.View style={[sectionStyle(3), { flexDirection: 'row', alignItems: 'center', marginBottom: 12, paddingLeft: 4 }]}>
                 <Text style={{ color: palette.ink.primary, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 }}>
@@ -753,17 +840,21 @@ export default function WalletScreen() {
               </Animated.View>
             </View>
           }
-          ListEmptyComponent={
-            <View style={{ paddingHorizontal: 16 }}>
+          ListEmptyComponent={historyError ? null :
+            <View style={{ paddingHorizontal: SCREEN_GUTTER }}>
               <EmptyState
                 icon="wallet-outline"
                 title={t('wallet.no_transactions_title', { defaultValue: 'Sin transacciones' })}
-                description={t('wallet.no_transactions', { defaultValue: 'Aun no tienes transacciones. Completa viajes para empezar a ganar.' })}
+                description={t('wallet.no_transactions', { defaultValue: 'Aún no tienes transacciones. Completa viajes para empezar a ganar.' })}
               />
             </View>
           }
           ListFooterComponent={
-            transactions.length > 0 && hasMore ? (
+            historyError ? (
+              <Pressable accessibilityRole="button" onPress={handleRefresh} style={{ paddingVertical: 16, paddingHorizontal: SCREEN_GUTTER }}>
+                <Text style={{ color: palette.ink.primary }}>{t('wallet.history_retry')}</Text>
+              </Pressable>
+            ) : transactions.length > 0 && hasMore ? (
               <View style={{ paddingVertical: 16, alignItems: 'center' }}>
                 <ActivityIndicator size="small" color={colors.brand.orange} />
               </View>

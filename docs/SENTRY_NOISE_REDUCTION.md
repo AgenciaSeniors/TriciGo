@@ -30,7 +30,7 @@ Nuestro `window.onerror` lo captura y Sentry lo archiva contra `tricigo-web` (is
 
 ## Paso 1 — Diagnosticar qué te está notificando
 
-Entrá a [sentry.io](https://sentry.io) con la org `agencia-senores`. Hay 3 proyectos: `tricigo-mobile`, `tricigo-web`, `tricigo-admin`.
+Entrá a [sentry.io](https://sentry.io) con la org `agencia-senores`. Hay 2 proyectos: `tricigo-mobile` y `tricigo-web`. El panel (admin.tricigo.com) usa el mismo DSN que la web, así que sus errores también caen en `tricigo-web`.
 
 En cada proyecto → pestaña **Issues**:
 

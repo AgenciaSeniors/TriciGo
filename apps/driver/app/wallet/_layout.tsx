@@ -1,12 +1,12 @@
 import { Stack } from 'expo-router';
-import { colors } from '@tricigo/theme';
+import { cubanDark } from '@tricigo/theme';
 
 export default function WalletLayout() {
   return (
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: '#0d0d1a' },
+        contentStyle: { backgroundColor: cubanDark.bg.paper },
         animation: 'slide_from_right',
       }}
     />

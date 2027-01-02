@@ -1,22 +1,25 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Alert, ScrollView, RefreshControl, Image, useColorScheme, ActivityIndicator } from 'react-native';
+import { View, Pressable, Alert, ScrollView, RefreshControl, Image, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { blockService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { logger } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import type { BlockedUser } from '@tricigo/types';
 
 export default function BlockedUsersScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const user = useAuthStore((s) => s.user);
@@ -31,11 +34,15 @@ export default function BlockedUsersScreen() {
     try {
       setBlocked(await blockService.getBlockedUsers());
     } catch (err) {
-      setError(getErrorMessage(err));
+      // The service throws the server's error as it came (TG-18): its text is
+      // English or technical ("canceling statement due to statement timeout"),
+      // so the screen says it in the person's language and logs the cause.
+      logger.warn('[BlockedUsers] load failed', { error: String((err as { message?: unknown })?.message ?? err) });
+      setError(t('errors.generic'));
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, t]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -49,8 +56,8 @@ export default function BlockedUsersScreen() {
     Alert.alert(
       t('block.unblock_title', { defaultValue: 'Desbloquear usuario' }),
       t('block.unblock_confirm', {
-        name: item.full_name || t('block.this_user', { defaultValue: 'este usuario' }),
-        defaultValue: 'Volverás a poder emparejarte con esta persona.',
+        name: item.full_name || t('driver:block.this_user_fallback', { defaultValue: 'este usuario' }),
+        defaultValue: 'Volverás a poder emparejarte con {{name}}.',
       }),
       [
         { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
@@ -70,13 +77,25 @@ export default function BlockedUsersScreen() {
     );
   };
 
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
-    return <ErrorState title="Error" description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
+    return (
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP }}>
+          <ScreenHeader
+            title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })}
+            onBack={() => router.back()}
+          />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />
+        </View>
+      </Screen>
+    );
   }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      {/* TG-104: the cream page runs to the edges and carries the 20 pt gutter. */}
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP }}>
         <ScreenHeader
           title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })}
           onBack={() => router.back()}
@@ -92,7 +111,7 @@ export default function BlockedUsersScreen() {
           </View>
         ) : (
           <ScrollView
-            contentContainerStyle={{ paddingBottom: 24 }}
+            contentContainerStyle={{ paddingBottom: 24 + insets.bottom }}
             showsVerticalScrollIndicator={false}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />}
           >

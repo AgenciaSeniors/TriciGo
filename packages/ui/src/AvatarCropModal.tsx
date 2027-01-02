@@ -14,6 +14,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import { Text } from './Text';
 import { colors } from '@tricigo/theme';
 import { triggerHaptic } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const FRAME_SIZE = Math.min(SCREEN_W - 48, 320);
@@ -44,6 +45,7 @@ export function AvatarCropModal({
   onCancel,
   onConfirm,
 }: AvatarCropModalProps) {
+  const { t } = useTranslation('common');
   const [processing, setProcessing] = useState(false);
   const insets = useSafeAreaInsets();
 
@@ -178,19 +180,19 @@ export function AvatarCropModal({
             disabled={processing}
             hitSlop={12}
             accessibilityRole="button"
-            accessibilityLabel="Cancelar"
+            accessibilityLabel={t('cancel', { defaultValue: 'Cancelar' })}
           >
             <Ionicons name="close" size={28} color="#FFFFFF" />
           </Pressable>
           <Text variant="body" style={{ color: '#FFFFFF', fontWeight: '600' }}>
-            Ajustar foto
+            {t('ui.avatar_crop_modal.title', { defaultValue: 'Ajustar foto' })}
           </Text>
           <Pressable
             onPress={handleConfirm}
             disabled={processing || !imageUri}
             hitSlop={12}
             accessibilityRole="button"
-            accessibilityLabel="Listo"
+            accessibilityLabel={t('done', { defaultValue: 'Listo' })}
           >
             {processing ? (
               <ActivityIndicator color={colors.brand.orange} />
@@ -199,7 +201,7 @@ export function AvatarCropModal({
                 variant="body"
                 style={{ color: colors.brand.orange, fontWeight: '700' }}
               >
-                Listo
+                {t('done', { defaultValue: 'Listo' })}
               </Text>
             )}
           </Pressable>
@@ -254,7 +256,7 @@ export function AvatarCropModal({
             paddingHorizontal: 24,
           }}
         >
-          Arrastra la imagen para centrar tu cara en el círculo
+          {t('ui.avatar_crop_modal.hint', { defaultValue: 'Arrastra la imagen para centrar tu cara en el círculo' })}
         </Text>
       </View>
     </Modal>

@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Alert, Pressable, ActionSheetIOS, Platform, Switch, Image, useColorScheme } from 'react-native';
+import { View, Alert, Pressable, ActionSheetIOS, Platform, Image } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
+import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
@@ -12,27 +15,35 @@ import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { authService, driverService } from '@tricigo/api';
-import { isValidEmail, isValidCubanPhone, normalizeCubanPhone, PACKAGE_CATEGORY_LABELS, realEmail } from '@tricigo/utils';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
+import { authService, driverService, isSmsPausedError } from '@tricigo/api';
+import {
+  isValidEmail,
+  isValidCubanPhone,
+  normalizeCubanPhone,
+  PACKAGE_CATEGORY_LABELS,
+  realEmail,
+  emailNoticeErrorKey,
+  profileEmailSavePlan,
+  isUnreadablePickedPhoto,
+  formatPhoneForDisplay,
+} from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { resizeImageForCrop } from '@/lib/compressDocument';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import type { Vehicle } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'avatar-edit';
 
-const VEHICLE_TYPE_LABELS: Record<string, string> = {
-  triciclo: 'Triciclo',
-  moto: 'Moto',
-  auto: 'Auto',
-  confort: 'Confort',
+/** The vehicle names in the app's language (driver namespace: this screen also has a common t). */
+const VEHICLE_TYPE_LABEL_KEYS: Record<string, { labelKey: string; label: string }> = {
+  triciclo: { labelKey: 'driver:onboarding.triciclo', label: 'Triciclo' },
+  moto: { labelKey: 'driver:onboarding.moto', label: 'Moto' },
+  auto: { labelKey: 'driver:onboarding.auto', label: 'Auto' },
+  confort: { labelKey: 'driver:onboarding.vehicle_confort', label: 'Confort' },
+  bicicleta: { labelKey: 'driver:onboarding.bicicleta', label: 'Bicicleta' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -42,14 +53,18 @@ const VEHICLE_IMAGES: Record<string, any> = {
   // almendrón marker stays on the live map only.
   auto: require('../../assets/vehicles/selection/auto.png'),
   confort: require('../../assets/vehicles/selection/confort.png'),
+  bicicleta: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
 export default function EditProfileScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const { t: td, i18n } = useTranslation('driver');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
+  // These errors sit on the page itself, which follows the theme (TG-100).
+  const errorInk = isDark ? colors.error.light : colors.error.dark;
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const driverId = useDriverStore((s) => s.profile?.id);
@@ -131,24 +146,24 @@ export default function EditProfileScreen() {
     try {
       // Mark the launch so the relaunched app can recover the photo if the OS
       // kills our process while the camera/gallery is open (cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW);
       // quality 0.8 (not 1): the crop modal outputs a 384px JPEG anyway.
-      const pickerResult = useGallery
-        ? await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            quality: 0.8,
-          })
-        : await ImagePicker.launchCameraAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            quality: 0.8,
-          });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const pickerResult = await launchPickerWithRecovery(RECOVERY_FLOW, undefined, () =>
+        useGallery
+          ? ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              quality: 0.8,
+            })
+          : ImagePicker.launchCameraAsync({
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              quality: 0.8,
+            }),
+      );
 
       if (pickerResult.canceled || !pickerResult.assets[0]) return;
 
       const asset = pickerResult.assets[0];
       if (!asset.width || !asset.height) {
-        Alert.alert('Error', t('errors.generic'));
+        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('errors.generic'));
         return;
       }
       // Downscale to ≤1600px BEFORE the crop modal so a huge photo doesn't
@@ -156,8 +171,8 @@ export default function EditProfileScreen() {
       const safe = await resizeImageForCrop(asset.uri, asset.width, asset.height);
       // Open the shared crop modal — confirm dispara el upload real.
       setPendingCrop({ uri: safe.uri, width: safe.width, height: safe.height });
-    } catch {
-      Alert.alert('Error', t('errors.generic'));
+    } catch (err) {
+      Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), isUnreadablePickedPhoto(err) ? t('errors.photo_unreadable') : t('errors.generic'));
     }
   };
 
@@ -173,7 +188,7 @@ export default function EditProfileScreen() {
       setAvatarUrl(publicUrl);
       setUser({ ...user, avatar_url: publicUrl });
     } catch {
-      Alert.alert('Error', t('errors.generic'));
+      Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('errors.generic'));
     } finally {
       setUploadingAvatar(false);
     }
@@ -227,7 +242,7 @@ export default function EditProfileScreen() {
                 await driverService.updateVehicleCargo(vehicleId, { accepts_cargo: false });
                 setVehicle((prev) => prev ? { ...prev, accepts_cargo: false } : prev);
               } catch {
-                Alert.alert('Error', t('errors.generic'));
+                Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('errors.generic'));
               }
             },
           },
@@ -244,20 +259,20 @@ export default function EditProfileScreen() {
     setPhoneError('');
 
     if (email.trim() && !isValidEmail(email.trim())) {
-      setEmailError(td('profile.invalid_email', { defaultValue: 'El correo no es válido' }));
+      setEmailError(td('profile.invalid_email', { defaultValue: 'El correo electrónico no es válido' }));
       return;
     }
 
     const phoneChanged = phone.trim() !== (user.phone ?? '');
-    // realEmail() descarta el sintético phone_<n>@tricigo.app, así que estrenar
-    // correo en una cuenta creada por teléfono cuenta como cambio.
-    const emailChanged =
-      email.trim().toLowerCase() !== (realEmail(user.email) ?? '').toLowerCase();
+    // The placeholder phone_<n>@tricigo.app counts as no address, so a first one on
+    // a phone account is a change. See profileEmailSavePlan for why users.email is
+    // written here only to clear it.
+    const emailPlan = profileEmailSavePlan(email, user.email);
 
     if (phoneChanged) {
       const normalized = normalizeCubanPhone(phone.trim());
       if (!normalized) {
-        setPhoneError(td('profile.invalid_phone', { defaultValue: 'El número no es válido' }));
+        setPhoneError(td('profile.invalid_phone', { defaultValue: 'El número de teléfono no es válido' }));
         return;
       }
 
@@ -266,8 +281,8 @@ export default function EditProfileScreen() {
         try {
           await authService.sendOTP(normalized);
           setOtpStep(true);
-        } catch {
-          Alert.alert('Error', t('errors.generic'));
+        } catch (err) {
+          Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
         } finally {
           setSendingOtp(false);
         }
@@ -275,14 +290,14 @@ export default function EditProfileScreen() {
       }
 
       if (!otpCode || otpCode.length < 6) {
-        Alert.alert('Error', td('profile.invalid_otp', { defaultValue: 'Código incorrecto' }));
+        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), td('profile.invalid_otp', { defaultValue: 'El código de verificación es incorrecto' }));
         return;
       }
       try {
         const normalized2 = normalizeCubanPhone(phone.trim())!;
         await authService.verifyPhoneLink(normalized2, otpCode);
       } catch {
-        Alert.alert('Error', td('profile.invalid_otp', { defaultValue: 'Código incorrecto' }));
+        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), td('profile.invalid_otp', { defaultValue: 'El código de verificación es incorrecto' }));
         return;
       }
     }
@@ -291,7 +306,7 @@ export default function EditProfileScreen() {
     try {
       const updated = await authService.updateProfile(user.id, {
         full_name: fullName.trim(),
-        email: email.trim() || null,
+        ...(emailPlan.clear ? { email: null } : {}),
       });
       setUser(updated);
 
@@ -303,45 +318,46 @@ export default function EditProfileScreen() {
       // identidad real y el conductor lo confirma por correo.
       //
       // Va DESPUÉS del guardado y con su propio catch a propósito: si esto falla,
-      // el perfil ya quedó guardado y no se pierde el trabajo del conductor.
-      if (emailChanged && email.trim()) {
+      // el nombre ya quedó guardado y no se pierde el trabajo del conductor. El
+      // correo nuevo solo lo escribe add-email-with-verification, así que si falla
+      // no queda guardado: la pantalla sigue abierta para reintentar.
+      if (emailPlan.send) {
         try {
-          await authService.addBackupEmail(email.trim());
+          await authService.addBackupEmail(emailPlan.send);
+          setUser({ ...updated, email: emailPlan.send.toLowerCase() });
           Alert.alert(
-            td('profile.backup_email_sent_title', { defaultValue: 'Confirmá tu correo' }),
+            td('profile.backup_email_sent_title', { defaultValue: 'Confirma tu correo' }),
             td('profile.backup_email_sent_body', {
-              email: email.trim(),
+              email: emailPlan.send,
               defaultValue:
-                'Te enviamos un enlace a {{email}}. Confirmalo y vas a poder entrar con tu correo cuando no te lleguen los códigos por SMS.',
+                'Te enviamos un enlace a {{email}}. Confírmalo y vas a poder entrar con tu correo cuando no te lleguen los códigos por SMS.',
             }),
           );
         } catch (err) {
-          const code = (err as { code?: string })?.code;
+          const code = (err as { code?: string } | null)?.code;
           Alert.alert(
             td('profile.backup_email_failed_title', { defaultValue: 'Correo no confirmado' }),
             code === 'email_already_taken'
               ? td('profile.backup_email_taken', {
-                  defaultValue: 'Ese correo ya pertenece a otra cuenta de TriciGo. Probá con otro.',
+                  defaultValue: 'Ese correo ya pertenece a otra cuenta de TriciGo. Prueba con otro.',
                 })
-              : td('profile.backup_email_retry', {
-                  defaultValue:
-                    'Guardamos tu perfil, pero no pudimos enviarte el enlace de confirmación. Volvé a intentarlo más tarde.',
-                }),
+              : t(emailNoticeErrorKey(code)),
           );
+          return;
         }
       }
 
       router.back();
     } catch {
-      Alert.alert('Error', t('errors.generic'));
+      Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('errors.generic'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('profile.edit_profile')}
@@ -377,7 +393,7 @@ export default function EditProfileScreen() {
           variant="light"
         />
         {emailError ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2 ml-1">{emailError}</Text>
+          <Text variant="caption" style={{ color: errorInk }} className="-mt-2 mb-2 ml-1">{emailError}</Text>
         ) : null}
 
         {/* Phone with validation */}
@@ -389,14 +405,14 @@ export default function EditProfileScreen() {
           variant="light"
         />
         {phoneError ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2 ml-1">{phoneError}</Text>
+          <Text variant="caption" style={{ color: errorInk }} className="-mt-2 mb-2 ml-1">{phoneError}</Text>
         ) : null}
 
         {/* OTP input */}
         {otpStep && (
           <View className="mb-4 p-4 rounded-xl border" style={{ backgroundColor: midnightEmber.screen.bg.sunken, borderColor: `${midnightEmber.accent[500]}4D` }}>
             <Text variant="bodySmall" color="primary" className="mb-2">
-              {td('profile.otp_sent', { phone: phone.trim(), defaultValue: 'Código enviado' })}
+              {td('profile.otp_sent', { phone: formatPhoneForDisplay(phone), defaultValue: 'Código enviado a {{phone}}' })}
             </Text>
             <Input
               label={td('profile.enter_otp', { defaultValue: 'Código de verificación' })}
@@ -421,20 +437,20 @@ export default function EditProfileScreen() {
                     ? driverProfile.rating_avg.toFixed(1)
                     : '--'}
                 </Text>
-                <Text variant="caption" color="primary" className="opacity-50">
-                  {td('earnings.rating', { defaultValue: 'Rating' })}
+                <Text variant="caption" color="secondary">
+                  {td('earnings.rating', { defaultValue: 'Tu calificación' })}
                 </Text>
               </View>
               <View className="items-center flex-1">
                 <Text variant="h4" color="accent">{driverProfile.status ? td(`common.status_${driverProfile.status}`, { defaultValue: driverProfile.status }) : '--'}</Text>
-                <Text variant="caption" color="primary" className="opacity-50">
+                <Text variant="caption" color="secondary">
                   {td('common.status_label', { defaultValue: 'Estado' })}
                 </Text>
               </View>
               <View className="items-center flex-1">
                 <Text variant="h4" color="accent">{driverProfile.total_rides_completed ?? driverProfile.total_rides ?? 0}</Text>
-                <Text variant="caption" color="primary" className="opacity-50">
-                  {td('trips_history.title', { defaultValue: 'Viajes' })}
+                <Text variant="caption" color="secondary">
+                  {td('trips_history.title', { defaultValue: 'Mis viajes' })}
                 </Text>
               </View>
             </View>
@@ -468,10 +484,12 @@ export default function EditProfileScreen() {
               )}
               <View className="flex-1">
                 <Text variant="body" color="primary" className="font-bold">
-                  {VEHICLE_TYPE_LABELS[vehicle.type] ?? vehicle.type}
+                  {VEHICLE_TYPE_LABEL_KEYS[vehicle.type]
+                    ? td(VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.labelKey, { defaultValue: VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.label })
+                    : vehicle.type}
                 </Text>
-                <Text variant="bodySmall" color="primary" className="opacity-50">
-                  {vehicle.make} {vehicle.model} ({vehicle.year})
+                <Text variant="bodySmall" color="secondary">
+                  {[vehicle.make, vehicle.model, vehicle.year > 0 && `(${vehicle.year})`].filter(Boolean).join(' ')}
                 </Text>
               </View>
             </View>
@@ -481,13 +499,17 @@ export default function EditProfileScreen() {
               <View className="px-3 py-1.5 rounded-full" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Text variant="caption" color="primary">{vehicle.color}</Text>
               </View>
+              {vehicle.type !== 'bicicleta' && (
+              <>
               <View className="px-3 py-1.5 rounded-full" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Text variant="caption" color="primary">{vehicle.plate_number}</Text>
               </View>
               <View className="px-3 py-1.5 rounded-full flex-row items-center gap-1" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                 <Ionicons name="people" size={12} color={midnightEmber.screen.text.tertiary} />
-                <Text variant="caption" color="primary">{vehicle.capacity} pasajeros</Text>
+                <Text variant="caption" color="primary">{td('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
               </View>
+              </>
+              )}
             </View>
 
             {/* Cargo details */}
@@ -496,12 +518,20 @@ export default function EditProfileScreen() {
                 <View className="flex-row items-center rounded-lg px-3 py-2 mt-1" style={{ backgroundColor: `${midnightEmber.accent[500]}1A` }}>
                   <Ionicons name="cube" size={14} color={midnightEmber.accent[300]} />
                   <Text variant="caption" className="ml-2" style={{ color: midnightEmber.accent[300] }}>
-                    {td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })} — Max {vehicle.max_cargo_weight_kg} kg
+                    {td('onboarding.accepts_deliveries_max', {
+                      defaultValue: 'Acepta envíos — Máx. {{kg}} kg',
+                      kg: vehicle.max_cargo_weight_kg,
+                    })}
                   </Text>
                 </View>
                 {(vehicle.max_cargo_length_cm || vehicle.max_cargo_width_cm || vehicle.max_cargo_height_cm) ? (
-                  <Text variant="caption" color="primary" className="opacity-40 mt-1 ml-1">
-                    {vehicle.max_cargo_length_cm ?? '-'} × {vehicle.max_cargo_width_cm ?? '-'} × {vehicle.max_cargo_height_cm ?? '-'} cm
+                  <Text variant="caption" color="secondary" className="mt-1 ml-1">
+                    {td('delivery.measures_cm', {
+                      defaultValue: '{{length}} × {{width}} × {{height}} cm',
+                      length: vehicle.max_cargo_length_cm ?? '-',
+                      width: vehicle.max_cargo_width_cm ?? '-',
+                      height: vehicle.max_cargo_height_cm ?? '-',
+                    })}
                   </Text>
                 ) : null}
                 {vehicle.accepted_cargo_categories?.length > 0 && (
@@ -521,27 +551,28 @@ export default function EditProfileScreen() {
         )}
 
         {/* ── Accepts deliveries toggle ─────────────────────────────────────── */}
+        {/* A bicycle only does deliveries: there is nothing to turn off. */}
+        {vehicle?.type !== 'bicicleta' && (
         <View className="flex-row items-center justify-between py-4 px-1 mb-4 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
           <View className="flex-1 mr-4">
             <Text variant="body" color="primary">
               {td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })}
             </Text>
-            <Text variant="caption" color="primary" className="opacity-50 mt-1">
+            <Text variant="caption" color="secondary" className="mt-1">
               {td('profile.accepts_deliveries_desc', { defaultValue: 'Recibe pedidos de envío de paquetes' })}
             </Text>
           </View>
           <Switch
             value={acceptsCargo}
             onValueChange={handleCargoToggle}
-            trackColor={{ false: midnightEmber.screen.line.default, true: midnightEmber.accent[500] }}
-            thumbColor={midnightEmber.screen.bg.surface}
             accessibilityLabel={td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })}
           />
         </View>
+        )}
 
         {/* Save button */}
         <Button
-          title={otpStep ? td('profile.verify_phone', { defaultValue: 'Verificar y guardar' }) : t('save')}
+          title={otpStep ? td('profile.verify_phone', { defaultValue: 'Verificar teléfono' }) : t('save')}
           onPress={handleSave}
           loading={saving || sendingOtp}
           fullWidth

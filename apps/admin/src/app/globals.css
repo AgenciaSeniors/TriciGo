@@ -17,7 +17,7 @@
 
     --ink: 18 20 28;
     --ink-muted: 82 89 107;
-    --ink-subtle: 142 150 170;
+    --ink-subtle: 103 110 129;
     --ink-inverse: 248 250 252;
 
     --line: 224 220 212;
@@ -37,7 +37,7 @@
 
     --ink: 237 239 246;
     --ink-muted: 155 164 186;
-    --ink-subtle: 104 113 134;
+    --ink-subtle: 126 135 156;
     --ink-inverse: 15 23 42;
 
     --line: 40 44 58;
@@ -104,6 +104,15 @@
     letter-spacing: -0.01em;
   }
 
+  /* With larger text (TG-15), a list of choices asks for the width of its longest one, and an icon next
+     to words gives up its own. The first stays inside the page and the second keeps its size. */
+  select {
+    max-width: 100%;
+  }
+  svg {
+    flex-shrink: 0;
+  }
+
   /* Tabular figures for numeric data */
   .tabular,
   [data-tabular] {
@@ -117,7 +126,9 @@
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      /* None at all: with 0.01ms, a menu that had just been shown was still hidden for a frame and
+         could not take the focus (TG-15). */
+      transition-duration: 0s !important;
       scroll-behavior: auto !important;
     }
   }
@@ -131,6 +142,10 @@
   [tabindex]:focus-visible {
     outline: 2px solid #FF4D00;
     outline-offset: 2px;
+  }
+  /* A rounded outline for a control with no corners of its own. Zero specificity: a round button
+     stays round while it has the focus. */
+  :where(button, a, input, select, textarea, [tabindex]):where(:focus-visible) {
     border-radius: 8px;
   }
 
@@ -173,7 +188,7 @@
   }
 
   .admin-kbd {
-    @apply inline-flex h-5 min-w-[22px] items-center justify-center rounded-[6px] border border-line bg-surface px-1.5 font-mono text-[10px] font-medium text-ink-muted shadow-[0_1px_0_0_rgb(var(--line-strong)/0.6)];
+    @apply inline-flex h-5 min-w-[22px] items-center justify-center rounded-[6px] border border-line bg-surface px-1.5 font-mono text-10 font-medium text-ink-muted shadow-[0_1px_0_0_rgb(var(--line-strong)/0.6)];
   }
 
   .admin-divider {

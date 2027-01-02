@@ -26,14 +26,18 @@
 // did it in one tap. `deleteAccount()` needs nothing the browser lacks:
 // the edge function derives the user from the JWT.
 //
+// An account that signs in with Apple is told to remove TriciGo from its
+// Apple Account: the apps get that done with Apple's own sheet
+// (apps/client/src/lib/appleDeletion.ts), which this page cannot open.
+//
 // Linked from `apps/web/src/app/web-footer.tsx` Legal section, and
 // declared in `apps/client/store-metadata/data-safety.md` as the
 // public deletion URL for Play Console.
 // ============================================================
 
-import { useState } from 'react';
-import { useTranslation } from '@tricigo/i18n';
-import { authService } from '@tricigo/api';
+import { useEffect, useState } from 'react';
+import { useTranslation } from '@tricigo/i18n/web';
+import { authService, isAccountDeletionRefusal } from '@tricigo/api';
 import { useAuth } from '../../providers';
 
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
@@ -41,12 +45,25 @@ const SUPPORT_EMAIL = 'soporte@tricigo.com';
 /** Typed confirmation, mirroring the driver app's Alert.prompt flow. */
 const CONFIRM_WORD = 'ELIMINAR';
 
+/** Apple's own steps to stop using Sign in with Apple in an app. */
+const APPLE_HELP_URL = 'https://support.apple.com/102571';
+
 export default function AccountDeletePage() {
   const { t } = useTranslation('web');
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [confirmText, setConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const [hasApple, setHasApple] = useState(false);
+  useEffect(() => {
+    if (!isAuthenticated) return setHasApple(false);
+    let current = true;
+    void authService.hasAppleIdentity().then((has) => current && setHasApple(has));
+    return () => {
+      current = false;
+    };
+  }, [isAuthenticated]);
 
   const canDelete = confirmText.trim().toUpperCase() === CONFIRM_WORD && !deleting;
 
@@ -59,12 +76,16 @@ export default function AccountDeletePage() {
       // from the JWT, so the browser cannot delete anyone else.
       await authService.deleteAccount();
       window.location.href = '/';
-    } catch {
+    } catch (err) {
       setDeleting(false);
+      // A refusal (ride in progress, open report, debt...) carries the
+      // server's Spanish text: show it instead of the generic one.
       setDeleteError(
-        t('account_delete.delete_error', {
-          defaultValue: 'No pudimos eliminar la cuenta. Intenta de nuevo o escríbenos a soporte.',
-        }),
+        isAccountDeletionRefusal(err)
+          ? err.message
+          : t('account_delete.delete_error', {
+              defaultValue: 'No pudimos eliminar la cuenta. Intenta de nuevo o escríbenos a soporte.',
+            }),
       );
     }
   }
@@ -110,6 +131,20 @@ export default function AccountDeletePage() {
                 'Estás con la sesión abierta, así que puedes eliminarla desde aquí. La acción es inmediata e irreversible.',
             })}
           </p>
+          {hasApple && (
+            <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+              <strong style={{ display: 'block' }}>{t('account_delete.apple_title')}</strong>
+              {t('account_delete.apple_body')}{' '}
+              <a
+                href={APPLE_HELP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'var(--primary-text)', textDecoration: 'underline' }}
+              >
+                {t('account_delete.apple_link')}
+              </a>
+            </p>
+          )}
           <label
             htmlFor="confirm-delete"
             style={{ display: 'block', color: 'var(--text-secondary)', marginBottom: '0.5rem', fontSize: '0.9375rem' }}
@@ -143,7 +178,7 @@ export default function AccountDeletePage() {
               disabled={!canDelete}
               style={{
                 padding: '0.75rem 1.5rem',
-                background: canDelete ? '#EF4444' : 'rgba(239,68,68,0.4)',
+                background: canDelete ? 'var(--error-button-bg)' : 'rgba(239,68,68,0.4)',
                 color: '#fff',
                 border: 'none',
                 borderRadius: 8,
@@ -194,7 +229,7 @@ export default function AccountDeletePage() {
             display: 'inline-block',
             padding: '0.75rem 1.5rem',
             background: 'var(--primary, #FF4D00)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '8px',
             textDecoration: 'none',
             fontWeight: 600,
@@ -212,9 +247,9 @@ export default function AccountDeletePage() {
           {t('account_delete.what_deletes_title', { defaultValue: 'Qué se elimina' })}
         </h2>
         <ul style={{ color: 'var(--text-secondary)', paddingLeft: '1.5rem' }}>
-          <li>{t('account_delete.what_deletes_1', { defaultValue: 'Tu cuenta y sesiones activas (no puedes volver a iniciar sesión con el mismo número).' })}</li>
+          <li>{t('account_delete.what_deletes_1', { defaultValue: 'Tu cuenta y sesiones activas. Si vuelves a registrarte con el mismo número, empiezas con una cuenta nueva.' })}</li>
           <li>{t('account_delete.what_deletes_2', { defaultValue: 'Tu perfil: nombre, email, foto, idioma preferido.' })}</li>
-          <li>{t('account_delete.what_deletes_3', { defaultValue: 'Saldo TriciCoin (no es reembolsable salvo solicitud previa por escrito).' })}</li>
+          <li>{t('account_delete.what_deletes_3', { defaultValue: 'Tu saldo TriciCoin. No se reembolsa: úsalo o regálalo antes de eliminar la cuenta.' })}</li>
           <li>{t('account_delete.what_deletes_4', { defaultValue: 'Contactos de confianza, notificaciones, preferencias.' })}</li>
           <li>{t('account_delete.what_deletes_5', { defaultValue: 'Métodos de pago guardados.' })}</li>
         </ul>
@@ -251,7 +286,7 @@ export default function AccountDeletePage() {
         </p>
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>
           {t('account_delete.see_also', { defaultValue: 'Más detalles en nuestra' })}{' '}
-          <a href="/privacy" style={{ color: 'var(--primary, #FF4D00)', textDecoration: 'underline' }}>
+          <a href="/privacy" style={{ color: 'var(--primary-text)', textDecoration: 'underline' }}>
             {t('account_delete.privacy_link', { defaultValue: 'Política de privacidad' })}
           </a>
           .

@@ -12,7 +12,7 @@
 // data: { full_name, reason }  (reason from driver_profiles.suspended_reason, may be empty)
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, detailRow, greeting } from './_layout.ts';
 
 export interface DriverSuspendedData {
   full_name: string;
@@ -22,7 +22,6 @@ export interface DriverSuspendedData {
 export const driverSuspendedSubject = 'Tu cuenta TriciGo Conductor fue suspendida';
 
 export function driverSuspendedHtml(data: DriverSuspendedData): string {
-  const name = data.full_name?.trim() || 'Hola';
   const reason = data.reason?.trim();
 
   const reasonBlock = reason
@@ -31,7 +30,7 @@ export function driverSuspendedHtml(data: DriverSuspendedData): string {
 
   const body = `
     <p style="margin: 0 0 16px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Hola, <strong>${escapeHtml(name)}</strong>.
+      ${greeting(data.full_name)}
     </p>
     <p style="margin: 0 0 16px;">
       Tu cuenta de conductor en TriciGo fue <strong style="color: ${COLORS.primary};">suspendida</strong>.
@@ -39,7 +38,7 @@ export function driverSuspendedHtml(data: DriverSuspendedData): string {
     </p>
     ${reasonBlock}
     <p style="margin: 16px 0 0; font-family: ${FONT_STACK}; font-size: 14px; color: ${COLORS.text}; line-height: 1.6;">
-      Si creés que se trata de un error o querés más información, contactanos
+      Si crees que se trata de un error o quieres más información, contáctanos
       y revisamos tu caso.
     </p>
   `;
@@ -52,6 +51,6 @@ export function driverSuspendedHtml(data: DriverSuspendedData): string {
     },
     body,
     footerNote:
-      'Para apelar o consultar, escribinos a soporte@tricigo.com.',
+      'Para apelar o consultar, escríbenos a soporte@tricigo.com.',
   });
 }

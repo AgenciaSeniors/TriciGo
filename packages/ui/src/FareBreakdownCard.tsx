@@ -1,6 +1,8 @@
 import React from 'react';
 import { View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 import { formatCUP, formatTRC, formatUSD, trcToUsd } from '@tricigo/utils';
 import { Text } from './Text';
 import { Card } from './Card';
@@ -102,6 +104,8 @@ export function FareBreakdownCard({
   paymentMethod = 'cash',
   labels,
 }: FareBreakdownCardProps) {
+  const { colorScheme } = useColorScheme();
+  const detailIconColor = colorScheme === 'dark' ? colors.neutral[400] : colors.neutral[500];
   const distanceKm = distanceM / 1000;
   const durationMin = durationS / 60;
   const finalTrc = totalTrc - discountTrc + insurancePremiumTrc;
@@ -135,9 +139,8 @@ export function FareBreakdownCard({
             size={16}
             color={surgeType === 'weather' ? '#3b82f6' : '#f97316'}
           />
-          <Text variant="bodySmall" className={`ml-2 font-medium ${
-            surgeType === 'weather' ? 'text-blue-600' : 'text-orange-600'
-          }`}>
+          {/* The box stays pale in both themes, so its ink does not follow them. */}
+          <Text variant="bodySmall" className="ml-2 font-medium" style={{ color: surgeType === 'weather' ? colors.info.dark : colors.warning.dark }}>
             {surgeType === 'weather'
               ? (weatherSurgeLabel ?? 'Weather fare')
               : (surgeLabel ?? 'Dynamic pricing')
@@ -164,7 +167,7 @@ export function FareBreakdownCard({
       {/* Min fare note */}
       {minFareApplied && minFareNote && (
         <View className="flex-row items-center mb-2">
-          <Ionicons name="information-circle-outline" size={14} color="#9ca3af" />
+          <Ionicons name="information-circle-outline" size={14} color={detailIconColor} />
           <Text variant="caption" color="secondary" className="ml-1">
             {minFareNote}
           </Text>
@@ -205,7 +208,7 @@ export function FareBreakdownCard({
       {/* Fare range */}
       {fareRangeMinTrc != null && fareRangeMaxTrc != null && fareRangeMinTrc !== fareRangeMaxTrc && (
         <View className="flex-row items-center mt-2">
-          <Ionicons name="swap-horizontal-outline" size={14} color="#9ca3af" />
+          <Ionicons name="swap-horizontal-outline" size={14} color={detailIconColor} />
           <Text variant="caption" color="secondary" className="ml-1">
             {fareRangeLabel ?? 'Rango estimado'}: {fmt(fareRangeMinTrc)} – {fmt(fareRangeMaxTrc)}
           </Text>

@@ -1,0 +1,18 @@
+# status|rank: what a D7 receipt can replace in sms_deliveries (TG-152, 00810).
+# A receipt is stored only over a lower rank; with the same rank the first one stays.
+# The rehearsal checks public._d7_receipt_rank of 00810 against it, and process-sms-dlr's tests take
+# their pairs of statuses from here. These are the statuses of 00810: a later one does NOT go here,
+# but in its own migration (the CHECK and _d7_receipt_rank) and in _shared/d7-receipt.ts, which those
+# tests compare.
+queued|0
+scheduled|0
+unknown|0
+sent|1
+un_delivered|2
+expired|2
+failed|2
+rejected|2
+insufficient_credit|2
+not_reachable|2
+spam_content|2
+delivered|3

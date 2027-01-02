@@ -8,6 +8,7 @@ import { createBrowserClient } from '@/lib/supabase-server';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
+import { PROFIT_LEVEL_LABEL, labelFor } from '@/lib/labels';
 
 type AcceptRateRow = {
   profit_level: string | null;
@@ -91,7 +92,9 @@ export default function ValidationPage() {
         header: t('validation.col_profit_level', { defaultValue: 'Nivel de ganancia' }),
         cell: (r) => (
           <span className="font-medium text-ink">
-            {r.profit_level ?? t('validation.no_data_label', { defaultValue: 'Sin dato' })}
+            {r.profit_level
+              ? labelFor(t, PROFIT_LEVEL_LABEL, r.profit_level)
+              : t('validation.no_data_label', { defaultValue: 'Sin dato' })}
           </span>
         ),
         primary: true,
@@ -122,9 +125,9 @@ export default function ValidationPage() {
           const tone = rateTone(r.accept_rate, 85, 70);
           const cls =
             tone === 'success'
-              ? 'text-emerald-600 dark:text-emerald-400'
+              ? 'text-emerald-700 dark:text-emerald-400'
               : tone === 'warning'
-                ? 'text-amber-600 dark:text-amber-400'
+                ? 'text-amber-800 dark:text-amber-400'
                 : 'text-red-600 dark:text-red-400';
           return <span className={`font-semibold ${cls}`}>{r.accept_rate}%</span>;
         },
@@ -148,9 +151,9 @@ export default function ValidationPage() {
       },
       {
         id: 'total_overrides',
-        header: t('validation.col_total_overrides', { defaultValue: 'Total overrides' }),
+        header: t('validation.col_total_overrides', { defaultValue: 'Intervenciones' }),
         cell: (r) => (
-          <span className={r.total_overrides > 10 ? 'font-semibold text-amber-600 dark:text-amber-400' : ''}>
+          <span className={r.total_overrides > 10 ? 'font-semibold text-amber-800 dark:text-amber-400' : ''}>
             {r.total_overrides}
           </span>
         ),
@@ -185,13 +188,13 @@ export default function ValidationPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('validation.page_eyebrow', { defaultValue: 'Operación · validación' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('validation.title', { defaultValue: 'Validación automática' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('validation.page_description', { defaultValue: 'Qué tan bien el motor auto-acepta y auto-navega los viajes en las últimas semanas.' })}
           </p>
         </div>
@@ -201,7 +204,7 @@ export default function ValidationPage() {
               key={opt.value}
               onClick={() => setDaysBack(opt.value)}
               aria-pressed={daysBack === opt.value}
-              className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+              className={`rounded-full px-3 py-1 text-12 font-medium transition-colors ${
                 daysBack === opt.value
                   ? 'bg-surface-elevated text-ink shadow-elev-1'
                   : 'text-ink-muted hover:text-ink'
@@ -252,7 +255,7 @@ export default function ValidationPage() {
       </div>
 
       <SectionCard
-        eyebrow={t('validation.section_overrides_eyebrow', { defaultValue: 'Top overriders' })}
+        eyebrow={t('validation.section_overrides_eyebrow', { defaultValue: 'Más intervenciones' })}
         title={t('validation.section_overrides_title', { defaultValue: 'Conductores que más intervienen' })}
         description={t('validation.section_overrides_description', { defaultValue: 'Quiénes rechazan más ofertas o cancelan más veces la navegación asistida.' })}
       >
@@ -265,8 +268,8 @@ export default function ValidationPage() {
           onRetry={() => void fetchAll()}
           empty={{
             icon: Target,
-            title: t('validation.empty_overrides_title', { defaultValue: 'Sin overrides en este período' }),
-            body: t('validation.empty_overrides_body', { defaultValue: 'Nadie intervino los automatismos — el motor está corriendo solo.' }),
+            title: t('validation.empty_overrides_title', { defaultValue: 'Sin intervenciones en este período' }),
+            body: t('validation.empty_overrides_body', { defaultValue: 'Nadie intervino: la aceptación y la navegación automáticas funcionaron solas.' }),
           }}
         />
       </SectionCard>

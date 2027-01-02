@@ -4,13 +4,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useAdminUser } from '@/lib/useAdminUser';
+import { usePanelCan } from '@/lib/usePanelCan';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { formatAdminDate } from '@/lib/formatDate';
+import { COLLUSION_SANCTION_LABEL, COLLUSION_STATUS_LABEL, GPS_STATUS_LABEL, labelFor } from '@/lib/labels';
 
 type Detail = {
   review: {
@@ -46,6 +49,7 @@ type Level = 'dismiss' | 'warning' | 'reputation';
 
 export default function CancellationReviewDetailPage() {
   const { t } = useTranslation('admin');
+  const { can } = usePanelCan();
   const { showToast } = useToast();
   const { userId: adminUserId } = useAdminUser();
   const { id } = useParams<{ id: string }>();
@@ -109,8 +113,6 @@ export default function CancellationReviewDetailPage() {
 
   const { review, driver, customer, rides } = detail;
   const open = review.status === 'pending' || review.status === 'reviewed';
-  const person = (info: { name: string; phone: string } | null, fallback: string) =>
-    info ? `${info.name || '—'}${info.phone ? ` (${info.phone})` : ''}` : `${fallback.slice(0, 8)}…`;
 
   const modalLabel: Record<Level | 'reverse', string> = {
     dismiss: t('cancellations.confirm_dismiss', { defaultValue: 'Descartar (no es colusión)' }),
@@ -125,47 +127,49 @@ export default function CancellationReviewDetailPage() {
 
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('cancellations.page_eyebrow', { defaultValue: 'Operación · anti-colusión' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('cancellations.detail_title', { defaultValue: 'Detalle del caso' })} <span className="font-mono text-base text-ink-subtle">#{review.id.slice(0, 8)}</span>
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-medium text-white">
+            <span className="inline-flex items-center rounded-full bg-red-600 px-2.5 py-0.5 text-11 font-medium text-white">
               {t('cancellations.col_risk', { defaultValue: 'Riesgo' })} {Math.round(review.risk_score)}
             </span>
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
-              {t(`cancellations.status_${review.status}`, { defaultValue: review.status })}
+            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2.5 py-0.5 text-11 font-medium text-ink-muted">
+              {labelFor(t, COLLUSION_STATUS_LABEL, review.status)}
             </span>
           </div>
         </div>
 
         {/* Actions */}
-        <div className="flex flex-wrap gap-2">
-          {open && (
-            <>
-              <button type="button" onClick={() => { setNotes(''); setPendingLevel('dismiss'); }}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700">
-                {t('cancellations.action_dismiss', { defaultValue: 'Descartar' })}
+        {can('moderation.act') && (
+          <div className="flex flex-wrap gap-2">
+            {open && (
+              <>
+                <button type="button" onClick={() => { setNotes(''); setPendingLevel('dismiss'); }}
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700">
+                  {t('cancellations.action_dismiss', { defaultValue: 'Descartar' })}
+                </button>
+                <button type="button" onClick={() => { setNotes(''); setPendingLevel('warning'); }}
+                  className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-600">
+                  {t('cancellations.action_warning', { defaultValue: 'Aviso' })}
+                </button>
+                <button type="button" onClick={() => { setNotes(''); setPendingLevel('reputation'); }}
+                  className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700">
+                  {t('cancellations.action_reputation', { defaultValue: 'Bajar reputación' })}
+                </button>
+              </>
+            )}
+            {review.status === 'sanctioned' && (
+              <button type="button" onClick={() => setPendingLevel('reverse')}
+                className="rounded-lg border border-line bg-surface-elevated px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-sunken">
+                {t('cancellations.action_reverse', { defaultValue: 'Revertir' })}
               </button>
-              <button type="button" onClick={() => { setNotes(''); setPendingLevel('warning'); }}
-                className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-600">
-                {t('cancellations.action_warning', { defaultValue: 'Aviso' })}
-              </button>
-              <button type="button" onClick={() => { setNotes(''); setPendingLevel('reputation'); }}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700">
-                {t('cancellations.action_reputation', { defaultValue: 'Bajar reputación' })}
-              </button>
-            </>
-          )}
-          {review.status === 'sanctioned' && (
-            <button type="button" onClick={() => setPendingLevel('reverse')}
-              className="rounded-lg border border-line bg-surface-elevated px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-sunken">
-              {t('cancellations.action_reverse', { defaultValue: 'Revertir' })}
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Signals */}
@@ -190,7 +194,7 @@ export default function CancellationReviewDetailPage() {
           </div>
         </div>
         <p className="mt-4 text-xs text-ink-subtle">
-          {t('cancellations.signals_hint', { defaultValue: 'Un motivo válido (avería/seguridad) no penaliza, pero un par que lo repite mucho igual puede ser colusión — decide a criterio.' })}
+          {t('panel_texts.cancellations_signals_hint')}
         </p>
       </div>
 
@@ -200,11 +204,24 @@ export default function CancellationReviewDetailPage() {
         <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div>
             <dt className="text-sm text-ink-muted">{t('cancellations.label_driver', { defaultValue: 'Conductor (sujeto)' })}</dt>
-            <dd className="text-sm font-medium text-ink">{person(driver, review.driver_id)}</dd>
+            <dd>
+              <PersonCell
+                driver
+                id={review.driver_id}
+                person={{ full_name: driver?.name, phone: driver?.phone }}
+                showPhone
+              />
+            </dd>
           </div>
           <div>
             <dt className="text-sm text-ink-muted">{t('cancellations.label_customer', { defaultValue: 'Pasajero' })}</dt>
-            <dd className="text-sm font-medium text-ink">{person(customer, review.customer_id)}</dd>
+            <dd>
+              <PersonCell
+                id={review.customer_id}
+                person={{ full_name: customer?.name, phone: customer?.phone }}
+                showPhone
+              />
+            </dd>
           </div>
         </dl>
       </div>
@@ -225,8 +242,8 @@ export default function CancellationReviewDetailPage() {
                       ? t(`cancellations.reason_${r.cancellation_reason_code}`, { defaultValue: r.cancellation_reason_code })
                       : t('cancellations.reason_none', { defaultValue: 'sin motivo' })}
                   </span>
-                  {r.driver_gps_status && r.driver_gps_status !== 'active' && (
-                    <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">GPS: {r.driver_gps_status}</span>
+                  {r.driver_gps_status && r.driver_gps_status !== 'healthy' && (
+                    <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-10 text-amber-800 dark:text-amber-400">{t('cancellations.gps_badge', { status: labelFor(t, GPS_STATUS_LABEL, r.driver_gps_status), defaultValue: 'GPS: {{status}}' })}</span>
                   )}
                 </div>
                 <span className="text-xs text-ink-subtle">{formatAdminDate(r.canceled_at)}</span>
@@ -245,7 +262,7 @@ export default function CancellationReviewDetailPage() {
               <dt className="text-sm text-ink-muted">{t('cancellations.label_verdict', { defaultValue: 'Veredicto' })}</dt>
               <dd className="text-sm font-medium text-ink">
                 {review.sanction_type
-                  ? t(`cancellations.sanction_${review.sanction_type}`, { defaultValue: review.sanction_type })
+                  ? labelFor(t, COLLUSION_SANCTION_LABEL, review.sanction_type)
                   : t('cancellations.verdict_just', { defaultValue: 'Sin sanción (legítimo)' })}
               </dd>
             </div>

@@ -5,7 +5,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/api/', '/login'],
+      // Not /login: a crawler that cannot read it never sees its noindex (TG-127).
+      disallow: ['/api/'],
     },
     sitemap: 'https://tricigo.com/sitemap.xml',
   };

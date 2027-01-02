@@ -148,28 +148,6 @@ describe('adminService gifts', () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'admin-1' } } });
   });
 
-  describe('sendGift', () => {
-    it('calls admin_send_gift with the authenticated admin id', async () => {
-      mockRpc.mockResolvedValueOnce({ data: 'gift-tx-3', error: null });
-
-      const result = await adminService.sendGift(TO, 1000, 'Promo bienvenida');
-
-      expect(mockRpc).toHaveBeenCalledWith('admin_send_gift', {
-        p_to_user_id: TO,
-        p_amount: 1000,
-        p_note: 'Promo bienvenida',
-        p_admin_user_id: 'admin-1',
-      });
-      expect(result).toBe('gift-tx-3');
-    });
-
-    it('throws when no admin is authenticated', async () => {
-      mockGetUser.mockResolvedValueOnce({ data: { user: null } });
-      await expect(adminService.sendGift(TO, 1000, 'x')).rejects.toThrow('Admin not authenticated');
-      expect(mockRpc).not.toHaveBeenCalled();
-    });
-  });
-
   describe('reverseGift', () => {
     it('calls admin_reverse_gift with the transfer id and admin id', async () => {
       mockRpc.mockResolvedValueOnce({ data: 'reversal-tx-1', error: null });

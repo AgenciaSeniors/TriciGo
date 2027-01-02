@@ -1,9 +1,12 @@
+
 // ============================================================
 // TriciGo — Fare Calculator (Pure Functions)
 //
 // Extracted from ride.service.ts so fare logic is testable
 // without database dependencies.
 // ============================================================
+
+import { cubaTimeZone } from './date';
 
 export interface FareParams {
   distanceKm: number;
@@ -25,6 +28,8 @@ export interface FareResult {
 
 export interface PricingRuleMatch {
   id: string;
+  /** The band this one is a copy of (bicycle bands copy the moto's, 00780). */
+  derived_from?: string | null;
   time_window_start?: string | null;
   time_window_end?: string | null;
   day_of_week?: number[] | null;
@@ -32,6 +37,8 @@ export interface PricingRuleMatch {
   per_km_rate_cup: number;
   per_minute_rate_cup: number;
   min_fare_cup: number;
+  /** Waiting at the pickup. Null: the service's rate. */
+  per_wait_minute_rate_cup?: number | null;
 }
 
 export interface DiscountParams {
@@ -175,29 +182,60 @@ export function calculateDiscount(fare: number, discount: DiscountParams): numbe
 }
 
 /**
+ * The order in which overlapping bands are tried: bands for certain days first,
+ * then bands with a time window, then the rest; ties by COALESCE(derived_from, id).
+ * The SQL readers use the same order (00780).
+ *
+ * The database returns the rows in no fixed order, so without this two services
+ * could use different bands at the same hour. A band and its copy (the bicycle's
+ * bands copy the moto's) have the same days, window and key, so both services
+ * always use the same pair.
+ */
+export function orderPricingRules<
+  T extends Pick<PricingRuleMatch, 'id' | 'derived_from' | 'time_window_start' | 'time_window_end' | 'day_of_week'>,
+>(rules: readonly T[]): T[] {
+  const rank = (rule: T) =>
+    (rule.day_of_week && rule.day_of_week.length > 0 ? 0 : 2) + (rule.time_window_start && rule.time_window_end ? 0 : 1);
+  const key = (rule: T) => rule.derived_from ?? rule.id;
+  return [...rules].sort((a, b) => rank(a) - rank(b) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+}
+
+/**
  * Find the first matching pricing rule based on current time and day.
+ * Rows from the database go through orderPricingRules first.
  *
  * @param rules - Active pricing rules
  * @param currentHour - Current time as "HH:MM" (24h format)
  * @param currentDay - Day of week (0=Sunday, 6=Saturday)
  * @returns The first matching rule, or null if none match
  */
+/** "HH:MM" or "HH:MM:SS" as "HH:MM:SS", so the two forms compare as times and not as text. */
+function asClock(t: string): string {
+  return t.length === 5 ? `${t}:00` : t;
+}
+
 export function matchPricingRule(
   rules: PricingRuleMatch[],
   currentHour: string,
   currentDay: number,
 ): PricingRuleMatch | null {
+  // The database returns the windows as "HH:MM:SS" and the caller gives "HH:MM": as text "12:00" is
+  // before "12:00:00", and the band that starts at 12:00 was missed for its first minute (TG-4,
+  // Codex review of #1551).
+  const now = asClock(currentHour);
   for (const rule of rules) {
     // Check time window (supports overnight windows like "22:00"-"06:00")
     if (rule.time_window_start && rule.time_window_end) {
-      if (rule.time_window_start <= rule.time_window_end) {
+      const start = asClock(rule.time_window_start);
+      const end = asClock(rule.time_window_end);
+      if (start <= end) {
         // Normal window (e.g., "08:00"-"20:00")
-        if (currentHour < rule.time_window_start || currentHour >= rule.time_window_end) {
+        if (now < start || now >= end) {
           continue;
         }
       } else {
         // Overnight window (e.g., "22:00"-"06:00")
-        if (currentHour < rule.time_window_start && currentHour >= rule.time_window_end) {
+        if (now < start && now >= end) {
           continue;
         }
       }
@@ -249,4 +287,63 @@ export function calculateFareRange(params: FareRangeParams): FareRange {
     minFareUsd: toUsd(minFareCup),
     maxFareUsd: toUsd(maxFareCup),
   };
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * The wall clock matchPricingRule needs ("HH:MM" and day of week, 0 = Sunday), read in an IANA
+ * time zone. Without a zone it reads the device clock, which is what the rider app has always
+ * done: phones in Cuba run on Havana time. Support re-quotes a ride from a browser that can be
+ * anywhere, so it passes cubaTimeZone(), the zone the estimate snapshot uses (00299, 00628).
+ */
+export function pricingClock(date: Date, timeZone?: string): { hhmm: string; day: number } {
+  if (!timeZone) {
+    return {
+      hhmm: `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`,
+      day: date.getDay(),
+    };
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'short',
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return { hhmm: `${part('hour')}:${part('minute')}`, day: WEEKDAYS.indexOf(part('weekday')) };
+}
+
+/** Whether this device's clock reads Cuba's hour: then "(Cuba time)" next to an hour adds nothing. */
+export function deviceOnCubaTime(now: Date = new Date()): boolean {
+  return pricingClock(now).hhmm === pricingClock(now, cubaTimeZone(now)).hhmm;
+}
+
+/**
+ * The quote for the kind of ride being booked (00725). A delivery keeps its
+ * vehicle's price, so when a zone minimum (the airport) lifted the passenger
+ * quote, a delivery reads the copy without it. Every other quote is the same
+ * for both.
+ */
+export function estimateForRideMode<T extends { delivery_estimate?: T }>(
+  estimate: T | null | undefined,
+  isDelivery: boolean,
+): T | null | undefined {
+  if (!estimate || !isDelivery) return estimate;
+  return estimate.delivery_estimate ?? estimate;
+}
+
+/**
+ * The fare the server applies promo, partner and shared-ride discounts to
+ * (00633): the quote without the stops surcharge. A ride with stops is created
+ * at the direct fare and the server adds the stops afterwards, so every
+ * discount preview must start from here for the shown price to be the price
+ * charged.
+ */
+export function discountBaseCup(
+  estimate: { estimated_fare_cup: number; stops_surcharge_cup?: number } | null | undefined,
+): number {
+  if (!estimate) return 0;
+  return Math.max(estimate.estimated_fare_cup - (estimate.stops_surcharge_cup ?? 0), 0);
 }

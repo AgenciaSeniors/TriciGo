@@ -19,10 +19,15 @@
 // call use the service role. Best-effort: any failure returns 200 so a
 // flaky device-check never blocks the user's login.
 //
-// Self-contained on purpose (only the remote supabase-js import, no
-// ../_shared/* deps) so it deploys as a single file.
+// Imports ../_shared/service-key.ts, ../_shared/rate-limiter.ts and
+// ../_shared/mailable-emails.ts (which imports ../_shared/email-guard.ts), so it
+// deploys with them (CLI, or MCP with all five files).
 // ============================================================
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { rateLimit } from '../_shared/rate-limiter.ts';
+import { fetchMailableEmail } from '../_shared/mailable-emails.ts';
+import { cubaTimeZone } from '../_shared/cuba-time.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
   .split(',')
@@ -59,7 +64,7 @@ Deno.serve(async (req) => {
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const serviceRoleKey = getServiceKey();
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
     const authHeader = req.headers.get('Authorization') ?? '';
 
@@ -134,21 +139,27 @@ Deno.serve(async (req) => {
     let emailed = false;
     if (hadPriorDevices) {
       // The auth email is a synthetic phone_<number>@tricigo.app; the
-      // real address (if any) lives in public.users.email. No email on
-      // file → record the device but skip the alert.
-      const { data: dbUser } = await admin
-        .from('users')
-        .select('email')
-        .eq('id', user.id)
-        .maybeSingle();
-      const recipient = dbUser?.email?.trim();
+      // real address (if any) lives in public.users.email. No proven
+      // address → record the device but skip the alert.
+      //
+      // Only an address its owner PROVED gets the alert, and at most 3 a day.
+      // Before 2026-10-06 the address was whatever the user typed in
+      // add-email-with-verification, unconfirmed, and every new device_id sent
+      // a mail, so any account could point unlimited "new login" mails, with
+      // its own text in the device fields, at someone else's inbox. "Proved"
+      // is mailable_user_emails (00635): confirmed, or carried by a verified
+      // Google/Apple identity. It fails closed: no answer, no mail.
+      const recipient = await fetchMailableEmail(admin, user.id);
+      const alertBudget = recipient
+        ? await rateLimit(`new-device-email:${user.id}`, 3, 24 * 60 * 60 * 1000)
+        : null;
 
-      if (recipient) {
+      if (recipient && alertBudget?.allowed) {
         const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
         const date = new Date().toLocaleString('es-CU', {
           day: 'numeric', month: 'long', year: 'numeric',
           hour: '2-digit', minute: '2-digit',
-          timeZone: 'America/Havana',
+          timeZone: cubaTimeZone(),
         });
         const deviceLabel = [model, platform].filter(Boolean).join(' · ') || null;
         const osLabel = [osVersion, platform].filter(Boolean).join(' ') || platform || null;

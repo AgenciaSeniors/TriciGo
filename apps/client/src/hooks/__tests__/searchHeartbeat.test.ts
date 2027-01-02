@@ -25,7 +25,7 @@ describe('shouldSendSearchHeartbeat', () => {
 
   // Nothing to keep alive once a driver is on the way — and the reaper only
   // looks at `searching` rides, so a beat here would be a pointless write.
-  it.each(['idle', 'selecting', 'reviewing', 'active', 'completed'])(
+  it.each(['idle', 'selecting', 'active', 'completed'])(
     'never beats while flowStep is %s',
     (flowStep) => {
       expect(shouldSendSearchHeartbeat(flowStep, 0, 1_000_000)).toBe(false);

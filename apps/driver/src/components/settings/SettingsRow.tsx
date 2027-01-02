@@ -13,6 +13,7 @@ import React from 'react';
 import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
+import { Switch } from '@tricigo/ui/Switch';
 import { midnightEmber } from '@tricigo/theme';
 
 export interface SettingsRowProps {
@@ -20,12 +21,22 @@ export interface SettingsRowProps {
   title: string;
   /** Secondary line shown under the title in `screen.text.secondary`. */
   subtitle?: string;
-  /** Right-side slot — typically a `<Switch>` or a text value. */
+  /** Right-side slot — a text value or a control. For a switch use `toggle`. */
   right?: React.ReactNode;
   /**
+   * A switch on the right: the shared `@tricigo/ui/Switch`, read by the
+   * screen reader as `accessibilityLabel ?? title`. Takes the place of
+   * `right`. Use this rather than a `<Switch>` in `right`, so every
+   * switch has the same size and colours (TG-104).
+   */
+  toggle?: {
+    value: boolean;
+    onValueChange: (value: boolean) => void;
+    disabled?: boolean;
+  };
+  /**
    * If provided, the whole row becomes pressable. Mutually exclusive
-   * with a `<Switch>` in `right` — the switch already handles its own
-   * press.
+   * with `toggle` — the switch already handles its own press.
    */
   onPress?: () => void;
   accessibilityLabel?: string;
@@ -41,10 +52,21 @@ export function SettingsRow({
   title,
   subtitle,
   right,
+  toggle,
   onPress,
   accessibilityLabel,
   withTopBorder,
 }: SettingsRowProps) {
+  const trailing = toggle ? (
+    <Switch
+      value={toggle.value}
+      onValueChange={toggle.onValueChange}
+      disabled={toggle.disabled}
+      accessibilityLabel={accessibilityLabel ?? title}
+    />
+  ) : (
+    right
+  );
   const Body = (
     <View
       style={[
@@ -91,7 +113,7 @@ export function SettingsRow({
           )}
         </View>
       </View>
-      {right && <View>{right}</View>}
+      {trailing && <View>{trailing}</View>}
     </View>
   );
 

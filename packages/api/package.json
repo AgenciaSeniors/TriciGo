@@ -8,13 +8,19 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./authCallback": "./src/authCallback.ts",
     "./client": "./src/client.ts",
+    "./timeoutFetch": "./src/timeoutFetch.ts",
+    "./serverClock": "./src/serverClock.ts",
+    "./rideDetail": "./src/rideDetail.ts",
     "./services/auth": "./src/services/auth.service.ts",
     "./services/wallet": "./src/services/wallet.service.ts",
     "./services/ride": "./src/services/ride.service.ts",
+    "./services/ride-assist": "./src/services/ride-assist.service.ts",
     "./services/driver": "./src/services/driver.service.ts",
     "./services/review": "./src/services/review.service.ts",
     "./services/admin": "./src/services/admin.service.ts",
+    "./services/panel-read": "./src/services/panel-read.service.ts",
     "./services/customer": "./src/services/customer.service.ts",
     "./services/chat": "./src/services/chat.service.ts",
     "./services/incident": "./src/services/incident.service.ts",
@@ -37,6 +43,14 @@
     "./services/trusted-contact": "./src/services/trusted-contact.service.ts",
     "./services/validation": "./src/services/validation.service.ts",
     "./hooks/useFeatureFlag": "./src/hooks/useFeatureFlag.ts",
+    "./hooks/useKeptReview": "./src/hooks/useKeptReview.ts",
+    "./hooks/useRideReviewCheck": "./src/hooks/useRideReviewCheck.ts",
+    "./hooks/useRideSplitRows": "./src/hooks/useRideSplitRows.ts",
+    "./hooks/useRideFareRecord": "./src/hooks/useRideFareRecord.ts",
+    "./hooks/useDriverFareMoney": "./src/hooks/useDriverFareMoney.ts",
+    "./hooks/usePartnerDiscount": "./src/hooks/usePartnerDiscount.ts",
+    "./hooks/useAcceptedSplitInvites": "./src/hooks/useAcceptedSplitInvites.ts",
+    "./hooks/useSupportPhones": "./src/hooks/useSupportPhones.ts",
     "./lib/offlineQueue": "./src/lib/offlineQueue.ts",
     "./lib/offlineMutations": "./src/lib/offlineMutations.ts",
     "./queries/keys": "./src/queries/keys.ts",
@@ -46,6 +60,6 @@
     "@supabase/supabase-js": "^2.49.1",
     "@tricigo/types": "workspace:*",
     "@tricigo/utils": "workspace:*",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   }
 }

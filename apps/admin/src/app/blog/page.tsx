@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Newspaper, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { blogService, notificationService } from '@tricigo/api';
+import { blogService, notificationService, PushBatchError } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { formatAdminDate } from '@/lib/formatDate';
 
 const emptyForm = {
@@ -22,7 +25,7 @@ const emptyForm = {
   cover_image_url: '',
   is_published: false,
   published_at: null as string | null,
-  notify_on_publish: true,
+  notify_on_publish: false,
   author_id: null as string | null,
 };
 
@@ -36,30 +39,34 @@ export default function BlogAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm });
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   const [deleteModalId, setDeleteModalId] = useState<string | null>(null);
-  // ID of the post currently queued for a "Notificar ahora" push.
-  // null = no modal open. We hold the full row so the confirmation
-  // modal can preview the title before sending to thousands of users.
-  const [notifyTarget, setNotifyTarget] = useState<BlogPost | null>(null);
-  const [notifying, setNotifying] = useState(false);
+  // The post whose push is waiting for confirmation, from "Notificar ahora" or after publishing.
+  const [notifyTarget, setNotifyTarget] = useState<{ item: BlogPost; justPublished: boolean } | null>(null);
 
+  const beginRequest = useRequestGuard();
   const loadPosts = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      const data = await blogService.getAllPosts(page, PAGE_SIZE);
-      setPosts(data);
+      const result = await fetchPageWithLookahead(blogService.getAllPosts, page, PAGE_SIZE);
+      if (!isLatest()) return;
+      setPosts(result.rows);
+      setHasMore(result.hasMore);
     } catch (err) {
+      if (!isLatest()) return;
       setPosts([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page, t]);
+  }, [beginRequest, page]);
 
   useEffect(() => {
     void loadPosts();
@@ -71,30 +78,11 @@ export default function BlogAdminPage() {
     setShowForm(false);
   };
 
-  // Fire the "notify on publish" push exactly once — only when the post
-  // is published, opted in, and not yet notified. Publishing happens via
-  // handleTogglePublish (the form only saves drafts), so this is invoked
-  // from there. Manual "Notificar ahora" re-sends and also stamps
-  // notified_at, so the two paths can't double-fire.
-  const maybeNotifyOnPublish = async (post: BlogPost) => {
+  // "Notificar al publicar" does not send by itself: publishing opens the same confirmation as
+  // "Notificar ahora", with how many people it reaches. Only for a published post not yet notified.
+  const offerNotifyOnPublish = (post: BlogPost) => {
     if (!post.is_published || !post.notify_on_publish || post.notified_at) return;
-    try {
-      const { targeted } = await notificationService.broadcastToActiveUsers({
-        title: post.title_es || post.title_en || '(sin título)',
-        body: post.excerpt_es || post.excerpt_en || '',
-        contentType: 'blog',
-        contentId: post.id,
-      });
-      await blogService.updatePost(post.id, { notified_at: new Date().toISOString() });
-      showToast('success', t('blog.toast_auto_notified', {
-        defaultValue: 'Publicado y notificado a {{count}} usuarios',
-        count: targeted,
-      }));
-    } catch {
-      showToast('error', t('blog.auto_notify_error', {
-        defaultValue: 'Publicado, pero no se pudo enviar la notificación.',
-      }));
-    }
+    setNotifyTarget({ item: post, justPublished: true });
   };
 
   const handleSave = async () => {
@@ -167,7 +155,6 @@ export default function BlogAdminPage() {
   };
 
   const handleNotify = async (post: BlogPost) => {
-    setNotifying(true);
     try {
       const { targeted } = await notificationService.broadcastToActiveUsers({
         title: post.title_es || post.title_en || '(sin título)',
@@ -175,9 +162,11 @@ export default function BlogAdminPage() {
         contentType: 'blog',
         contentId: post.id,
       });
-      // Stamp notified_at so the auto "notify on publish" path won't
-      // double-fire content that was already manually notified.
-      await blogService.updatePost(post.id, { notified_at: new Date().toISOString() });
+      // Stamp notified_at so publishing again does not offer it. The push already went out: a failed
+      // stamp must not show as a failed send, which would invite sending it twice.
+      await blogService.updatePost(post.id, { notified_at: new Date().toISOString() }).catch((err: unknown) => {
+        console.warn('[notify] could not stamp notified_at:', getErrorMessage(err));
+      });
       showToast(
         'success',
         targeted > 0
@@ -193,12 +182,12 @@ export default function BlogAdminPage() {
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error
-          ? err.message
-          : t('blog.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
+        err instanceof PushBatchError
+          ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+          : err instanceof Error
+            ? err.message
+            : t('blog.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
-    } finally {
-      setNotifying(false);
     }
   };
 
@@ -210,8 +199,7 @@ export default function BlogAdminPage() {
       } else {
         await blogService.publishPost(post.id);
         showToast('success', t('blog.toast_published', { defaultValue: 'Post publicado' }));
-        // Publishing is the "publish" event → maybe auto-notify (once).
-        await maybeNotifyOnPublish({ ...post, is_published: true });
+        offerNotifyOnPublish({ ...post, is_published: true });
       }
       await loadPosts();
     } catch (err) {
@@ -231,16 +219,24 @@ export default function BlogAdminPage() {
   }, [posts, sort]);
 
   const columns: DataColumn<BlogPost>[] = useMemo(
-    () => [
+    () => {
+      // A title of only spaces counts as missing. For the list only: the row and what is saved keep the text.
+      const titleOf = (p: BlogPost) =>
+        p.title_es?.trim() || p.title_en?.trim() || t('blog.no_title', { defaultValue: '(sin título)' });
+      return [
       {
         id: 'title_es',
+        truncate: {
+          maxWidth: '15rem',
+          text: (p) => [titleOf(p), p.slug].filter(Boolean).join(' · '),
+        },
         header: t('blog.col_title', { defaultValue: 'Título' }),
         cell: (p) => (
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium text-ink">
-              {p.title_es || p.title_en || t('blog.no_title', { defaultValue: '(sin título)' })}
+              {titleOf(p)}
             </span>
-            <span className="truncate font-mono text-[11px] text-ink-muted">{p.slug}</span>
+            <span className="truncate font-mono text-11 text-ink-muted">{p.slug}</span>
           </span>
         ),
         primary: true,
@@ -251,11 +247,11 @@ export default function BlogAdminPage() {
         header: t('blog.col_status', { defaultValue: 'Estado' }),
         cell: (p) =>
           p.is_published ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-10 font-medium text-emerald-700 dark:text-emerald-400">
               {t('blog.status_published', { defaultValue: 'Publicado' })}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-10 font-medium text-ink-muted">
               {t('blog.status_draft', { defaultValue: 'Borrador' })}
             </span>
           ),
@@ -263,6 +259,7 @@ export default function BlogAdminPage() {
       },
       {
         id: 'excerpt_es',
+        truncate: { maxWidth: '17rem', text: (p) => p.excerpt_es },
         header: t('blog.col_excerpt', { defaultValue: 'Resumen' }),
         cell: (p) => (
           <span className="block max-w-[280px] truncate text-ink-muted">
@@ -280,7 +277,8 @@ export default function BlogAdminPage() {
         sortKey: 'created_at',
         width: '170px',
       },
-    ],
+    ];
+    },
     [t],
   );
 
@@ -288,13 +286,13 @@ export default function BlogAdminPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('blog.page_eyebrow', { defaultValue: 'Contenido · bitácora' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('blog.title', { defaultValue: 'Blog' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('blog.page_description', { defaultValue: 'Historias, novedades y anuncios que se publican en la web pública.' })}
           </p>
         </div>
@@ -304,7 +302,7 @@ export default function BlogAdminPage() {
               resetForm();
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('blog.new_post', { defaultValue: 'Nuevo post' })}
@@ -315,7 +313,7 @@ export default function BlogAdminPage() {
       {showForm && (
         <div className="admin-card p-5 animate-fade-in">
           <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
               {editingId
                 ? t('blog.editing_post', { defaultValue: 'Editando post' })
                 : t('blog.new_post', { defaultValue: 'Nuevo post' })}
@@ -391,28 +389,28 @@ export default function BlogAdminPage() {
               />
             </Field>
             <Field label={t('blog.field_notify_on_publish', { defaultValue: 'Notificar al publicar' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.notify_on_publish}
                   onChange={(e) => setForm({ ...form, notify_on_publish: e.target.checked })}
                   className="h-4 w-4 rounded border-line"
                 />
-                {t('blog.notify_on_publish_help', { defaultValue: 'Envía un push a todos al publicarlo (una sola vez)' })}
+                {t('blog.notify_on_publish_help', { defaultValue: 'Al publicarlo te dice a cuántas personas llega y te pide confirmar' })}
               </label>
             </Field>
           </div>
 
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button
               onClick={resetForm}
-              className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
+              className="rounded-full border border-line bg-surface px-4 py-1.5 text-12.5 font-medium text-ink hover:bg-surface-sunken"
             >
               {t('blog.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               onClick={() => void handleSave()}
-              className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+              className="rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
             >
               {t('blog.save', { defaultValue: 'Guardar' })}
             </button>
@@ -441,17 +439,26 @@ export default function BlogAdminPage() {
         }}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: posts.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
+        pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={[
           { label: t('blog.action_edit', { defaultValue: 'Editar' }), onClick: (p) => handleEdit(p) },
           {
-            label: t('blog.action_toggle_publish', { defaultValue: 'Publicar/Despublicar' }),
+            label: t('blog.action_publish', { defaultValue: 'Publicar' }),
+            visible: (p) => !p.is_published,
+            onClick: (p) => void handleTogglePublish(p),
+          },
+          {
+            label: t('blog.action_unpublish', { defaultValue: 'Despublicar' }),
+            visible: (p) => p.is_published,
             onClick: (p) => void handleTogglePublish(p),
           },
           {
             label: t('blog.action_notify', { defaultValue: 'Notificar ahora' }),
-            onClick: (p) => setNotifyTarget(p),
+            // The push links to the post, and the web does not show a draft.
+            visible: (p) => p.is_published,
+            onClick: (p) => setNotifyTarget({ item: p, justPublished: false }),
           },
           {
             label: t('blog.action_delete', { defaultValue: 'Eliminar' }),
@@ -475,32 +482,18 @@ export default function BlogAdminPage() {
         onCancel={() => setDeleteModalId(null)}
       />
 
-      <AdminConfirmModal
-        open={!!notifyTarget}
-        title={t('blog.notify_title', { defaultValue: 'Enviar notificación push' })}
-        message={
-          notifyTarget
-            ? t('blog.notify_confirm', {
-                defaultValue:
-                  'Se enviará una notificación a todos los usuarios activos en los últimos 30 días con notificaciones habilitadas.\n\nTítulo: "{{title}}"\nResumen: "{{excerpt}}"',
-                title: notifyTarget.title_es || notifyTarget.title_en || '(sin título)',
-                excerpt: notifyTarget.excerpt_es || notifyTarget.excerpt_en || '(sin resumen)',
-              })
-            : ''
-        }
-        confirmLabel={
-          notifying
-            ? t('blog.notifying', { defaultValue: 'Enviando…' })
-            : t('blog.notify_confirm_btn', { defaultValue: 'Enviar' })
-        }
-        onConfirm={async () => {
-          if (notifyTarget && !notifying) {
-            await handleNotify(notifyTarget);
+      <NotifyAllModal
+        notice={
+          notifyTarget && {
+            title: notifyTarget.item.title_es || notifyTarget.item.title_en || '(sin título)',
+            body: notifyTarget.item.excerpt_es || notifyTarget.item.excerpt_en,
           }
+        }
+        justPublished={notifyTarget?.justPublished ?? false}
+        onConfirm={async () => {
+          if (notifyTarget) await handleNotify(notifyTarget.item);
         }}
-        onCancel={() => {
-          if (!notifying) setNotifyTarget(null);
-        }}
+        onCancel={() => setNotifyTarget(null)}
       />
     </div>
   );
@@ -509,13 +502,13 @@ export default function BlogAdminPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
+      <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
       {children}
     </label>
   );
 }
 
 const inputCls =
-  'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
 const textareaCls =
-  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-13 text-ink focus:border-primary-500 focus:outline-none';

@@ -44,6 +44,7 @@ import fontkit from 'https://esm.sh/@pdf-lib/fontkit@1.1.1?target=deno';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
 import { BRAND_NAME, BRAND_RGB, LOGO_URL } from '../_shared/brand.ts';
 import { realEmail } from '../_shared/email-guard.ts';
+import { fetchMailableEmail } from '../_shared/mailable-emails.ts';
 import {
   CONTRACT_ES,
   CONTRACT_RO,
@@ -57,6 +58,9 @@ import {
   driverContractHtml,
   driverContractSubject,
 } from '../_shared/email-templates/driver_contract.ts';
+import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { isAdminRole, isOpsRole, isPanelRole } from '../_shared/panel-roles.ts';
+import { cubaTimeZone } from '../_shared/cuba-time.ts';
 
 const ADMIN_EMAIL_FALLBACK = 'soporte@tricigo.com';
 const FROM_EMAIL = 'TriciGo <contratos@tricigo.com>';
@@ -123,6 +127,7 @@ interface UserRow {
   full_name: string | null;
   email: string | null;
   phone: string | null;
+  role: string | null;
 }
 
 interface VehicleRow {
@@ -157,18 +162,21 @@ Deno.serve(async (req) => {
     if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const serviceRoleKey = getServiceKey();
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // ── Auth: service_role (trigger) OR admin user JWT (admin panel) ──
+    // ── Auth: service_role (trigger) OR an ops staff JWT (admin panel: admin, super_admin or,
+    //    since 00672, operator) ──
     const apiKeyHeader = req.headers.get('apikey') ?? '';
     const authHeader = req.headers.get('Authorization') ?? '';
     const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    const isInternal = apiKeyHeader === serviceRoleKey || bearer === serviceRoleKey;
+    const isInternal = isServiceKeyToken(apiKeyHeader) || isServiceKeyToken(bearer);
+    let callerId: string | null = null;
+    let callerRole = '';
 
     if (!isInternal) {
       if (!bearer) return jsonResponse(req, { error: 'unauthorized' }, 401);
@@ -183,10 +191,11 @@ Deno.serve(async (req) => {
         .select('role')
         .eq('id', user.id)
         .single();
-      const role = (roleRow as { role?: string } | null)?.role ?? '';
-      if (role !== 'admin' && role !== 'super_admin') {
+      callerRole = (roleRow as { role?: string } | null)?.role ?? '';
+      if (!isOpsRole(callerRole)) {
         return jsonResponse(req, { error: 'forbidden_admin_only' }, 403);
       }
+      callerId = user.id;
     }
 
     const body = (await req.json()) as RequestBody;
@@ -203,11 +212,20 @@ Deno.serve(async (req) => {
 
     const { data: u, error: uErr } = await admin
       .from('users')
-      .select('id, full_name, email, phone')
+      .select('id, full_name, email, phone, role')
       .eq('id', driver.user_id)
       .single();
     if (uErr || !u) return jsonResponse(req, { error: 'user_not_found' }, 404);
     const user = u as UserRow;
+
+    // 00672: nobody generates their own contract from the panel, and an operator acts only on
+    // passengers and drivers (ops_set_driver_status follows the same rules).
+    if (callerId !== null) {
+      if (driver.user_id === callerId) return jsonResponse(req, { error: 'self_action' }, 403);
+      if (!isAdminRole(callerRole) && isPanelRole(user.role)) {
+        return jsonResponse(req, { error: 'target_is_staff' }, 403);
+      }
+    }
 
     // Driver email: prefer public.users.email, fall back to auth.users
     // (phone-signup drivers often only have it there — same pattern as
@@ -220,6 +238,10 @@ Deno.serve(async (req) => {
       const { data: authUser } = await admin.auth.admin.getUserById(driver.user_id);
       driverEmail = realEmail(authUser?.user?.email);
     }
+    // driverEmail is what the PDF prints. The contract is MAILED only to an address
+    // its owner proved (00635, mailable_user_emails): the PDF carries the driver's ID
+    // number and home address, and the typed address may be a stranger's.
+    const driverMailTo = await fetchMailableEmail(admin, driver.user_id);
 
     const { data: vehicles } = await admin
       .from('vehicles')
@@ -333,10 +355,10 @@ Deno.serve(async (req) => {
     const esB64 = encodeBase64(pdfEs);
     const roB64 = encodeBase64(pdfRo);
 
-    const skipDriverEmail = !driverEmail || (!!existing?.emailed_driver_at && !body.force);
+    const skipDriverEmail = !driverMailTo || (!!existing?.emailed_driver_at && !body.force);
     const driverEmailResult = !skipDriverEmail
       ? await sendResend({
-          to: driverEmail!,
+          to: driverMailTo!,
           subject: driverContractSubject('driver', contractNo),
           html: driverContractHtml({ audience: 'driver', ...emailData }),
           attachments: [{ filename: `${contractNo}-es.pdf`, content: esB64 }],
@@ -969,17 +991,17 @@ async function tryEmbedLogo(pdf: PDFDocument): Promise<PDFImage | null> {
   }
 }
 
-// ── Date formatting (America/Havana, per language) ──────────────
+// ── Date formatting (Cuba's clock, cubaTimeZone; per language) ──────────────
 
 function formatDateLong(iso: string, lang: 'es' | 'ro'): string {
   try {
     const d = new Date(iso);
     const locale = lang === 'ro' ? 'ro-RO' : 'es-CU';
     const datePart = d.toLocaleDateString(locale, {
-      day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Havana',
+      day: 'numeric', month: 'long', year: 'numeric', timeZone: cubaTimeZone(d),
     });
     const timePart = d.toLocaleTimeString(locale, {
-      hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Havana',
+      hour: '2-digit', minute: '2-digit', hour12: false, timeZone: cubaTimeZone(d),
     });
     return `${datePart}, ${timePart} (Cuba)`;
   } catch {

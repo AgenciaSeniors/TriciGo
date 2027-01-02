@@ -1,44 +1,38 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
+import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 type ConfigEntry = { key: string; value: string };
 
 interface AutomationRule {
   enabledKey: string;
-  thresholdKey: string;
   titleKey: string;
   descKey: string;
-  thresholdLabel: string;
+  /** Absent when the rule has no number to set. */
+  threshold?: { key: string; label: string };
 }
 
 const RULES: AutomationRule[] = [
   {
+    // No threshold: auto-admin approves on the five verified documents alone. The face score
+    // gate was removed (CC-04) and its key deleted in 00790 (TG-138).
     enabledKey: 'auto_approve_drivers_enabled',
-    thresholdKey: 'auto_approve_drivers_face_threshold',
     titleKey: 'automation.driver_approval',
     descKey: 'automation.driver_approval_desc',
-    thresholdLabel: 'automation.face_threshold',
   },
   {
     enabledKey: 'auto_resolve_fraud_enabled',
-    thresholdKey: 'auto_resolve_fraud_hours',
     titleKey: 'automation.fraud_resolve',
     descKey: 'automation.fraud_resolve_desc',
-    thresholdLabel: 'automation.hours',
-  },
-  {
-    enabledKey: 'auto_close_incidents_enabled',
-    thresholdKey: 'auto_close_incidents_hours',
-    titleKey: 'automation.incident_close',
-    descKey: 'automation.incident_close_desc',
-    thresholdLabel: 'automation.hours',
+    threshold: { key: 'auto_resolve_fraud_hours', label: 'automation.hours' },
   },
 ];
 
@@ -74,35 +68,34 @@ export default function AutomationPage() {
   // compile while never being true.
   const [configs, setConfigs] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
+  // The rules were not read. They are not drawn then: "off" would be a guess, and the switch
+  // writes the opposite of what it shows.
+  const [readError, setReadError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useBriefly<string>(3000);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function fetch() {
-      try {
-        const data = await adminService.getPlatformConfig();
-        if (!cancelled) {
-          const vals: Record<string, string> = {};
-          data.forEach((c: ConfigEntry) => {
-            try {
-              vals[c.key] = JSON.parse(c.value);
-            } catch {
-              vals[c.key] = c.value;
-            }
-          });
-          setConfigs(vals);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setReadError(null);
+    try {
+      const data = await adminService.getPlatformConfig();
+      const vals: Record<string, string> = {};
+      data.forEach((c: ConfigEntry) => {
+        try {
+          vals[c.key] = JSON.parse(c.value);
+        } catch {
+          vals[c.key] = c.value;
         }
-      } catch (err) {
-        if (!cancelled) showToast('error', getErrorMessage(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      });
+      setConfigs(vals);
+    } catch (err) {
+      setReadError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
     }
-    fetch();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   async function saveConfig(key: string, value: string) {
     setSavingKey(key);
@@ -114,7 +107,6 @@ export default function AutomationPage() {
       setConfigs((prev) => ({ ...prev, [key]: value }));
       setSavedKey(key);
       showToast('success', t('automation.saved'));
-      setTimeout(() => setSavedKey(null), 3000);
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -143,21 +135,24 @@ export default function AutomationPage() {
   if (loading) {
     return (
       <div>
-        <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-          &larr; {t('settings.back_to_settings')}
-        </Link>
-        <p className="text-ink-subtle">{t('common.loading')}</p>
+        <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
+        <SettingsSkeleton />
+      </div>
+    );
+  }
+
+  if (readError) {
+    return (
+      <div>
+        <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
+        <AdminErrorBanner title={t('common.load_error')} message={readError} onRetry={() => void load()} />
       </div>
     );
   }
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
-      <h1 className="text-3xl font-bold mb-2">{t('automation.title')}</h1>
-      <p className="text-ink-muted mb-6">{t('automation.subtitle')}</p>
+      <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -171,14 +166,15 @@ export default function AutomationPage() {
       <div className="space-y-4">
         {RULES.map((rule) => {
           const enabled = isOn(configs[rule.enabledKey]);
-          const thresholdVal = String(configs[rule.thresholdKey] ?? '');
+          const threshold = rule.threshold;
+          const thresholdVal = threshold ? String(configs[threshold.key] ?? '') : '';
 
           return (
             <div
               key={rule.enabledKey}
-              className={`rounded-xl p-6 shadow-sm border transition-colors ${
+              className={`rounded-2xl p-6 border shadow-elev-1 transition-colors ${
                 enabled
-                  ? 'bg-green-50 border-green-200'
+                  ? 'bg-emerald-500/10 border-emerald-500/30'
                   : 'bg-surface-elevated border-line'
               }`}
             >
@@ -205,7 +201,7 @@ export default function AutomationPage() {
                   } ${savingKey === rule.enabledKey || !isSuperAdmin ? 'opacity-50' : ''}`}
                 >
                   <span
-                    className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white dark:bg-neutral-100 shadow transform transition-transform ${
+                    className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow transform transition-transform ${
                       enabled ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
@@ -213,29 +209,32 @@ export default function AutomationPage() {
               </div>
 
               {/* Threshold setting */}
-              <div className="mt-4 flex items-center gap-3">
-                <label className="text-sm text-ink-muted">
-                  {t(rule.thresholdLabel)}:
-                </label>
-                <input
-                  type="number"
-                  aria-label={t(rule.thresholdLabel)}
-                  className="w-24 px-3 py-1.5 border border-line bg-surface text-ink rounded-lg text-sm font-mono text-right"
-                  value={thresholdVal}
-                  onChange={(e) => handleThresholdChange(rule.thresholdKey, e.target.value)}
-                />
-                <button
-                  onClick={() => saveThreshold(rule.thresholdKey, thresholdVal)}
-                  disabled={savingKey === rule.thresholdKey || !isSuperAdmin}
-                  title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {savingKey === rule.thresholdKey ? t('automation.saving') : t('common.save')}
-                </button>
-                {savedKey === rule.thresholdKey && (
-                  <span className="text-xs text-green-600">{t('automation.saved')}</span>
-                )}
-              </div>
+              {threshold && (
+                <div className="mt-4 flex items-center gap-3">
+                  <label className="text-sm text-ink-muted">
+                    {t(threshold.label)}:
+                  </label>
+                  <input
+                    type="number"
+                    aria-label={t(threshold.label)}
+                    className="w-24 px-3 py-1.5 border border-line bg-surface text-ink rounded-lg text-sm font-mono text-right"
+                    disabled={!isSuperAdmin || savingKey === threshold.key}
+                    value={thresholdVal}
+                    onChange={(e) => handleThresholdChange(threshold.key, e.target.value)}
+                  />
+                  <button
+                    onClick={() => saveThreshold(threshold.key, thresholdVal)}
+                    disabled={savingKey === threshold.key || !isSuperAdmin}
+                    title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {savingKey === threshold.key ? t('automation.saving') : t('common.save')}
+                  </button>
+                  {savedKey === threshold.key && (
+                    <span className="text-xs text-green-700 dark:text-green-600">{t('automation.saved')}</span>
+                  )}
+                </div>
+              )}
 
               {/* Status indicator */}
               <div className="mt-3">

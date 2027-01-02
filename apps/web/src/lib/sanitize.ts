@@ -6,7 +6,7 @@
 // need crawlers to see.
 import DOMPurify from 'isomorphic-dompurify';
 
-const ALLOWED_TAGS = [
+export const ALLOWED_TAGS = [
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'p', 'br', 'hr',
   'ul', 'ol', 'li',
@@ -17,9 +17,11 @@ const ALLOWED_TAGS = [
   'sub', 'sup', 'small',
 ];
 
+// No `style` or `class`: with either one a body can cover the whole page with a
+// link to another site (position: fixed, or our own .modal-overlay). The look
+// of a body comes from the CSS of its page.
 const ALLOWED_ATTR = [
   'href', 'src', 'alt', 'title',
-  'class', 'style',
   'target', 'rel',
   'width', 'height',
 ];

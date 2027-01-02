@@ -3,8 +3,11 @@
 // Phone-based OTP authentication via Supabase Auth
 // ============================================================
 
-import type { User } from '@tricigo/types';
+import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
+import { AppError } from '../errors';
+import { forgetOnDevice } from '../accountDeletion';
+import { askIfGone, endSessionOf, readSession, requireSession } from './_caller';
 import { uploadFileFromUri } from './_storage-upload';
 
 /**
@@ -16,6 +19,58 @@ export interface RateLimitError extends Error {
   code: 'rate_limited';
   /** Seconds the caller should wait before retrying. */
   retryAfterSec: number;
+  /** Which limit it was, when the function says so. */
+  reason?: string;
+}
+
+/**
+ * send-sms-otp sends at most 20 codes a day to numbers outside Cuba, all callers
+ * together. True when that is the limit that refused this send (TG-130): asking
+ * for fewer codes does not help, a Cuban mobile or the next day does. The string
+ * is a contract with supabase/functions/send-sms-otp/index.ts.
+ */
+export function isForeignCodesUsedUp(err: RateLimitError): boolean {
+  return err.reason === 'foreign_daily_cap';
+}
+
+/**
+ * True for an account deletion the server refused with a message the person can
+ * act on (DELETION_ACTIVE_RIDE, DELETION_OPEN_CASE, DELETION_DEBT, ...). Show
+ * `err.message` as is: it is the server's Spanish text.
+ */
+export function isAccountDeletionRefusal(err: unknown): err is AppError {
+  return err instanceof AppError && err.code.startsWith('DELETION_');
+}
+
+/**
+ * Thrown when send-sms-otp refuses because login-code SMS are paused
+ * (platform_config.sms_otp_paused, migration 00705): HTTP 503 with
+ * `reason: 'sms_paused'`. The UI says so instead of a generic error; nothing
+ * the person types will make the code arrive until the team resumes them.
+ */
+export interface SmsPausedError extends Error {
+  code: 'sms_paused';
+}
+
+export function isSmsPausedError(err: unknown): err is SmsPausedError {
+  return err instanceof Error && (err as SmsPausedError).code === 'sms_paused';
+}
+
+// The 503 and `reason: 'sms_paused'` are a string contract with
+// supabase/functions/send-sms-otp/index.ts (the pause switch branch). If one side
+// renames it, the apps fall back to their generic message.
+async function asSmsPausedError(error: unknown): Promise<SmsPausedError | null> {
+  const ctx = (error as { context?: Response } | null)?.context;
+  if (!ctx || ctx.status !== 503) return null;
+  try {
+    const body = await ctx.clone().json();
+    if (body?.reason !== 'sms_paused') return null;
+  } catch {
+    return null;
+  }
+  const e = new Error('sms_paused') as SmsPausedError;
+  e.code = 'sms_paused';
+  return e;
 }
 
 export function isRateLimitError(err: unknown): err is RateLimitError {
@@ -41,20 +96,51 @@ async function asRateLimitError(error: unknown): Promise<RateLimitError | null> 
   if (!ctx || ctx.status !== 429) return null;
 
   let retryAfterSec = Number(ctx.headers?.get?.('Retry-After')) || 0;
-  if (!retryAfterSec) {
-    try {
-      const body = await ctx.clone().json();
-      if (typeof body?.retryAfterSec === 'number') retryAfterSec = body.retryAfterSec;
-    } catch {
-      /* body unreadable/consumed — fall through to default */
-    }
+  let reason: string | undefined;
+  try {
+    const body = await ctx.clone().json();
+    if (!retryAfterSec && typeof body?.retryAfterSec === 'number') retryAfterSec = body.retryAfterSec;
+    if (typeof body?.reason === 'string') reason = body.reason;
+  } catch {
+    /* body unreadable/consumed — fall through to default */
   }
 
   const e = new Error('rate_limited') as RateLimitError;
   e.code = 'rate_limited';
   // Default to the per-phone window (5 min) when the server didn't tell us.
   e.retryAfterSec = retryAfterSec > 0 ? retryAfterSec : 300;
+  if (reason) e.reason = reason;
   return e;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** When to look again at an account that was asked to be deleted. Its token answers for an hour. */
+const LATER_MS = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_200_000];
+
+/** Ends the session here of an account that is gone, now or as soon as the phone lets it. */
+async function leaveDeletedAccount(userId: string, waits: number[]): Promise<boolean> {
+  for (const ms of waits) {
+    if (await endSessionOf(userId)) return true;
+    await wait(ms);
+  }
+  return endSessionOf(userId);
+}
+
+/**
+ * The deletion was asked for and it is not known how it ended. With the app open, GoTrue is asked
+ * until it says the account is gone; then nothing of it stays here.
+ */
+async function finishDeletion(userId: string, token: string): Promise<void> {
+  for (const ms of LATER_MS) {
+    await wait(ms);
+    const account = await askIfGone(token);
+    if (account === 'refused') return;
+    if (account === 'unknown') continue;
+    await forgetOnDevice(userId);
+    await leaveDeletedAccount(userId, LATER_MS);
+    return;
+  }
 }
 
 export const authService = {
@@ -79,6 +165,8 @@ export const authService = {
       // "too many requests, wait N" message instead of a generic failure.
       const rl = await asRateLimitError(error);
       if (rl) throw rl;
+      const paused = await asSmsPausedError(error);
+      if (paused) throw paused;
       throw error;
     }
     if (data?.error) throw new Error(data.error);
@@ -152,6 +240,35 @@ export const authService = {
   },
 
   /**
+   * The phone this account proved with a code, with its "+", or null. It is read from the session
+   * and not from `users.phone`, which can hold a number nobody confirmed (00599), and only while the
+   * session is still the one of that account.
+   */
+  async getConfirmedPhone(accountId: string): Promise<string | null> {
+    const { data } = await getSupabaseClient().auth.getSession();
+    const user = data.session?.user;
+    // GoTrue keeps it without its "+".
+    const digits = (user?.phone ?? '').replace(/\D/g, '');
+    return user?.id === accountId && user.phone_confirmed_at && digits ? `+${digits}` : null;
+  },
+
+  /**
+   * Calls back after every change of the session: another account, another phone, one that was
+   * confirmed or a renewed token. Later and not inside GoTrue's own call, where reading the session
+   * waits for itself. Returns how to stop: a change that was on its way is not told after that.
+   */
+  onSessionChange(changed: () => void): () => void {
+    let stopped = false;
+    const { data } = getSupabaseClient().auth.onAuthStateChange(() => {
+      setTimeout(() => { if (!stopped) changed(); }, 0);
+    });
+    return () => {
+      stopped = true;
+      data.subscription.unsubscribe();
+    };
+  },
+
+  /**
    * Get the current user profile from the users table.
    * Uses getUser() to verify the token with the server, then fetches the DB profile.
    */
@@ -199,6 +316,58 @@ export const authService = {
       .single();
     if (error) throw error;
     return data as User;
+  },
+
+  /**
+   * Record the user's consent to marketing (00618; see User.marketing_opt_in).
+   * The database stamps the time. Returns `null` while the consent columns do
+   * not exist yet, so a signup never fails on it: the user is asked again later.
+   */
+  async setMarketingOptIn(
+    userId: string,
+    optIn: boolean,
+    source: MarketingOptInSource,
+  ): Promise<User | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .update({ marketing_opt_in: optIn, marketing_opt_in_source: source })
+      .eq('id', userId)
+      .select()
+      .single();
+    if (error) {
+      if (error.code === 'PGRST204' && /marketing_opt_in/.test(error.message ?? '')) return null;
+      throw error;
+    }
+    return data as User;
+  },
+
+  /**
+   * Re-send an answer the person gave earlier and that may not have been saved
+   * (TG-74). It only fills a consent that is still empty, and the condition is
+   * in the write itself: an answer given later, in Settings or in another app,
+   * always stays. Returns the profile as the server has it, with that later
+   * answer if there is one, or `null` while the columns do not exist.
+   */
+  async fillMarketingOptIn(
+    userId: string,
+    optIn: boolean,
+    source: MarketingOptInSource,
+  ): Promise<User | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .update({ marketing_opt_in: optIn, marketing_opt_in_source: source })
+      .eq('id', userId)
+      .is('marketing_opt_in', null)
+      .select();
+    if (error) {
+      // PGRST204: not in the schema cache. 42703: the filter names a missing column.
+      if (['PGRST204', '42703'].includes(error.code) && /marketing_opt_in/.test(error.message ?? '')) return null;
+      throw error;
+    }
+    const filled = (data as User[] | null)?.[0];
+    return filled ?? this.getUserById(userId);
   },
 
   /**
@@ -317,6 +486,17 @@ export const authService = {
     }
   },
 
+  /** True when this session's account can sign in with Apple. Read from the session on the phone; false when unknown. */
+  async hasAppleIdentity(): Promise<boolean> {
+    try {
+      const session = await readSession();
+      const providers: unknown = session?.user?.app_metadata?.providers;
+      return Array.isArray(providers) && providers.includes('apple');
+    } catch {
+      return false;
+    }
+  },
+
   /**
    * Request hard-delete of the calling user's account. Invokes the
    * `delete-account` edge function which (1) anonymizes all
@@ -337,16 +517,59 @@ export const authService = {
    * On success, the local session is signed out and the
    * RootNavigator in `_layout.tsx` redirects to `/(auth)/login`
    * (detects `!isAuthenticated`).
+   *
+   * When the server refuses (a ride in progress, an open report or
+   * dispute, a debt, a payment in flight), it throws an AppError whose
+   * code starts with DELETION_ and whose message is the server's Spanish
+   * text, ready to show (see isAccountDeletionRefusal).
+   *
+   * When this device cannot say who is signed in, it throws before asking
+   * the server for anything: the person can try again.
+   *
+   * `apple` is a fresh code of Apple's sheet, and the app that showed it: with it the server also revokes
+   * TriciGo's permission at Apple, after the deletion. Without it, everything
+   * else is the same. `appleRevoked` is true only when the server says so (an
+   * older function says nothing, and does not revoke).
    */
-  async deleteAccount() {
+  async deleteAccount(apple?: { code: string; app: 'client' | 'driver' }): Promise<{ appleRevoked: boolean }> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase.functions.invoke('delete-account', {
+    // Without knowing whose account it is, nothing is deleted: what this device keeps of it would
+    // stay. The request carries this same session's token, so the account deleted is this one.
+    const { userId, token } = await requireSession(supabase);
+    const { data, error } = await supabase.functions.invoke('delete-account', {
       method: 'POST',
-      body: {},
+      headers: { Authorization: `Bearer ${token}` },
+      body: apple ? { apple } : {},
     });
-    if (error) throw error;
-    // Sign out locally after server hard-delete succeeds.
-    await this.signOut();
+    if (error) {
+      const ctx = (error as { context?: Response } | null)?.context;
+      if (ctx && typeof ctx.clone === 'function') {
+        try {
+          const body = await ctx.clone().json();
+          if (
+            typeof body?.error === 'string' &&
+            body.error.startsWith('deletion_') &&
+            typeof body?.message === 'string' &&
+            body.message.trim()
+          ) {
+            throw new AppError(body.message, body.error.toUpperCase(), ctx.status);
+          }
+        } catch (e) {
+          if (e instanceof AppError) throw e;
+          /* body unreadable/consumed — fall through to the raw error */
+        }
+      }
+      // The answer can be lost after the server deleted the account. GoTrue knows.
+      if (await askIfGone(token) !== 'gone') {
+        // No connection, or the server has not finished: the account can still go away.
+        void finishDeletion(userId, token);
+        throw error;
+      }
+    }
+    await forgetOnDevice(userId);
+    // The account is gone: a session that cannot be read now does not turn it into a failed deletion.
+    if (!(await leaveDeletedAccount(userId, [250, 750]))) void leaveDeletedAccount(userId, LATER_MS);
+    return { appleRevoked: data?.apple === 'revoked' };
   },
 
   /**
@@ -486,6 +709,8 @@ export const authService = {
       // "too many requests, wait N" message instead of a generic failure.
       const rl = await asRateLimitError(error);
       if (rl) throw rl;
+      const paused = await asSmsPausedError(error);
+      if (paused) throw paused;
       throw error;
     }
     if (data?.error) throw new Error(data.error);
@@ -550,9 +775,11 @@ export const authService = {
    * 90 drivers had a real address stored that way, and during the 15h SMS
    * outage of 2026-08-15 not one of them could use it.
    *
-   * The `add-email-with-verification` Edge Function (deployed, and with zero
-   * callers until now) does the real work: writes auth.users.email and sends a
-   * magic link so the address is confirmed before it counts.
+   * The `add-email-with-verification` Edge Function does the work: it stores the
+   * address in public.users (unconfirmed) and mails a one-use confirmation link.
+   * auth.users.email is written only by `confirm-email`, once the link is opened,
+   * and that is also what stamps users.email_verified_at. Calling it again for the
+   * same address resends the link (the previous one stops working).
    *
    * SAFE FOR PHONE LOGIN: replacing the synthetic address does NOT strand the
    * user, because `lookup_auth_user_by_contact` (used by verify-otp) matches on
@@ -560,7 +787,8 @@ export const authService = {
    * have a confirmed auth.users.phone.
    *
    * Errors surface the EF's stable codes so the UI can explain itself:
-   * `email_already_taken`, `invalid_email`, `unauthorized`.
+   * `email_already_taken`, `invalid_email`, `unauthorized`, and `rate_limited`
+   * for its 429 (5 per account and 10 per IP an hour).
    */
   async addBackupEmail(email: string) {
     const supabase = getSupabaseClient();
@@ -573,7 +801,10 @@ export const authService = {
       // raw Response on `context` — same unwrapping as verifyPhoneLink above.
       let efCode: string | null = null;
       const ctx = (error as { context?: Response } | null)?.context;
-      if (ctx) {
+      if (ctx?.status === 429) {
+        // The 429 body is a sentence ("Too many requests. Try again later."), not a code.
+        efCode = 'rate_limited';
+      } else if (ctx) {
         try {
           const body = await ctx.clone().json();
           if (typeof body?.error === 'string') efCode = body.error;
@@ -596,6 +827,34 @@ export const authService = {
       throw e;
     }
     return data;
+  },
+
+  /**
+   * Whether the caller's users.email is proven (00643 get_my_email_status, the 00635
+   * rule): `none` (no real address), `unconfirmed` or `proven`, plus when the newest
+   * still-valid confirmation link was sent. Null on any failure (the migration not
+   * applied yet, no network): callers then show no notice.
+   */
+  async getMyEmailStatus(): Promise<EmailConfirmationStatus | null> {
+    try {
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase.rpc('get_my_email_status');
+      if (error) return null;
+      const row = (Array.isArray(data) ? data[0] : data) as
+        | { email?: unknown; status?: unknown; link_sent_at?: unknown }
+        | null
+        | undefined;
+      if (!row) return null;
+      const status = row.status;
+      if (status !== 'none' && status !== 'unconfirmed' && status !== 'proven') return null;
+      return {
+        email: typeof row.email === 'string' ? row.email : null,
+        status,
+        linkSentAt: typeof row.link_sent_at === 'string' ? row.link_sent_at : null,
+      };
+    } catch {
+      return null;
+    }
   },
 
   /**

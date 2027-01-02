@@ -4,61 +4,36 @@
 TriciGo Driver - Drive & Earn
 
 ## Short Description (80 characters max)
-Accept rides, navigate, and earn money as a driver.
+Get ride requests for your tricycle, motorcycle or car and track what you earn.
 
 ## Full Description (4000 characters max)
-
-TriciGo Driver is the app for transport drivers. Receive ride requests, navigate to your passengers, and manage your earnings transparently.
+TriciGo Driver is the app for working with your tricycle (triciclo), motorcycle or car. You get ride requests, reach your riders with the navigation in the app and keep track of what you earn. Today we operate mostly in Havana.
 
 HOW IT WORKS
-1. Sign up and complete your driver profile
-2. Go online when you want to work
-3. Receive nearby ride requests
-4. Accept the ride and navigate to the passenger
-5. Complete the trip and receive payment
-6. Review your earnings and stats
 
-KEY FEATURES
+1. Sign up and upload your documents and those of your vehicle. The TriciGo team reviews them.
+2. Once your account is approved, go online when you want to work.
+3. When a request arrives, you see the pickup, the destination, the fare and how the rider pays. You decide whether to accept it.
+4. The app guides you to the rider and to the destination. You can also open Waze or Google Maps.
+5. When you finish, you see the fare and what you keep.
 
-- Receive rides: Requests come directly to your phone. Accept or decline based on your preference.
+YOUR WORK
 
-- Built-in navigation: Optimized maps to reach the passenger and destination. No need for another map app.
+• You set your hours: go online, take a break or go offline.
+• See what you earned today, this week and this month, and set a goal for the day.
+• Look up the route, distance, duration and earnings of each trip.
+• Read your riders' reviews and rate them too.
+• If you need to cancel a ride, the app tells you the consequences first.
 
-- Earnings dashboard: See how much you've earned today, this week, and this month. Full control of your finances.
+WHAT YOU NEED
 
-- Total flexibility: Work when you want, as much as you want. You set your schedule and zone.
+• A tricycle, motorcycle or car in good condition.
+• A valid driver's license.
+• A phone with Android 7.0 or higher.
 
-- Professional profile: Your photo, name, and rating visible to passengers. Build your reputation.
+SUPPORT
 
-- Complete history: Detailed log of every ride with route, duration, distance, and earnings.
-
-- Smart notifications: Alerts for new rides near you. Never miss an opportunity.
-
-- Detailed reviews: Check ratings and comments from your passengers.
-
-- Rate passengers: Leave your feedback on each passenger with tags and comments.
-
-WHY DRIVE WITH TRICIGO?
-
-- More rides: Access a growing base of passengers looking for transport.
-- Transparent income: Know exactly how much you earn per ride.
-- Be your own boss: Work at your own pace. No schedules imposed.
-- Community: Join a modern driver network.
-- Support: Dedicated support team for drivers.
-
-REQUIREMENTS
-- A vehicle in good condition (pedicab, moto, or car)
-- Valid driver's license
-- Phone with Android 7.0 or higher
-- Complete the verification process
-
-AVAILABILITY
-TriciGo Driver is rolling out city by city. Check the app for available service zones.
-
-DRIVER SUPPORT
-Need help? Contact us from the app or email soporte@tricigo.com
-
-Join TriciGo Driver and start earning with your vehicle today!
+Need help? Write to us from the app or at soporte@tricigo.com.
 
 ## Category
 Maps & Navigation (primary) / Business (secondary)

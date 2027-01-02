@@ -12,6 +12,7 @@ vi.mock('../../client', () => ({
 
 // Import after mock is set up
 import { supportService } from '../support.service';
+import { ValidationError } from '../../errors';
 
 describe('supportService', () => {
   beforeEach(() => {
@@ -86,7 +87,7 @@ describe('supportService', () => {
           category: 'billing' as unknown as TicketCategory,
           subject: 'Charge issue',
         }),
-      ).rejects.toThrow(/Validation error/);
+      ).rejects.toThrow(ValidationError);
       expect(mockInsert).not.toHaveBeenCalled();
     });
 
@@ -100,7 +101,7 @@ describe('supportService', () => {
           category: 'payment_issue',
           subject: 'Charge issue',
         }),
-      ).rejects.toThrow(/Validation error/);
+      ).rejects.toThrow(ValidationError);
       expect(mockInsert).not.toHaveBeenCalled();
     });
   });
@@ -157,7 +158,7 @@ describe('supportService', () => {
       const result = await supportService.getAllTickets({ status: 'open' as any, limit: 25 });
 
       expect(mockFrom).toHaveBeenCalledWith('support_tickets');
-      expect(mockSelect).toHaveBeenCalledWith('*');
+      expect(mockSelect).toHaveBeenCalledWith('*, requester:users!support_tickets_user_id_fkey(full_name, phone, email, role)');
       expect(mockOrder).toHaveBeenCalledWith('created_at', { ascending: false });
       expect(mockLimit).toHaveBeenCalledWith(25);
       expect(mockEqStatus).toHaveBeenCalledWith('status', 'open');
@@ -179,7 +180,10 @@ describe('supportService', () => {
 
   // ==================== getTicket ====================
   describe('getTicket', () => {
-    it('returns a single ticket by ID', async () => {
+    it.each([
+      [undefined, '*'],
+      [{ includeRequester: true }, '*, requester:users!support_tickets_user_id_fkey(full_name, phone, email, role)'],
+    ] as const)('returns a single ticket with the requested projection (%j)', async (options, columns) => {
       const mockTicket = { id: 't-1', subject: 'My issue' };
       const mockMaybeSingle = vi.fn().mockResolvedValue({ data: mockTicket, error: null });
       const mockEq = vi.fn(() => ({ maybeSingle: mockMaybeSingle }));
@@ -187,10 +191,10 @@ describe('supportService', () => {
 
       mockFrom.mockReturnValueOnce({ select: mockSelect });
 
-      const result = await supportService.getTicket('t-1');
+      const result = await supportService.getTicket('t-1', options);
 
       expect(mockFrom).toHaveBeenCalledWith('support_tickets');
-      expect(mockSelect).toHaveBeenCalledWith('*');
+      expect(mockSelect).toHaveBeenCalledWith(columns);
       expect(mockEq).toHaveBeenCalledWith('id', 't-1');
       expect(result).toEqual(mockTicket);
     });
@@ -204,41 +208,6 @@ describe('supportService', () => {
       mockFrom.mockReturnValueOnce({ select: mockSelect });
 
       await expect(supportService.getTicket('t-1')).rejects.toEqual(err);
-    });
-  });
-
-  // ==================== updateTicket ====================
-  describe('updateTicket', () => {
-    it('updates ticket fields', async () => {
-      const mockEq = vi.fn().mockResolvedValue({ error: null });
-      const mockUpdate = vi.fn(() => ({ eq: mockEq }));
-
-      mockFrom.mockReturnValueOnce({ update: mockUpdate });
-
-      await supportService.updateTicket('t-1', { status: 'resolved' as any, priority: 'high' as any });
-
-      expect(mockFrom).toHaveBeenCalledWith('support_tickets');
-      expect(mockUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: 'resolved',
-          priority: 'high',
-          resolved_at: expect.any(String),
-          updated_at: expect.any(String),
-        }),
-      );
-      expect(mockEq).toHaveBeenCalledWith('id', 't-1');
-    });
-
-    it('throws on supabase error', async () => {
-      const err = { message: 'Update failed', code: '42P01' };
-      const mockEq = vi.fn().mockResolvedValue({ error: err });
-      const mockUpdate = vi.fn(() => ({ eq: mockEq }));
-
-      mockFrom.mockReturnValueOnce({ update: mockUpdate });
-
-      await expect(
-        supportService.updateTicket('t-1', { status: 'in_progress' as any }),
-      ).rejects.toEqual(err);
     });
   });
 
@@ -323,6 +292,50 @@ describe('supportService', () => {
           message: 'Help',
         }),
       ).rejects.toEqual(err);
+    });
+  });
+
+  // ==================== getWhatsAppPhones ====================
+  describe('getWhatsAppPhones', () => {
+    const BUILT_IN = ['+5355159376', '+5354269290'];
+
+    function configRow(result: { data: unknown; error: unknown }) {
+      const maybeSingle = vi.fn().mockResolvedValue(result);
+      const eq = vi.fn(() => ({ maybeSingle }));
+      const select = vi.fn(() => ({ eq }));
+      mockFrom.mockReturnValueOnce({ select });
+      return { select, eq };
+    }
+
+    it('reads support_whatsapp_phones from platform_config, in order', async () => {
+      const { select, eq } = configRow({ data: { value: '+53 5426 9290, +53 5515 9376' }, error: null });
+
+      await expect(supportService.getWhatsAppPhones()).resolves.toEqual(['+5354269290', '+5355159376']);
+      expect(mockFrom).toHaveBeenCalledWith('platform_config');
+      expect(select).toHaveBeenCalledWith('value');
+      expect(eq).toHaveBeenCalledWith('key', 'support_whatsapp_phones');
+    });
+
+    it('falls back to the built-in numbers when the key does not exist yet', async () => {
+      configRow({ data: null, error: null });
+      await expect(supportService.getWhatsAppPhones()).resolves.toEqual(BUILT_IN);
+    });
+
+    it('falls back when the value is not a list of phones', async () => {
+      configRow({ data: { value: 'pendiente' }, error: null });
+      await expect(supportService.getWhatsAppPhones()).resolves.toEqual(BUILT_IN);
+    });
+
+    it('falls back when the read fails, so a help screen never loses its numbers', async () => {
+      configRow({ data: null, error: { message: 'permission denied', code: '42501' } });
+      await expect(supportService.getWhatsAppPhones()).resolves.toEqual(BUILT_IN);
+    });
+
+    it('falls back when the client throws (no network)', async () => {
+      mockFrom.mockImplementationOnce(() => {
+        throw new TypeError('Network request failed');
+      });
+      await expect(supportService.getWhatsAppPhones()).resolves.toEqual(BUILT_IN);
     });
   });
 });

@@ -1,8 +1,9 @@
 import * as Notifications from 'expo-notifications';
-import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { getSupabaseClient, notificationService } from '@tricigo/api';
+import { notificationsSwitchedOff, resolveExpoPushToken } from '@/hooks/useNotifications';
+import { ensureAndroidRidesChannel } from '@/lib/appNotifications';
 
 // NOTE: this module deliberately no longer calls setNotificationHandler.
 //
@@ -34,6 +35,15 @@ import { getSupabaseClient, notificationService } from '@tricigo/api';
 export async function registerForPushNotifications(
   opts?: { promptIfNeeded?: boolean },
 ): Promise<string | null> {
+  // First, on every launch: the channel needs no permission and no physical
+  // device, and the local ride notifications use it (QA R3-07).
+  await ensureAndroidRidesChannel().catch(() => {});
+
+  // Switched off in this app's settings: no token, whatever the phone allows.
+  // The root layout runs this on every start, so without it the token deleted
+  // by the switch came back at the next launch.
+  if (await notificationsSwitchedOff()) return null;
+
   if (!Device.isDevice) {
     console.warn('Push notifications require a physical device');
     return null;
@@ -53,23 +63,13 @@ export async function registerForPushNotifications(
     return null;
   }
 
-  if (Platform.OS === 'android') {
-    // `sound: null` means "use the default ringtone for this channel".
-    // expo-notifications' types want `boolean | 'default' | string`, so
-    // omit the key to get the same behavior without the type mismatch.
-    await Notifications.setNotificationChannelAsync('rides', {
-      name: 'Ride updates',
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-    });
-  }
-
   try {
-    // Pass projectId explicitly so token minting never relies on
-    // autodetect (can break in bare/prebuild dev-client contexts).
-    const token = (await Notifications.getExpoPushTokenAsync({
-      projectId: Constants.expoConfig?.extra?.eas?.projectId,
-    })).data;
+    // Straight from Expo, falling back to our proxy when this phone's ISP gets
+    // a 403 from Google Cloud's edge in front of exp.host. projectId is passed
+    // explicitly in there so minting never relies on autodetect (which breaks
+    // in bare/prebuild dev-client contexts).
+    const token = await resolveExpoPushToken();
+    if (!token) return null;
     // Save to user_devices table via notificationService
     const supabase = getSupabaseClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -83,15 +83,15 @@ export async function registerForPushNotifications(
   }
 }
 
-export async function scheduleLocalNotification(title: string, body: string): Promise<void> {
+export async function scheduleLocalNotification(title: string, body: string, rideId?: string): Promise<void> {
   await Notifications.scheduleNotificationAsync({
     content: {
       title,
       body,
+      ...(rideId && { data: { type: 'ride', ride_id: rideId } }),
       // Omit sound instead of passing null — same muted behavior,
       // satisfies the NotificationContentInput type.
-      ...(Platform.OS === 'android' ? { channelId: 'rides' } : {}),
     },
-    trigger: null, // immediate
+    trigger: Platform.OS === 'android' ? { channelId: 'rides' } : null, // immediate
   });
 }

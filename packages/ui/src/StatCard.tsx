@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 
 export interface StatCardProps {
   /** Icon name from Ionicons */
@@ -38,7 +38,8 @@ export function StatCard({
       ? 'text-green-400'
       : trend?.direction === 'down'
         ? 'text-red-400'
-        : 'text-neutral-400';
+        : '';
+  const neutralTrendColor = isDark ? colors.neutral[400] : colors.text.tertiary;
   const trendIcon =
     trend?.direction === 'up'
       ? 'trending-up'
@@ -54,14 +55,14 @@ export function StatCard({
       className={`rounded-2xl p-4 ${className ?? ''}`}
       style={
         forceDark
-          ? { backgroundColor: '#1a1a2e', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' }
+          ? { backgroundColor: cubanDark.bg.elev1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' }
           : undefined
       }
     >
       <View className="flex-row items-center mb-2">
         <View
           className="w-8 h-8 rounded-lg items-center justify-center"
-          style={forceDark ? { backgroundColor: '#252540' } : { backgroundColor: isDark ? '#252540' : colors.neutral[200] }}
+          style={forceDark ? { backgroundColor: cubanDark.bg.elev2 } : { backgroundColor: isDark ? cubanDark.bg.elev2 : colors.neutral[200] }}
         >
           <Ionicons name={icon} size={16} color={iconColor} />
         </View>
@@ -74,8 +75,8 @@ export function StatCard({
       </Text>
       {trend && (
         <View className="flex-row items-center mt-1.5">
-          <Ionicons name={trendIcon as any} size={12} color={trendColor === 'text-green-400' ? colors.success.DEFAULT : trendColor === 'text-red-400' ? colors.error.DEFAULT : colors.neutral[400]} />
-          <Text variant="badge" className={`ml-1 ${trendColor}`}>
+          <Ionicons name={trendIcon as any} size={12} color={trendColor === 'text-green-400' ? colors.success.DEFAULT : trendColor === 'text-red-400' ? colors.error.DEFAULT : neutralTrendColor} />
+          <Text variant="badge" className={`ml-1 ${trendColor}`} style={trend.direction === 'neutral' ? { color: neutralTrendColor } : undefined}>
             {trend.label}
           </Text>
         </View>

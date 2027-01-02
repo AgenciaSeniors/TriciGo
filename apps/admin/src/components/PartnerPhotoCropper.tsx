@@ -19,14 +19,20 @@
 // ============================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, X, ZoomIn } from 'lucide-react';
+import { Loader2, ZoomIn } from 'lucide-react';
+import { useTranslation } from '@tricigo/i18n';
 import { clampCropOffset, computeCropRect, computeDisplayRect } from '@tricigo/utils';
+import { AdminDialog, DialogButton } from './ui/AdminDialog';
 
 /** 4x the 340pt card, so it stays crisp on a 3-4x phone screen. Never upscales
  *  past what the crop actually contains. */
 const MAX_OUT_W = 1360;
 const JPEG_QUALITY = 0.85;
 const MAX_ZOOM = 4;
+/** One arrow key moves the photo a twentieth of the window; with Shift, one pixel. */
+const ARROWS: Record<string, [x: number, y: number]> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+};
 
 interface Props {
   file: File;
@@ -38,6 +44,7 @@ interface Props {
 }
 
 export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, onConfirm }: Props) {
+  const { t } = useTranslation('admin');
   const [url, setUrl] = useState<string | null>(null);
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
@@ -98,6 +105,14 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
     }));
   };
   const endDrag = () => { dragRef.current = null; };
+  // The same as dragging, for who works without a mouse.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const arrow = ARROWS[e.key];
+    if (!arrow || !geom || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 1 : geom.boxW / 20;
+    setOffset((o) => clampCropOffset({ ...geom, zoom, offsetX: o.x + arrow[0] * step, offsetY: o.y + arrow[1] * step }));
+  };
 
   const confirm = useCallback(async () => {
     if (!geom || !url) return;
@@ -108,7 +123,7 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
       img.decoding = 'async';
       await new Promise<void>((res, rej) => {
         img.onload = () => res();
-        img.onerror = () => rej(new Error('No se pudo leer la imagen.'));
+        img.onerror = () => rej(new Error(t('photo_crop.error_read')));
         img.src = url;
       });
 
@@ -122,20 +137,20 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
       canvas.width = outW;
       canvas.height = outH;
       const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('El navegador no permitió procesar la imagen.');
+      if (!ctx) throw new Error(t('photo_crop.error_browser'));
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, outW, outH);
 
       const blob = await new Promise<Blob | null>((res) =>
         canvas.toBlob(res, 'image/jpeg', JPEG_QUALITY),
       );
-      if (!blob) throw new Error('No se pudo generar la imagen recortada.');
+      if (!blob) throw new Error(t('photo_crop.error_crop'));
       onConfirm(blob);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo recortar la imagen.');
+      setError(err instanceof Error ? err.message : t('photo_crop.error_crop'));
       setBusy(false);
     }
-  }, [geom, url, zoom, offset, aspectW, aspectH, onConfirm]);
+  }, [geom, url, zoom, offset, aspectW, aspectH, onConfirm, t]);
 
   // The preview is placed by the SAME function whose inverse cuts the file
   // (asserted in @tricigo/utils tests), so the frame on screen cannot drift
@@ -156,76 +171,69 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/60 p-4">
-      <div className="admin-card w-full max-w-xl space-y-4 p-5">
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-ink">Encuadra la foto</h3>
-          <button type="button" onClick={onCancel} aria-label="Cancelar" className="rounded p-1 hover:bg-surface-sunken">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <p className="text-xs text-ink-subtle">
-          Arrastra para mover y usa el control para acercar. Lo que quede dentro del
-          marco es exactamente lo que verá el pasajero.
-        </p>
-
-        <div
-          ref={boxRef}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-          className="relative w-full cursor-grab touch-none overflow-hidden rounded-lg border border-line bg-surface-sunken active:cursor-grabbing"
-          style={{ aspectRatio: `${aspectW} / ${aspectH}` }}
-        >
-          {url && (
-            // Plain <img>: the source is a local object URL for a file the admin
-            // just picked, which next/image cannot take.
-            <img
-              src={url}
-              alt=""
-              draggable={false}
-              style={imgStyle}
-              onLoad={(e) => setNat({
-                w: e.currentTarget.naturalWidth,
-                h: e.currentTarget.naturalHeight,
-              })}
-            />
-          )}
-        </div>
-
-        <label className="flex items-center gap-2 text-xs text-ink-subtle">
-          <ZoomIn className="h-4 w-4 shrink-0" />
-          <input
-            type="range"
-            min={1}
-            max={MAX_ZOOM}
-            step={0.01}
-            value={zoom}
-            onChange={(e) => setZoom(Number(e.target.value))}
-            className="w-full"
-            aria-label="Acercar"
+    <AdminDialog
+      open
+      size="lg"
+      title={t('photo_crop.title')}
+      description={t('photo_crop.description')}
+      onClose={onCancel}
+      busy={busy}
+      initialFocus={boxRef}
+      actions={
+        <>
+          <DialogButton onClick={onCancel} disabled={busy}>{t('common.cancel')}</DialogButton>
+          <DialogButton tone="primary" onClick={() => void confirm()} disabled={busy || !geom}>
+            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            {busy ? t('common.processing') : t('photo_crop.use')}
+          </DialogButton>
+        </>
+      }
+    >
+      <div
+        ref={boxRef}
+        // `application`: a screen reader passes the arrows on instead of reading with them.
+        role="application"
+        tabIndex={0}
+        aria-label={t('photo_crop.frame')}
+        onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        className="relative w-full cursor-grab touch-none overflow-hidden rounded-lg border border-line bg-surface-sunken active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+        style={{ aspectRatio: `${aspectW} / ${aspectH}` }}
+      >
+        {url && (
+          // Plain <img>: the source is a local object URL for a file the admin
+          // just picked, which next/image cannot take.
+          <img
+            src={url}
+            alt=""
+            draggable={false}
+            style={imgStyle}
+            onLoad={(e) => setNat({
+              w: e.currentTarget.naturalWidth,
+              h: e.currentTarget.naturalHeight,
+            })}
           />
-        </label>
-
-        {error && <p className="text-xs text-red-600">{error}</p>}
-
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="rounded-lg border border-line px-4 py-2 text-sm text-ink">
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={() => void confirm()}
-            disabled={busy || !geom}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-4 py-2 text-sm font-medium text-white hover:bg-orange-600 disabled:opacity-50"
-          >
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            {busy ? 'Procesando…' : 'Usar esta foto'}
-          </button>
-        </div>
+        )}
       </div>
-    </div>
+
+      <label className="mt-3 flex min-h-11 items-center gap-2 text-ink-subtle">
+        <ZoomIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <input
+          type="range"
+          min={1}
+          max={MAX_ZOOM}
+          step={0.01}
+          value={zoom}
+          onChange={(e) => setZoom(Number(e.target.value))}
+          className="w-full accent-primary-500"
+          aria-label={t('photo_crop.zoom')}
+        />
+      </label>
+
+      {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{error}</p>}
+    </AdminDialog>
   );
 }

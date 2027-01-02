@@ -22,21 +22,28 @@ function safeNum(n: number): number {
 // ──────────────────────────────────────────────
 
 /**
+ * The name people see for the currency (TG-81, Eduardo 2026-12-08): one name,
+ * "TriciCoin", never "TC", "TRC" or "créditos de viaje". Identifiers in code and
+ * data (`tricicoin`, `trc`, `*_trc`) stay as they are.
+ */
+export const TRICICOIN_NAME = 'TriciCoin';
+
+/**
  * Format TRC whole units for fare display.
  * Since 1 TRC = 1 CUP, amount is always an integer.
  *
- *   formatTRC(500) → "500 TRC"
- *   formatTRC(1500) → "1,500 TRC"
+ *   formatTRC(500) → "500 TriciCoin"
+ *   formatTRC(1500) → "1,500 TriciCoin"
  */
 export function formatTRC(amount: number): string {
   const formatted = Math.round(safeNum(amount)).toLocaleString('es-CU');
-  return `${formatted} TRC`;
+  return `${formatted} ${TRICICOIN_NAME}`;
 }
 
 /**
  * Format TriciCoin balance for wallet display (legacy CUP-pegged unit).
  *
- *   formatTriciCoin(5000) → "5,000 TC"
+ *   formatTriciCoin(5000) → "5,000 TriciCoin"
  *
  * @deprecated for wallet balance headers post Wallet v2 phase 1 migration
  *  (00242). Use `formatTriciCoinUsd(usdCents)` for new surfaces. This
@@ -44,22 +51,30 @@ export function formatTRC(amount: number): string {
  *  and any context where TC still represents CUP-pegged whole units.
  */
 export function formatTriciCoin(amount: number): string {
-  const formatted = Math.max(0, Math.round(safeNum(amount))).toLocaleString('es-CU');
-  return `${formatted} TC`;
+  return `${formatTriciCoinNumber(amount)} ${TRICICOIN_NAME}`;
+}
+
+/**
+ * The amount of `formatTriciCoin` without the name, for a screen that prints
+ * the unit apart (the panel's KPI tiles). Cutting the name off the formatted
+ * text breaks when the name changes (TG-81).
+ *
+ *   formatTriciCoinNumber(5000) → "5,000"
+ */
+export function formatTriciCoinNumber(amount: number): string {
+  return Math.max(0, Math.round(safeNum(amount))).toLocaleString('es-CU');
 }
 
 /**
  * Format a CUP-pegged whole-TriciCoin amount with the full brand name.
- * Use for referral / reward copy where "500 TriciCoin" reads clearer than the
- * compact "500 TC" wallet abbreviation — same value (TriciCoin is 1:1 CUP),
- * just spelled out.
+ * Same as `formatTriciCoin` now that every surface spells the name out (TG-81).
  *
  *   formatTriciCoinName(500)   → "500 TriciCoin"
  *   formatTriciCoinName(1500)  → "1,500 TriciCoin"
  */
 export function formatTriciCoinName(amount: number): string {
   const formatted = Math.max(0, Math.round(safeNum(amount))).toLocaleString('es-CU');
-  return `${formatted} TriciCoin`;
+  return `${formatted} ${TRICICOIN_NAME}`;
 }
 
 /**
@@ -67,7 +82,7 @@ export function formatTriciCoinName(amount: number): string {
  * unit (1 TC ≡ 1 USD per spec §1).
  *
  *   formatTriciCoinUsd(1941)                 → "$19.41"
- *   formatTriciCoinUsd(1941, { withSymbol }) → "19.41 TC"
+ *   formatTriciCoinUsd(1941, { withSymbol }) → "19.41 TriciCoin"
  *   formatTriciCoinUsd(1941, { compact })    → "$19" (rounded, for chips)
  *
  * For the dual-line header pattern, pair this with `formatCupApprox`:
@@ -81,10 +96,10 @@ export function formatTriciCoinUsd(
   const usd = safeNum(usdCents) / 100;
   if (opts.compact) {
     const rounded = Math.round(usd);
-    return opts.withSymbol ? `${rounded} TC` : `$${rounded}`;
+    return opts.withSymbol ? `${rounded} ${TRICICOIN_NAME}` : `$${rounded}`;
   }
   const formatted = usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return opts.withSymbol ? `${formatted} TC` : `$${formatted}`;
+  return opts.withSymbol ? `${formatted} ${TRICICOIN_NAME}` : `$${formatted}`;
 }
 
 /**
@@ -106,6 +121,30 @@ export function centsToUsd(cents: number): number {
 }
 
 /**
+ * TG-122: a signed movement amount in CUP. A credit is prefixed with "+" once, a debit keeps its
+ * "-", zero has no sign. A missing or non-finite amount is "" (never shown as zero); callers hide
+ * the amount. Unlike `formatTriciCoin` it never clamps a negative.
+ *
+ *   formatSignedCUP(5000) → "+5,000 CUP"
+ *   formatSignedCUP(-1)   → "-1 CUP"
+ */
+export function formatSignedCUP(amount: number | null | undefined): string {
+  return signedWhole(amount, 'CUP');
+}
+
+/** TG-122: `formatSignedCUP` with the TriciCoin name, for screens that name the currency. */
+export function formatSignedTriciCoin(amount: number | null | undefined): string {
+  return signedWhole(amount, TRICICOIN_NAME);
+}
+
+function signedWhole(amount: number | null | undefined, unit: string): string {
+  if (amount == null || !Number.isFinite(amount)) return '';
+  const rounded = Math.round(amount);
+  const sign = rounded > 0 ? '+' : rounded < 0 ? '-' : '';
+  return `${sign}${Math.abs(rounded).toLocaleString('es-CU')} ${unit}`;
+}
+
+/**
  * Format CUP whole pesos for display.
  *
  *   formatCUP(150) → "150 CUP"
@@ -114,6 +153,43 @@ export function centsToUsd(cents: number): number {
 export function formatCUP(cupPesos: number): string {
   const formatted = Math.round(cupPesos).toLocaleString('es-CU');
   return `${formatted} CUP`;
+}
+
+// ──────────────────────────────────────────────
+// A ride's money: one unit on every screen (TG-102)
+// ──────────────────────────────────────────────
+
+/** What decides the unit a ride's amounts are shown in to its rider. */
+export interface RideAmountUnitInput {
+  payment_method?: string | null;
+  is_split?: boolean | null;
+}
+
+/**
+ * True when the rider reads a ride's amounts in TriciCoin: paid in full with
+ * TriciCoin and not split. Cash, mixed, corporate and split rides show CUP.
+ * The driver's rule is another one: driverRideUnit, farePresentation.ts.
+ */
+export function rideAmountsInTriciCoin(ride: RideAmountUnitInput): boolean {
+  return ride.payment_method === 'tricicoin' && ride.is_split !== true;
+}
+
+/**
+ * A ride's fare, discount, waiting charge, tip or total, in the ride's unit
+ * (`rideAmountsInTriciCoin`). The amount is always the CUP number the server
+ * keeps (`*_cup`, 1 TriciCoin = 1 CUP since 00379), never a `*_trc` field:
+ * rides completed before 00379 hold USD cents there (435 for 4,268 CUP).
+ *
+ *   formatRideAmount({ payment_method: 'tricicoin' }, 4308) → "4,308 TriciCoin"
+ *   formatRideAmount({ payment_method: 'cash' }, 4308)      → "4,308 CUP"
+ */
+export function formatRideAmount(ride: RideAmountUnitInput, cup: number): string {
+  return rideAmountsInTriciCoin(ride) ? formatTRC(cup) : formatCUP(cup);
+}
+
+/** `formatRideAmount` bound to one ride, for a screen that prints several amounts. */
+export function rideAmountFormatter(ride: RideAmountUnitInput): (cup: number) => string {
+  return (cup) => formatRideAmount(ride, cup);
 }
 
 // ──────────────────────────────────────────────
@@ -163,6 +239,49 @@ export function trcToUsd(trc: number, exchangeRate: number): number {
 }
 
 /**
+ * Dollar value of a wallet balance, as the wallet screen shows it: the USD
+ * anchor when the wallet has one (00443/00458: the protected dollar value,
+ * which the daily revaluation follows), otherwise the balance over the day's
+ * rate. The home card divided by the rate even for anchored wallets, so the
+ * same balance read "$48.18" there and "≈ $48.71" in the wallet until the
+ * daily revaluation caught up (QA R2-09).
+ */
+export function balanceUsdValue(
+  availableTrc: number,
+  anchorUsdCents: number | null | undefined,
+  exchangeRate: number,
+): number {
+  if (anchorUsdCents != null && Number.isFinite(anchorUsdCents)) return anchorUsdCents / 100;
+  return trcToUsd(availableTrc, exchangeRate);
+}
+
+/**
+ * The dollar line under a wallet balance (TG-97, approved 2026-12-06): the equivalent of the WHOLE
+ * balance at the day's rate and, apart, the part with a protected value (the USD anchor, 00443).
+ * Only money paid in dollars or earned from TriciCoin rides is anchored; promos, bonuses and admin
+ * credits are `unbacked_cup` (00446). Showing the anchor next to the whole balance read as if
+ * 5,371 CUP were worth $1.48.
+ *
+ *  - `protectedUsd`: the anchor in dollars, or null when there is none, nothing to protect, or it
+ *    rounds to $0.00: "$0.00 con valor protegido" protects nothing (TG-122).
+ *  - `allProtected`: the whole balance is anchored (no unbacked part). An unknown unbacked part is
+ *    never read as "all of it".
+ */
+export function walletUsdBreakdown(input: {
+  balanceCup: number;
+  usdCupRate: number;
+  anchorUsdCents: number | null | undefined;
+  unbackedCup: number | null | undefined;
+}): { equivalentUsd: number; protectedUsd: number | null; allProtected: boolean } {
+  const equivalentUsd = trcToUsd(input.balanceCup, input.usdCupRate);
+  const anchor = input.anchorUsdCents;
+  const protectedUsd =
+    input.balanceCup > 0 && anchor != null && Number.isFinite(anchor) && Math.round(anchor) >= 1 ? anchor / 100 : null;
+  const allProtected = protectedUsd != null && input.unbackedCup === 0;
+  return { equivalentUsd, protectedUsd, allProtected };
+}
+
+/**
  * Convert USD to TRC (= CUP) using the exchange rate.
  *
  * @param usd - amount in USD (e.g. 9.62)
@@ -183,6 +302,20 @@ export function usdToTrc(usd: number, exchangeRate: number): number {
  */
 export function formatUSD(usd: number): string {
   return `$${safeNum(usd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * Format a dollar amount with an explicit USD suffix and the same es-CU separators
+ * formatCUP uses, so a peso amount and its dollar equivalent on one line read alike.
+ */
+export function formatUSDWithCode(usd: number, { omitWholeDecimals = false } = {}): string {
+  const amount = safeNum(usd);
+  const formatted = amount.toLocaleString('es-CU', {
+    useGrouping: true,
+    minimumFractionDigits: omitWholeDecimals && Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return `${formatted} USD`;
 }
 
 /**
@@ -208,7 +341,7 @@ export function formatTRCasUSD(trc: number, exchangeRate: number): string {
  * @param amount - amount in TRC/CUP whole units
  * @param exchangeRate - 1 USD = X CUP/TRC (e.g. 520)
  *
- *   formatMultiCurrency(500, 520) → "500 TRC / 500 CUP / $0.96 USD"
+ *   formatMultiCurrency(500, 520) → "500 TriciCoin / 500 CUP / $0.96 USD"
  */
 export function formatMultiCurrency(amount: number, exchangeRate: number): string {
   const trc = formatTRC(amount);
@@ -303,7 +436,7 @@ export function formatCurrency(
   } = {},
 ): string {
   const {
-    symbol = 'TC',
+    symbol = TRICICOIN_NAME,
     showSymbol = true,
     locale = 'es-CU',
     minimumFractionDigits = 0,
@@ -362,26 +495,34 @@ export function computeRechargeChargeUsd(amountUsd: number): number {
   return Number((safeNum(amountUsd) + fee).toFixed(2));
 }
 
-// ──────────────────────────────────────────────
-// Driver Rate Validation
-// ──────────────────────────────────────────────
+/**
+ * What a recharge brings to somebody who owes `owedCup` from one that was returned after they spent it
+ * (00860, TG-493): it covers that first, up to the whole recharge, and the rest reaches the wallet.
+ */
+export function splitRechargeCup(creditedCup: number, owedCup: number): { covers: number; arrives: number; stillOwed: number } {
+  const covers = Math.min(Math.max(safeNum(owedCup), 0), Math.max(safeNum(creditedCup), 0));
+  return { covers, arrives: safeNum(creditedCup) - covers, stillOwed: Math.max(safeNum(owedCup), 0) - covers };
+}
+
+export type RechargeAmountProblem = 'empty' | 'invalid' | 'too_low' | 'too_high';
 
 /**
- * Validate a driver's custom per-km rate (CUP/TRC whole units) against the default and max multiplier.
+ * Reads the amount a person typed for a recharge. `amountUsd` is set only when
+ * the server would take it, so a fee or a total is never shown for an amount
+ * that cannot be paid. "25,50" is 25.50; "25.5.5", "1,000" and "1e3" are not
+ * amounts, and are never turned into another number.
  */
-export function validateDriverRate(
-  customRate: number,
-  defaultRate: number,
-  maxMultiplier: number,
-): { valid: boolean; clampedRate: number; error?: string } {
-  if (customRate < defaultRate) {
-    return { valid: false, clampedRate: defaultRate, error: 'below_minimum' };
-  }
-  const maxRate = Math.round(defaultRate * maxMultiplier);
-  if (customRate > maxRate) {
-    return { valid: false, clampedRate: maxRate, error: 'above_maximum' };
-  }
-  return { valid: true, clampedRate: customRate };
+export function checkRechargeAmount(
+  raw: string,
+  limits: { min: number; max: number } = RECHARGE_LIMITS.customer,
+): { amountUsd: number; problem: null } | { amountUsd: null; problem: RechargeAmountProblem } {
+  const text = raw.trim();
+  if (!text) return { amountUsd: null, problem: 'empty' };
+  if (!/^\d+([.,]\d{0,2})?$/.test(text)) return { amountUsd: null, problem: 'invalid' };
+  const amountUsd = Number(text.replace(',', '.'));
+  if (amountUsd < limits.min) return { amountUsd: null, problem: 'too_low' };
+  if (amountUsd > limits.max) return { amountUsd: null, problem: 'too_high' };
+  return { amountUsd, problem: null };
 }
 
 // ──────────────────────────────────────────────
@@ -397,10 +538,16 @@ export function validateDriverRate(
  */
 export function serviceTypeToVehicleType(
   slug: string,
-): 'triciclo' | 'moto' | 'auto' | 'confort' | null {
+): 'triciclo' | 'moto' | 'auto' | 'confort' | 'bicicleta' | null {
   if (slug.startsWith('triciclo')) return 'triciclo';
   if (slug.startsWith('moto')) return 'moto';
   if (slug === 'auto_confort') return 'confort';
   if (slug.startsWith('auto')) return 'auto';
+  if (slug === 'bicicleta_envio') return 'bicicleta';
   return null;
+}
+
+/** Optional USD captions require a real, positive finite rate before formatting. */
+export function isUsableUsdCupRate(rate: unknown): rate is number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0;
 }

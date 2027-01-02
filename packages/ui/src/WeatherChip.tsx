@@ -4,18 +4,24 @@
  * Renders as: [icon] 28° · Habana
  *
  * Hides itself when no temperature data is available (no "--°" placeholder).
- * City name truncates at ~14 chars to fit in the header next to other actions.
+ * City name truncates at ~14 chars to fit in the header next to other actions,
+ * and goes away with large text: there it had no room and the chip ended on top
+ * of the button beside it (P35). A screen reader still says it.
  */
 import React from 'react';
-import { View, Text as RNText } from 'react-native';
+import { View, Text as RNText, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark } from '@tricigo/theme';
+import { useTranslation } from '@tricigo/i18n';
+import { isLargeText } from './largeText';
 
 export interface WeatherChipProps {
   tempC: number;
   conditionCode: number;
   city: string | null;
   mode?: 'light' | 'dark';
+  /** What a screen reader says. Defaults to the temperature and the city, in the app's language. */
+  accessibilityLabel?: string;
 }
 
 function getIconName(code: number): keyof typeof Ionicons.glyphMap {
@@ -30,13 +36,19 @@ function getIconName(code: number): keyof typeof Ionicons.glyphMap {
   return 'sunny';
 }
 
-export function WeatherChip({ tempC, conditionCode, city, mode = 'light' }: WeatherChipProps) {
+export function WeatherChip({ tempC, conditionCode, city, mode = 'light', accessibilityLabel }: WeatherChipProps) {
+  const { t } = useTranslation('common');
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const iconName = getIconName(conditionCode);
+  const { fontScale } = useWindowDimensions();
 
   return (
     <View
       style={{
+        // TG-336: in a tight header the chip shrinks (the city truncates)
+        // instead of pushing its neighbours off the screen.
+        flexShrink: 1,
+        minWidth: 0,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
@@ -47,7 +59,12 @@ export function WeatherChip({ tempC, conditionCode, city, mode = 'light' }: Weat
         borderWidth: 1,
         borderColor: tokens.line,
       }}
-      accessibilityLabel={`${Math.round(tempC)} grados${city ? `, ${city}` : ''}`}
+      accessibilityLabel={
+        accessibilityLabel ??
+        (city
+          ? t('ui.weather_chip.a11y_city', { defaultValue: '{{temp}} grados, {{city}}', temp: Math.round(tempC), city })
+          : t('ui.weather_chip.a11y', { defaultValue: '{{temp}} grados', temp: Math.round(tempC) }))
+      }
     >
       <Ionicons name={iconName} size={14} color={tokens.accent.warm} />
       <RNText
@@ -60,7 +77,7 @@ export function WeatherChip({ tempC, conditionCode, city, mode = 'light' }: Weat
       >
         {Math.round(tempC)}°
       </RNText>
-      {city && (
+      {city && !isLargeText(fontScale) && (
         <>
           <RNText
             style={{
@@ -78,6 +95,7 @@ export function WeatherChip({ tempC, conditionCode, city, mode = 'light' }: Weat
               fontSize: 12,
               color: tokens.ink.secondary,
               maxWidth: 90,
+              flexShrink: 1,
               lineHeight: 14,
             }}
             numberOfLines={1}

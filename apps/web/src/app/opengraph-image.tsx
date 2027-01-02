@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { shareImageFonts } from '@/lib/shareImageFonts';
 
 // Dynamic Open Graph / Twitter share card. Renders the real TriciGo wordmark
 // logo on a polished dark composition. Design direction (ui-ux-pro-max):
@@ -8,7 +9,7 @@ import { join } from 'path';
 // radial glow — Cuban warmth (sunset light) without literal clichés. Generated
 // in code with next/og so it stays in sync with the brand asset (no editor).
 export const runtime = 'nodejs';
-export const alt = 'TriciGo — Muévete por Cuba';
+export const alt = 'TriciGo: muévete por Cuba';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -54,7 +55,6 @@ export default async function OpengraphImage() {
             padding: 40,
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={logoSrc} width={560} height={133} alt="TriciGo" />
           <div style={{ display: 'flex', fontSize: 54, fontWeight: 800, color: '#f8fafc', letterSpacing: -0.5 }}>
             Muévete por Cuba
@@ -67,6 +67,6 @@ export default async function OpengraphImage() {
         </div>
       </div>
     ),
-    { ...size },
+    { ...size, fonts: shareImageFonts() },
   );
 }

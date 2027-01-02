@@ -22,9 +22,15 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
 import { realEmail } from '../_shared/email-guard.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { corporateFundingVerdict, type CorporateFundingVerdict } from '../_shared/corporate-funding.ts';
+import { startNtpId } from '../_shared/netopia-ipn.ts';
+import { rechargeShortfall, shortfallNotShown, shortfallToShow, wasShown } from '../_shared/recharge-shortfall.ts';
+import { confirmedPhone, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -58,6 +64,11 @@ interface CreateIntentRequest {
   corporate_account_id?: string;
   device_fingerprint?: string;
   /**
+   * TG-493: what the app told the person that comes out of this recharge, to cover one that was
+   * returned after they spent it (ShortfallShown). The payment opens only when those are the numbers now.
+   */
+  shortfall?: unknown;
+  /**
    * Optional base URL the processor redirects to after settlement; the edge
    * function appends `?intent=<id>` server-side. Used by mobile apps so the
    * user lands back inside the app (universal link or custom scheme) instead
@@ -72,6 +83,13 @@ interface CreateIntentRequest {
    * change the default below to 'en'.
    */
   language?: string;
+  /**
+   * TG-491: the country of the card, ISO 3166-1 alpha-2 ("CU", "ES"), when the
+   * person chose it. If they did not, it is the country of the phone the account
+   * confirmed, and billing_country_shown is the one the screen had: see payerCountry.
+   */
+  billing_country?: string;
+  billing_country_shown?: string;
 }
 
 /**
@@ -152,18 +170,7 @@ async function callNetopiaCardStart(args: {
   notifyUrl: string;
   redirectUrl: string;
   language: string;
-  billing: {
-    email: string;
-    phone: string;
-    firstName: string;
-    lastName: string;
-    city: string;
-    country: number;
-    countryName: string;
-    state: string;
-    postalCode: string;
-    details: string;
-  };
+  billing: NetopiaBilling;
 }): Promise<NetopiaStartResponse> {
   const base = netopiaApiBase(args.env);
   const url = `${base}/payment/card/start`;
@@ -247,6 +254,28 @@ async function callNetopiaCardStart(args: {
   return parsed;
 }
 
+
+/** Loads what corporateFundingVerdict needs. Any lookup error counts as "not found". */
+async function checkCorporateFunding(
+  supabase: SupabaseClient,
+  accountId: string,
+  callerId: string,
+  callerIsPlatformAdmin: boolean,
+): Promise<CorporateFundingVerdict> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId)) return 'not_found';
+  const [{ data: account }, { data: membership }] = await Promise.all([
+    supabase.from('corporate_accounts').select('status, created_by').eq('id', accountId).maybeSingle(),
+    supabase.from('corporate_employees').select('id')
+      .eq('corporate_account_id', accountId).eq('user_id', callerId)
+      .eq('role', 'admin').eq('is_active', true).limit(1).maybeSingle(),
+  ]);
+  return corporateFundingVerdict(callerId, {
+    account: account ? { status: String(account.status), createdBy: (account.created_by as string | null) ?? null } : null,
+    callerIsActiveCorpAdmin: !!membership,
+    callerIsPlatformAdmin,
+  });
+}
+
 Deno.serve(async (req) => {
   const corsHeaders = getCorsHeaders(req);
 
@@ -283,7 +312,7 @@ Deno.serve(async (req) => {
     }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const serviceRoleKey = getServiceKey();
 
     const authHeader = req.headers.get('Authorization');
     if (!authHeader?.startsWith('Bearer ')) {
@@ -304,7 +333,7 @@ Deno.serve(async (req) => {
     const supabase = createClient(supabaseUrl, serviceRoleKey);
 
     const body: CreateIntentRequest = await req.json();
-    const { user_id, amount_usd, recharge_type = 'customer', corporate_account_id, device_fingerprint, return_url_base, language } = body;
+    const { user_id, amount_usd, recharge_type = 'customer', corporate_account_id, device_fingerprint, return_url_base, language, billing_country, billing_country_shown } = body;
     // NETOPIA documents support for these checkout languages (per support
     // article 44148357382033 — Cum pot afișa pagina de plată într-o altă
     // limbă decât româna). Default to Spanish for the TriciGo audience.
@@ -344,12 +373,37 @@ Deno.serve(async (req) => {
       );
     }
 
-    const { data: roleRow } = await supabase.from('users').select('role, full_name, email, phone').eq('id', user.id).single();
+    const { data: roleRow } = await supabase.from('users').select('role, full_name, email').eq('id', user.id).single();
     const isAdmin = roleRow && ['admin', 'super_admin'].includes(roleRow.role as string);
     if (!isAdmin && user.id !== user_id) {
       return new Response(JSON.stringify({ error: 'Forbidden: can only create PI for your own account' }), {
         status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    // ── Corporate recharges: only for an approved account the caller manages ──
+    // The corporate path lifts the cap to $10,000 and skips the velocity check
+    // below, so it must not be open to anyone who types an account id.
+    if (isCorporate) {
+      const verdict = await checkCorporateFunding(supabase, corporate_account_id!, user.id, !!isAdmin);
+      if (verdict !== 'allowed') {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'corporate_account_not_allowed', reason: verdict }),
+          { status: verdict === 'not_found' ? 404 : 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+    }
+
+    // ── The country of the card (TG-491) ─────────────────────────
+    // Of the caller, who is the one paying, also when an admin funds another
+    // account. Before anything is written: without it the payment does not start.
+    const payerPhone = confirmedPhone(user);
+    const cardCountry = payerCountry(billing_country, payerPhone, billing_country_shown);
+    if (!cardCountry.ok) {
+      return new Response(
+        JSON.stringify({ ok: false, error: cardCountry.error, detail: cardCountry.detail, country: cardCountry.country }),
+        { status: cardCountry.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
     }
 
     // ── Load NETOPIA config from platform_config + Deno env ───────
@@ -464,6 +518,19 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Only the recharge a rider pays for themselves: the wallets of drivers and companies go below zero
+    // and any credit covers them, and what somebody else pays arrives whole.
+    const ownRider = !isCorporate && user_id === user.id && recharge_type !== 'tricicoin' && recharge_type !== 'driver_quota';
+    const shortfallCup = ownRider ? await rechargeShortfall(supabase, user_id) : 0;
+    const shortfall = shortfallToShow(shortfallCup, amountCupCredited);
+    if (!wasShown(body.shortfall, shortfall)) {
+      return new Response(
+        JSON.stringify(shortfallNotShown(shortfall, exchangeRate)),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+    const recoversCup = shortfall.covers_cup;
+
     const intentRow: Record<string, unknown> = {
       user_id,
       // RECARGA V2 semantic:
@@ -491,6 +558,7 @@ Deno.serve(async (req) => {
     if (corporate_account_id) {
       intentRow.corporate_account_id = corporate_account_id;
     }
+    if (recoversCup > 0) intentRow.recovers_cup = recoversCup;
 
     const { data: intent, error: insertError } = await supabase
       .from('payment_intents').insert(intentRow).select().single();
@@ -511,6 +579,9 @@ Deno.serve(async (req) => {
           client_ip: clientIP,
           user_agent: userAgent,
           device_fingerprint: device_fingerprint ?? null,
+          // To tell later whether the payments of one country are declined (the logs last a day). Not
+          // on the row of somebody else, who can read it: that one says it only in the log.
+          ...(user_id === user.id ? { metadata: { card_country: cardCountry.country.code, card_country_from: cardCountry.from } } : {}),
         })
         .eq('id', intent.id);
       if (fpError) {
@@ -520,32 +591,18 @@ Deno.serve(async (req) => {
       console.error('Device metadata update threw:', fpErr);
     }
 
-    // ── Build billing block from `users` row + sensible defaults ─
-    // NETOPIA requires a complete billing object. We use the caller's
-    // own row (email, phone, full_name) and pad missing fields with
-    // placeholders. Country defaults to Romania (642 ISO 3166-1 num)
-    // because the merchant is Romanian and the user is a diaspora
-    // depositor (Cuba is blocked above by the OFAC region check).
-    const fullName = String(roleRow?.full_name ?? 'TriciGo User');
-    const nameParts = fullName.trim().split(/\s+/);
-    const firstName = nameParts[0] ?? 'TriciGo';
-    const lastName = nameParts.slice(1).join(' ') || 'User';
-
-    const billing = {
+    // The payer as they are: a field we do not know goes empty (TG-491).
+    const billing = netopiaBilling({
+      country: cardCountry.country,
       // realEmail() drops the synthetic phone-OTP placeholder
       // (phone_<n>@tricigo.app) so we never hand a non-existent address to
       // the payment processor; falls back to our deliverable noreply box.
       email: realEmail(roleRow?.email) ?? realEmail(user.email) ?? 'noreply@tricigo.com',
-      phone: String(roleRow?.phone ?? '+40000000000'),
-      firstName,
-      lastName,
-      city: 'București',
-      country: 642, // ISO 3166-1 numeric for Romania
-      countryName: 'Romania',
-      state: 'București',
-      postalCode: '010000',
-      details: 'TriciGo wallet recharge',
-    };
+      phone: payerPhone,
+      fullName: roleRow?.full_name as string | null,
+    });
+    // One line per payment that is opened, not per request: a cron calls this function every 2 minutes.
+    console.log('[netopia] payer', { intent: intent.id, country: cardCountry.country.code, from: cardCountry.from, ...originHeaders(req.headers) });
 
     // ── Call NETOPIA v2.x ───────────────────────────────────────
     const notifyUrl = `${supabaseUrl}/functions/v1/process-netopia-webhook`;
@@ -612,9 +669,7 @@ Deno.serve(async (req) => {
     if (!paymentURL) {
       // No URL → can't redirect the user → real failure. error.message
       // (if present) is the genuine error from NETOPIA worth surfacing.
-      const msg = netopiaResp.error?.message
-        ?? netopiaResp.error?.code
-        ?? 'NETOPIA did not return a paymentURL';
+      const msg = netopiaRefusal(netopiaResp.error);
       await supabase.from('payment_intents')
         .update({
           status: 'failed',
@@ -658,16 +713,32 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Store NETOPIA's ntpID alongside the existing column (today the
-    // generic "external provider intent id" column). A follow-up
-    // migration may rename it to provider_intent_id for clarity.
-    await supabase.from('payment_intents')
-      .update({
-        stripe_payment_intent_id: netopiaResp.payment.ntpID ?? null,
-        status: 'pending',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', intent.id);
+    // Store NETOPIA's ntpID (the column name is from the Stripe era). The
+    // webhook credits an IPN only for the intent that holds its ntpID
+    // (process-netopia-webhook §2a), so an order whose ntpID is not stored must
+    // not reach the payer: no ntpID, or a failed write, ends the checkout here.
+    const ntpId = startNtpId(netopiaResp);
+    const { data: stamped, error: stampError } = ntpId
+      ? await supabase.from('payment_intents')
+        .update({
+          stripe_payment_intent_id: ntpId,
+          status: 'pending',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', intent.id)
+        .select('id')
+      : { data: null, error: { message: 'NETOPIA did not return an ntpID' } };
+    if (stampError || !stamped || stamped.length === 0) {
+      const detail = stampError?.message ?? 'intent row not updated';
+      console.error(`[netopia] could not store ntpID for intent ${intent.id}: ${detail}`);
+      await supabase.from('payment_intents')
+        .update({ status: 'failed', error_message: `ntpid_not_stored: ${detail}`, updated_at: new Date().toISOString() })
+        .eq('id', intent.id);
+      return new Response(
+        JSON.stringify({ ok: false, error: 'netopia_error', detail: 'No se pudo iniciar el pago. Intenta de nuevo.' }),
+        { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
 
     // RECARGA V2 response shape — see RechargeIntentResult in
     // packages/types/src/payment.ts.
@@ -680,10 +751,11 @@ Deno.serve(async (req) => {
         feeUsd,
         chargeUsd,
         amountCupCredited,
+        recoversCup: recoversCup || undefined,
         exchangeRate,
         redirectUrl: netopiaResp.payment.paymentURL,
         environment: env,
-        netopiaNtpId: netopiaResp.payment.ntpID,
+        netopiaNtpId: ntpId,
         netopiaStatus: netopiaResp.payment.status,
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },

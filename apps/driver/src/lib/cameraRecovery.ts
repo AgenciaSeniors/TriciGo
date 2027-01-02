@@ -17,9 +17,9 @@
 // the pending result, and each flow screen asks for "its" asset on mount.
 //
 // Usage per call site:
-//   await markPickerLaunch('my-flow', { anyMeta: 'value' });
-//   const result = await ImagePicker.launchCameraAsync(...);
-//   await clearPickerMarker();               // returned normally — no recovery needed
+//   const result = await launchPickerWithRecovery('my-flow', { anyMeta: 'value' }, () =>
+//     ImagePicker.launchCameraAsync(...),
+//   );                                        // marks before, clears after (also on a throw)
 //   ...
 //   // on the screen/hook that owns the flow, at mount:
 //   const rec = await consumeRecoveredPickerAsset('my-flow');
@@ -72,7 +72,7 @@ export async function markPickerLaunch(
   }
 }
 
-/** Clear the marker after the picker returned normally (success OR cancel). */
+/** Clear the marker after the picker returned (success, cancel or error). */
 export async function clearPickerMarker(): Promise<void> {
   if (Platform.OS !== 'android') return;
   try {
@@ -80,6 +80,38 @@ export async function clearPickerMarker(): Promise<void> {
   } catch {
     /* best-effort */
   }
+}
+
+/**
+ * Open the picker with the recovery marker around it: marked right before the launch,
+ * cleared when the picker returns or throws.
+ *
+ * The marker used to be cleared only after a normal return. A picker that threw (on iPhone,
+ * "Failed to read picked image" for a photo kept in iCloud; Sentry TRICIGO-MOBILE-14) left it
+ * set, and the next launch within MARKER_TTL_MS reported a process death that never happened.
+ * The error still reaches the caller, which says what went wrong.
+ */
+export async function launchPickerWithRecovery<T>(
+  flow: string,
+  meta: Record<string, string> | undefined,
+  launch: () => Promise<T>,
+): Promise<T> {
+  await markPickerLaunch(flow, meta);
+  try {
+    return await launch();
+  } finally {
+    await clearPickerMarker();
+  }
+}
+
+/** What getPendingResultAsync() handed back, for the telemetry below. */
+function pendingKind(
+  pending: Awaited<ReturnType<typeof ImagePicker.getPendingResultAsync>>,
+): 'none' | 'error' | 'canceled' | 'empty' | 'asset' {
+  if (!pending) return 'none';
+  if ('code' in pending) return 'error';
+  if (pending.canceled) return 'canceled';
+  return pending.assets?.[0] ? 'asset' : 'empty';
 }
 
 async function capture(): Promise<void> {
@@ -93,12 +125,19 @@ async function capture(): Promise<void> {
     if (!marker?.flow || typeof marker.ts !== 'number') return;
     if (Date.now() - marker.ts > MARKER_TTL_MS) return;
 
-    const pending = await ImagePicker.getPendingResultAsync();
-    // null → nothing pending; { code, message } → picker itself errored.
+    // null → nothing pending; { code, message } → picker itself errored. It can also reject:
+    // Android reads the photo again to answer, and that read can fail. The error names the file,
+    // so only its kind reaches the telemetry.
+    let pending: Awaited<ReturnType<typeof ImagePicker.getPendingResultAsync>> = null;
+    let kind: ReturnType<typeof pendingKind> = 'error';
+    try {
+      pending = await ImagePicker.getPendingResultAsync();
+      kind = pendingKind(pending);
+    } catch {
+      /* kind stays 'error' */
+    }
     const asset =
-      pending && !('code' in pending) && !pending.canceled
-        ? (pending.assets?.[0] ?? null)
-        : null;
+      kind === 'asset' && pending && !('code' in pending) ? (pending.assets?.[0] ?? null) : null;
 
     // TELEMETRY — this is the field instrument for the "se bloquea y regresa
     // atrás" reports: a surviving marker on relaunch means Android KILLED our
@@ -111,6 +150,11 @@ async function capture(): Promise<void> {
       tags: {
         recovery_flow: marker.flow,
         recovery_recovered: asset ? 'yes' : 'no',
+        // Why nothing was recovered: 'none' means expo-image-picker had no pending result
+        // (it only keeps one when the picker answered after Android recreated the activity),
+        // 'canceled' that the person backed out of the picker. Every event up to 2026-12-04
+        // (TRICIGO-MOBILE-1B, 5 drivers in the onboarding documents) said 'no' without this.
+        recovery_pending: kind,
       },
       extra: {
         marker_age_s: Math.round((Date.now() - marker.ts) / 1000),
@@ -129,17 +173,31 @@ async function capture(): Promise<void> {
  * Ask for the asset recovered for `flow`, if any. Returns it exactly once
  * (subsequent calls — and calls from other flows — get null). Safe to call
  * from any screen mount; the underlying native query runs only once.
+ *
+ * `matches` narrows it to one instance of the flow (the vehicle a photo was taken for, 00745): a
+ * recovered asset whose meta does not match is kept for the screen it belongs to.
  */
 export async function consumeRecoveredPickerAsset(
   flow: string,
+  matches?: (meta: Record<string, string>) => boolean,
 ): Promise<RecoveredPickerAsset | null> {
   if (Platform.OS !== 'android') return null;
   if (!capturePromise) capturePromise = capture();
   await capturePromise;
-  if (recovered && recovered.marker.flow === flow) {
+  if (recovered && recovered.marker.flow === flow && (!matches || matches(recovered.marker.meta ?? {}))) {
     const r = recovered;
     recovered = null;
     return { asset: r.asset, meta: r.marker.meta ?? {} };
   }
   return null;
+}
+
+/**
+ * Give back an asset that consumeRecoveredPickerAsset returned to a screen that went away before
+ * it could use it, so the next screen of the same flow (and match) gets it. Does nothing if another
+ * asset is waiting.
+ */
+export function restoreRecoveredPickerAsset(flow: string, rec: RecoveredPickerAsset): void {
+  if (recovered) return;
+  recovered = { marker: { flow, meta: rec.meta, ts: Date.now() }, asset: rec.asset };
 }

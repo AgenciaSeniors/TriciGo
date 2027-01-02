@@ -35,7 +35,9 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
+import { rateLimit, rateLimitResponse, refundRateLimit } from '../_shared/rate-limiter.ts';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { OTP_DAY_MS, OTP_FAIL_DAILY_MAX, otpFailDayKey } from '../_shared/otp-budget.ts';
 
 // ── CORS: restrict to allowed origins ──
 // BUG-090: No hardcoded fallback — if ALLOWED_ORIGINS is empty, reject all cross-origin requests
@@ -120,7 +122,7 @@ Deno.serve(async (req) => {
     if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs, getCorsHeaders(req));
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const serviceRoleKey = getServiceKey();
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
     if (!supabaseUrl || !serviceRoleKey || !anonKey) {
       console.error('[link-phone] missing SUPABASE_* env');
@@ -171,6 +173,16 @@ Deno.serve(async (req) => {
       return rateLimitResponse(rlPhone.retryAfterMs, getCorsHeaders(req));
     }
 
+    // The day budget of failed checks per number, shared with verify-otp (see
+    // _shared/otp-budget.ts): a right code here is also a login there, through
+    // verify-otp's 3-minute re-mint. Given back below when the code is right.
+    const failKey = otpFailDayKey(normalizedPhone);
+    const rlFail = await rateLimit(failKey, OTP_FAIL_DAILY_MAX, OTP_DAY_MS);
+    if (!rlFail.allowed) {
+      await logAttempt(admin, user.id, 'rate_limited', { prefix: phonePrefix(normalizedPhone), window: 'day' });
+      return rateLimitResponse(rlFail.retryAfterMs, getCorsHeaders(req));
+    }
+
     // ─── 3. Validate the code against otp_codes — SAME source as verify-otp ───
     // send-sms-otp (D7) wrote the code there; verify_cuba_otp is the atomic
     // phone-agnostic check (lock row + verify + increment in one txn, BUG-184
@@ -181,10 +193,28 @@ Deno.serve(async (req) => {
     });
     if (rpcError) {
       console.error('[link-phone] verify_cuba_otp RPC failed:', rpcError);
+      await refundRateLimit(failKey, OTP_DAY_MS, rlFail.source); // nothing was checked
       return jsonResponse(req, { error: 'Verification service unavailable' }, 503);
     }
     const result = rpcResult as { ok: boolean; error?: string; attempts_remaining?: number };
+    // TG-499: the same request can arrive twice (Android sends it again when the connection drops), and
+    // a person whose answer was lost taps again. The first one used the code up, so the second one said
+    // it was wrong with the phone already linked. The same rule as verify-otp: the code that was right
+    // less than 3 minutes ago still is, whatever the check said (an older code of the number can still be
+    // active, and the check then compares with that one). What follows does nothing the second time, and
+    // somebody else's number still ends in PHONE_TAKEN.
+    let repeated = false;
     if (!result?.ok) {
+      const { data: recent } = await admin
+        .from('otp_codes')
+        .select('id')
+        .eq('phone', normalizedPhone)
+        .eq('code', code)
+        .gte('verified_at', new Date(Date.now() - 3 * 60 * 1000).toISOString())
+        .limit(1);
+      repeated = !!recent && recent.length > 0;
+    }
+    if (!result?.ok && !repeated) {
       console.log('[link-phone] code rejected:', result?.error ?? 'invalid');
       // `reason` distingue código vencido de código equivocado: si domina el
       // vencido, el problema es la demora de entrega del SMS, no el usuario.
@@ -200,6 +230,8 @@ Deno.serve(async (req) => {
     }
     // Do not log the phone number (PII) — same policy as verify-otp.
     console.log('[link-phone] code verified for user', user.id);
+    // Back where the limiter counted it: in memory when check_rate_limit failed.
+    await refundRateLimit(failKey, OTP_DAY_MS, rlFail.source);
 
     // ─── 4. Anti-collision: phone must not belong to another ACTIVE user ───
     // Checked AFTER code validation so an authenticated attacker can't use
@@ -277,6 +309,7 @@ Deno.serve(async (req) => {
     await logAttempt(admin, user.id, 'success', {
       prefix: phonePrefix(normalizedPhone),
       mirror_ok: !dbError,
+      ...(repeated && { repeated }),
     });
     return jsonResponse(req, { success: true }, 200);
   } catch (err) {

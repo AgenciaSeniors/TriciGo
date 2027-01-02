@@ -1,0 +1,51 @@
+--- car.lua
++++ tricigo.lua
+@@ -151,14 +151,17 @@
+     },
+ 
+     classes = Sequence {
+-        'toll', 'motorway', 'ferry', 'restricted', 'tunnel'
++        'motorway', 'ferry', 'restricted', 'tunnel', 'baytunnel', 'nomoto', 'nobike'
+     },
+ 
+     -- classes to support for exclude flags
+     excludable = Sequence {
+-        Set {'toll'},
+-        Set {'motorway'},
+-        Set {'ferry'}
++        Set {'ferry'},
++        Set {'ferry', 'baytunnel'},
++        Set {'ferry', 'nomoto'},
++        Set {'ferry', 'tunnel'},
++        Set {'ferry', 'tunnel', 'motorway'},
++        Set {'ferry', 'nobike'}
+     },
+ 
+     avoid = Set {
+@@ -435,6 +438,18 @@
+   Obstacles.process_node(profile, node)
+ end
+ 
++function tricigo_classes(profile, way, result, data)
++  local function mark(c)
++    result.forward_classes[c] = true
++    result.backward_classes[c] = true
++  end
++  local tunnel = way:get_value_by_key('tunnel')
++  local name = way:get_value_by_key('name')
++  if tunnel and tunnel ~= 'no' and name and string.find(name, 'nel de la Bah') then mark('baytunnel') end
++  if way:get_value_by_key('motorcycle') == 'no' then mark('nomoto') end
++  if way:get_value_by_key('bicycle') == 'no' then mark('nobike') end
++end
++
+ function process_way(profile, way, result, relations)
+   -- the intial filtering of ways based on presence of tags
+   -- affects processing times significantly, because all ways
+@@ -511,6 +526,7 @@
+ 
+     -- compute class labels
+     WayHandlers.classes,
++    tricigo_classes,
+ 
+     -- handle turn lanes and road classification, used for guidance
+     WayHandlers.turn_lanes,

@@ -42,6 +42,7 @@ export function useRiderLocationSharing(
       return;
     }
 
+    let stopped = false;
     const supabase = getSupabaseClient();
     // RT-01 (audit round 6): PRIVATE channel — only the ride's customer +
     // assigned driver may join (RLS on realtime.messages via is_ride_party).
@@ -52,19 +53,20 @@ export function useRiderLocationSharing(
     // realtime.messages policy can authorize this private topic.
     supabase.realtime
       .setAuth()
-      .then(() => channel.subscribe())
+      .then(() => { if (!stopped) channel.subscribe(); })
       .catch(() => { /* best-effort */ });
     channelRef.current = channel;
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        if (stopped) return;
         const { latitude, longitude } = pos.coords;
         const now = Date.now();
         const last = lastSentRef.current;
         // Throttle: send only if moved ≥50m or ≥15s elapsed.
         if (last && now - last.at < 15000 && haversineM(last.lat, last.lng, latitude, longitude) < 50) return;
         lastSentRef.current = { lat: latitude, lng: longitude, at: now };
-        channelRef.current?.send({
+        channel.send({
           type: 'broadcast',
           event: 'rider_location',
           payload: { user_id: userId, latitude, longitude, timestamp: now },
@@ -75,6 +77,7 @@ export function useRiderLocationSharing(
     );
 
     return () => {
+      stopped = true;
       navigator.geolocation.clearWatch(watchId);
       if (channelRef.current) { channelRef.current.unsubscribe(); channelRef.current = null; }
       lastSentRef.current = null;

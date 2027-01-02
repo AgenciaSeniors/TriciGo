@@ -4,9 +4,11 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { walletService, getSupabaseClient } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { cubaTimeZone } from '@tricigo/utils';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // RECARGA V2 — Receipts history.
 //
@@ -54,7 +56,7 @@ function formatDate(iso: string): string {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
-      timeZone: 'America/Havana',
+      timeZone: cubaTimeZone(d),
     }).format(d);
   } catch {
     return iso;
@@ -82,7 +84,7 @@ export default function ReceiptsPage() {
   useEffect(() => {
     if (authLoading) return;
     if (!userId) {
-      router.replace('/login');
+      redirectToLogin(router);
       return;
     }
 
@@ -136,10 +138,10 @@ export default function ReceiptsPage() {
       <div className="page-container">
         <Link
           href="/wallet"
-          aria-label={t('receipts.back_credits_aria', { defaultValue: 'Volver a mis créditos' })}
-          style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}
+          aria-label={t('receipts.back_credits_aria', { defaultValue: 'Volver a TriciCoin' })}
+          style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}
         >
-          {t('receipts.back_credits', { defaultValue: '← Mis créditos' })}
+          {t('receipts.back_credits', { defaultValue: '← TriciCoin' })}
         </Link>
 
         <h1
@@ -159,7 +161,7 @@ export default function ReceiptsPage() {
             margin: '0 0 1.5rem',
           }}
         >
-          {t('receipts.subtitle', { defaultValue: 'Cada recarga genera un PDF con el detalle del cargo y los TriciCoin acreditados. Conservalos para tus registros.' })}
+          {t('receipts.subtitle', { defaultValue: 'Cada recarga genera un PDF con el detalle del cargo y los TriciCoin acreditados. Consérvalos para tus registros.' })}
         </p>
 
         {downloadError && (
@@ -186,7 +188,7 @@ export default function ReceiptsPage() {
             icon="📄"
             title={t('receipts.empty_title', { defaultValue: 'Sin comprobantes todavía' })}
             description={t('receipts.empty_description', { defaultValue: 'Cuando hagas una recarga vas a poder descargar el PDF aquí.' })}
-            action={{ label: t('receipts.go_recharge', { defaultValue: 'Ir a recargar' }), href: '/wallet' }}
+            action={{ label: t('receipts.go_recharge', { defaultValue: 'Ir a recargar' }), href: '/wallet#wallet-recharge' }}
           />
         )}
 

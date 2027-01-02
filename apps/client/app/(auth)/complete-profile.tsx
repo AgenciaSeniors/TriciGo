@@ -1,29 +1,35 @@
-import React, { useEffect, useState } from 'react';
-import { View, Alert, Pressable, ActionSheetIOS, Platform, KeyboardAvoidingView } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Alert, Pressable, ActionSheetIOS, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
-import { authService } from '@tricigo/api';
+import { authService, referralService } from '@tricigo/api';
+import { logger, isUnreadablePickedPhoto } from '@tricigo/utils';
 import { colors, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { SwitchAccountFooter } from '@/components/auth/SwitchAccountFooter';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { resizeImageForCrop } from '@/lib/compressImage';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
+import { rememberMarketingAnswer } from '@/lib/marketingAnswer';
 
 const RECOVERY_FLOW = 'avatar-complete';
+// Written by app/refer/[code].tsx when a referral/influencer link opens
+// before login; useDeepLinkHandler applies it after auth.
+const PENDING_REFERRAL_KEY = 'pending_referral_code';
+// What referralService.applyInviteCode throws for a code that matches
+// neither an acquisition code nor a referral code.
+const INVALID_REFERRAL_CODE_MESSAGE = 'Código de referido inválido';
 
 interface PendingCrop {
   uri: string;
@@ -32,6 +38,7 @@ interface PendingCrop {
 }
 
 export default function CompleteProfileScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -43,6 +50,32 @@ export default function CompleteProfileScreen() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [pendingCrop, setPendingCrop] = useState<PendingCrop | null>(null);
+  // Marketing consent starts UNCHECKED: it must be an active choice, and it
+  // never gates the Continue button.
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
+  // Optional "Código de invitación": an influencer/channel code or a
+  // friend's referral code (referralService.applyInviteCode decides).
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  // The pending deep-link code the field was prefilled with, if any.
+  const pendingInviteRef = useRef<string | null>(null);
+
+  // Prefill from a deep link opened before login (tricigo.com/refer/CODE).
+  // The key is NOT removed here: useDeepLinkHandler owns it, and this
+  // screen only removes it once it has used (or dropped) the code itself.
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem(PENDING_REFERRAL_KEY)
+      .then((pending) => {
+        const code = pending?.trim().toUpperCase();
+        if (cancelled || !code) return;
+        pendingInviteRef.current = code;
+        // Never overwrite something the user already typed.
+        setInviteCode((current) => current || code);
+      })
+      .catch(() => { /* non-critical: the field just starts empty */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // Recovery: if Android killed the app while the avatar camera/gallery was
   // open (common on low-RAM devices — the user sees the app "go back"), pick
@@ -71,12 +104,12 @@ export default function CompleteProfileScreen() {
       // system picker ignores allowsEditing, so we never rely on it).
       // Mark the launch so the relaunched app can recover the photo if the OS
       // kills our process while the camera/gallery is open (cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW);
       // quality 0.8 (not 1): the crop modal outputs a 384px JPEG anyway.
-      const pickerResult = source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const pickerResult = await launchPickerWithRecovery(RECOVERY_FLOW, undefined, () =>
+        source === 'camera'
+          ? ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 })
+          : ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 }),
+      );
 
       if (pickerResult.canceled || !pickerResult.assets[0]) return;
       const asset = pickerResult.assets[0];
@@ -88,8 +121,8 @@ export default function CompleteProfileScreen() {
       // Android with a huge photo. Returns resized dims for correct crop geometry.
       const safe = await resizeImageForCrop(asset.uri, asset.width, asset.height);
       setPendingCrop({ uri: safe.uri, width: safe.width, height: safe.height });
-    } catch {
-      Alert.alert(t('error'), t('errors.generic'));
+    } catch (err) {
+      Alert.alert(t('error'), isUnreadablePickedPhoto(err) ? t('errors.photo_unreadable') : t('errors.generic'));
     }
   };
 
@@ -150,8 +183,47 @@ export default function CompleteProfileScreen() {
         full_name: trimmed,
         ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
       });
+      // Optional invite code. Only a code that does not exist keeps the user
+      // here (the name is already saved, so Continue can simply run again);
+      // any other failure (own code, already used, network) never blocks
+      // sign-up.
+      const code = inviteCode.trim();
+      if (code) {
+        try {
+          await referralService.applyInviteCode(user.id, code);
+          // Used here, so the post-login deep-link handler must not apply
+          // a stored code again on a later launch.
+          AsyncStorage.removeItem(PENDING_REFERRAL_KEY).catch(() => {});
+        } catch (err) {
+          if (err instanceof Error && err.message === INVALID_REFERRAL_CODE_MESSAGE) {
+            setInviteError(t('profile.invite_code_invalid', {
+              defaultValue: 'Ese código no existe. Revísalo o deja el campo vacío.',
+            }));
+            return;
+          }
+          logger.warn('[CompleteProfile] Failed to apply invite code', { error: String(err) });
+        }
+      } else if (pendingInviteRef.current) {
+        // The user cleared the prefilled code: respect that, instead of the
+        // deep-link handler applying it on the next launch.
+        AsyncStorage.removeItem(PENDING_REFERRAL_KEY).catch(() => {});
+      }
+      // Record the answer either way, so a "no" here is not asked again by
+      // the in-app prompt. Best-effort: a failure (or a DB without the
+      // columns, which returns null) must never block sign-up — the user is
+      // then simply asked later, in-app.
+      let withConsent: typeof updated | null = null;
+      // Remember the answer on this device first: if the save below fails, or
+      // a stale profile later says "never asked", the home screen must not
+      // ask again (TG-74). The sheet re-sends this answer instead.
+      await rememberMarketingAnswer(user.id, marketingOptIn);
+      try {
+        withConsent = await authService.setMarketingOptIn(user.id, marketingOptIn, 'signup');
+      } catch (err) {
+        logger.warn('[CompleteProfile] Failed to save marketing consent', { error: String(err) });
+      }
       // Update store — the auth guard in _layout.tsx will redirect to (tabs)
-      setUser(updated);
+      setUser(withConsent ?? updated);
     } catch {
       Alert.alert(t('error'), t('errors.generic'));
     } finally {
@@ -160,7 +232,7 @@ export default function CompleteProfileScreen() {
   };
 
   return (
-    <Screen bg="white" padded={false}>
+    <Screen bg="white" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       {/* Top accent bar */}
       <LinearGradient
         colors={['#FF4D00', '#FF6B2C']}
@@ -173,7 +245,13 @@ export default function CompleteProfileScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
-        <View className="flex-1 justify-center px-6">
+        {/* Scrollable so the Continue button stays reachable on short screens
+            with the keyboard open (the invite-code field made it taller). */}
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingBottom: insets.bottom }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           {/* Welcome icon */}
           <View
             className="w-20 h-20 rounded-full items-center justify-center mb-6"
@@ -226,6 +304,52 @@ export default function CompleteProfileScreen() {
             </Text>
           )}
 
+          {/* Optional invite code (influencer, channel or a friend's
+              referral). The hint gives way to the error when the code
+              does not exist. */}
+          <Input
+            label={t('profile.invite_code_label', { defaultValue: 'Código de invitación (opcional)' })}
+            placeholder={t('profile.invite_code_placeholder', { defaultValue: 'Ej.: TRICI123' })}
+            value={inviteCode}
+            onChangeText={(v) => { setInviteCode(v); setInviteError(null); }}
+            hint={t('profile.invite_code_hint', { defaultValue: '¿Te lo dio un amigo o lo viste en redes? Escríbelo aquí.' })}
+            error={inviteError ?? undefined}
+            leftIcon={<Ionicons name="gift-outline" size={20} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            className="mt-2"
+          />
+
+          {/* Marketing consent (email). Optional and
+              unchecked by default — it does not gate Continue. */}
+          <Pressable
+            onPress={() => setMarketingOptIn((v) => !v)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: marketingOptIn }}
+            accessibilityLabel={t('profile.marketing_opt_in_label', {
+              defaultValue: 'Quiero recibir novedades y promociones de TriciGo por correo.',
+            })}
+            hitSlop={8}
+            className="flex-row items-start gap-2 mt-4"
+          >
+            <Ionicons
+              name={marketingOptIn ? 'checkbox' : 'square-outline'}
+              size={22}
+              color={marketingOptIn ? colors.brand.orange : isDark ? darkColors.text.secondary : colors.neutral[400]}
+              style={{ marginTop: 1 }}
+            />
+            <View className="flex-1">
+              <Text variant="bodySmall">
+                {t('profile.marketing_opt_in_label', {
+                  defaultValue: 'Quiero recibir novedades y promociones de TriciGo por correo.',
+                })}
+              </Text>
+              <Text variant="caption" color="tertiary" className="mt-1">
+                {t('profile.marketing_opt_in_hint', { defaultValue: 'Puedes cambiarlo cuando quieras en Ajustes.' })}
+              </Text>
+            </View>
+          </Pressable>
+
           <Button
             title={t('continue', { defaultValue: 'Continuar' })}
             onPress={handleContinue}
@@ -242,7 +366,7 @@ export default function CompleteProfileScreen() {
               the form (irreversible: name gets bound to current account)
               or reinstall the app. */}
           <SwitchAccountFooter />
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
 
       <AvatarCropModal

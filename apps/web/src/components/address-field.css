@@ -1,0 +1,144 @@
+/* The list under an address field (AddressAutocomplete): stored places, search
+   results and the category shortcuts. One size for the same thing in all three. */
+.address-group {
+  padding: 0.75rem min(0.75rem, 4vw) 0.25rem;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.address-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0.625rem min(0.75rem, 4vw);
+  cursor: pointer;
+}
+
+.address-row + .address-row {
+  border-top: 1px solid var(--border-light);
+}
+
+.address-row:hover,
+.address-row[aria-selected='true'] {
+  background: var(--bg-hover);
+}
+
+/* The row the arrows point at is marked with a line too: a tint alone is lost in the sun. */
+.address-row[aria-selected='true'] {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.address-row--stale {
+  opacity: 0.5;
+}
+
+.address-row-icon {
+  flex: 0 0 auto;
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+.address-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.address-row-title,
+.address-row-detail {
+  overflow-wrap: anywhere;
+}
+
+.address-row-title {
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.address-row-detail {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.address-empty {
+  padding: 1rem min(0.75rem, 4vw);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.address-source {
+  padding: 0.5rem min(0.75rem, 4vw);
+  border-top: 1px solid var(--border-light);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.address-near {
+  padding-bottom: 0.75rem;
+}
+
+/* As many columns as fit the longest word: four fixed ones cut "Restaurantes" on a phone. */
+.address-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
+  gap: 8px;
+  padding: 0.375rem min(0.75rem, 4vw) 0;
+}
+
+.address-category {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.address-category:hover {
+  background: var(--bg-hover);
+}
+
+/* 44 px to touch, a small circle to see. */
+.address-clear {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.address-clear::before {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--border-light);
+  content: '';
+}
+
+.address-clear:hover::before {
+  background: var(--border);
+}
+
+.address-clear svg {
+  position: relative;
+}

@@ -53,6 +53,8 @@ module.exports = {
           light: '#FEE2E2',
           DEFAULT: '#EF4444',
           dark: '#991B1B',
+          // Error text on a dark surface (TG-100). `light` is a background.
+          'on-dark': '#FCA5A5',
         },
         info: {
           light: '#DBEAFE',
@@ -76,11 +78,11 @@ module.exports = {
           elev1: '#FFFFFF',     // Cards, inputs, sheets
           elev2: '#F4EEE2',     // Outer frame / subtle contrast
           'ink-1': '#1A1414',   // Primary text — warm near-black
-          'ink-2': '#6B7F8F',   // Secondary text / dusk
-          'ink-3': '#A9B4BC',   // Placeholders, meta, disabled
+          'ink-2': '#5C534D',   // Secondary text — warm grey, 6.5:1+ on paper/elev1/elev2 (TG-100)
+          'ink-3': '#716760',   // Placeholders, meta, disabled — 4.8:1+ on paper/elev1/elev2
           orange: '#FF4D00',    // Brand accent
           warm: '#FFB547',      // Secondary accent — prices, badges
-          dusk: '#6B7F8F',      // Cool accent — dividers, secondary text
+          dusk: '#6B7F8F',      // Cool accent — dividers and markers, not text (3.6:1 on elev2)
           line: 'rgba(26, 20, 20, 0.08)',
         },
         'cuban-dark': {
@@ -89,11 +91,12 @@ module.exports = {
           elev2: '#18203A',     // Outer frame / modal backdrop
           'ink-1': '#F4F0EA',   // Primary text — warm cream, not pure white
           'ink-2': '#B7C4CF',   // Secondary text
-          'ink-3': '#6B7F8F',   // Placeholders
+          'ink-3': '#8A9BAA',   // Placeholders, meta, small hints — 5.6:1+ on paper/elev1/elev2 (TG-100)
           orange: '#FF4D00',
           warm: '#FFB547',
           dusk: '#4A6278',      // Darker dusk for dark bg
           line: 'rgba(244, 240, 234, 0.08)',
+          border: '#232839',    // Opaque border for cards, sheets — line over elev1
         },
         // Semantic surface tokens (driven by CSS vars — see globals.css)
         surface: {

@@ -15,6 +15,8 @@
 //   - Modern REST instead of legacy XML/JSON-P
 // ============================================================
 
+import { cleanPlaceName, hasPlusCode, houseBehindStreet, isAddressType, nearText, tidySegments } from './address-text.ts';
+
 export interface SearchBoxResult {
   latitude: number;
   longitude: number;
@@ -24,6 +26,56 @@ export interface SearchBoxResult {
   matchedCategory?: string | null;
   source: 'google' | 'mapbox' | 'supabase';
   external_place_id?: string; // Google place_id, retained indefinitely per TOS
+  /** TG-105: Google's address was a Plus code, so it names no street. The app adds the line of the point. */
+  addressNeedsStreet?: boolean;
+  /** TG-105: Google's own text. The app compares and ranks the rows by it, and never shows it. */
+  received?: { place_name: string; address: string };
+}
+
+/** One part of a Google address ("Cuba" as `route`, "402" as `street_number`). */
+export interface AddressComponent {
+  longText?: string;
+  shortText?: string;
+  types?: string[];
+}
+
+/**
+ * The name and the address of a Google place for a Cuban reader (TG-105).
+ *
+ * Google says which word is the street (the `route` component), so nothing is
+ * guessed from the text: "402 Cuba" is written "Calle Cuba #402" because its
+ * route is Cuba, and "18 Plantas, Avenida XX Aniversario" stays because its
+ * route is the avenue. The postal code goes out by its component too.
+ *
+ * A venue (`establishment`, `point_of_interest`) keeps its name whatever it
+ * looks like: "212 Cafe", "304 O'Reilly", "1830" in the house 1830. Any other row whose name is a number
+ * and its own street is an address, named like its address.
+ *
+ * `needsStreet`: a Plus code stood for a street Google does not know.
+ */
+export function cubanPlaceText(place: {
+  mainText: string;
+  formattedAddress: string;
+  addressComponents: AddressComponent[];
+  types: string[];
+}): { name: string; address: string; needsStreet: boolean } {
+  const component = (type: string) => place.addressComponents.find((c) => c.types?.includes(type));
+  const route = component('route');
+  const streets = [route?.longText, route?.shortText];
+  const postalCode = component('postal_code')?.longText?.trim();
+  const address = tidySegments(place.formattedAddress)
+    .map((s) => (postalCode && (s === postalCode || s.endsWith(` ${postalCode}`)) ? s.slice(0, -postalCode.length).trim() : s))
+    .filter(Boolean)
+    .map((s) => houseBehindStreet(s, streets))
+    .join(', ');
+  const isVenue = place.types.some((t) => t === 'establishment' || t === 'point_of_interest');
+  const isAddress = !isVenue && place.types.some((t) => t === 'geocode' || isAddressType(t));
+  const name = cleanPlaceName(place.mainText, place.formattedAddress, isAddress ? 'address' : null);
+  return {
+    name: isVenue ? name : houseBehindStreet(name, streets),
+    address,
+    needsStreet: hasPlusCode(place.formattedAddress) && !route,
+  };
 }
 
 export interface GooglePlacesConfig {
@@ -43,6 +95,30 @@ export const CUBA_BBOX = {
   low: { latitude: 19.5, longitude: -85.0 },
   high: { latitude: 23.5, longitude: -74.0 },
 };
+
+/**
+ * Cuba as search sees it: CUBA_BBOX plus the 0.2° margin of the post-fetch
+ * check below. The same box as search_pois_smart (00696) and
+ * searchOriginInCuba in @tricigo/utils.
+ */
+export const CUBA_SEARCH_BOUNDS = { minLat: 19.3, maxLat: 23.7, minLng: -85.2, maxLng: -73.8 } as const;
+
+/**
+ * The request's proximity when it is a finite point inside Cuba, otherwise
+ * null. A proximity outside Cuba (a relative booking from abroad, a GPS
+ * abroad) means no proximity: locationRestriction to Cuba, instead of a
+ * 25 km bias around Miami whose results the bbox check then drops
+ * (QA R5-07). The body is untrusted JSON, so the shape is checked here.
+ */
+export function cubaProximity(p: unknown): { latitude: number; longitude: number } | null {
+  if (!p || typeof p !== 'object') return null;
+  const { latitude, longitude } = p as { latitude?: unknown; longitude?: unknown };
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  const b = CUBA_SEARCH_BOUNDS;
+  if (latitude < b.minLat || latitude > b.maxLat || longitude < b.minLng || longitude > b.maxLng) return null;
+  return { latitude, longitude };
+}
 
 /**
  * Calls Google Places Autocomplete (New) API and returns normalized results.
@@ -182,15 +258,20 @@ export async function googlePlacesAutocomplete(
         // same billable session as the preceding Autocomplete calls. Without
         // it, Google bills this as a standalone Place Details Basic call
         // ($5/1k) on top of any per-request Autocomplete charges.
-        const detailsUrl = sessionToken
-          ? `https://places.googleapis.com/v1/places/${placeId}?sessionToken=${encodeURIComponent(sessionToken)}`
-          : `https://places.googleapis.com/v1/places/${placeId}`;
+        //
+        // languageCode/regionCode: the address shown to the rider comes from
+        // THIS call, not from the autocomplete one. Without them Google answered
+        // "Vedado, Havana, Cuba" (QA R3-04).
+        const detailsParams = new URLSearchParams({ languageCode: 'es', regionCode: 'CU' });
+        if (sessionToken) detailsParams.set('sessionToken', sessionToken);
+        const detailsUrl = `https://places.googleapis.com/v1/places/${placeId}?${detailsParams.toString()}`;
         const detailsResp = await fetch(
           detailsUrl,
           {
             headers: {
               'X-Goog-Api-Key': config.apiKey,
-              'X-Goog-FieldMask': 'location,formattedAddress',
+              // addressComponents: the same "Essentials" billing tier as the other two.
+              'X-Goog-FieldMask': 'location,formattedAddress,addressComponents',
             },
           },
         );
@@ -205,6 +286,7 @@ export async function googlePlacesAutocomplete(
         const d = await detailsResp.json() as {
           location?: { latitude?: number; longitude?: number };
           formattedAddress?: string;
+          addressComponents?: AddressComponent[];
         };
         if (!d.location?.latitude || !d.location?.longitude) {
           console.warn(
@@ -218,6 +300,7 @@ export async function googlePlacesAutocomplete(
           lat: d.location.latitude,
           lng: d.location.longitude,
           formattedAddress: d.formattedAddress ?? '',
+          addressComponents: Array.isArray(d.addressComponents) ? d.addressComponents : [],
           mainText,
           secondaryText: sug.placePrediction?.structuredFormat?.secondaryText?.text ?? '',
           types: sug.placePrediction?.types ?? [],
@@ -251,7 +334,7 @@ export async function googlePlacesAutocomplete(
     //
     // PR I (2026-05-25): log rejections so we notice when a real Cuban
     // venue is being silently dropped. Behaviour unchanged.
-    if (d.lat < 19.3 || d.lat > 23.7 || d.lng < -85.2 || d.lng > -73.8) {
+    if (d.lat < CUBA_SEARCH_BOUNDS.minLat || d.lat > CUBA_SEARCH_BOUNDS.maxLat || d.lng < CUBA_SEARCH_BOUNDS.minLng || d.lng > CUBA_SEARCH_BOUNDS.maxLng) {
       console.warn(
         '[search-places-google] bbox_reject placeId=%s mainText=%s lat=%f lng=%f',
         d.placeId, d.mainText, d.lat, d.lng,
@@ -259,20 +342,68 @@ export async function googlePlacesAutocomplete(
       continue;
     }
 
-    results.push({
+    // TG-105: Google's text is cleaned before it is cached. Where a Plus code
+    // stood for the street the row says "Cerca de <town>", or its coordinate:
+    // the ride would keep a bare town as the address, and the server turns
+    // these two into the real corner (00546), also for the installed apps.
+    const { name, address, needsStreet } = cubanPlaceText(d);
+    const point = `${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}`;
+    const shown = needsStreet ? (address ? nearText(address) : name || point) : address || name;
+    if (!shown) {
+      console.warn('[search-places-google] no_text placeId=%s', d.placeId);
+      continue;
+    }
+    const row: SearchBoxResult = {
       latitude: d.lat,
       longitude: d.lng,
-      address: d.formattedAddress,
-      place_name: d.mainText || d.formattedAddress,
+      address: shown,
+      place_name: name || shown,
       specificity: 0.95, // Google results are high-confidence by default
-      matchedCategory: d.types[0] ?? null,
+      matchedCategory: pickMatchedCategory(d.types),
       source: 'google',
       external_place_id: d.placeId,
-    });
+      received: { place_name: d.mainText || d.formattedAddress, address: d.formattedAddress },
+    };
+    if (needsStreet) row.addressNeedsStreet = true;
+    results.push(row);
   }
 
   return results;
 }
+
+/**
+ * Google place types that mean "an area", not "a point". Picking one of these
+ * makes the app ask the rider to place the pin. DUPLICATE of the Google part
+ * of ZONE_LEVEL_CATEGORIES in packages/utils/src/addressSearch.ts (Deno cannot
+ * import @tricigo/utils). Keep them in sync.
+ */
+const ZONE_TYPES: ReadonlySet<string> = new Set([
+  'locality', 'sublocality', 'sublocality_level_1', 'sublocality_level_2',
+  'sublocality_level_3', 'sublocality_level_4', 'sublocality_level_5',
+  'neighborhood', 'political', 'colloquial_area', 'postal_code', 'country',
+  'administrative_area_level_1', 'administrative_area_level_2',
+  'administrative_area_level_3', 'administrative_area_level_4',
+  'administrative_area_level_5', 'administrative_area_level_6',
+  'administrative_area_level_7',
+]);
+
+/** The most specific zone type when there is one, else Google's first type.
+ *  `political` is the weakest zone type, so a named level wins over it.
+ *  Google's order is not stable: for Vedado it listed `political` first on
+ *  2026-11-09 and `geocode` first an hour later, and keeping only types[0]
+ *  stopped the "Es una zona amplia" pin check (QA R3-05). */
+export function pickMatchedCategory(types: string[]): string | null {
+  const zone = types.find((t) => ZONE_TYPES.has(t) && t !== 'political')
+    ?? types.find((t) => ZONE_TYPES.has(t));
+  return zone ?? types[0] ?? null;
+}
+
+/**
+ * Bump when a cached result would differ under the current code, so old
+ * entries stop being served. v2 (2026-11-20): Spanish addresses (R3-04) and
+ * zone types (R3-05). Unversioned entries simply expire.
+ */
+const CACHE_KEY_VERSION = 'v3'; // v3 (TG-105): Plus codes and Google's address order cleaned
 
 /**
  * Compute a cache key from query + optional proximity. Proximity is
@@ -287,7 +418,7 @@ export async function computeCacheKey(
   const proximityKey = proximity
     ? `${proximity.latitude.toFixed(2)},${proximity.longitude.toFixed(2)}`
     : null;
-  const input = `${normalizedQuery}|${proximityKey ?? ''}`;
+  const input = `${CACHE_KEY_VERSION}|${normalizedQuery}|${proximityKey ?? ''}`;
   const data = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest('SHA-256', data);
   const hash = Array.from(new Uint8Array(digest))

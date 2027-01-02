@@ -1,0 +1,9 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "TriciGo Conductor usa tu ubicación para mostrarte viajes cercanos y calcular el tiempo de llegada.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "TriciGo Conductor usa tu ubicación en segundo plano mientras estás en línea, para que te lleguen viajes cercanos, y durante tus viajes, para que el pasajero vea tu trayecto en tiempo real aunque la app esté minimizada.",
+    "NSLocationAlwaysUsageDescription": "TriciGo Conductor usa tu ubicación en segundo plano mientras estás en línea, para que te lleguen viajes cercanos, y durante tus viajes, para que el pasajero vea tu trayecto en tiempo real aunque la app esté minimizada.",
+    "NSCameraUsageDescription": "TriciGo Conductor usa la cámara para tus documentos, la foto de tu vehículo, tu foto de perfil, tus selfies de verificación y la foto de entrega de un envío, y para escanear el código QR de un amigo cuando le envías un regalo.",
+    "NSPhotoLibraryUsageDescription": "TriciGo Conductor usa tus fotos para subir tus documentos, la foto de tu vehículo, tu foto de perfil y la licencia de los conductores de tu flota."
+  }
+}

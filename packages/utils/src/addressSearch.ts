@@ -11,7 +11,11 @@
 // the ranking + label + constants layer on top.
 // ============================================================
 
-import { haversineDistance, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, type SearchBoxResult } from './geo';
+import { haversineDistance, usablePosition, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, asReceived, parseCornerQuery, parseCubanAddress, pointAddressText, type ReceivedText, type SearchBoxResult } from './geo';
+import { categoryQueryCategories } from './categoryQuery';
+import { isNearText } from './addressText';
+import { addressLostItsStreet, cleanAddress } from './addressPlaces';
+import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
 import { stripAccents, fuzzyMatch } from './fuzzyMatch';
 import { CUBA_PROVINCES, CUBA_MUNICIPALITIES } from './cuba-geo';
 
@@ -28,8 +32,10 @@ export interface ScorableResult {
   /** Provider category (Google `types[0]` / Mapbox feature type) — lets the
    *  score sink zone-level rows. Optional: history rows don't carry it. */
   matchedCategory?: string | null;
+  tricigoCategory?: string | null;
   category?: string;
   address?: string;
+  received?: ReceivedText;
 }
 
 interface GeoPointLike {
@@ -122,7 +128,10 @@ export function historyMatchesQuery(query: string, target: string): boolean {
   return distinctive.every((w) => fuzzyMatch(w, t));
 }
 
-export function shouldEnrichResult(r: { displayName?: string | null; address: string }): boolean {
+export function shouldEnrichResult(r: { displayName?: string | null; address: string; addressNeedsStreet?: boolean }): boolean {
+  // TG-105: a provider row whose address was a Plus code has no street line
+  // at all, POI or not; its own coordinates are the only way to build one.
+  if (r.addressNeedsStreet) return true;
   if (r.displayName) return false;
   return isGenericStreetAddress(r.address);
 }
@@ -146,12 +155,14 @@ const PROVIDER_STREET_CATEGORIES: ReadonlySet<string> = new Set([
  * street-shaped rows the LOCAL coordinate must win; for named venues Google
  * stays authoritative (the airport-bug ordering, PR F 2026-05-25).
  */
-export function isProviderStreetResult(r: {
+export function isProviderStreetResult(row: {
   source?: SearchBoxResult['source'] | string;
   matchedCategory?: string | null;
   place_name?: string;
   address?: string;
+  received?: ReceivedText;
 }): boolean {
+  const r = asReceived(row);
   const external = r.source === 'google' || r.source === 'searchbox' || r.source === 'mapbox';
   if (!external) return false;
   if (r.matchedCategory && PROVIDER_STREET_CATEGORIES.has(r.matchedCategory)) return true;
@@ -230,15 +241,6 @@ export const ZONE_LEVEL_CATEGORIES: ReadonlySet<string> = new Set([
   'place', 'district', 'region', 'postcode',
 ]);
 
-/** Havana neighbourhoods riders name as a destination on their own. Only the
- *  ones that are NOT already a municipality in `CUBA_MUNICIPALITIES`. */
-const HAVANA_NEIGHBOURHOODS = [
-  'vedado', 'nuevo vedado', 'miramar', 'siboney', 'kohly', 'lawton',
-  'santos suarez', 'la vibora', 'vibora', 'alamar', 'cojimar', 'santa fe',
-  'jaimanitas', 'el cerro', 'luyano', 'casino deportivo', 'reparto flores',
-  'buenavista', 'almendares', 'la lisa', 'fontanar', 'mantilla', 'parraga',
-];
-
 let zoneNameSet: Set<string> | null = null;
 function knownZoneNames(): Set<string> {
   if (zoneNameSet) return zoneNameSet;
@@ -247,7 +249,9 @@ function knownZoneNames(): Set<string> {
   for (const list of Object.values(CUBA_MUNICIPALITIES)) {
     for (const m of list) names.add(stripAccents(m.label.toLowerCase()));
   }
-  for (const n of HAVANA_NEIGHBOURHOODS) names.add(n);
+  // Havana neighbourhoods riders name as a destination on their own (the list
+  // lives with the address cleaner's place names, TG-105).
+  for (const n of HAVANA_RIDER_NEIGHBOURHOODS) names.add(n);
   zoneNameSet = names;
   return names;
 }
@@ -262,13 +266,15 @@ function knownZoneNames(): Set<string> {
  * whenever the provider gave one; the name-based fallback only runs when both
  * category fields are empty, because a café called "Vedado" is a café.
  */
-export function isZoneLevelResult(r: {
+export function isZoneLevelResult(row: {
   source?: SearchBoxResult['source'] | string;
   matchedCategory?: string | null;
   category?: string;
   place_name?: string;
   address?: string;
+  received?: ReceivedText;
 }): boolean {
+  const r = asReceived(row);
   const external = r.source === 'google' || r.source === 'searchbox' || r.source === 'mapbox';
   if (!external) return false;
   const cat = (r.matchedCategory || r.category || '').toLowerCase();
@@ -279,6 +285,21 @@ export function isZoneLevelResult(r: {
   if (parts.length > 3) return false;
   if (/\d/.test(r.address ?? '') || /\se\/\s/.test(r.address ?? '')) return false;
   return knownZoneNames().has(name);
+}
+
+/**
+ * Screen reader label for a search row: the name, then the address, but only
+ * once when they are the same text (QA R3-09: a corner was read twice).
+ */
+export function searchResultA11yLabel(
+  displayName?: string | null,
+  address?: string | null,
+): string {
+  const name = (displayName ?? '').trim();
+  const addr = (address ?? '').trim();
+  if (!name) return addr;
+  if (!addr || addr.toLowerCase() === name.toLowerCase()) return name;
+  return `${name}, ${addr}`;
 }
 
 /**
@@ -316,11 +337,13 @@ export function proximityBucket(distanceM: number): number {
  * still gets a nudge.
  */
 export function scoreSearchResult(
-  result: ScorableResult,
+  row: ScorableResult,
   query: string,
   proximity?: GeoPointLike | null,
   frequentZones?: ReadonlyArray<GeoPointLike>,
 ): number {
+  const result = asReceived(row);
+  const origin = searchOriginInCuba(proximity);
   const q = stripAccents(query.toLowerCase().trim());
   const name = stripAccents((result.place_name ?? '').toLowerCase().trim());
 
@@ -342,10 +365,10 @@ export function scoreSearchResult(
 
   // Distance — closer is better, normalized over a 20 km metro range
   let distScore = 0.5;
-  if (proximity) {
+  if (origin) {
     const dist = haversineDistance(
       { latitude: result.latitude, longitude: result.longitude },
-      proximity,
+      origin,
     );
     distScore = Math.max(0, 1 - dist / 20_000);
   }
@@ -383,10 +406,9 @@ export function scoreSearchResult(
 }
 
 /**
- * Stable ranking: proximity bucket dominates, then the multi-factor
- * score, then original order. Non-mutating. Within a single city every
- * result shares bucket 0, so the score decides as before — the bucket
- * only kicks in to push far-province results below nearby ones.
+ * A filtered category search asks for the nearest place of that kind.
+ * A named search or a mixed list still ranks by proximity band. Within
+ * equal distances or bands, use relevance, then the original order.
  */
 export function rankSearchResults<T extends ScorableResult>(
   results: ReadonlyArray<T>,
@@ -394,19 +416,84 @@ export function rankSearchResults<T extends ScorableResult>(
   proximity?: GeoPointLike | null,
   frequentZones?: ReadonlyArray<GeoPointLike>,
 ): T[] {
+  const origin = searchOriginInCuba(proximity);
+  const categories = origin && categoryQueryCategories(query);
+  const nearestFirst = categories && results.every((r) => categories.has(r.tricigoCategory ?? ''));
+
+  function proximityKey(row: T): number {
+    if (!origin) return 0;
+    // haversineDistance returns zero for a missing coordinate, which would win.
+    if (nearestFirst && !usablePosition(row.latitude, row.longitude)) return Infinity;
+    const meters = haversineDistance(row, origin);
+    return nearestFirst ? meters : proximityBucket(meters);
+  }
+
   return results
     .map((r, i) => ({
       r,
       i,
-      bucket: proximity
-        ? proximityBucket(
-            haversineDistance({ latitude: r.latitude, longitude: r.longitude }, proximity),
-          )
-        : 0,
-      score: scoreSearchResult(r, query, proximity, frequentZones),
+      proximity: proximityKey(r),
+      score: scoreSearchResult(r, query, origin, frequentZones),
     }))
-    .sort((a, b) => a.bucket - b.bucket || b.score - a.score || a.i - b.i)
+    .sort((a, b) => a.proximity - b.proximity || b.score - a.score || a.i - b.i)
     .map((x) => x.r);
+}
+
+/**
+ * Cap a ranked result list, keeping our own best match in it.
+ *
+ * In a national search (no origin in Cuba: the rider is abroad or denied the
+ * location permission) `rankSearchResults` has no distance to work with, so a
+ * provider row pinned in the wrong province can outrank our place and push it
+ * past the cap. QA R6-01: "reparto bahia" showed Google's "Reparto Bahia Habana
+ * del este" pinned in Camagüey, and our Habana del Este row, the first one
+ * `search_pois_smart` returned, was cut. There, our best row takes the last
+ * visible slot when the cap left it out. `localRows` is our own results in
+ * their server order, before any dedupe. The best row is the first of them
+ * that is still in `ranked`, either itself or through the nearest ranked row
+ * that is the same place (`isSameSearchPlace`): a provider row that absorbed
+ * ours in the dedupe stands for it. Round 7: Google's own "Reparto Bahía", a
+ * zone ~180 m from ours, absorbed our row and then fell past the cap, so
+ * neither was shown. A local row with nothing in `ranked` (dropped by a
+ * filter) is skipped for the next one. With an origin in Cuba the proximity
+ * buckets already rank it, so the list is just capped.
+ */
+export function capSearchResults<
+  T extends { place_name?: string; address?: string; latitude: number; longitude: number; received?: ReceivedText },
+  L extends { place_name?: string; address?: string; latitude: number; longitude: number; received?: ReceivedText } = T,
+>(
+  ranked: ReadonlyArray<T>,
+  cap: number,
+  localRows: ReadonlyArray<L> | null | undefined,
+  national: boolean,
+): T[] {
+  const capped = ranked.slice(0, cap);
+  if (!national || !localRows || localRows.length === 0 || cap <= 0) return capped;
+  const same = (r: T, l: L) =>
+    (r as unknown) === (l as unknown) ||
+    (r.place_name === l.place_name && r.latitude === l.latitude && r.longitude === l.longitude);
+  const standsFor = (l: L): T | undefined => {
+    const itself = ranked.find((r) => same(r, l));
+    if (itself) return itself;
+    let best: T | undefined;
+    let bestMeters = Infinity;
+    for (const r of ranked) {
+      if (!isSameSearchPlace(r, l)) continue;
+      const meters = haversineDistance(r, l);
+      if (meters < bestMeters) {
+        best = r;
+        bestMeters = meters;
+      }
+    }
+    return best;
+  };
+  for (const local of localRows) {
+    const match = standsFor(local);
+    if (!match) continue; // dropped by a filter: try the next one
+    if (capped.includes(match)) return capped;
+    return [...capped.slice(0, Math.max(0, cap - 1)), match];
+  }
+  return capped;
 }
 
 const GENERIC_PIN = '📍';
@@ -452,8 +539,10 @@ const NAME_KEYWORD_EMOJI: ReadonlyArray<readonly [string, string]> = [
   ['supermercado', '🛒'], ['mercado', '🛒'], ['tienda', '🛍️'],
   ['gasolinera', '⛽'], ['servicentro', '⛽'], ['cupet', '⛽'],
   ['aeropuerto', '✈️'], ['terminal', '🚉'], ['estacion', '🚉'],
+  // A blood bank is a health place, not a bank (TG-105: it read 🏦).
+  ['banco de sangre', '🏥'],
   ['banco', '🏦'], ['cadeca', '🏧'],
-  ['playa', '🏖️'], ['malecon', '🏖️'],
+  ['playa', '🏖️'],
   ['embajada', '🏛️'], ['ministerio', '🏛️'],
 ];
 
@@ -462,15 +551,53 @@ function hasCrossStreet(addr: string): boolean {
   return a.includes(' e/ ') || a.includes(' entre ');
 }
 
+/** Icon of a Cuban address: a corner ("23 y 12") or a block ("23 e/ L y M"). */
+const ADDRESS_ICON = '📍';
+/** Icon of a street with no corner yet ("Neptuno"). */
+const STREET_ICON = '🛣️';
+/** Icon of a zone: a neighbourhood, a municipality, a province. */
+const ZONE_ICON = '🏘️';
+
+/** The part of a label before its first comma ("23 y 12, Vedado" → "23 y 12"). */
+function headOf(text: string | null | undefined): string {
+  return (text ?? '').split(',')[0]?.trim() ?? '';
+}
+
 /**
- * Resolve a category emoji for ANY search result, so the dropdown never falls
- * back to a bare pin when there's a usable signal. Fallback chain (first wins):
- *   1. the mapped tricigo category (the 20-word vocabulary)
- *   2. an explicit street result → 🛣️, or "X e/ Y" → 🔀
- *   3. the raw provider/OSM category (long tail)
- *   4. a Spanish keyword in the name (rescues "Capitolio Nacional" → 🏛️)
- *   5. a bare "X e/ Y" address with no other signal → 🔀
- *   6. 📍 — only when nothing else matched
+ * Whether a label is a Cuban corner or block: "23 y 12", "Línea esq. G",
+ * "23 e/ L y M". `strict` is for text that may be a venue name: only the "e/"
+ * block form and a strong corner shape count there, because "entre" and a weak
+ * "X y Y" are ordinary words in names ("Café Entre Amigos", "Pan y Canela").
+ */
+function isCornerOrBlock(text: string | null | undefined, strict: boolean): boolean {
+  const head = headOf(text);
+  if (!head) return false;
+  if (strict) {
+    if (/\se\/\s*/i.test(head)) return true;
+    const corner = parseCornerQuery(head);
+    return !!corner && corner.strength === 'strong';
+  }
+  if (hasCrossStreet(` ${head} `) || parseCubanAddress(head)) return true;
+  return !!parseCornerQuery(head);
+}
+
+/**
+ * Resolve the icon of ANY search result. The TYPE of the row decides first
+ * (TG-105: a plate for "23 y 12" and a beach umbrella for "23 y Malecon" came
+ * from category and keyword guesses about what is really a corner):
+ *   1. a street row → 📍 when it is a corner or a block, 🛣️ when it is a street
+ *   2. a row named like a corner ("23 y 12", "23 y Malecon", "Línea esq. G"),
+ *      or with no name of its own and a corner/block address → 📍
+ *   3. a zone (neighbourhood, municipality, province) → 🏘️
+ *   4. the mapped tricigo category (the 20-word vocabulary)
+ *   5. the raw provider/OSM category (long tail)
+ *   6. a Spanish keyword in the name (rescues "Capitolio Nacional" → 🏛️)
+ *   7. an "X e/ Y" address with no other signal → 📍
+ *   8. 📍 — only when nothing else matched
+ * A venue whose name is not a corner keeps its own icon even when its Cuban
+ * address carries "e/" ("Teatro … e/ Animas y Neptuno" stays 🎭), and a venue
+ * named "Pan y Canela" is not a corner (a weak corner shape only counts on a
+ * street row).
  */
 export function searchResultEmoji(result: {
   tricigoCategory?: string | null;
@@ -478,41 +605,63 @@ export function searchResultEmoji(result: {
   place_name?: string | null;
   address?: string | null;
 }): string {
+  const addr = result.address ?? '';
+  const name = (result.place_name ?? '').trim();
+  const category = result.category ?? '';
+
+  // Local rows say `category: 'street'`. External rows carry Google's own type
+  // here (searchAddressUnified maps matchedCategory -> category), and for a
+  // street that type is 'route' | 'geocode' | 'street_address' |
+  // 'intersection'. Reuses the same set as isProviderStreetResult so
+  // street-vs-venue is decided identically in both.
+  if (category === 'street' || PROVIDER_STREET_CATEGORIES.has(category)) {
+    return isCornerOrBlock(addr, false) || isCornerOrBlock(name, false) ? ADDRESS_ICON : STREET_ICON;
+  }
+
+  const nameIsAddress = !name || name.toLowerCase() === addr.trim().toLowerCase();
+  if (isCornerOrBlock(name, true) || (nameIsAddress && isCornerOrBlock(addr, true))) return ADDRESS_ICON;
+
+  if (category && ZONE_LEVEL_CATEGORIES.has(category.toLowerCase())) return ZONE_ICON;
+
   if (result.tricigoCategory) {
     const e = tricigoCategoryEmoji(result.tricigoCategory);
     if (e !== GENERIC_PIN) return e;
   }
 
-  const addr = result.address ?? '';
-  // Local rows say `category: 'street'`. External rows carry Google's own type
-  // here (searchAddressUnified maps matchedCategory -> category), and for a
-  // street that type is 'route' | 'geocode' | 'street_address' |
-  // 'intersection' — none of which mean anything to the tables below, so those
-  // rows used to fall through to a bare 📍. Measured: for exactly those four
-  // types mapExternalCategoryToTricigo returns null, so the tricigoCategory
-  // branch above cannot rescue them either. Reuses the same set as
-  // isProviderStreetResult so street-vs-venue is decided identically in both.
-  if (result.category === 'street' || PROVIDER_STREET_CATEGORIES.has(result.category ?? '')) {
-    return hasCrossStreet(addr) ? '🔀' : '🛣️';
-  }
-
-  const raw = stripAccents((result.category ?? '').toLowerCase());
+  const raw = stripAccents(category.toLowerCase());
   if (raw && raw !== 'other') {
     for (const [key, emoji] of RAW_CATEGORY_EMOJI) {
       if (raw.includes(key)) return emoji;
     }
   }
 
-  const name = stripAccents(`${result.place_name ?? ''} ${addr}`.toLowerCase());
+  // "Cerca de Hospital Naval" says where a point is, not what it is.
+  const words = stripAccents([name, addr].filter((x) => !isNearText(x)).join(' ').toLowerCase());
   for (const [key, emoji] of NAME_KEYWORD_EMOJI) {
-    if (name.includes(key)) return emoji;
+    if (words.includes(key)) return emoji;
   }
 
-  // Bare intersection-style address ("X e/ Y") with no POI name, category, or
-  // keyword signal → cross-street. Comes LAST so a named POI that merely carries
-  // a Cuban "e/" address (e.g. "Teatro … e/ Animas y Neptuno") keeps its own
-  // category emoji instead of being mislabeled 🔀.
-  if (hasCrossStreet(addr)) return '🔀';
+  if (hasCrossStreet(addr)) return ADDRESS_ICON;
 
   return GENERIC_PIN;
+}
+
+// ─── Stored addresses ────────────────────────────────────────
+
+/**
+ * The text to commit when the rider picks a stored place (a recent, a saved
+ * place, a prediction) whose address may predate TG-105: without Plus codes,
+ * coordinates and the country, every other word as it was. When cleaning took
+ * away the only thing that said where the place is (a Plus code or a
+ * coordinate), a town at best is left, and the server keeps a town as it comes. Then it is `pointAddressText`: "Cerca de
+ * <preset>", "Cerca de Baracoa" far from every preset, or the coordinate, all
+ * of which the server's ride-creation backstop (00539, 00546) turns into the
+ * real corner of the point.
+ */
+export function usableStoredAddress(
+  raw: string,
+  point: { latitude: number; longitude: number },
+): string {
+  const cleaned = cleanAddress(raw);
+  return cleaned && !addressLostItsStreet(raw) ? cleaned : pointAddressText(cleaned, point) || raw;
 }

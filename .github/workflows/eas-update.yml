@@ -1,23 +1,15 @@
 # Publish an OTA (JS-only) update via EAS Update.
 #
 # ALWAYS publish OTA updates through this workflow — never `eas update` from a
-# local machine. Two reasons, both verified:
+# local machine. The reason, verified: `eas update` bundles JS locally and does
+# NOT read the env block in eas.json (that only applies to `eas build`). Without
+# the EXPO_PUBLIC_* vars below, the bundle inlines an EMPTY Supabase URL and
+# Mapbox token — and ships that to the whole fleet over the air.
 #
-# 1. env inlining: `eas update` bundles JS locally and does NOT read the env
-#    block in eas.json (that only applies to `eas build`). Without the
-#    EXPO_PUBLIC_* vars below, the bundle inlines an EMPTY Supabase URL and
-#    Mapbox token — and ships that to the whole fleet over the air.
-#
-# 2. fingerprint parity (driver): apps/driver uses runtimeVersion policy
-#    "fingerprint", which content-hashes native-affecting files including the
-#    local config plugins (plugins/with-*.js). A Windows checkout (CRLF)
-#    produces a different hash than a Linux checkout (LF), so an update
-#    published from Windows would target a runtime no CI/EAS-built binary has
-#    and silently never arrive. Publishing from this Linux runner guarantees
-#    the hash matches Linux-built binaries.
-#
-# Corollary of (2): driver STORE builds must also be produced from a Linux
-# tree (eas-build.yml / GitHub Actions), not from a Windows machine.
+# Both apps use runtimeVersion { policy: "appVersion" }: an OTA reaches every
+# installed binary with the same expo.version. A native change needs an
+# expo.version bump and a store build first; native-fingerprint.yml checks that
+# on every PR.
 
 name: EAS Update (OTA)
 
@@ -63,18 +55,25 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # 22, not 20: eas-cli 24.7.0 (pinned below) pulls
+          # @oclif/plugin-autocomplete@3.3.0 (engines node >=22).
+          # On 20 the Setup Expo & EAS step dies before anything is built
+          # (OTA run #9, 2026-09-23).
+          node-version: 22
           cache: pnpm
 
       - name: Setup Expo & EAS
-        uses: expo/expo-github-action@v8
+        uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # 8.2.1
         with:
-          eas-version: latest
+          # Exact version, not `latest`: this step installs eas-cli with
+          # EXPO_TOKEN in reach. 24.7.0 is the last one that finished a build
+          # and an OTA here (2026-09-23). Bump it on purpose.
+          eas-version: 24.7.0
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Install dependencies
@@ -85,17 +84,72 @@ jobs:
         env:
           # Mirror of eas.json build.base.env + production profile.
           # `eas update` does NOT read eas.json env — these MUST be set here.
+          # The guard at the top of `run` fails the job if this list drifts
+          # from eas.json (it already did once: #1003 added the proxy URL to
+          # eas.json only).
           EXPO_PUBLIC_SUPABASE_URL: https://lqaufszburqvlslpcuac.supabase.co
           EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_hSzDS_2ivar8CGqUm-yd3w_-65h1Zsc
           EXPO_PUBLIC_MAPBOX_TOKEN: pk.eyJ1IjoidHJpY2lnbyIsImEiOiJjbW1wbmlnemIwczI4MnNvcmdremJwaTRzIn0._lAOaQ1Eg9LfszmlcZ5GQg
           EXPO_PUBLIC_SENTRY_DSN: https://c2c4fdaaa1b31143a8c7d20798005334@o4511046478659584.ingest.us.sentry.io/4511046494519296
           EXPO_PUBLIC_POSTHOG_API_KEY: phc_bgHqti7yz10ZStiwKwPeoYprkQeT7bu00QDV1hVvmv9
+          EXPO_PUBLIC_EXPO_TOKEN_PROXY_URL: https://lqaufszburqvlslpcuac.supabase.co/functions/v1/expo-proxy/
           EXPO_PUBLIC_DEMO_MODE: 'false'
         run: |
+          # Drift guard. Every EXPO_PUBLIC_* the store build inlines (eas.json,
+          # production profile resolved through `extends`) must be set above
+          # with the SAME value. A missing one is not an error anywhere else:
+          # Metro inlines it as undefined and the bundle builds fine. That is
+          # how EXPO_PUBLIC_EXPO_TOKEN_PROXY_URL went missing — an OTA would
+          # have silently switched off push-token minting through our proxy
+          # (#1003) for every driver Expo refuses to answer from Cuba.
+          node -e '
+            const eas = require("./eas.json");
+            const resolve = (name, seen = new Set()) => {
+              const p = eas.build && eas.build[name];
+              if (!p || seen.has(name)) return {};
+              seen.add(name);
+              return { ...(p.extends ? resolve(p.extends, seen) : {}), ...(p.env || {}) };
+            };
+            const want = Object.entries(resolve("production")).filter(([k]) => k.startsWith("EXPO_PUBLIC_"));
+            let bad = want.length === 0;
+            if (bad) console.log("::error::No EXPO_PUBLIC_* in eas.json (production). Refusing to guess.");
+            for (const [k, v] of want) {
+              const got = process.env[k];
+              if (got === undefined) {
+                console.log(`::error::${k} is in eas.json (production) but not set in this workflow. The OTA would ship it EMPTY.`);
+                bad = true;
+              } else if (got !== String(v)) {
+                console.log(`::error::${k} differs between eas.json (production) and this workflow.`);
+                bad = true;
+              } else {
+                console.log(`  OK   ${k}`);
+              }
+            }
+            process.exit(bad ? 1 : 0);
+          '
+
           # --clear: never trust a warm Metro cache. Verified locally that a
           # warm cache reuses modules with a PREVIOUS run's env value already
           # inlined, which silently masks a missing variable.
-          npx expo export --platform android --platform ios --output-dir dist --clear
+          #
+          # --source-maps: a .map next to each bundle, for Sentry (the step
+          # "Set the source maps aside" moves them out before anything else
+          # reads dist).
+          npx expo export --platform android --platform ios --output-dir dist --clear --source-maps
+
+      - name: Set the source maps aside
+        working-directory: apps/${{ inputs.app }}
+        run: |
+          # The source maps go to Sentry, never to the phones. Copy the bundles
+          # and their maps out of dist, then delete the maps from dist: the
+          # env check below keeps reading only the bundles, and eas update
+          # publishes the same folder it did before this step existed.
+          # metro.config.js (getSentryExpoConfig) writes the same debug ID into
+          # each bundle and its map; that is how Sentry pairs them.
+          mkdir -p "$RUNNER_TEMP/sentry-sourcemaps"
+          cp -R dist/_expo "$RUNNER_TEMP/sentry-sourcemaps/"
+          find dist -name '*.map' -delete
+          echo "Bundles and maps set aside: $(find "$RUNNER_TEMP/sentry-sourcemaps" -name '*.hbc' | wc -l) bundle(s), $(find "$RUNNER_TEMP/sentry-sourcemaps" -name '*.map' | wc -l) map(s)"
 
       - name: Verify env inlining — gate before anything ships
         working-directory: apps/${{ inputs.app }}
@@ -123,6 +177,8 @@ jobs:
           }
           check "Supabase URL"  "lqaufszburqvlslpcuac.supabase.co"
           check "Mapbox token"  "pk.eyJ1IjoidHJpY2lnbyI"
+          # No source file hardcodes this path, so it can only come from env.
+          check "Expo token proxy URL" "functions/v1/expo-proxy/"
           if [ "$fail" -ne 0 ]; then
             exit 1
           fi
@@ -130,6 +186,9 @@ jobs:
 
       - name: Publish the verified bundle to the production channel
         working-directory: apps/${{ inputs.app }}
+        env:
+          # Free text: through the environment, never pasted into the script.
+          UPDATE_MESSAGE: ${{ inputs.message }}
         run: |
           # --input-dir + --skip-bundler publish EXACTLY the artifact verified
           # in the step above. Letting `eas update` re-bundle would mean
@@ -162,11 +221,41 @@ jobs:
           # and a quoted one would pass an empty argument when it is 100.
           eas update \
             --channel production \
-            --message "${{ inputs.message }}" \
+            --message "$UPDATE_MESSAGE" \
             "${ROLLOUT_FLAG[@]}" \
             --input-dir dist \
             --skip-bundler \
             --non-interactive
+
+      - name: Upload the source maps to Sentry
+        # After the publish on purpose: a Sentry outage or a bad token must not
+        # hold back an OTA. The step still fails the job, so an upload that did
+        # not happen shows in red instead of passing quietly.
+        working-directory: apps/${{ inputs.app }}
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: agencia-senores
+          SENTRY_PROJECT: tricigo-mobile
+          SENTRY_URL: https://sentry.io/
+        run: |
+          set -o pipefail
+          maps="$RUNNER_TEMP/sentry-sourcemaps"
+          bundles=$(find "$maps" -name '*.hbc' | wc -l)
+          withMap=$(find "$maps" -name '*.hbc.map' | wc -l)
+          if [ "$bundles" -eq 0 ] || [ "$bundles" -ne "$withMap" ]; then
+            echo "::error::$bundles Hermes bundle(s) but $withMap source map(s): nothing complete to upload."
+            exit 1
+          fi
+          # The script takes ORG, PROJECT and URL from the env, and falls back to
+          # the Sentry Expo plugin in app.json only when one is missing. Both say
+          # agencia-senores / tricigo-mobile (tools/vitest/sentry-store-build.ts checks it).
+          # The plugin uploads the store build's maps; this step, the OTA's.
+          npx sentry-expo-upload-sourcemaps "$maps" | tee "$RUNNER_TEMP/sentry-upload.log"
+          # It exits 0 when it skipped every bundle (no map found): check what it said.
+          if ! grep -q "Uploaded bundles and sourcemaps to Sentry successfully" "$RUNNER_TEMP/sentry-upload.log"; then
+            echo "::error::The Sentry upload did not report success. The OTA is published; its stack traces will arrive minified."
+            exit 1
+          fi
 
       - name: What to do next
         run: |

@@ -8,6 +8,7 @@
  * Propósito: al creador nunca se le olvida que está en un APK no-prod
  * y los datos que se generan NO son reales.
  */
+import { colors } from '@tricigo/theme';
 import React from 'react';
 import { View, Text as RNText, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,7 +29,7 @@ export function DemoBanner() {
         paddingTop: insets.top + 4,
         paddingBottom: 6,
         paddingHorizontal: 16,
-        backgroundColor: '#FF4D00',
+        backgroundColor: colors.brand.orange,
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 9999,
@@ -42,7 +43,7 @@ export function DemoBanner() {
           fontFamily: 'JetBrainsMono_600SemiBold',
           fontSize: 10,
           letterSpacing: 2,
-          color: '#FFFFFF',
+          color: colors.neutral[950],
         }}
       >
         {`MODO DEMO · ${DEMO_CITY_LABEL[DEMO_CITY].toUpperCase()} · NO PRODUCCIÓN`}

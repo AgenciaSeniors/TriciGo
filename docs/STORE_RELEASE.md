@@ -1,216 +1,68 @@
-# Store Release — metadata para App Store + Play Store
+# Fichas de las tiendas
 
-> Reference para completar los formularios de submission.
-> Versión objetivo: 1.0.0
+Dónde está cada texto y cada imagen que se carga en Google Play y en App Store Connect. Los textos viven en `apps/<app>/store-metadata/`; aquí no se copian. Los pasos para publicar están en `docs/RELEASE_CHECKLIST.md`.
 
----
+Revisado el 2026-12-23 contra el código de `master`.
 
-## App: **TriciGo** (cliente — passenger)
+## Las dos apps
 
-- **Bundle ID (iOS):** `app.tricigo.client`
-- **Package (Android):** `app.tricigo.client`
-- **EAS Project ID:** `bb3c1a52-284b-476e-8a7d-8ef5f04b465e`
+| | Pasajero | Conductor |
+|---|---|---|
+| Nombre instalado (`app.json`) | TriciGo | TriciGo Conductor |
+| Identificador en iOS y Android | `app.tricigo.client` | `app.tricigo.driver` |
+| Proyecto de EAS | `bb3c1a52-284b-476e-8a7d-8ef5f04b465e` | `4f32a103-ff3b-4222-b5f6-22da581f5fc5` |
+| Carpeta | `apps/client/store-metadata/` | `apps/driver/store-metadata/` |
 
-### Nombre y categoría
+## Qué hay en cada carpeta
 
-- **Nombre:** TriciGo
-- **Subtítulo iOS (30 chars):** Viajes en Cuba al instante
-- **Short description Play (80 chars):** Pide tu viaje en Cuba: triciclo, moto o auto. Pago en efectivo o TriciCoin.
-- **Categoría:** Viajes / Transport / Maps & Navigation
+| Archivo | Para qué |
+|---|---|
+| `es/listing.md`, `en/listing.md` | Nombre, descripción corta y descripción larga de la ficha |
+| `es/release-notes.txt` | Novedades de la versión. Las lee el workflow de las tiendas |
+| `aso-keywords-private.md` | Palabras clave, subtítulo y texto promocional del App Store |
+| `app-store-review-notes.md` | Notas para quien revisa la app en Apple |
+| `data-safety.md` | Respuestas del formulario de seguridad de los datos de Google Play |
+| `content-rating.md` | Respuestas de la clasificación de contenido |
+| `background-location-declaration-form.md` | Solo conductor. Declaración de ubicación en segundo plano para Google Play |
+| `feature-graphic.png` | Imagen destacada de Google Play, 1024 × 500 |
+| `screenshots/`, `SCREENSHOTS_GUIDE.md` | Capturas y cómo se sacan |
 
-### Descripción larga (ES) — 4000 chars
+Cómo sacar capturas limpias en un celular o en el emulador: `CLAUDE.md`, § «Capturas de tienda (store screenshots)».
 
-```
-TriciGo conecta pasajeros y conductores en toda Cuba. Pedí un viaje en triciclo,
-moto, auto estándar, auto confort o mensajería — desde Pinar del Río hasta
-Guantánamo, pasando por La Habana, Santa Clara, Camagüey y 14 provincias más.
+## Límites de cada campo
 
-POR QUÉ TRICIGO
-· Precio claro antes de confirmar — sin sorpresas
-· Pago en efectivo o con TriciCoin (wallet interno)
-· Calificá al conductor, él te califica a vos — la confianza se construye
-· Chat en la app para coordinar el encuentro sin llamar
+| Tienda | Campo | Límite |
+|---|---|---|
+| Google Play | Nombre de la app | 30 caracteres |
+| Google Play | Descripción corta | 80 |
+| Google Play | Descripción larga | 4000 |
+| Google Play | Novedades | 500 |
+| App Store | Subtítulo | 30 |
+| App Store | Texto promocional | 170 |
+| App Store | Palabras clave | 100 |
 
-CÓMO FUNCIONA
-1. Marcá tu destino en el mapa (o escribí la dirección)
-2. Elegí el tipo de vehículo
-3. Confirmá el precio y esperá a que un conductor acepte
-4. Seguí el viaje en tiempo real
-5. Pagá al llegar y dejá tu reseña
+`pnpm --filter @tricigo/utils test` mide los textos de los archivos de arriba (`storeListings.test.ts`), y `pnpm check:release-notes`, las novedades. Las dos cosas corren en cada PR. Si alguien cambia la ficha directamente en la consola, hay que traer el cambio aquí.
 
-COBERTURA
-TriciGo opera en 16 provincias y 168 municipios cubanos: La Habana, Matanzas,
-Villa Clara, Cienfuegos, Sancti Spíritus, Ciego de Ávila, Camagüey, Las Tunas,
-Holguín, Granma, Santiago de Cuba, Guantánamo, Pinar del Río, Artemisa,
-Mayabeque e Isla de la Juventud.
+## Cuentas para la revisión
 
-SEGURIDAD
-· Contactos de emergencia configurables
-· Compartí tu viaje con familia
-· Reportá incidentes desde la app
-· Disputas resueltas por el equipo TriciGo
-```
+Apple y Google entran con las cuentas demo por teléfono: pasajero `+5355550100` y conductor `+5355550101`.
 
-### Keywords (App Store, 100 chars total)
+- El código de las dos vive solo en el secret `DEMO_OTP_CODE`. Se pega a mano en cada consola. Nunca se escribe en el repo, en un PR ni en un chat.
+- Son cuentas de prueba: el despacho automático ofrece sus viajes solo a conductores de prueba (`CLAUDE.md`, § «Cuentas de prueba aisladas del despacho»).
+- No se usan en las rondas de prueba. No les cambies el vehículo, el estado ni nada que vea quien revisa.
+- Las notas de revisión nombran además dos cuentas por correo, `reviewer-rider@tricigo.com` y `reviewer-driver@tricigo.com`. **No existen** (comprobado en la base el 2026-12-23): no las cargues en la consola.
 
-`tricigo, viajes, cuba, habana, triciclo, moto taxi, auto, transporte, ride, movilidad`
+## Enlaces que piden las tiendas
 
-### Screenshots requeridos
+- Política de privacidad: https://tricigo.com/privacy
+- Términos: https://tricigo.com/terms
+- Soporte: https://tricigo.com/support
+- Eliminar la cuenta: https://tricigo.com/account/delete
+- Sitio: https://tricigo.com
 
-**iOS — iPhone 6.7":** 5 imágenes @ 1290×2796
-1. Home con mapa + tipos de vehículo
-2. Búsqueda de destino + tarifa estimada
-3. Viaje en progreso — seguimiento del conductor
-4. Wallet TriciCoin con historial
-5. Reseña post-viaje
+## Permisos sensibles
 
-**iOS — iPad 13":** 5 imágenes @ 2048×2732 (opcional pre-launch)
+El motivo de cada permiso, tal como lo lee la persona en iPhone, está en `apps/<app>/locales/infoplist/{es,en,pt}.json`.
 
-**Android — Phone:** 5 imágenes @ 1080×1920 mínimo
-- Mismos 5 shots que iOS
-
-### URLs requeridas
-
-- **Privacy Policy:** https://tricigo.com/privacy
-- **Terms of Service:** https://tricigo.com/terms
-- **Support URL:** https://tricigo.com/support
-- **Marketing URL:** https://tricigo.com
-
-### Clasificación de contenido
-
-- **Edad mínima:** 17+ (recomendado por uso de mapas con ubicación real + pagos)
-- **Content Rating (Google):** Everyone
-- **Location access:** Required (core functionality)
-- **Personal data collected:** Phone, email, name, location, payment info → referenciar privacy
-
----
-
-## App: **TriciGo Conductor** (driver)
-
-- **Bundle ID (iOS):** `app.tricigo.driver`
-- **Package (Android):** `app.tricigo.driver`
-- **EAS Project ID:** `4f32a103-ff3b-4222-b5f6-22da581f5fc5`
-
-### Nombre y categoría
-
-- **Nombre:** TriciGo Conductor
-- **Subtítulo iOS:** Manejá con TriciGo en Cuba
-- **Short description Play:** Aceptá viajes, ganá ingresos estables. Para conductores de triciclo, moto y auto en Cuba.
-- **Categoría:** Viajes / Business / Negocios
-
-### Descripción larga (ES) — 4000 chars
-
-```
-TriciGo Conductor es la app para conductores que quieren trabajar con TriciGo
-en Cuba. Triciclos, motos, autos y mensajería — tu vehículo, tu horario, tus
-ingresos.
-
-POR QUÉ MANEJAR CON TRICIGO
-· Cobrás en efectivo o en TriciCoin (se canjea por CUP)
-· Ganancias claras: ves la tarifa antes de aceptar
-· Navegación integrada con el mapa de Cuba
-· Soporte directo desde la app — chat, incidentes, disputas
-· Tu rating te da prioridad en las ofertas
-
-QUÉ NECESITÁS
-· Documento de identidad
-· Licencia de conducir vigente
-· Foto del vehículo y placa
-· Cuenta bancaria o billetera para cobros
-· Celular Android moderno con GPS
-
-CÓMO ARRANCAR
-1. Registrate y subí tus documentos
-2. Nuestro equipo verifica (24-48h)
-3. Prendé tu estado "en línea" y recibí ofertas de viaje
-4. Aceptá, navegá, cobrá
-5. Al fin del día revisá tus ganancias y retirá a tu cuenta
-
-HERRAMIENTAS PARA CONDUCTORES
-· Heatmap de zonas con más demanda en tiempo real
-· Quests y bonos por metas cumplidas
-· Navegación asistida automática a hotspots
-· CSV de historial de viajes para tu contabilidad
-· Reportes de ingresos por hora y por zona
-```
-
-### Screenshots (driver)
-
-5 shots:
-1. Home con mapa + estado "en línea" + hotspots
-2. Oferta de viaje entrante con tarifa
-3. Viaje en progreso con navegación
-4. Wallet con ganancias del día
-5. Quests / misiones activas
-
-### URLs
-
-Mismas que client (privacy, terms, support).
-
-### Permisos sensibles
-
-- **Ubicación en background:** Sí — core functionality (seguir viaje activo). Justificación: "TriciGo Conductor necesita ubicación en background para trackear viajes activos, mostrar al pasajero tu posición en tiempo real, y generar reportes de viajes."
-
----
-
-## Data Safety (Google Play) — checklist
-
-Para ambas apps:
-
-- [x] Personal info: Nombre, Email, Phone number, User IDs → required for account, shared with backend (Supabase)
-- [x] Location: Approximate + Precise → required, shared with backend for ride matching
-- [x] Financial info: User payment info → required for wallet, not shared externally
-- [x] App activity: Diagnostics (Sentry), Analytics (PostHog) → optional, shared with 3rd party
-- [x] Device IDs: For push notifications → shared with backend
-- Encryption in transit: Yes
-- Encryption at rest: Yes (Supabase default)
-- Data deletion: Users can request via support → referenciar privacy policy
-
----
-
-## iOS Privacy Manifest (PrivacyInfo.xcprivacy)
-
-Si Apple lo requiere en 2026 para apps 1.0, crear `apps/client/ios/PrivacyInfo.xcprivacy` y `apps/driver/ios/PrivacyInfo.xcprivacy`. Expo SDK 55 debería auto-generar, verificar post-build.
-
----
-
-## Review Notes (para ambas apps)
-
-Incluir en "Review Notes" de App Store Connect:
-
-```
-TriciGo is a ride-hailing platform for Cuba. To test:
-
-1. Install the app
-2. Sign in with Google (credentials provided) or with phone +53 5XXXXXXX
-3. Grant location permission
-4. Search for "Aeropuerto José Martí" in La Habana
-5. Select "Triciclo básico"
-6. Confirm ride — you'll see the map with searching drivers
-
-Test account for review:
-  Email: review@tricigo.com
-  Password: (set before submission)
-
-Privacy policy: https://tricigo.com/privacy
-Terms: https://tricigo.com/terms
-
-The driver app (TriciGo Conductor) is a separate companion app for drivers
-registering to serve rides. Reviewers can test the same flow from the
-driver's side by registering as a driver and uploading sample documents.
-```
-
----
-
-## Pending before submission
-
-- [ ] Privacy policy publicada en https://tricigo.com/privacy
-- [ ] Terms publicados en https://tricigo.com/terms
-- [ ] Support page con email real en https://tricigo.com/support
-- [ ] 5 screenshots producidos para client iOS 6.7"
-- [ ] 5 screenshots producidos para driver iOS 6.7"
-- [ ] 5 screenshots producidos para client Android Phone
-- [ ] 5 screenshots producidos para driver Android Phone
-- [ ] Test account `review@tricigo.com` creada con ride history + wallet con saldo
-- [ ] Logo 1024×1024 validado (ya está en `apps/*/assets/icon.png`)
-- [ ] Feature graphic 1024×500 para Play Store (ambas apps)
+- **Conductor:** ubicación en segundo plano. Android pide `ACCESS_BACKGROUND_LOCATION` y iOS declara `location` en `UIBackgroundModes` (`apps/driver/app.json`). Sirve para que lleguen viajes cercanos mientras está en línea y para que el pasajero vea el trayecto durante el viaje.
+- **Pasajero:** la ubicación se pide solo con la app en uso. La cámara es para la foto de perfil y para leer el QR de un regalo. Las fotos son para el perfil, un reclamo sobre un viaje y la licencia de los conductores de una flota.

@@ -14,7 +14,18 @@ export interface DriverProfile {
   user_id: string;
   status: DriverStatus;
   is_online: boolean;
+  /**
+   * When the cron took the driver offline for missing heartbeats (00540). NULL
+   * after anything a person did (the driver's toggle, an admin). Optional:
+   * rows read with an explicit column list may not carry it.
+   */
+  auto_offline_at?: string | null;
   is_on_break: boolean;
+  /**
+   * "Solo mensajería" (00781): the driver only gets deliveries. Written by
+   * set_my_cargo_only, never directly. Optional: absent until the migration runs.
+   */
+  cargo_only?: boolean;
   current_location: GeoPoint | null;
   current_heading: number | null;
   rating_avg: number;
@@ -25,7 +36,8 @@ export interface DriverProfile {
   suspended_at: string | null;
   suspended_reason: string | null;
   match_score: number;
-  acceptance_rate: number;
+  /** Percentage (0-100) of the offers he answered or let expire; null with fewer than 5 (00853). */
+  acceptance_rate: number | null;
   total_rides_offered: number;
   is_financially_eligible: boolean;
   negative_balance_since: string | null;
@@ -95,7 +107,7 @@ export interface DriverMatchResult {
   distance_m: number;
   match_score: number;
   rating_avg: number;
-  acceptance_rate: number;
+  acceptance_rate: number | null;
   composite_score: number;
 }
 
@@ -123,6 +135,8 @@ export interface DriverDocument {
   face_match_score: number | null;
   liveness_passed: boolean | null;
   mime_type?: string;
+  /** 00745: the vehicle of a registration, a vehicle photo or an operating license. */
+  vehicle_id?: string | null;
 }
 
 /**
@@ -209,6 +223,16 @@ export interface DriverPerformanceTrendDay {
 }
 
 /**
+ * One day (in Cuba) of the offers a driver answered or let expire, returned by the RPC
+ * `get_driver_acceptance_trend` (00853). The rides another driver took are not in it.
+ */
+export interface DriverAcceptanceTrendDay {
+  day: string;
+  accepted_count: number;
+  counted_count: number;
+}
+
+/**
  * Per-driver earnings × hour-of-week cell, returned by the RPC
  * `get_driver_peak_hours_personal` (migration 00258). Used to render
  * the "Tus mejores horas" 7 × 24 heatmap on the earnings tab.
@@ -222,7 +246,12 @@ export interface DriverPeakHourCell {
   trip_count: number;
 }
 
-/** Nearby vehicle for map display (returned by find_nearby_vehicles RPC) */
+/**
+ * Nearby vehicle for map display (returned by find_nearby_vehicles RPC).
+ * Since 00645 the position is approximate (a point inside the vehicle's real
+ * cell of about 220 x 205 m) and `driver_profile_id` is an opaque id that
+ * changes every hour: use it as a marker key, never to look a driver up.
+ */
 export interface NearbyVehicle {
   driver_profile_id: string;
   latitude: number;

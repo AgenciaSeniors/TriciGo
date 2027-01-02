@@ -2,9 +2,13 @@
 
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { initI18n, i18n } from '@tricigo/i18n';
+import { initWebI18n } from '@tricigo/i18n/web';
 import { getSupabaseClient, authService } from '@tricigo/api';
 import type { User } from '@supabase/supabase-js';
+import { keptRequest } from '@/components/company/shipmentRequest';
+import { pendingProfileStep, rememberReturnTo } from '@/lib/loginReturn';
+import { restoreSavedWebLanguage } from '@/lib/webLanguage';
+import { useWebPushOwner } from '@/lib/webPush';
 
 // Initialize i18n synchronously at module load. The resources are bundled JSON
 // (no async backend), so the very first render — on the SERVER and on the
@@ -12,8 +16,9 @@ import type { User } from '@supabase/supabase-js';
 // server-rendered into the HTML: previously I18nProvider gated every page
 // behind a client-only spinner, so crawlers received an empty shell. We default
 // to Spanish (matches <html lang="es"> and the canonical content); the user's
-// saved language is applied after mount, below.
-initI18n();
+// saved language is applied after mount, below. Only Spanish common, rider and
+// web are bundled; English and Portuguese download when needed (TG-62).
+initWebI18n();
 
 // ── Auth Context ──
 interface AuthContextType {
@@ -38,6 +43,8 @@ export function useAuth() {
 function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // The notices of this browser go with the session they were turned on in (TG-18).
+  useWebPushOwner();
 
   useEffect(() => {
     // Use the shared API client so session is consistent with @tricigo/api services
@@ -52,6 +59,8 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     // Listen for auth changes (login, logout, token refresh)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, session) => {
+        // What another account left without an answer in this tab is not for this one (TG-446).
+        if (session) keptRequest(session.user.id);
         setUser(session?.user ?? null);
         setIsLoading(false);
       },
@@ -79,7 +88,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
 // App routes that require a complete profile (full_name + phone). Marketing,
 // legal, auth and onboarding routes are intentionally NOT here so the guard
 // can never trap a user or loop. When adding a new protected route, add it here.
-const APP_ROUTES = ['/book', '/track', '/wallet', '/profile', '/chat', '/rides', '/notifications', '/gift'];
+const APP_ROUTES = ['/book', '/track', '/wallet', '/profile', '/chat', '/rides', '/notifications', '/gift', '/negocios'];
 
 /**
  * Session guard — parity con el guard de apps/client/app/_layout.tsx. If an
@@ -106,8 +115,14 @@ function ProfileGuard({ children }: { children: React.ReactNode }) {
     if (completeRef.current === user.id) return;
     authService.getUserById(user.id).then((p) => {
       if (!p) return;
-      if (!p.full_name) { router.replace('/complete-profile'); return; }
-      if (!p.phone) { router.replace('/verify-phone'); return; }
+      const step = pendingProfileStep(p);
+      if (step) {
+        // Those pages end where the person was going. If they left this page
+        // while the profile loaded, what was kept before stays.
+        if (window.location.pathname === pathname) rememberReturnTo(pathname + window.location.search);
+        router.replace(step);
+        return;
+      }
       completeRef.current = user.id;
     }).catch(() => { /* best-effort — never block the app */ });
   }, [isLoading, isAuthenticated, user?.id, pathname, router]);
@@ -123,14 +138,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // stay on the default 'es', so there is no hydration mismatch; switching to a
   // saved en/pt happens here and triggers a re-render.
   useEffect(() => {
-    const savedLang =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('tricigo_language') ?? undefined
-        : undefined;
-    if (savedLang && savedLang !== i18n.language) {
-      i18n.changeLanguage(savedLang);
-      document.documentElement.lang = savedLang;
-    }
+    // Downloads the saved language first. If that fails (no data), the page
+    // stays in Spanish and the saved language stays saved, so the next visit
+    // tries it again (lib/webLanguage.ts).
+    void restoreSavedWebLanguage();
   }, []);
 
   return <AuthProvider>{children}</AuthProvider>;

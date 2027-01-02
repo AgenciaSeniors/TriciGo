@@ -33,7 +33,7 @@ describe('fraudService', () => {
       const result = await fraudService.getFraudAlerts();
 
       expect(mockFrom).toHaveBeenCalledWith('fraud_alerts');
-      expect(mockSelect).toHaveBeenCalledWith('*');
+      expect(mockSelect).toHaveBeenCalledWith('*, user:users!fraud_alerts_user_id_fkey(full_name, phone, email, role)');
       expect(mockOrder).toHaveBeenCalledWith('created_at', { ascending: false });
       expect(mockLimit).toHaveBeenCalledWith(50);
       expect(result).toEqual(mockAlerts);
@@ -100,45 +100,6 @@ describe('fraudService', () => {
       mockFrom.mockReturnValueOnce({ select: mockSelect });
 
       await expect(fraudService.getUserAlerts('u-1')).rejects.toEqual(err);
-    });
-  });
-
-  // ==================== resolveAlert ====================
-  describe('resolveAlert', () => {
-    it('updates the alert as resolved with note', async () => {
-      const mockEq = vi.fn().mockResolvedValue({ error: null });
-      const mockUpdate = vi.fn(() => ({ eq: mockEq }));
-
-      mockFrom.mockReturnValueOnce({ update: mockUpdate });
-
-      // Use fake timers to control Date
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-03-10T12:00:00.000Z'));
-
-      await fraudService.resolveAlert('fa-1', 'admin-1', 'False positive');
-
-      expect(mockFrom).toHaveBeenCalledWith('fraud_alerts');
-      expect(mockUpdate).toHaveBeenCalledWith({
-        resolved: true,
-        resolved_by: 'admin-1',
-        resolved_at: '2026-03-10T12:00:00.000Z',
-        resolution_note: 'False positive',
-      });
-      expect(mockEq).toHaveBeenCalledWith('id', 'fa-1');
-
-      vi.useRealTimers();
-    });
-
-    it('throws on supabase error', async () => {
-      const err = { message: 'Update failed', code: '42P01' };
-      const mockEq = vi.fn().mockResolvedValue({ error: err });
-      const mockUpdate = vi.fn(() => ({ eq: mockEq }));
-
-      mockFrom.mockReturnValueOnce({ update: mockUpdate });
-
-      await expect(
-        fraudService.resolveAlert('fa-1', 'admin-1', 'Note'),
-      ).rejects.toEqual(err);
     });
   });
 

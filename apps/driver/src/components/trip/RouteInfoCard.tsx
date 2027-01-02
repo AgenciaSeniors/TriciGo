@@ -92,7 +92,7 @@ export function RouteInfoCard({
   };
 
   const dotPickup = midnightEmber.accent[500];
-  const dotDropoff = midnightEmber.map.text.tertiary;
+  const dotDropoff = midnightEmber.map.line.muted;
   const colorWaypoint = (wp: RouteWaypoint) =>
     wp.departed_at
       ? midnightEmber.state.success
@@ -167,7 +167,7 @@ export function RouteInfoCard({
                       variant="caption"
                       style={{ color: midnightEmber.accent[400] }}
                     >
-                      {t('trip.waypoint_n', { n: wp.sort_order, defaultValue: `Parada ${wp.sort_order}` })}
+                      {t('trip.waypoint_n', { n: wp.sort_order })}
                     </Text>
                     {wp.departed_at && (
                       <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
@@ -258,7 +258,7 @@ export function RouteInfoCard({
               variant="caption"
               style={{ color: midnightEmber.accent[400], marginRight: 8 }}
             >
-              {t('trip.stops_count', { count: waypoints.length, defaultValue: `${waypoints.length} parada(s)` })}
+              {t('trip.stops_count', { count: waypoints.length })}
             </Text>
           </View>
         )}

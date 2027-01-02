@@ -19,7 +19,8 @@
 // data: { full_name, amount_cup, from_name, note, created_at, new_balance_cup }
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow, totalRow } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow, totalRow, greeting } from './_layout.ts';
+import { cubaTimeZone } from '../cuba-time.ts';
 
 export interface GiftReceivedData {
   full_name: string;
@@ -38,7 +39,6 @@ export interface GiftReceivedData {
 export const giftReceivedSubject = '🎁 Recibiste un regalo en TriciGo';
 
 export function giftReceivedHtml(data: GiftReceivedData): string {
-  const name = data.full_name?.trim() || 'Hola';
   const sender = data.from_name?.trim();
   const note = data.note?.trim();
   const dateLabel = formatGiftDate(data.created_at);
@@ -61,7 +61,7 @@ export function giftReceivedHtml(data: GiftReceivedData): string {
 
   const body = `
     <p style="margin: 0 0 8px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      ${escapeHtml(name)}, ${intro}
+      ${greeting(data.full_name)} ${intro}
     </p>
     <p style="margin: 0 0 24px;">
       Ya está disponible en tus créditos TriciCoin para tus próximos viajes.
@@ -82,14 +82,14 @@ export function giftReceivedHtml(data: GiftReceivedData): string {
     },
     body,
     footerNote:
-      'Los regalos TriciGo se usan para pagar viajes dentro de la app. ¿Dudas? Escribinos a soporte@tricigo.com.',
+      'Los regalos TriciGo se usan para pagar viajes dentro de la app. ¿Dudas? Escríbenos a soporte@tricigo.com.',
   });
 }
 
 // ── Helpers (local so the template stays self-contained) ─────────
 
 function fmtTrc(n: number): string {
-  return `${Math.round(n).toLocaleString('es')} TriciCoin`;
+  return `${Math.round(n).toLocaleString('es-CU')} TriciCoin`;
 }
 
 function formatGiftDate(iso: string): string {
@@ -98,7 +98,7 @@ function formatGiftDate(iso: string): string {
     return d.toLocaleDateString('es', {
       day: 'numeric', month: 'long', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
-      timeZone: 'America/Havana',
+      timeZone: cubaTimeZone(d),
     });
   } catch {
     return iso;

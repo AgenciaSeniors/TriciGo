@@ -12,7 +12,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useAuth } from '@/lib/useAuth';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { LostItemCategory } from '@tricigo/types';
 
@@ -44,8 +44,15 @@ export default function LostItemReportScreen() {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4">
-          <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="tertiary">Feature not available</Text>
+          <ScreenHeader title={t('ride.lost_item')} onBack={() => router.back()} />
+          <Text variant="body" color="tertiary">
+            {t('common:errors.feature_unavailable', { defaultValue: 'Esta función todavía no está disponible.' })}
+          </Text>
+          <Button
+            title={t('ride.after_ride_support')}
+            onPress={() => router.push({ pathname: '/profile/help', params: { newTicket: 'lost_item', rideId } })}
+            className="mt-4"
+          />
         </View>
       </Screen>
     );
@@ -68,7 +75,7 @@ export default function LostItemReportScreen() {
     } catch (err: unknown) {
       const errObj = err as Record<string, unknown> | null;
       if (typeof errObj?.message === 'string' && (errObj.message.includes('duplicate') || errObj?.code === '23505')) {
-        Alert.alert(t('common.error'), t('lost_found.already_reported', { defaultValue: 'Ya reportaste un objeto perdido para este viaje.' }));
+        Alert.alert(t('common.error'), t('lost_found.already_reported', { defaultValue: 'Ya existe un reporte activo para este viaje' }));
       } else {
         Alert.alert(t('common.error'), getErrorMessage(err));
       }
@@ -100,6 +107,18 @@ export default function LostItemReportScreen() {
     );
   }
 
+  // What the person still has to fill in, shown under the disabled button.
+  const missingCategory = !category;
+  const missingDescription = !description.trim();
+  const missingReason =
+    missingCategory && missingDescription
+      ? t('lost_found.missing_category_and_description')
+      : missingCategory
+        ? t('lost_found.missing_category')
+        : missingDescription
+          ? t('lost_found.missing_description')
+          : '';
+
   return (
     <Screen scroll bg="cuban" padded>
       <View className="pt-4 pb-8">
@@ -118,7 +137,7 @@ export default function LostItemReportScreen() {
               className={`items-center justify-center w-[22%] py-3 rounded-xl border-2 ${
                 category === c.key
                   ? 'border-primary-500 bg-primary-500/10'
-                  : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900'
+                  : 'border-neutral-200 dark:border-cuban-dark-border bg-white dark:bg-cuban-dark-elev1'
               }`}
             >
               <Ionicons
@@ -140,10 +159,10 @@ export default function LostItemReportScreen() {
         {/* Description */}
         <Text variant="label" className="mb-2">{t('lost_found.description_label')}</Text>
         <TextInput
-          className="border border-neutral-200 dark:border-neutral-700 rounded-xl px-4 py-3 text-base min-h-[120px] mb-6"
+          className="border border-neutral-200 dark:border-cuban-dark-border rounded-xl px-4 py-3 text-base min-h-[120px] mb-6"
           placeholder={t('lost_found.description_placeholder')}
-          placeholderTextColor={isDark ? darkColors.text.tertiary : '#999'}
-          style={isDark ? { color: darkColors.text.primary, backgroundColor: darkColors.background.secondary } : undefined}
+          placeholderTextColor={isDark ? darkColors.text.tertiary : colors.text.tertiary}
+          style={isDark ? { color: darkColors.text.primary, backgroundColor: cubanDark.bg.elev1 } : undefined}
           value={description}
           onChangeText={setDescription}
           multiline
@@ -157,7 +176,8 @@ export default function LostItemReportScreen() {
           size="lg"
           fullWidth
           onPress={handleSubmit}
-          disabled={!category || !description.trim() || submitting}
+          disabled={missingCategory || missingDescription || submitting}
+          disabledReason={missingReason}
         />
       </View>
     </Screen>

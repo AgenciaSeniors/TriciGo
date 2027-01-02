@@ -13,7 +13,8 @@
  *      tracking uses arc-length instead of straight-line distance to a
  *      point — which mis-fires on Cuba's dense parallel-street grid.
  */
-import { projectPointOnPolyline, type NavigationStep, type GeoPoint } from './geo';
+import { haversineDistance, projectPointOnPolylineWithin, type NavigationStep, type GeoPoint } from './geo';
+import type { TripLeg } from './tripLeg';
 
 /**
  * Spoken welcome + safety reminder played once at trip start (status →
@@ -101,17 +102,28 @@ function describeManeuver(step: NavigationStep): string {
 }
 
 /**
- * Plain-Spanish sentence for text-to-speech from a NavigationStep. Used for
- * the depart announce, the 50 m imminent announce, and arrival.
+ * Where an `arrive` step ends, for the voice: a passenger stop, the pickup or the
+ * destination. `leg` is the navigation's leg; without it the end is the destination.
  */
-export function buildSpokenInstruction(step: NavigationStep): string {
+function arrivalPlace(step: NavigationStep, leg?: TripLeg | null): string {
+  if (step.waypoint_index != null) return `a la Parada ${step.waypoint_index + 1}`;
+  return leg === 'pickup' ? 'al punto de recogida' : 'al destino';
+}
+
+/**
+ * Plain-Spanish sentence for text-to-speech from a NavigationStep. Used for
+ * the depart announce, the 50 m imminent announce, and the route's end.
+ *
+ * An `arrive` is spoken before the driver taps «Llegué», so it says the arrival is
+ * coming («Estás llegando…»), never that it happened (TG-78): «Llegaste…» is for
+ * the screen once the server confirmed the step.
+ */
+export function buildSpokenInstruction(step: NavigationStep, leg?: TripLeg | null): string {
   const { maneuver_type: type, name } = step;
   const street = name?.trim();
 
   if (type === 'arrive') {
-    return step.waypoint_index != null
-      ? `Llegaste a la Parada ${step.waypoint_index + 1}`
-      : 'Llegaste a tu destino';
+    return `Estás llegando ${arrivalPlace(step, leg)}`;
   }
   if (type === 'depart') {
     return street ? `Dirígete por ${street}` : 'Inicia el recorrido';
@@ -123,14 +135,16 @@ export function buildSpokenInstruction(step: NavigationStep): string {
  * Distance-prefixed variant ("En 200 metros, gira a la derecha por Calle X").
  * Used for the 200 m pre-announce.
  */
-export function buildSpokenInstructionWithDistance(step: NavigationStep, distance_m: number): string {
+export function buildSpokenInstructionWithDistance(
+  step: NavigationStep,
+  distance_m: number,
+  leg?: TripLeg | null,
+): string {
   const { maneuver_type: type } = step;
   const distText = `En ${distance_m} metros`;
 
   if (type === 'arrive') {
-    return step.waypoint_index != null
-      ? `${distText} llegarás a la Parada ${step.waypoint_index + 1}`
-      : `${distText} llegarás a tu destino`;
+    return `${distText} llegarás ${arrivalPlace(step, leg)}`;
   }
   return `${distText}, ${describeManeuver(step)}`;
 }
@@ -155,13 +169,40 @@ export function computeManeuverAlongDistances(
   const polyline: GeoPoint[] = routeCoordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
 
   let prev = 0;
-  return steps.map((step) => {
+  return steps.map((step, i) => {
     const m = step.maneuver_location;
     if (!m || !Number.isFinite(m[0]) || !Number.isFinite(m[1])) {
       return prev; // unknown point → keep previous (don't jump the tracker)
     }
-    const along = projectPointOnPolyline({ latitude: m[0], longitude: m[1] }, polyline).distanceAlongRouteM;
+    const point: GeoPoint = { latitude: m[0], longitude: m[1] };
+    // TG-78: a route can pass the same point twice, and two maneuvers in a row can share
+    // it (leave a corner, go round and come back to it). The maneuver is where the steps
+    // put it: after the previous one by the previous step's length. Looked for around
+    // there first; if the steps' lengths do not match the line, ahead of the previous
+    // maneuver, where the first pass wins.
+    let along: number | null = null;
+    // A step of 0 m counts: a stop's arrival, and the departure right after it.
+    const stepM = i > 0 ? steps[i - 1]!.distance_m : Number.NaN;
+    if (stepM >= 0) {
+      const slackM = Math.max(MANEUVER_STEP_SLACK_MIN_M, stepM * MANEUVER_STEP_SLACK_RATIO);
+      const near = projectPointOnPolylineWithin(point, polyline, {
+        fromM: prev + Math.max(0, stepM - slackM),
+        toM: prev + stepM + slackM,
+      });
+      if (haversineDistance(point, near.projectedPoint) <= MANEUVER_ON_LINE_M) along = near.distanceAlongRouteM;
+    }
+    if (along == null) along = projectPointOnPolylineWithin(point, polyline, { fromM: prev }).distanceAlongRouteM;
     prev = Math.max(prev, along);
     return prev;
   });
 }
+
+/**
+ * How far from where the steps put a maneuver it is still looked for: a share of the
+ * previous step's length, never less than a minimum. A second pass over the same point is
+ * at least one step's length away.
+ */
+const MANEUVER_STEP_SLACK_RATIO = 0.4;
+const MANEUVER_STEP_SLACK_MIN_M = 20;
+/** A maneuver point further than this from the line is not on that part of it. */
+const MANEUVER_ON_LINE_M = 10;

@@ -9,7 +9,13 @@ interface GeolocationState {
   error: string | null;
 }
 
-export function useGeolocation() {
+/**
+ * The rider's position. The watch starts only while `enabled` is true, so a
+ * page can wait for something (a session, a choice) before the browser asks
+ * for the permission (TG-59: /book asked before sending a signed-out visitor
+ * to the login).
+ */
+export function useGeolocation({ enabled = true }: { enabled?: boolean } = {}) {
   const [state, setState] = useState<GeolocationState>({
     latitude: null,
     longitude: null,
@@ -19,7 +25,7 @@ export function useGeolocation() {
 
   // Watch position for real-time updates (blue dot on map)
   useEffect(() => {
-    if (typeof window === 'undefined' || !navigator.geolocation) {
+    if (!enabled || typeof window === 'undefined' || !navigator.geolocation) {
       return;
     }
 
@@ -45,7 +51,7 @@ export function useGeolocation() {
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, []);
+  }, [enabled]);
 
   // One-shot request for the "Use my location" button
   const requestLocation = useCallback(

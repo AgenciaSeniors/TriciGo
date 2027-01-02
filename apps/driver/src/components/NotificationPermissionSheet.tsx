@@ -6,18 +6,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
+import { useOpeningCovers } from '@tricigo/ui/motion';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
+import { isPushSheetDue, PUSH_SHEET_RESHOW_MS } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
-import { registerPushTokenForUser } from '@/hooks/useNotifications';
+import { readPushPermission } from '@/lib/pushPermission';
+import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
+import { useCoverHome } from '@/stores/homeCover.store';
 
 // Driver copy of the rider soft-ask. Push matters most for the driver: ride
-// offers arrive as pushes when the app is backgrounded. Re-surfaces at most
-// once per RESHOW_INTERVAL_MS while notifications are NOT granted so a driver
-// who denied isn't stranded — the OS never re-prompts after the first denial,
-// so when permission is already 'denied' the button deep-links to Settings.
+// offers arrive as pushes when the app is backgrounded. While notifications
+// are NOT granted it comes back when isPushSheetDue says so: the next day if
+// the system never asked, after 7 days if it did. Once the system asked, the
+// button deep-links to Settings.
 const PROMPT_LAST_SHOWN_KEY = '@tricigo/notification_prompt_last_shown';
-const RESHOW_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 // A registration that FAILED is not an answer. Until now, saying yes and then
 // losing the token — the Cuban 403 from Google Cloud's edge in front of
 // exp.host is the case seen in production — cost the same 7 days of silence as
@@ -29,8 +32,8 @@ const ERROR_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 /**
  * Friendly bottom sheet explaining why notifications are needed for drivers.
- * Re-surfaces periodically while permission is not granted (capped to once
- * per 7 days) and routes denied users to system Settings.
+ * Re-surfaces while permission is not granted (see isPushSheetDue) and routes
+ * whoever already answered the system to its Settings.
  *
  * This sheet is the ONLY unattended path allowed to trigger the OS
  * permission dialog — see registerPushTokenForUser's `promptIfNeeded`.
@@ -48,6 +51,10 @@ export function NotificationPermissionSheet({
   // SafeAreaView — pad the CTAs clear of the home indicator / gesture bar.
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
+  // TG-110 m3 B5: a Modal over the home: the auto-navigation countdown waits under it.
+  useCoverHome('notification-permission', visible);
+  // A Modal is its own window: it would come up over the opening of the app.
+  const openingCovers = useOpeningCovers();
   const [denied, setDenied] = useState(false);
 
   useEffect(() => {
@@ -55,15 +62,11 @@ export function NotificationPermissionSheet({
 
     async function check() {
       try {
-        const { status } = await Notifications.getPermissionsAsync();
-        if (status === 'granted') return;
-
-        const lastRaw = await AsyncStorage.getItem(PROMPT_LAST_SHOWN_KEY);
-        const last = lastRaw ? parseInt(lastRaw, 10) : 0;
-        if (last && Number.isFinite(last) && Date.now() - last < RESHOW_INTERVAL_MS) return;
+        const state = await readPushPermission();
+        if (!isPushSheetDue(state, await AsyncStorage.getItem(PROMPT_LAST_SHOWN_KEY))) return;
 
         if (!cancelled) {
-          setDenied(status === 'denied');
+          setDenied(state !== 'never_asked');
           setTimeout(() => {
             if (!cancelled) setVisible(true);
           }, 1500);
@@ -83,9 +86,9 @@ export function NotificationPermissionSheet({
    * second key: the check above needs no change, and a value written by an
    * older build still means exactly what it always meant.
    */
-  const markShown = useCallback(async (retryAfterMs: number = RESHOW_INTERVAL_MS) => {
+  const markShown = useCallback(async (retryAfterMs: number = PUSH_SHEET_RESHOW_MS) => {
     try {
-      const backdate = Math.max(0, RESHOW_INTERVAL_MS - retryAfterMs);
+      const backdate = Math.max(0, PUSH_SHEET_RESHOW_MS - retryAfterMs);
       await AsyncStorage.setItem(PROMPT_LAST_SHOWN_KEY, String(Date.now() - backdate));
     } catch {
       // best-effort
@@ -96,11 +99,14 @@ export function NotificationPermissionSheet({
     // Default to the full cooldown. Only a registration that actually failed
     // earns the short one — a dismissal or a refusal is an answer, and
     // re-asking tomorrow would be nagging.
-    let retryAfterMs = RESHOW_INTERVAL_MS;
+    let retryAfterMs = PUSH_SHEET_RESHOW_MS;
     try {
-      const { status } = await Notifications.getPermissionsAsync();
-      if (status === 'denied') {
-        // Android never re-prompts after a denial; Settings is the only way back.
+      // "Activar" turns the app's switch on too, in case the driver had turned
+      // it off: with it off, the token is not kept.
+      await switchNotificationsOn();
+      const state = await readPushPermission();
+      if (state === 'denied' || state === 'blocked') {
+        // The system already asked; Settings is the way back.
         await Linking.openSettings();
       } else {
         // This tap is the informed consent the OS dialog was missing, so it
@@ -118,8 +124,11 @@ export function NotificationPermissionSheet({
         if (id) {
           const result = await registerPushTokenForUser(id, { promptIfNeeded: true });
           // 'error' means the driver SAID YES and we still have no token.
-          // Come back tomorrow, not next week.
-          if (result === 'error') retryAfterMs = ERROR_RETRY_INTERVAL_MS;
+          // Come back tomorrow, not next week. If the system has still not
+          // asked, the plain stamp already means tomorrow.
+          if (result === 'error' && (await readPushPermission()) !== 'never_asked') {
+            retryAfterMs = ERROR_RETRY_INTERVAL_MS;
+          }
         } else {
           const { status: asked } = await Notifications.requestPermissionsAsync();
           // Same shape as an error: permission is on and nothing was stored,
@@ -139,7 +148,7 @@ export function NotificationPermissionSheet({
     setVisible(false);
   }, [markShown]);
 
-  if (!visible) return null;
+  if (!visible || openingCovers) return null;
 
   return (
     <Modal
@@ -178,7 +187,7 @@ export function NotificationPermissionSheet({
           {denied
             ? t('notifications.driver_permission_body_denied', {
                 defaultValue:
-                  'Las notificaciones están desactivadas. Activalas en Ajustes para no perderte las ofertas de viaje, los mensajes del pasajero y tus pagos.',
+                  'Las notificaciones están desactivadas. Actívalas en Ajustes para no perderte las ofertas de viaje, los mensajes del pasajero y tus pagos.',
               })
             : context === 'pending'
               ? t('notifications.driver_permission_body_pending', {
@@ -226,7 +235,7 @@ export function NotificationPermissionSheet({
 
         <Button
           title={denied
-            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' })
             : t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })}
           onPress={handleEnable}
           fullWidth

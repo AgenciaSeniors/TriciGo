@@ -1,14 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Megaphone, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { announcementService, notificationService } from '@tricigo/api';
+import { announcementService, notificationService, PushBatchError } from '@tricigo/api';
 import type { HomeAnnouncement } from '@tricigo/api';
 import { ANNOUNCEMENT_CTA_TARGETS, getErrorMessage, isValidAnnouncementCta } from '@tricigo/utils';
+import { havanaLocalToUtcIso, utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { PeriodCell } from '@/components/data/PeriodCell';
+import { contentWindow } from '@/lib/contentWindow';
 import { formatAdminDate } from '@/lib/formatDate';
 
 type FormState = {
@@ -34,22 +38,37 @@ const emptyForm: FormState = {
   starts_at: '',
   ends_at: '',
   priority: 0,
-  notify_on_publish: true,
+  notify_on_publish: false,
 };
 
 const PAGE_SIZE = 20;
 
+// The datetime-local fields are Havana wall-clock time, whatever the browser's time zone.
+// Before, the form showed the stored UTC time and saved what it showed in the browser's zone,
+// so every untouched save moved the date 4-5 hours later.
 function isoToInput(iso: string | null): string {
   if (!iso) return '';
-  // Convert "2026-05-01T11:11:19+00:00" -> "2026-05-01T11:11" (datetime-local)
-  return iso.slice(0, 16);
+  return utcIsoToHavanaLocal(iso);
 }
 
+/** Null when empty or not 'YYYY-MM-DDTHH:mm' (havanaLocalToUtcIso throws on anything else). */
 function inputToIso(value: string): string | null {
   if (!value) return null;
-  // datetime-local has no timezone, treat as local; Date will serialize to UTC.
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  try {
+    return havanaLocalToUtcIso(value);
+  } catch {
+    return null;
+  }
+}
+
+/** The name of a place on the list; an older destination has none. */
+function ctaTargetName(url: string): string | undefined {
+  return ANNOUNCEMENT_CTA_TARGETS.find((target) => target.value === url)?.labelEs;
+}
+
+/** A push to everyone only makes sense for an announcement the apps are showing. */
+function canAnnounce(a: HomeAnnouncement): boolean {
+  return a.is_active && contentWindow(a.starts_at, a.ends_at) === 'open';
 }
 
 export default function AnnouncementsAdminPage() {
@@ -60,16 +79,16 @@ export default function AnnouncementsAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // As it was when the editor opened: what the form did not change is not sent.
+  const [editing, setEditing] = useState<HomeAnnouncement | null>(null);
   const [form, setForm] = useState<FormState>({ ...emptyForm });
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   const [deleteModalId, setDeleteModalId] = useState<string | null>(null);
-  // ID of the announcement currently queued for a "Notificar ahora" push.
-  // null = no modal open. We hold the full row so the confirmation modal
-  // can preview the title/body before sending to thousands of users.
-  const [notifyTarget, setNotifyTarget] = useState<HomeAnnouncement | null>(null);
-  const [notifying, setNotifying] = useState(false);
+  // The announcement whose push is waiting for confirmation, from "Notificar ahora" or after activating.
+  const [notifyTarget, setNotifyTarget] = useState<{ item: HomeAnnouncement; justPublished: boolean } | null>(null);
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -91,82 +110,75 @@ export default function AnnouncementsAdminPage() {
 
   const resetForm = () => {
     setForm({ ...emptyForm });
-    setEditingId(null);
+    setEditing(null);
     setShowForm(false);
   };
 
-  // Fire the "notify on publish" push exactly once — only when the
-  // announcement is active, opted in, and not yet notified. The manual
-  // "Notificar ahora" button (handleNotify) handles re-sends and also
-  // stamps notified_at, so the two paths can't double-fire.
-  const maybeNotifyOnPublish = async (a: HomeAnnouncement) => {
+  // "Notificar al publicar" does not send by itself: activating opens the same confirmation as
+  // "Notificar ahora", with how many people it reaches.
+  const offerNotifyOnPublish = (a: HomeAnnouncement) => {
     if (!a.is_active || !a.notify_on_publish || a.notified_at) return;
-    try {
-      const { targeted } = await notificationService.broadcastToActiveUsers({
-        title: a.title_es,
-        body: a.body_es ?? '',
-        contentType: 'announcement',
-        contentId: a.id,
-      });
-      await announcementService.update(a.id, { notified_at: new Date().toISOString() });
-      showToast('success', t('announcements.toast_auto_notified', {
-        defaultValue: 'Publicado y notificado a {{count}} usuarios',
-        count: targeted,
-      }));
-    } catch {
-      // A notify failure must not undo a successful save.
-      showToast('error', t('announcements.auto_notify_error', {
-        defaultValue: 'Guardado, pero no se pudo enviar la notificación.',
-      }));
+    if (canAnnounce(a)) {
+      setNotifyTarget({ item: a, justPublished: true });
+    } else if (contentWindow(a.starts_at, a.ends_at) === 'upcoming') {
+      showToast('warning', t('audience_confirm.starts_later', {
+        defaultValue: 'Todavía no empieza, así que ahora no se avisa a nadie. Desde el {{when}} puedes hacerlo con «Notificar ahora».',
+        when: formatAdminDate(a.starts_at),
+      }), 8000);
     }
   };
 
   const handleSave = async () => {
+    if (savingRef.current) return;
     if (!form.title_es.trim()) {
       showToast('error', t('announcements.error_title_required', { defaultValue: 'El título es obligatorio' }));
       return;
     }
-    // Guard: a cta_url that isn't a known in-app destination or an external URL
-    // would render the mobile client's 404 (+not-found). Block it at the source.
-    if (!isValidAnnouncementCta(form.cta_url)) {
-      showToast('error', t('announcements.error_cta_url_invalid', {
-        defaultValue: 'Destino del botón no válido. Elige uno de la lista o usa una URL externa (https://, tel:, mailto:).',
-      }));
-      return;
-    }
+    // Block a second activation even before React renders the disabled controls.
+    savingRef.current = true;
+    setSaving(true);
     try {
+      // The editor has no city field, so an edit never sends city_id: sending null made a
+      // city announcement global, and copying the old city would undo a change made
+      // meanwhile (TG-174). Only a new announcement is created for all cities.
       const base = {
         title_es: form.title_es.trim(),
         body_es: form.body_es.trim() || null,
         image_url: form.image_url.trim() || null,
-        cta_label_es: form.cta_label_es.trim() || null,
-        cta_url: form.cta_url.trim() || null,
         is_active: form.is_active,
         starts_at: inputToIso(form.starts_at),
         ends_at: inputToIso(form.ends_at),
-        city_id: null,
         priority: Number.isFinite(form.priority) ? form.priority : 0,
         notify_on_publish: form.notify_on_publish,
       };
-      if (editingId) {
-        await announcementService.update(editingId, base);
-        showToast('success', t('announcements.toast_updated', { defaultValue: 'Anuncio actualizado' }));
-        const prev = items.find((i) => i.id === editingId);
-        await maybeNotifyOnPublish({
-          ...(prev as HomeAnnouncement),
+      const label = { cta_label_es: form.cta_label_es.trim() || null };
+      const destination = { cta_url: form.cta_url || null };
+      if (editing) {
+        // The button is sent only if this edit changed it: a destination saved before the list
+        // (an outside link, another route) stays exactly as it was (TG-142, decision D14).
+        const updates = {
           ...base,
-          id: editingId,
-          notified_at: prev?.notified_at ?? null,
-        });
+          ...(form.cta_label_es !== (editing.cta_label_es ?? '') ? label : {}),
+          ...(form.cta_url !== (editing.cta_url ?? '') ? destination : {}),
+        };
+        await announcementService.update(editing.id, updates);
+        showToast('success', t('announcements.toast_updated', { defaultValue: 'Anuncio actualizado' }));
+        const listed = items.find((i) => i.id === editing.id) ?? editing;
+        offerNotifyOnPublish({ ...listed, ...updates });
       } else {
-        const created = await announcementService.create({ ...base, notified_at: null });
+        const created = await announcementService.create({
+          ...base, ...label, ...destination, city_id: null, notified_at: null,
+        });
         showToast('success', t('announcements.toast_created', { defaultValue: 'Anuncio creado' }));
-        await maybeNotifyOnPublish(created);
+        offerNotifyOnPublish(created);
       }
       resetForm();
       await loadItems();
     } catch (err) {
       showToast('error', getErrorMessage(err));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -183,7 +195,7 @@ export default function AnnouncementsAdminPage() {
       priority: a.priority,
       notify_on_publish: a.notify_on_publish,
     });
-    setEditingId(a.id);
+    setEditing(a);
     setShowForm(true);
   };
 
@@ -198,7 +210,14 @@ export default function AnnouncementsAdminPage() {
   };
 
   const handleNotify = async (a: HomeAnnouncement) => {
-    setNotifying(true);
+    // Again: it can end while the dialog is open.
+    if (!canAnnounce(a)) {
+      setNotifyTarget(null);
+      showToast('warning', t('audience_confirm.ended_meanwhile', {
+        defaultValue: 'Terminó mientras confirmabas, así que no se avisó a nadie.',
+      }), 8000);
+      return;
+    }
     try {
       const { targeted } = await notificationService.broadcastToActiveUsers({
         title: a.title_es,
@@ -206,9 +225,11 @@ export default function AnnouncementsAdminPage() {
         contentType: 'announcement',
         contentId: a.id,
       });
-      // Stamp notified_at so the auto "notify on publish" path won't
-      // double-fire content that was already manually notified.
-      await announcementService.update(a.id, { notified_at: new Date().toISOString() });
+      // Stamp notified_at so publishing again does not offer it. The push already went out: a failed
+      // stamp must not show as a failed send, which would invite sending it twice.
+      await announcementService.update(a.id, { notified_at: new Date().toISOString() }).catch((err: unknown) => {
+        console.warn('[notify] could not stamp notified_at:', getErrorMessage(err));
+      });
       showToast(
         'success',
         targeted > 0
@@ -224,12 +245,12 @@ export default function AnnouncementsAdminPage() {
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error
-          ? err.message
-          : t('announcements.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
+        err instanceof PushBatchError
+          ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+          : err instanceof Error
+            ? err.message
+            : t('announcements.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
-    } finally {
-      setNotifying(false);
     }
   };
 
@@ -240,8 +261,8 @@ export default function AnnouncementsAdminPage() {
         ? t('announcements.toast_deactivated', { defaultValue: 'Anuncio desactivado' })
         : t('announcements.toast_activated', { defaultValue: 'Anuncio activado' }),
       );
-      // Activating (was inactive) is a "publish" event → maybe auto-notify.
-      if (!a.is_active) await maybeNotifyOnPublish({ ...a, is_active: true });
+      // Activating (was inactive) is a "publish" event → maybe offer the push.
+      if (!a.is_active) offerNotifyOnPublish({ ...a, is_active: true });
       await loadItems();
     } catch (err) {
       showToast('error', getErrorMessage(err));
@@ -271,7 +292,7 @@ export default function AnnouncementsAdminPage() {
               {a.title_es || t('announcements.no_title', { defaultValue: '(sin título)' })}
             </span>
             {a.cta_url && (
-              <span className="truncate font-mono text-[11px] text-ink-muted">{a.cta_url}</span>
+              <span className="truncate text-11 text-ink-muted">{ctaTargetName(a.cta_url) ?? a.cta_url}</span>
             )}
           </span>
         ),
@@ -283,11 +304,11 @@ export default function AnnouncementsAdminPage() {
         header: t('announcements.col_status', { defaultValue: 'Estado' }),
         cell: (a) =>
           a.is_active ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-10 font-medium text-emerald-700 dark:text-emerald-400">
               {t('announcements.status_active', { defaultValue: 'Activo' })}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-10 font-medium text-ink-muted">
               {t('announcements.status_inactive', { defaultValue: 'Inactivo' })}
             </span>
           ),
@@ -304,13 +325,7 @@ export default function AnnouncementsAdminPage() {
       {
         id: 'window',
         header: t('announcements.col_window', { defaultValue: 'Ventana' }),
-        cell: (a) => (
-          <span className="text-[11px] text-ink-muted">
-            {a.starts_at ? formatAdminDate(a.starts_at) : '—'}
-            <span className="mx-1 text-ink-subtle">→</span>
-            {a.ends_at ? formatAdminDate(a.ends_at) : '∞'}
-          </span>
-        ),
+        cell: (a) => <PeriodCell from={a.starts_at} until={a.ends_at} />,
         hideBelow: 'lg',
       },
       {
@@ -329,23 +344,23 @@ export default function AnnouncementsAdminPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('announcements.page_eyebrow', { defaultValue: 'Contenido · home cards' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('announcements.title', { defaultValue: 'Anuncios' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('announcements.page_description', { defaultValue: 'Cards destacadas que aparecen en el home del cliente entre Promos y Novedades.' })}
           </p>
         </div>
-        {!showForm && (
+        {!showForm && !saving && (
           <button
             onClick={() => {
               resetForm();
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('announcements.new', { defaultValue: 'Nuevo anuncio' })}
@@ -354,14 +369,15 @@ export default function AnnouncementsAdminPage() {
       </div>
 
       {showForm && (
-        <div className="admin-card p-5 animate-fade-in">
+        <div aria-busy={saving} className="admin-card p-5 animate-fade-in">
           <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
-              {editingId
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+              {editing
                 ? t('announcements.editing', { defaultValue: 'Editando anuncio' })
                 : t('announcements.new', { defaultValue: 'Nuevo anuncio' })}
             </p>
             <button
+              disabled={saving}
               onClick={resetForm}
               className="rounded-md p-1.5 text-ink-muted hover:bg-surface-sunken hover:text-ink"
               aria-label={t('announcements.close', { defaultValue: 'Cerrar' })}
@@ -370,7 +386,7 @@ export default function AnnouncementsAdminPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <fieldset disabled={saving} className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
             <Field label={t('announcements.field_title', { defaultValue: 'Título' })}>
               <input
                 value={form.title_es}
@@ -405,26 +421,26 @@ export default function AnnouncementsAdminPage() {
               />
             </Field>
             <Field label={t('announcements.field_cta_url', { defaultValue: 'Destino del botón' })}>
-              <input
+              <select
                 value={form.cta_url}
                 onChange={(e) => setForm({ ...form, cta_url: e.target.value })}
-                list="cta-url-options"
-                placeholder={t('announcements.placeholder_cta_url', { defaultValue: 'Elige un destino o pega una URL https://…' })}
                 className={inputCls}
-                aria-invalid={!isValidAnnouncementCta(form.cta_url)}
-              />
-              <datalist id="cta-url-options">
+              >
+                <option value="">{t('announcements.cta_none')}</option>
                 {ANNOUNCEMENT_CTA_TARGETS.map((target) => (
                   <option key={target.value} value={target.value}>
                     {target.labelEs}
                   </option>
                 ))}
-              </datalist>
+                {editing?.cta_url && !ctaTargetName(editing.cta_url) && (
+                  <option value={editing.cta_url}>
+                    {t('announcements.cta_current', { url: editing.cta_url })}
+                  </option>
+                )}
+              </select>
               {!isValidAnnouncementCta(form.cta_url) && (
-                <span className="font-mono text-[10px] text-red-500">
-                  {t('announcements.cta_url_invalid', {
-                    defaultValue: 'Ruta no válida en la app. Elige un destino de la lista o usa una URL externa (https://, tel:, mailto:).',
-                  })}
+                <span className="text-11 text-red-600 dark:text-red-400">
+                  {t('announcements.cta_url_invalid')}
                 </span>
               )}
             </Field>
@@ -436,7 +452,7 @@ export default function AnnouncementsAdminPage() {
                 className={inputCls}
               />
             </Field>
-            <Field label={t('announcements.field_starts', { defaultValue: 'Inicio (opcional)' })}>
+            <Field label={t('announcements.field_starts', { defaultValue: 'Inicio (hora de Cuba, opcional)' })}>
               <input
                 type="datetime-local"
                 value={form.starts_at}
@@ -444,7 +460,7 @@ export default function AnnouncementsAdminPage() {
                 className={inputCls}
               />
             </Field>
-            <Field label={t('announcements.field_ends', { defaultValue: 'Fin (opcional)' })}>
+            <Field label={t('announcements.field_ends', { defaultValue: 'Fin (hora de Cuba, opcional)' })}>
               <input
                 type="datetime-local"
                 value={form.ends_at}
@@ -453,7 +469,7 @@ export default function AnnouncementsAdminPage() {
               />
             </Field>
             <Field label={t('announcements.field_active', { defaultValue: 'Activo' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.is_active}
@@ -464,28 +480,30 @@ export default function AnnouncementsAdminPage() {
               </label>
             </Field>
             <Field label={t('announcements.field_notify_on_publish', { defaultValue: 'Notificar al publicar' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.notify_on_publish}
                   onChange={(e) => setForm({ ...form, notify_on_publish: e.target.checked })}
                   className="h-4 w-4 rounded border-line"
                 />
-                {t('announcements.notify_on_publish_help', { defaultValue: 'Envía un push a todos al activarlo (una sola vez)' })}
+                {t('announcements.notify_on_publish_help', { defaultValue: 'Al activarlo te dice a cuántas personas llega y te pide confirmar' })}
               </label>
             </Field>
-          </div>
+          </fieldset>
 
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button
+              disabled={saving}
               onClick={resetForm}
-              className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
+              className="rounded-full border border-line bg-surface px-4 py-1.5 text-12.5 font-medium text-ink hover:bg-surface-sunken"
             >
               {t('announcements.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
+              disabled={saving}
               onClick={() => void handleSave()}
-              className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+              className="rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
             >
               {t('announcements.save', { defaultValue: 'Guardar' })}
             </button>
@@ -504,7 +522,7 @@ export default function AnnouncementsAdminPage() {
           icon: Megaphone,
           title: t('announcements.empty_title', { defaultValue: 'Sin anuncios' }),
           body: t('announcements.empty_body', { defaultValue: 'Crea el primero para destacarlo en el home del cliente.' }),
-          action: {
+          action: saving ? undefined : {
             label: t('announcements.new', { defaultValue: 'Nuevo anuncio' }),
             onClick: () => {
               resetForm();
@@ -516,15 +534,22 @@ export default function AnnouncementsAdminPage() {
         onSortChange={setSort}
         pagination={{ page, pageSize: PAGE_SIZE, hasMore: items.length === PAGE_SIZE }}
         onPaginationChange={(next) => setPage(next.page)}
-        rowActions={[
+        rowActions={saving ? [] : [
           { label: t('announcements.action_edit', { defaultValue: 'Editar' }), onClick: (a) => handleEdit(a) },
           {
-            label: t('announcements.action_toggle', { defaultValue: 'Activar/Desactivar' }),
+            label: t('announcements.action_activate', { defaultValue: 'Activar' }),
+            visible: (a) => !a.is_active,
+            onClick: (a) => void handleToggleActive(a),
+          },
+          {
+            label: t('announcements.action_deactivate', { defaultValue: 'Desactivar' }),
+            visible: (a) => a.is_active,
             onClick: (a) => void handleToggleActive(a),
           },
           {
             label: t('announcements.action_notify', { defaultValue: 'Notificar ahora' }),
-            onClick: (a) => setNotifyTarget(a),
+            visible: canAnnounce,
+            onClick: (a) => setNotifyTarget({ item: a, justPublished: false }),
           },
           {
             label: t('announcements.action_delete', { defaultValue: 'Eliminar' }),
@@ -548,32 +573,18 @@ export default function AnnouncementsAdminPage() {
         onCancel={() => setDeleteModalId(null)}
       />
 
-      <AdminConfirmModal
-        open={!!notifyTarget}
-        title={t('announcements.notify_title', { defaultValue: 'Enviar notificación push' })}
-        message={
-          notifyTarget
-            ? t('announcements.notify_confirm', {
-                defaultValue:
-                  'Se enviará una notificación a todos los usuarios activos en los últimos 30 días con notificaciones habilitadas.\n\nTítulo: "{{title}}"\nCuerpo: "{{body}}"',
-                title: notifyTarget.title_es,
-                body: notifyTarget.body_es ?? '(sin cuerpo)',
-              })
-            : ''
-        }
-        confirmLabel={
-          notifying
-            ? t('announcements.notifying', { defaultValue: 'Enviando…' })
-            : t('announcements.notify_confirm_btn', { defaultValue: 'Enviar' })
-        }
-        onConfirm={async () => {
-          if (notifyTarget && !notifying) {
-            await handleNotify(notifyTarget);
+      <NotifyAllModal
+        notice={
+          notifyTarget && {
+            title: notifyTarget.item.title_es,
+            body: notifyTarget.item.body_es,
           }
+        }
+        justPublished={notifyTarget?.justPublished ?? false}
+        onConfirm={async () => {
+          if (notifyTarget) await handleNotify(notifyTarget.item);
         }}
-        onCancel={() => {
-          if (!notifying) setNotifyTarget(null);
-        }}
+        onCancel={() => setNotifyTarget(null)}
       />
     </div>
   );
@@ -582,13 +593,13 @@ export default function AnnouncementsAdminPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
+      <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
       {children}
     </label>
   );
 }
 
 const inputCls =
-  'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
 const textareaCls =
-  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-13 text-ink focus:border-primary-500 focus:outline-none';

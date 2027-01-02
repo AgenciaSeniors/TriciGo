@@ -3,7 +3,7 @@
 // Central enum definitions for the entire domain model
 // ============================================================
 
-export type UserRole = 'customer' | 'driver' | 'admin' | 'super_admin';
+export type UserRole = 'customer' | 'driver' | 'admin' | 'super_admin' | 'marketing' | 'operator';
 
 export type DriverStatus =
   | 'pending_verification'
@@ -28,15 +28,18 @@ export type PaymentMethod = 'tricicoin' | 'cash' | 'mixed' | 'stripe' | 'tropipa
 
 export type PaymentStatus = 'not_applicable' | 'pending' | 'created' | 'paid' | 'failed';
 
-export type VehicleType = 'triciclo' | 'moto' | 'auto' | 'confort';
+/** 'bicicleta' only does deliveries (TG-4). A bicimoto is registered as 'moto'. */
+export type VehicleType = 'triciclo' | 'moto' | 'auto' | 'confort' | 'bicicleta';
 
 export type ServiceTypeSlug =
   | 'triciclo_basico'
   | 'triciclo_premium'
   | 'triciclo_cargo'
   | 'moto_standard'
+  | 'moto_deportiva'
   | 'auto_standard'
   | 'auto_confort'
+  | 'bicicleta_envio'
   | 'mensajeria';
 
 export type RideMode = 'passenger' | 'cargo';

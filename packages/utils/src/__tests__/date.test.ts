@@ -7,7 +7,55 @@ import {
   getRelativeTime,
   havanaMidnightUtc,
   havanaDayRangeUtc,
+  havanaLocalToUtcIso,
+  utcIsoToHavanaLocal,
+  cubaTimeZone,
+  formatDateTime,
+  havanaHourOf,
 } from '../date';
+
+// ============================================================
+// cubaTimeZone — Cuba kept summer time (UTC-4) from 2026-11-01 to 2027-11-07,
+// while tzdata (phones, Node, Postgres) still falls back to UTC-5 that day.
+// ============================================================
+describe('cubaTimeZone', () => {
+  const hour = (iso: string) =>
+    new Intl.DateTimeFormat('en-US', { timeZone: cubaTimeZone(iso), hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+
+  it('stays on UTC-4 through the winter of 2026-2027', () => {
+    expect(hour('2026-11-01T12:00:00Z')).toBe('08');
+    expect(hour('2027-01-15T12:00:00Z')).toBe('08');
+    expect(hour('2027-03-13T12:00:00Z')).toBe('08');
+  });
+
+  it('is UTC-4 right after the old fall-back instant, and still UTC-4 just before it', () => {
+    expect(hour('2026-11-01T04:59:00Z')).toBe('00');
+    expect(hour('2026-11-01T05:00:00Z')).toBe('01');
+  });
+
+  it('follows tzdata outside the extension', () => {
+    expect(cubaTimeZone('2026-01-15T12:00:00Z')).toBe('America/Havana');
+    expect(hour('2026-01-15T12:00:00Z')).toBe('07');
+    expect(hour('2026-07-15T12:00:00Z')).toBe('08');
+    expect(hour('2027-11-08T12:00:00Z')).toBe('07');
+  });
+
+  it('falls back to 2027-11-07 01:00 CDT', () => {
+    expect(hour('2027-11-07T04:59:00Z')).toBe('00');
+    expect(hour('2027-11-07T05:00:00Z')).toBe('00');
+  });
+
+  it('accepts a Date, a number and no argument, and an unreadable value means tzdata', () => {
+    expect(cubaTimeZone(new Date('2027-01-15T12:00:00Z'))).toBe(cubaTimeZone('2027-01-15T12:00:00Z'));
+    expect(cubaTimeZone(Date.parse('2027-01-15T12:00:00Z'))).toBe(cubaTimeZone('2027-01-15T12:00:00Z'));
+    expect(typeof cubaTimeZone()).toBe('string');
+    expect(cubaTimeZone('not a date')).toBe('America/Havana');
+  });
+
+  it('formatDateTime shows Cuban wall time in the extension', () => {
+    expect(formatDateTime('2026-12-01T16:00:00Z', { hour: '2-digit', minute: '2-digit', hour12: false })).toBe('12:00');
+  });
+});
 
 // ============================================================
 // formatDuration
@@ -191,20 +239,9 @@ describe('havanaMidnightUtc', () => {
     expect(result.toISOString()).toBe('2026-01-14T05:00:00.000Z');
   });
 
-  it('handles the DST transition day without crashing', () => {
-    // 2026-03-08 is the 2nd Sunday of March (Cuba spring-forward day).
-    // The helper resolves the offset by probing 12:00 UTC of that day,
-    // which lands AFTER the transition → CDT (UTC-4). So midnight of
-    // the day is computed as 04:00 UTC. This is off by 1h from the
-    // pure-CST interpretation (05:00) but the gap is acceptable for
-    // the daily-earnings use case (the missing 04:00-05:00 UTC slice
-    // is the wall-clock hour that doesn't exist in Havana on this day
-    // anyway, due to spring-forward).
-    const result = havanaMidnightUtc(new Date('2026-03-08T15:00:00Z'));
-    expect([4, 5]).toContain(result.getUTCHours());
-    expect(result.getUTCMinutes()).toBe(0);
-    // Same calendar day in Havana:
-    expect(result.toISOString().slice(0, 10)).toBe('2026-03-08');
+  it('starts the skipped-midnight date at its first real instant', () => {
+    expect(havanaMidnightUtc(new Date('2026-03-08T15:00:00Z')).toISOString())
+      .toBe('2026-03-08T05:00:00.000Z');
   });
 
   it('defaults `now` to current time when called without args', () => {
@@ -234,24 +271,157 @@ describe('havanaDayRangeUtc', () => {
   });
 
   it('rolls over month and year boundaries', () => {
+    // Winter 2026-2027 stays on UTC-4 (Cuba kept summer time).
     const { start, end } = havanaDayRangeUtc('2026-12-31');
-    expect(start.toISOString()).toBe('2026-12-31T05:00:00.000Z');
-    expect(end.toISOString()).toBe('2027-01-01T05:00:00.000Z');
+    expect(start.toISOString()).toBe('2026-12-31T04:00:00.000Z');
+    expect(end.toISOString()).toBe('2027-01-01T04:00:00.000Z');
   });
 
-  it('handles the fall-back day with the documented 1h transition caveat', () => {
-    // 2026-11-01 is the 1st Sunday of November (Cuba falls back CDT->CST).
-    // The offset probe at 12:00 UTC lands AFTER the 01:00 transition, so the
-    // day start resolves to the CST interpretation (05:00Z) - 1h after the
-    // true local midnight. Same caveat havanaMidnightUtc documents; harmless
-    // for since-midnight filters.
+  it('2026-11-01 is a normal UTC-4 day: Cuba did not fall back', () => {
     const { start, end } = havanaDayRangeUtc('2026-11-01');
-    expect(start.toISOString()).toBe('2026-11-01T05:00:00.000Z');
-    expect(end.toISOString()).toBe('2026-11-02T05:00:00.000Z');
+    expect(start.toISOString()).toBe('2026-11-01T04:00:00.000Z');
+    expect(end.toISOString()).toBe('2026-11-02T04:00:00.000Z');
+  });
+
+  it('includes the first occurrence of the repeated midnight', () => {
+    const { start, end } = havanaDayRangeUtc('2027-11-07');
+    expect(start.toISOString()).toBe('2027-11-07T04:00:00.000Z');
+    expect(havanaDayRangeUtc('2027-11-06').end).toEqual(start);
+    expect(end.toISOString()).toBe('2027-11-08T05:00:00.000Z');
+    expect(Date.parse('2027-11-07T04:30:00Z')).toBeGreaterThanOrEqual(start.getTime());
+    expect(end.getTime() - start.getTime()).toBe(25 * 3600_000);
+  });
+
+  it('excludes the previous date during the skipped midnight', () => {
+    const { start, end } = havanaDayRangeUtc('2026-03-08');
+    expect(start.toISOString()).toBe('2026-03-08T05:00:00.000Z');
+    expect(havanaDayRangeUtc('2026-03-07').end).toEqual(start);
+    expect(end.toISOString()).toBe('2026-03-09T04:00:00.000Z');
+    expect(Date.parse('2026-03-08T04:00:00Z')).toBeLessThan(start.getTime());
+    expect(end.getTime() - start.getTime()).toBe(23 * 3600_000);
+  });
+
+  it.each([
+    ['2026-03-07', '2026-03-08', '2026-03-07'],
+    ['2027-11-06', '2027-11-07', '2027-11-07'],
+  ])('assigns 04:30Z across %s and %s to %s only', (previous, day, expected) => {
+    const row = new Date(`${day}T04:30:00Z`);
+    const matches = [previous, day].filter((date) => {
+      const { start, end } = havanaDayRangeUtc(date);
+      return start <= row && row < end;
+    });
+    expect(matches).toEqual([expected]);
   });
 
   it('throws on malformed input', () => {
     expect(() => havanaDayRangeUtc('15/01/2026')).toThrow();
     expect(() => havanaDayRangeUtc('')).toThrow();
+  });
+});
+
+describe('havanaLocalToUtcIso', () => {
+  it('reads a datetime-local value as Havana time in winter (UTC-5)', () => {
+    expect(havanaLocalToUtcIso('2026-01-15T10:00')).toBe('2026-01-15T15:00:00.000Z');
+  });
+
+  it('reads it as Havana time in summer (UTC-4)', () => {
+    expect(havanaLocalToUtcIso('2026-07-15T10:00')).toBe('2026-07-15T14:00:00.000Z');
+  });
+
+  it('crosses into the next UTC day', () => {
+    expect(havanaLocalToUtcIso('2026-01-15T22:30')).toBe('2026-01-16T03:30:00.000Z');
+  });
+
+  it('keeps UTC-4 across 2026-11-01: Cuba kept summer time until 2027-11-07', () => {
+    expect(havanaLocalToUtcIso('2026-10-31T10:00')).toBe('2026-10-31T14:00:00.000Z');
+    expect(havanaLocalToUtcIso('2026-11-02T10:00')).toBe('2026-11-02T14:00:00.000Z');
+    expect(havanaLocalToUtcIso('2027-01-15T10:00')).toBe('2027-01-15T14:00:00.000Z');
+  });
+
+  it('uses the offset in force on each side of the November 2027 change', () => {
+    expect(havanaLocalToUtcIso('2027-11-06T10:00')).toBe('2027-11-06T14:00:00.000Z');
+    expect(havanaLocalToUtcIso('2027-11-08T10:00')).toBe('2027-11-08T15:00:00.000Z');
+  });
+
+  it('uses the offset in force right after each change, even when the first guess is on the other side', () => {
+    // March: 00:00 CST jumps to 01:00 CDT. November: 01:00 CDT falls back to 00:00 CST.
+    expect(havanaLocalToUtcIso('2026-03-08T02:00')).toBe('2026-03-08T06:00:00.000Z');
+    expect(havanaLocalToUtcIso('2027-11-07T02:00')).toBe('2027-11-07T07:00:00.000Z');
+    expect(havanaLocalToUtcIso('2027-11-07T01:30')).toBe('2027-11-07T06:30:00.000Z');
+  });
+
+  it('moves a time inside the spring gap (Havana 00:00–00:59 on the March change day) forward an hour', () => {
+    expect(havanaLocalToUtcIso('2026-03-08T00:30')).toBe('2026-03-08T05:30:00.000Z');
+  });
+
+  it('rejects anything that is not YYYY-MM-DDTHH:mm', () => {
+    expect(() => havanaLocalToUtcIso('2026-01-15')).toThrow('YYYY-MM-DDTHH:mm');
+    expect(() => havanaLocalToUtcIso('')).toThrow('YYYY-MM-DDTHH:mm');
+  });
+
+  it('reads a time in the repeated November hour as the first one, still on summer time', () => {
+    // 01:00 CDT falls back to 00:00 CST: 00:30 happens at 04:30Z and again at 05:30Z.
+    expect(havanaLocalToUtcIso('2027-11-07T00:30')).toBe('2027-11-07T04:30:00.000Z');
+  });
+
+  it('rejects a date or time that does not exist instead of rolling it over', () => {
+    expect(() => havanaLocalToUtcIso('2026-02-30T10:00')).toThrow('not a real date and time');
+    expect(() => havanaLocalToUtcIso('2026-13-01T10:00')).toThrow('not a real date and time');
+    expect(() => havanaLocalToUtcIso('2026-00-10T10:00')).toThrow('not a real date and time');
+    expect(() => havanaLocalToUtcIso('2026-01-15T24:00')).toThrow('not a real date and time');
+    expect(() => havanaLocalToUtcIso('2026-01-15T10:60')).toThrow('not a real date and time');
+    expect(() => havanaLocalToUtcIso('2026-04-31T10:00')).toThrow('not a real date and time');
+  });
+
+  it('accepts the last valid values', () => {
+    expect(havanaLocalToUtcIso('2028-02-29T23:59')).toBe('2028-03-01T04:59:00.000Z');
+  });
+});
+
+describe('utcIsoToHavanaLocal', () => {
+  it('gives the Havana wall clock as a datetime-local value', () => {
+    expect(utcIsoToHavanaLocal('2026-01-15T15:00:00.000Z')).toBe('2026-01-15T10:00');
+    expect(utcIsoToHavanaLocal('2026-07-15T14:00:00.000Z')).toBe('2026-07-15T10:00');
+    expect(utcIsoToHavanaLocal('2026-01-16T03:30:00.000Z')).toBe('2026-01-15T22:30');
+  });
+
+  it('round-trips with havanaLocalToUtcIso', () => {
+    for (const v of ['2026-03-20T08:15', '2026-12-24T23:59', '2026-06-01T00:00']) {
+      expect(utcIsoToHavanaLocal(havanaLocalToUtcIso(v))).toBe(v);
+    }
+  });
+});
+
+// ============================================================
+// havanaHourOf — TG-97: "Actividad por hora" bucketed trips by the phone's clock.
+// ============================================================
+describe('havanaHourOf', () => {
+  it('reads Cuba\'s clock, summer time kept (UTC-4) on 2026-12-06', () => {
+    // QA Triciclo's trips: 14:xx, 16:xx, 17:xx and 19:xx in Cuba.
+    expect(havanaHourOf('2026-12-06T18:20:00Z')).toBe(14);
+    expect(havanaHourOf('2026-12-06T20:05:00Z')).toBe(16);
+    expect(havanaHourOf('2026-12-06T21:40:00Z')).toBe(17);
+    expect(havanaHourOf('2026-12-06T23:59:00Z')).toBe(19);
+  });
+
+  it('does not depend on the phone\'s time zone', () => {
+    const tz = process.env.TZ;
+    try {
+      process.env.TZ = 'America/Sao_Paulo';
+      expect(havanaHourOf(new Date('2026-12-06T18:20:00Z'))).toBe(14);
+      process.env.TZ = 'Asia/Tokyo';
+      expect(havanaHourOf(Date.parse('2026-12-06T18:20:00Z'))).toBe(14);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it('uses UTC-5 in winter outside the extension, and midnight is 0', () => {
+    expect(havanaHourOf('2028-01-15T05:30:00Z')).toBe(0);
+    expect(havanaHourOf('2026-07-15T04:00:00Z')).toBe(0);
+  });
+
+  it('is null for an unreadable instant', () => {
+    expect(havanaHourOf('not a date')).toBeNull();
   });
 });

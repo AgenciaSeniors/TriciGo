@@ -11,9 +11,19 @@
 // and would happily send pushes to any `user_ids` array. A regular
 // rider could call it to phish drivers or admins via the inbox
 // (notifications table). Now requires service_role OR admin role.
+// 00642: marketing may call it too, only for the content categories its pages send
+// (campaign, announcement, promo, blog). 00673: the operator may send one 'announcement' to one
+// person, with no data, and this function writes its notification_log row. See _shared/panel-roles.ts.
 // ============================================================
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
+import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { canSendPush, isOpsRole, isPanelStaffRole, pushDataForRole } from '../_shared/panel-roles.ts';
+import { androidChannelFor, driversWithOffersChannel } from '../_shared/push-channels.ts';
+import { loadVapid, sendToBrowsers } from '../_shared/web-push.ts';
+
+// Supabase's runtime keeps the worker alive for a promise handed to it; plain Deno does not have it.
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 // ── CORS: restrict to allowed origins ──
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -34,6 +44,8 @@ interface PushRequest {
   body: string;
   data?: Record<string, string>;
   category?: string;
+  /** Server calls only (00739): the caller already wrote the inbox row, so a retry never adds another. */
+  push_only?: boolean;
 }
 
 // Curated list of valid notification categories. Kept in sync with
@@ -166,6 +178,56 @@ async function filterByPreferences(
   }
 }
 
+/**
+ * The silent keepalive nudge (00694, nudge_stale_drivers). A data-only, high-priority message to
+ * the Android tokens only: with no title or body FCM shows nothing and wakes the driver app's
+ * background notification task, also after the phone stopped the app (not after a force stop).
+ * The app answers with driver_keepalive. No inbox row: there is nothing for the driver to read.
+ * iOS gets nothing: a silent push there is not delivered reliably to a closed app.
+ */
+async function sendDriverKeepalive(
+  supabase: ReturnType<typeof createClient>,
+  userIds: string[],
+): Promise<{ sent: number; failed: number; total_tokens: number }> {
+  const { data: devices, error } = await supabase
+    .from('user_devices')
+    .select('push_token, platform')
+    .in('user_id', userIds)
+    .not('push_token', 'is', null);
+  if (error) throw error;
+
+  const tokens = ((devices ?? []) as { push_token: string | null; platform: string | null }[])
+    .filter((d) => d.push_token && d.platform === 'android')
+    .map((d) => d.push_token as string);
+
+  let sent = 0;
+  let failed = 0;
+  await Promise.all(tokens.map(async (token) => {
+    try {
+      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: token, priority: 'high', data: { type: 'driver_keepalive' } }),
+      });
+      if (!response.ok) {
+        failed++;
+        return;
+      }
+      const result = await response.json();
+      const ticket = Array.isArray(result.data) ? result.data[0] : result.data;
+      if (ticket?.status === 'ok') sent++;
+      else failed++;
+    } catch {
+      failed++;
+    }
+  }));
+
+  console.info(
+    `[send-push] summary: keepalive sent=${sent} failed=${failed} total_tokens=${tokens.length} targets=${userIds.length}`,
+  );
+  return { sent, failed, total_tokens: tokens.length };
+}
+
 Deno.serve(async (req) => {
   const corsHeaders = getCorsHeaders(req);
 
@@ -173,17 +235,38 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
-  try {
-    // Rate limit: 30 requests per IP per minute
-    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
-    const rl = await rateLimit(`send-push:${clientIP}`, 30, 60 * 1000);
-    if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
+  // TG-18: the public key a browser subscribes with, which /profile/settings reads to know whether it
+  // can offer the notices: null while the project has no VAPID keys. It is public and tells nothing of
+  // anybody, so it goes before the auth gate.
+  if (req.method === 'GET') {
+    return new Response(
+      JSON.stringify({ vapid_public_key: (await loadVapid())?.publicKey ?? null }),
+      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+    );
+  }
 
-    // ── Auth gate: service_role OR authenticated admin ──
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+  try {
+    // ── Auth gate: service_role, an admin, or marketing (content categories only, below) ──
+    const serviceRoleKey = getServiceKey();
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const apiKey = req.headers.get('apikey') ?? '';
-    const isInternalCall = apiKey === serviceRoleKey;
+    const isInternalCall = isServiceKeyToken(apiKey);
+    // null for internal calls (service key); otherwise the caller's users.role and id.
+    let callerRole: string | null = null;
+    let callerId: string | null = null;
+
+    // Rate limit: 30 requests per IP per minute, for everyone EXCEPT internal
+    // calls. Every database trigger (one push per ride offer, offline notices,
+    // reactivation pushes) reaches us from the same pg_net address, so a shared
+    // per-IP bucket would drop ride-offer pushes with a 429 once a dispatch
+    // fans out to more than 30 drivers in a minute (dispatch_offer_limit=0
+    // offers to every eligible driver). Not hit yet: the busiest minute on
+    // record had 8 pushes.
+    if (!isInternalCall) {
+      const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+      const rl = await rateLimit(`send-push:${clientIP}`, 30, 60 * 1000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
+    }
 
     if (!isInternalCall) {
       const authHeader = req.headers.get('Authorization');
@@ -204,14 +287,19 @@ Deno.serve(async (req) => {
           { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
         );
       }
-      // Only admins can craft pushes for arbitrary user_ids.
+      // Only panel staff can craft pushes for arbitrary user_ids: admins for any category,
+      // marketing for its content categories (checked once the body is read).
       // Regular users have no legitimate path to call send-push.
       const { data: roleRow } = await supabaseAuth
         .from('users')
         .select('role')
         .eq('id', user.id)
         .single();
-      if (!roleRow || !['admin', 'super_admin'].includes(roleRow.role as string)) {
+      callerRole = (roleRow?.role as string | undefined) ?? null;
+      callerId = user.id;
+      // The operator (00673) is not panel staff (no campaigns or bulk e-mail): it gets in for the
+      // one-person announcement only, checked below.
+      if (!isPanelStaffRole(callerRole) && !isOpsRole(callerRole)) {
         return new Response(
           JSON.stringify({ error: 'Forbidden: admin role required' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
@@ -224,8 +312,9 @@ Deno.serve(async (req) => {
       serviceRoleKey,
     );
 
-    const { user_id, user_ids, title, body, data, category } =
+    const { user_id, user_ids, title, body, data: requestData, category, push_only } =
       (await req.json()) as PushRequest;
+    const writeInbox = !(isInternalCall && push_only === true);
 
     // Support both single user_id and batch user_ids
     const targetIds: string[] = user_ids?.length
@@ -233,6 +322,29 @@ Deno.serve(async (req) => {
       : user_id
         ? [user_id]
         : [];
+
+    // 00694: the silent nudge nudge_stale_drivers sends when a driver's heartbeat stops, which
+    // wakes the driver app even after the phone stopped it. Server only, and it has no title or
+    // body on purpose, so it is handled before the checks below.
+    if (category === 'driver_keepalive') {
+      if (!isInternalCall) {
+        return new Response(
+          JSON.stringify({ error: 'Forbidden: driver_keepalive is sent by the server only' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+      if (targetIds.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'user_id (or user_ids) is required' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+      const result = await sendDriverKeepalive(supabase, targetIds);
+      return new Response(
+        JSON.stringify(result),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
 
     if (targetIds.length === 0 || !title || !body) {
       return new Response(
@@ -255,6 +367,43 @@ Deno.serve(async (req) => {
       );
     }
 
+    // 00642: marketing sends only the content categories its pages use (campaign, announcement,
+    // promo, blog). Any other category is refused, and so is an uncategorized push (sendToUser's
+    // system notices). Recipients are not checked: the Notificaciones page's one-user push is an
+    // 'announcement' and passes here; the panel keeps that page admin-only (menu + middleware).
+    if (!isInternalCall && !canSendPush(callerRole, category, targetIds)) {
+      return new Response(
+        JSON.stringify({ error: 'Forbidden: this push category needs an admin' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+
+    // 00642: a marketing push keeps only the data keys the panel's content pushes send
+    // (deep_link, content_type, content_id). The apps react to other keys on receipt (event,
+    // ride_id…) and navigate on them when tapped. 00673: an operator push carries none. Admins and
+    // internal calls keep their data as is.
+    const data = isInternalCall ? requestData : pushDataForRole(callerRole, requestData);
+
+    // 00673: the history row of an operator's push. The panel writes it for admins, but
+    // notification_log is admin-only to write, so for the operator this function does, whatever
+    // the delivery: the answer says logged: true and the panel does not write it again.
+    const logOperatorPush = async (sentCount: number): Promise<{ logged?: true }> => {
+      if (isInternalCall || callerRole !== 'operator' || !callerId) return {};
+      const { error: logErr } = await supabase.from('notification_log').insert({
+        title,
+        body,
+        target_type: 'user',
+        target_user_id: targetIds[0],
+        sent_by: callerId,
+        sent_count: sentCount,
+      });
+      if (logErr) {
+        console.warn('[send-push] Failed to write the operator push to notification_log:', logErr.message);
+        return {};
+      }
+      return { logged: true };
+    };
+
     // Honor the user's category preferences. `deliverIds` is used for
     // everything downstream — tokens AND the inbox row — because opting
     // out of a category means "don't send me this", not "send it quietly".
@@ -267,49 +416,7 @@ Deno.serve(async (req) => {
         `${category ? ' category=' + category : ''} opted_out=${optedOutCount} (all recipients opted out)`,
       );
       return new Response(
-        JSON.stringify({ sent: 0, failed: 0, total_tokens: 0, opted_out: optedOutCount }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
-    }
-
-    // Fetch device tokens for the remaining users
-    const { data: devices, error } = await supabase
-      .from('user_devices')
-      .select('push_token, platform')
-      .in('user_id', deliverIds)
-      .not('push_token', 'is', null);
-
-    if (error) throw error;
-
-    const deviceRows = (devices ?? []) as { push_token: string | null; platform: string | null }[];
-    const tokens = deviceRows
-      .map((d) => d.push_token)
-      .filter(Boolean) as string[];
-    const androidTokens = deviceRows
-      .filter((d) => d.push_token && d.platform === 'android')
-      .map((d) => d.push_token) as string[];
-
-    if (tokens.length === 0) {
-      // Still persist to inbox even if no push tokens (user can see in-app)
-      try {
-        const inboxData = {
-          ...(data ?? {}),
-          ...(category ? { type: category } : {}),
-        };
-        const notifRows = deliverIds.map((uid: string) => ({
-          user_id: uid,
-          type: category ?? 'system',
-          title,
-          body,
-          data: Object.keys(inboxData).length > 0 ? inboxData : null,
-        }));
-        await supabase.from('notifications').insert(notifRows);
-      } catch (inboxErr) {
-        console.warn('[send-push] Failed to persist to inbox:', (inboxErr as Error).message);
-      }
-
-      return new Response(
-        JSON.stringify({ message: 'No devices found', sent: 0, failed: 0, opted_out: optedOutCount }),
+        JSON.stringify({ sent: 0, failed: 0, total_tokens: 0, opted_out: optedOutCount, ...(await logOperatorPush(0)) }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
     }
@@ -319,6 +426,58 @@ Deno.serve(async (req) => {
       ...(data ?? {}),
       ...(category ? { type: category } : {}),
     };
+
+    // TG-18: the browsers that asked for notices, with the same people and the same text. On its own
+    // way: it never rejects, nothing below waits for it, and the answer counts the phones only.
+    const toBrowsers = sendToBrowsers(supabase, deliverIds, { title, body, category, data: pushData });
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(toBrowsers);
+
+    // TG-40: started next to the tokens' read, so it adds no wait of its own, and it has a limit.
+    const offersChannelRead = category === 'ride_offer' ? driversWithOffersChannel(supabase, deliverIds) : null;
+
+    // Fetch device tokens for the remaining users
+    const { data: devices, error } = await supabase
+      .from('user_devices')
+      .select('user_id, push_token, platform')
+      .in('user_id', deliverIds)
+      .not('push_token', 'is', null);
+
+    if (error) throw error;
+
+    const deviceRows = (devices ?? []) as { user_id: string; push_token: string | null; platform: string | null }[];
+    const tokens = deviceRows
+      .map((d) => d.push_token)
+      .filter(Boolean) as string[];
+    const androidTokens = deviceRows
+      .filter((d) => d.push_token && d.platform === 'android')
+      .map((d) => d.push_token) as string[];
+
+    if (tokens.length === 0) {
+      // Still persist to inbox even if no push tokens (user can see in-app)
+      if (writeInbox) try {
+        const notifRows = deliverIds.map((uid: string) => ({
+          user_id: uid,
+          type: category ?? 'system',
+          title,
+          body,
+          data: Object.keys(pushData).length > 0 ? pushData : null,
+        }));
+        await supabase.from('notifications').insert(notifRows);
+      } catch (inboxErr) {
+        console.warn('[send-push] Failed to persist to inbox:', (inboxErr as Error).message);
+      }
+
+      return new Response(
+        JSON.stringify({ message: 'No devices found', sent: 0, failed: 0, opted_out: optedOutCount, ...(await logOperatorPush(0)) }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+
+    // The Android tokens that may be sent on the offers channel (TG-40). iOS has no channels.
+    const withOffersChannel = offersChannelRead && androidTokens.length > 0 ? await offersChannelRead : new Set<string>();
+    const offersChannelTokens = new Set(
+      deviceRows.filter((d) => d.platform === 'android' && withOffersChannel.has(d.user_id)).map((d) => d.push_token),
+    );
 
     // Send via Expo push API — one request per token. Tokens can belong to
     // different Expo projects (the client and driver are separate Expo apps),
@@ -346,12 +505,13 @@ Deno.serve(async (req) => {
             // FCM high priority: wakes the device and shows a heads-up
             // notification even when the app is in Doze / killed.
             priority: 'high' as const,
-            // Android: route to the high-importance 'rides' channel both
-            // apps create (driver: useNotifications.ts, client:
-            // push.service.ts). Without this, killed-app pushes land on
-            // the low-importance default channel and stay silent. iOS
-            // ignores channelId.
-            channelId: 'rides',
+            // Android: route to a high-importance channel the apps create
+            // (driver: useNotifications.ts, client: appNotifications.ts).
+            // Without it, killed-app pushes land on Firebase's fallback
+            // channel and nothing pops up. Ride offers get their own channel
+            // when the driver's app has it (TG-40, _shared/push-channels.ts).
+            // iOS ignores channelId.
+            channelId: androidChannelFor(category, offersChannelTokens.has(token)),
             badge: 1,
             ...(Object.keys(pushData).length > 0 ? { data: pushData } : {}),
           }),
@@ -433,7 +593,7 @@ Deno.serve(async (req) => {
     }
 
     // Persist to in-app notification inbox for each delivered user
-    try {
+    if (writeInbox) try {
       const notifRows = deliverIds.map((uid: string) => ({
         user_id: uid,
         type: category ?? 'system',
@@ -458,7 +618,7 @@ Deno.serve(async (req) => {
     );
 
     return new Response(
-      JSON.stringify({ sent, failed, total_tokens: tokens.length, opted_out: optedOutCount }),
+      JSON.stringify({ sent, failed, total_tokens: tokens.length, opted_out: optedOutCount, ...(await logOperatorPush(sent)) }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
     );
   } catch (err) {

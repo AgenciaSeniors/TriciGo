@@ -9,13 +9,13 @@
 //
 // This is a sibling of `delete-account` (the user's OWN self-service delete):
 //   • delete-account  → target is ALWAYS the authenticated caller; never a body id.
-//   • this function    → target comes from the body, and the caller must be a
-//     platform admin/super_admin. To make that safe, deletion is gated behind a
+//   • this function    → target comes from the body, and the caller must be
+//     operations staff (admin, super_admin or, since 00672, operator). To make that safe, deletion is gated behind a
 //     strict "is this account really disposable?" check and REFUSED otherwise.
 //
 // Auth: verify_jwt = false at the gateway (like delete-account / storage-upload)
 // — we do our OWN Bearer-token auth inside via auth.getUser, then require the
-// caller's users.role ∈ {admin, super_admin}.
+// caller's users.role ∈ {admin, super_admin, operator} (isOpsRole).
 //
 // Request (POST JSON):
 //   { user_id: string, confirm?: boolean, reason?: string }
@@ -29,15 +29,20 @@
 //   • system_account : the system / anonymous users (never deletable)
 //   • self           : an admin cannot delete their own account here (use the
 //                      normal self-delete flow — avoids losing the acting admin)
-//   • is_staff       : role ∈ {admin, super_admin}
+//   • is_staff       : a team member (admin, super_admin, marketing, operator)
 //   • has_balance    : any wallet_account with balance ≠ 0 or held_balance ≠ 0
 //   • has_rides      : any ride (as customer OR as driver) not 'canceled'
 // A pending driver profile, canceled-only rides, and an incomplete profile are
 // all disposable and do NOT block.
 //
-// On confirm, the actual delete reuses the same idempotent machinery as
-// delete-account: settle_and_scrub_for_deletion → anonymize_user_references →
-// best-effort storage cleanup → auth.admin.deleteUser (CASCADE frees the phone).
+// On confirm, the actual delete reuses the same machinery as delete-account:
+// prepare_account_deletion (00657: its own gates, the settlement and the
+// re-pointing in one transaction) → best-effort storage cleanup (the avatar and
+// the driver's documents under driver-docs/{driver_profiles.id}/ and
+// selfie-checks/{…}/, with the profile id read in step 4) →
+// auth.admin.deleteUser (CASCADE frees the phone). If prepare_account_deletion
+// refuses, the answer is 409 not_deletable with its code as the blocker
+// (without the deletion_ prefix) and its Spanish text in `message`.
 // Every deletion writes an admin_actions audit row (old_values = snapshot).
 //
 // Returns: { deletable, blockers, summary } (dry run) or
@@ -45,6 +50,10 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { prepareAccountDeletion } from '../_shared/account-deletion.ts';
+import { cleanUpAccountStorage, logAccountStorageCleanup } from '../_shared/account-storage-cleanup.ts';
+import { isOpsRole, isPanelRole } from '../_shared/panel-roles.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 
@@ -80,7 +89,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+  const serviceRoleKey = getServiceKey();
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
   if (!supabaseUrl || !serviceRoleKey || !anonKey) {
     return jsonResponse(req, { error: 'misconfigured' }, 500);
@@ -104,7 +113,7 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // ─── 2. Authorize: caller must be a platform admin ───
+  // ─── 2. Authorize: caller must be operations staff ───
   const { data: callerRow, error: callerRowErr } = await admin
     .from('users')
     .select('role')
@@ -114,7 +123,7 @@ Deno.serve(async (req: Request) => {
     console.error('[admin-delete-pending-account] caller role lookup failed:', callerRowErr.message);
     return jsonResponse(req, { error: 'db_error' }, 503);
   }
-  if (!callerRow || !['admin', 'super_admin'].includes(callerRow.role as string)) {
+  if (!callerRow || !isOpsRole(callerRow.role)) {
     return jsonResponse(req, { error: 'forbidden' }, 403);
   }
 
@@ -188,7 +197,7 @@ Deno.serve(async (req: Request) => {
     const blockers: string[] = [];
     if (SYSTEM_USER_IDS.has(userId)) blockers.push('system_account');
     if (userId === caller.id) blockers.push('self');
-    if (['admin', 'super_admin'].includes(target.role as string)) blockers.push('is_staff');
+    if (isPanelRole(target.role)) blockers.push('is_staff');
     if (walletBalanceTotal !== 0 || walletHeldTotal !== 0) blockers.push('has_balance');
     if ((ridesAsCustomer ?? 0) > 0 || ridesAsDriver > 0) blockers.push('has_rides');
 
@@ -216,47 +225,34 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(req, { error: 'not_deletable', blockers, summary }, 409);
     }
 
-    // 6a. Settle any (zero, by the gate above) balance + scrub authored free text.
-    //     Kept for parity with delete-account and as defense-in-depth.
-    const { error: settleErr } = await admin.rpc('settle_and_scrub_for_deletion', {
-      p_user_id: userId,
-    });
-    if (settleErr) throw new Error(`settle_failed: ${settleErr.message}`);
-
-    // 6b. Re-point non-CASCADE FKs to the anonymous user so the auth delete
-    //     cascade doesn't trip a constraint (idempotent).
-    const { error: anonErr } = await admin.rpc('anonymize_user_references', {
-      p_user_id: userId,
-    });
-    if (anonErr) throw new Error(`anonymize_failed: ${anonErr.message}`);
-
-    // 6c. Best-effort storage cleanup (avatars + driver KYC docs).
-    try {
-      await admin.storage
-        .from('avatars')
-        .remove([`${userId}/avatar.jpg`, `${userId}/avatar.png`, `${userId}/avatar.webp`]);
-    } catch { /* no-op */ }
-    try {
-      const { data: rootEntries } = await admin.storage
-        .from('driver-documents')
-        .list(userId, { limit: 100 });
-      const leafPaths: string[] = [];
-      for (const entry of rootEntries ?? []) {
-        if (entry.id) {
-          leafPaths.push(`${userId}/${entry.name}`);
-        } else {
-          const { data: subEntries } = await admin.storage
-            .from('driver-documents')
-            .list(`${userId}/${entry.name}`, { limit: 100 });
-          for (const sub of subEntries ?? []) {
-            leafPaths.push(`${userId}/${entry.name}/${sub.name}`);
-          }
-        }
+    // 6a+6b. Gates, settlement (zero, by the gate above) and re-pointing of
+    //     non-CASCADE FKs to the anonymous user, all in one transaction.
+    const prepared = await prepareAccountDeletion(admin, userId);
+    if (!prepared.ok) {
+      console.error('[admin-delete-pending-account] refused for user', userId, ':', prepared.log);
+      if (prepared.status === 409 || prepared.status === 403) {
+        return jsonResponse(
+          req,
+          {
+            error: 'not_deletable',
+            blockers: [prepared.error.replace(/^deletion_/, '')],
+            message: prepared.message,
+            summary,
+          },
+          409,
+        );
       }
-      if (leafPaths.length > 0) {
-        await admin.storage.from('driver-documents').remove(leafPaths);
-      }
-    } catch { /* no-op */ }
+      return jsonResponse(req, { error: prepared.error }, prepared.status);
+    }
+
+    // 6c. Best-effort storage cleanup: the avatar and the driver's documents and
+    //     selfie checks, stored under the driver profile id read in step 4 (the
+    //     row goes away with the auth user). Never throws; errors are logged.
+    const storageCleanup = await cleanUpAccountStorage(admin.storage, {
+      userId,
+      driverProfileId: (driverProfile?.id as string | undefined) ?? null,
+    });
+    logAccountStorageCleanup('[admin-delete-pending-account]', userId, storageCleanup);
 
     // 6d. Hard-delete auth.users (CASCADE handles public.users + child tables,
     //     frees the phone/email for re-registration).

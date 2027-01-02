@@ -10,7 +10,9 @@ import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
+import { COLLUSION_STATUS_LABEL, labelFor } from '@/lib/labels';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { usePanelCan } from '@/lib/usePanelCan';
 
 const PAGE_SIZE = 20;
 
@@ -40,21 +42,22 @@ function riskLevel(score: number): RiskLevel {
 
 const RISK_CLASS: Record<RiskLevel, string> = {
   critical: 'bg-red-600 text-white',
-  high: 'bg-red-500/10 text-red-600 dark:text-red-400',
-  medium: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  high: 'bg-red-500/10 text-red-700 dark:text-red-400',
+  medium: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
   low: 'bg-surface-sunken text-ink-muted',
 };
 
 const STATUS_CLASS: Record<string, string> = {
-  pending: 'bg-red-500/10 text-red-600 dark:text-red-400',
-  reviewed: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-  sanctioned: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  dismissed: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  pending: 'bg-red-500/10 text-red-700 dark:text-red-400',
+  reviewed: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  sanctioned: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
+  dismissed: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
 };
 
 export default function CancellationReviewsPage() {
   const router = useRouter();
   const { t } = useTranslation('admin');
+  const { can } = usePanelCan();
   const { showToast } = useToast();
 
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -146,7 +149,7 @@ export default function CancellationReviewsPage() {
         cell: (r) => {
           const lvl = riskLevel(r.risk_score);
           return (
-            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${RISK_CLASS[lvl]}`}>
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-10 font-medium ${RISK_CLASS[lvl]}`}>
               {riskLabel(lvl)} · {Math.round(r.risk_score)}
             </span>
           );
@@ -157,8 +160,8 @@ export default function CancellationReviewsPage() {
         id: 'status',
         header: t('cancellations.col_status', { defaultValue: 'Estado' }),
         cell: (r) => (
-          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_CLASS[r.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
-            {t(`cancellations.status_${r.status}`, { defaultValue: r.status })}
+          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${STATUS_CLASS[r.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
+            {labelFor(t, COLLUSION_STATUS_LABEL, r.status)}
           </span>
         ),
         width: '150px',
@@ -178,26 +181,28 @@ export default function CancellationReviewsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('cancellations.page_eyebrow', { defaultValue: 'Operación · anti-colusión' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('cancellations.title', { defaultValue: 'Revisión de cancelaciones' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
-            {t('cancellations.page_description', { defaultValue: 'Pares que cancelan repetido tras encontrarse — posible colusión para evadir la comisión.' })}
+          <p className="mt-0.5 text-12.5 text-ink-muted">
+            {t('panel_texts.cancellations_page_description')}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={scanning}
-          onClick={() => void rescan()}
-          className="rounded-lg border border-line bg-surface-elevated px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-sunken disabled:opacity-50"
-        >
-          {scanning
-            ? t('cancellations.rescanning', { defaultValue: 'Escaneando…' })
-            : t('cancellations.rescan', { defaultValue: 'Re-escanear' })}
-        </button>
+        {can('moderation.act') && (
+          <button
+            type="button"
+            disabled={scanning}
+            onClick={() => void rescan()}
+            className="rounded-lg border border-line bg-surface-elevated px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-surface-sunken disabled:opacity-50"
+          >
+            {scanning
+              ? t('cancellations.rescanning', { defaultValue: 'Escaneando…' })
+              : t('cancellations.rescan', { defaultValue: 'Re-escanear' })}
+          </button>
+        )}
       </div>
 
       <FilterBar<StatusFilter>
@@ -220,10 +225,15 @@ export default function CancellationReviewsPage() {
           setError(null);
           void fetchReviews();
         }}
-        empty={{
-          icon: ShieldAlert,
-          title: t('cancellations.empty_title', { defaultValue: 'Sin casos para revisar' }),
-          body: t('cancellations.empty_body', { defaultValue: 'No se detectaron pares sospechosos. Buena señal.' }),
+        // Only «Todos» can say that no pair was detected. The page opens on «Pendientes», which is
+        // a filter that nobody chose: it says what it knows, without «Limpiar filtros».
+        empty={statusFilter === 'pending'
+          ? { icon: ShieldAlert, title: t('cancellations.empty_pending_title'), body: t('cancellations.empty_pending_body') }
+          : { icon: ShieldAlert, title: t('cancellations.empty_title'), body: t('cancellations.empty_body') }}
+        filtered={statusFilter === 'sanctioned' || statusFilter === 'dismissed'}
+        onClearFilters={() => {
+          setStatusFilter('all');
+          setPage(0);
         }}
         rowActions={[
           {

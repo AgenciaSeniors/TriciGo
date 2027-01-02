@@ -1,0 +1,28 @@
+# type|reference_type|meta_kind|kind|group
+# Shared by supabase/tests/00778/tests.sql and packages/utils/src/__tests__/walletMovements.test.ts.
+# An empty field is NULL. The group is the filter that shows the movement besides "all" (empty: only "all").
+transfer_out|wallet_transfer|gift|gift|gifts
+transfer_in|wallet_transfer|gift|gift|gifts
+promo_credit|admin_action|gift|gift|gifts
+adjustment|wallet_transfer|gift_reversal|gift_reversal|gifts
+transfer_out|||transfer|
+transfer_in|||transfer|
+adjustment|tip||tip|
+adjustment|cancellation_penalty||penalty|
+recharge|payment_intent||recharge|recharges
+quota_recharge|||recharge|recharges
+ride_payment|ride||ride|rides
+ride_hold|ride||ride|rides
+ride_hold_release|ride||ride|rides
+redemption|||ride|rides
+commission|ride||commission|
+promo_credit|driver_approval_bonus||bonus|bonuses
+promo_credit|||bonus|bonuses
+adjustment|referral||bonus|bonuses
+insurance_premium|ride||insurance|
+refund|payment_intent||refund|
+fx_revaluation|fx_revaluation||fx|adjustments
+adjustment|admin_action||adjustment|adjustments
+quota_purchase|||adjustment|adjustments
+quota_deduction|||adjustment|adjustments
+something_new|||other|

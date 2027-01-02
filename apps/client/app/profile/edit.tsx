@@ -11,19 +11,15 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
 import { authService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { triggerHaptic, realEmail } from '@tricigo/utils';
+import { triggerHaptic, realEmail, emailNoticeErrorKey, profileEmailSavePlan, isUnreadablePickedPhoto, pickErrorCode, formatAccountPhoneForDisplay } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { useTokens } from '@/hooks/useTokens';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { resizeImageForCrop } from '@/lib/compressImage';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 
 const RECOVERY_FLOW = 'avatar-edit';
 
@@ -73,19 +69,19 @@ export default function EditProfileScreen() {
       // circular crop modal so behavior is consistent across platforms.
       // Mark the launch so the relaunched app can recover the photo if the OS
       // kills our process while the camera/gallery is open (cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW);
       // quality 0.8 (not 1): the crop modal outputs a 384px JPEG anyway, so full
       // quality only bloats the intermediate file written to cache.
-      const pickerResult = source === 'camera'
-        ? await ImagePicker.launchCameraAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            quality: 0.8,
-          })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            quality: 0.8,
-          });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const pickerResult = await launchPickerWithRecovery(RECOVERY_FLOW, undefined, () =>
+        source === 'camera'
+          ? ImagePicker.launchCameraAsync({
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              quality: 0.8,
+            })
+          : ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              quality: 0.8,
+            }),
+      );
 
       if (pickerResult.canceled || !pickerResult.assets[0]) return;
 
@@ -93,8 +89,8 @@ export default function EditProfileScreen() {
       if (!asset.width || !asset.height) {
         // Fallback: shouldn't happen, but if dimensions are missing we abort.
         Alert.alert(
-          t('error', { defaultValue: 'Error' }),
-          t('errors.profile_upload_failed', {
+          t('errors.generic_title', { defaultValue: 'Error' }),
+          t('rider:profile.photo_process_failed', {
             defaultValue: 'No se pudo procesar la imagen. Intenta otra vez.',
           }),
         );
@@ -108,12 +104,14 @@ export default function EditProfileScreen() {
       setPendingCrop({ uri: safe.uri, width: safe.width, height: safe.height });
     } catch (err) {
       const msg = String((err as { message?: string } | undefined)?.message ?? err ?? '');
-      console.error('[ProfileEdit] Image pick failed:', msg);
+      console.error('[ProfileEdit] Image pick failed:', pickErrorCode(err));
       Alert.alert(
-        t('error', { defaultValue: 'Error' }),
-        t('errors.profile_upload_failed', {
-          defaultValue: 'No se pudo abrir la imagen. Intenta otra vez.',
-        }) + (msg ? `\n\n${msg}` : ''),
+        t('errors.generic_title', { defaultValue: 'Error' }),
+        isUnreadablePickedPhoto(err)
+          ? t('errors.photo_unreadable')
+          : t('rider:profile.photo_open_failed', {
+              defaultValue: 'No se pudo abrir la imagen. Intenta otra vez.',
+            }) + (msg ? `\n\n${msg}` : ''),
       );
     }
   };
@@ -134,9 +132,9 @@ export default function EditProfileScreen() {
       const msg = String((err as { message?: string } | undefined)?.message ?? err ?? '');
       console.error('[ProfileEdit] Avatar upload failed:', msg);
       Alert.alert(
-        t('error', { defaultValue: 'Error' }),
+        t('errors.generic_title', { defaultValue: 'Error' }),
         t('errors.profile_upload_failed', {
-          defaultValue: 'No se pudo subir la foto. Intenta con una imagen más pequeña.',
+          defaultValue: 'Error al subir la foto',
         }) + (msg ? `\n\n${msg}` : ''),
       );
     } finally {
@@ -179,9 +177,21 @@ export default function EditProfileScreen() {
     }
   };
 
+  const name = fullName.trim();
+  const emailPlan = profileEmailSavePlan(email, user?.email);
+  const saveDisabledReason = !user
+    ? t('profile.login_required_edit')
+    : !name
+      ? t('profile.name_required')
+      : name.length < 2
+        ? t('profile.name_too_short')
+        : name === (user.full_name ?? '').trim() && !emailPlan.clear && !emailPlan.send
+          ? t('profile.save_no_changes')
+          : '';
+
   const handleSave = async () => {
     if (!user) return;
-    if (fullName.trim().length < 2) {
+    if (name.length < 2) {
       triggerHaptic('warning');
       Toast.show({
         type: 'info',
@@ -200,18 +210,43 @@ export default function EditProfileScreen() {
       });
       return;
     }
+    // users.email is written here only to clear it; a new address goes through
+    // add-email-with-verification below (see profileEmailSavePlan).
     setSaving(true);
     try {
       const updated = await authService.updateProfile(user.id, {
-        full_name: fullName.trim(),
-        email: email.trim() || null,
+        full_name: name,
+        ...(emailPlan.clear ? { email: null } : {}),
       });
       setUser(updated);
-      Toast.show({
-        type: 'success',
-        text1: t('profile.profile_saved', { defaultValue: 'Perfil guardado' }),
-      });
       triggerHaptic('success');
+
+      if (emailPlan.send) {
+        const newEmail = emailPlan.send;
+        try {
+          await authService.addBackupEmail(newEmail);
+          setUser({ ...updated, email: newEmail.toLowerCase() });
+          Alert.alert(
+            t('email_notice.title', { defaultValue: 'Confirma tu correo' }),
+            t('email_notice.sent_alert_body', {
+              email: newEmail,
+              defaultValue: 'Te enviamos un enlace a {{email}}. Ábrelo para confirmar tu correo.',
+            }),
+          );
+        } catch (err) {
+          // The name is saved; the address is not. Stay here so it can be retried.
+          Alert.alert(
+            t('email_notice.title', { defaultValue: 'Confirma tu correo' }),
+            t(emailNoticeErrorKey((err as { code?: string } | null)?.code)),
+          );
+          return;
+        }
+      } else {
+        Toast.show({
+          type: 'success',
+          text1: t('profile.profile_saved', { defaultValue: 'Perfil guardado' }),
+        });
+      }
       router.back();
     } catch {
       Alert.alert(t('error'), t('errors.profile_save_failed'));
@@ -242,8 +277,12 @@ export default function EditProfileScreen() {
               loading={uploadingAvatar}
             />
           </LinearGradient>
-          <Pressable onPress={handleAvatarPress} className="mt-3">
-            <Text variant="bodySmall" color="accent">
+          <Pressable
+            onPress={handleAvatarPress}
+            accessibilityRole="button"
+            style={{ minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', marginTop: 4 }}
+          >
+            <Text variant="bodySmall" style={{ color: tokens === cubanDark ? colors.brand.orange : colors.link.onLight }}>
               {t('profile.change_photo', { defaultValue: 'Cambiar foto' })}
             </Text>
           </Pressable>
@@ -263,7 +302,7 @@ export default function EditProfileScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
           />
-          <Input label={t('profile.phone')} value={user?.phone ?? ''} editable={false} />
+          <Input label={t('profile.phone')} value={formatAccountPhoneForDisplay(user?.phone)} editable={false} />
         </View>
 
         <View className="mt-4">
@@ -271,6 +310,8 @@ export default function EditProfileScreen() {
             title={t('save')}
             onPress={handleSave}
             loading={saving}
+            disabled={!!saveDisabledReason}
+            disabledReason={saveDisabledReason}
             fullWidth
             size="lg"
           />

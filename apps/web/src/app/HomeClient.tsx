@@ -2,8 +2,9 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { HOME_FAQS } from '@/lib/home-faq';
+import { StoreLinks } from '@/components/ui/StoreButtons';
 
 /* ── SVG Icons for Features ── */
 
@@ -42,48 +43,6 @@ function IconPayment() {
   );
 }
 
-function GooglePlayIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 01-.61-.92V2.734a1 1 0 01.609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.199l2.807 1.626a1 1 0 010 1.732l-2.807 1.626L15.206 12l2.492-2.492zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z" />
-    </svg>
-  );
-}
-
-function AppStoreIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z" />
-    </svg>
-  );
-}
-
-/* ── Store Buttons (reusable) ── */
-
-function StoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
-  const cls = variant === 'white' ? 'btn-store btn-store--white' : 'btn-store';
-  return (
-    <>
-      <a
-        href="https://play.google.com/store/apps/details?id=app.tricigo.client"
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cls}
-      >
-        <GooglePlayIcon /> Google Play
-      </a>
-      <a
-        href="https://apps.apple.com/app/id6785157005"
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cls}
-      >
-        <AppStoreIcon /> App Store
-      </a>
-    </>
-  );
-}
-
 /* ── HomeClient: all interactive/translated content ── */
 
 export default function HomeClient() {
@@ -118,11 +77,16 @@ export default function HomeClient() {
             <div>
               <h1>
                 {t('home.hero_title_1')}<br />
-                <span style={{ color: 'var(--primary)' }}>{t('home.hero_title_2')}</span>
+                <span style={{ color: 'var(--primary-display)' }}>{t('home.hero_title_2')}</span>
               </h1>
               <p>{t('home.hero_subtitle')}</p>
+              <div className="hero__buttons">
+                <Link href="/book" prefetch={false} className="btn-base btn-primary-solid">
+                  {t('home.hero_cta')}
+                </Link>
+              </div>
               <div className="hero__store-buttons">
-                <StoreButtons />
+                <StoreLinks className="btn-store" />
               </div>
             </div>
             <div className="hero__visual">
@@ -209,20 +173,20 @@ export default function HomeClient() {
             <span className="bento-eyebrow">La app</span>
             <h2 className="section-title">Todo lo que puedes hacer</h2>
             <p className="section-subtitle">
-              TriciGo es más que pedir un viaje: programa, comparte, suma paradas y viaja a tu manera.
+              TriciGo es más que pedir un viaje: mira el precio antes, comparte, suma paradas y viaja a tu manera.
             </p>
           </div>
 
           <div className="bento">
-            {/* Programa — primary, tall */}
+            {/* Precio antes de pedir — primary, tall */}
             <div className="bento-tile bento-tile--primary bento-2 bento-tall">
               <div className="bento-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
+                  <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" />
                 </svg>
               </div>
-              <h3 style={{ fontSize: '1.35rem' }}>Programa tus viajes</h3>
-              <p>Reserva un viaje para más tarde, o deja programados tus viajes de siempre —al trabajo, a la escuela— para que se repitan solos.</p>
+              <h3 style={{ fontSize: '1.35rem' }}>Mira el precio antes de pedir</h3>
+              <p>Elige tu destino y el vehículo, mira el precio estimado y confirma. Pagas en efectivo, con saldo TriciCoin o una parte con cada uno.</p>
             </div>
 
             {/* Agrega paradas */}
@@ -233,7 +197,7 @@ export default function HomeClient() {
                 </svg>
               </div>
               <h3>Agrega paradas</h3>
-              <p>¿Surgió una parada? Sumala en pleno viaje y el precio se ajusta solo.</p>
+              <p>¿Surgió una parada? Súmala en pleno viaje y el precio se ajusta solo.</p>
             </div>
 
             {/* Chatea con tu conductor */}
@@ -406,7 +370,7 @@ export default function HomeClient() {
               </div>
               <div>
                 <h3>Regala saldo</h3>
-                <p>Mandale TriciCoin a un familiar o a un amigo para sus próximos viajes, al instante.</p>
+                <p>Mándale TriciCoin a un familiar o a un amigo para sus próximos viajes, al instante.</p>
               </div>
             </div>
           </div>
@@ -417,7 +381,7 @@ export default function HomeClient() {
       <section className="section section--gray">
         <div className="container">
           <div className="bento">
-            <div className="bento-tile bento-tile--primary bento-tile--row bento-4" style={{ alignItems: 'center' }}>
+            <div className="bento-tile bento-tile--primary bento-tile--row bento-4">
               <div className="bento-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" />
@@ -431,7 +395,7 @@ export default function HomeClient() {
                 </p>
                 <div style={{ marginTop: '1.1rem' }}>
                   <div className="hero__store-buttons">
-                    <StoreButtons variant="white" />
+                    <StoreLinks className="btn-store btn-store--white" />
                   </div>
                 </div>
               </div>
@@ -447,7 +411,7 @@ export default function HomeClient() {
             <span className="bento-eyebrow">Para empresas</span>
             <h2 className="section-title">Movilidad para tu empresa</h2>
             <p className="section-subtitle">
-              Mueve a tu personal o a tus clientes por toda la ciudad, con todo facturado y bajo control.
+              Mueve a tu personal o a tus clientes por la ciudad, con todo facturado y bajo control.
             </p>
           </div>
 
@@ -459,12 +423,12 @@ export default function HomeClient() {
                   <path d="M3 21h18" /><path d="M5 21V7l8-4v18" /><path d="M19 21V11l-6-4" /><line x1="9" y1="9" x2="9" y2="9.01" /><line x1="9" y1="12" x2="9" y2="12.01" /><line x1="9" y1="15" x2="9" y2="15.01" />
                 </svg>
               </div>
-              <h3 style={{ fontSize: '1.4rem' }}>Cuenta corporativa, sin mensualidad</h3>
+              <h3>Cuenta corporativa, sin mensualidad</h3>
               <p>Pagas solo los viajes que tu empresa consume. Una factura mensual, todo el equipo en una sola cuenta.</p>
               <div className="bento-spacer" />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
-                <Link href="/empresas" className="bento-btn bento-btn--white">Conocer TriciGo Empresas</Link>
-                <Link href="/empresas/registro" className="bento-btn bento-btn--ghost">Solicitar cuenta</Link>
+                <Link href="/empresas" className="bento-btn bento-btn--white" style={{ flex: '1 1 14rem' }}>Conocer TriciGo Empresas</Link>
+                <Link href="/empresas/registro" className="bento-btn bento-btn--ghost" style={{ flex: '1 1 14rem' }}>Solicitar cuenta</Link>
               </div>
             </div>
 
@@ -538,25 +502,12 @@ export default function HomeClient() {
               <h3 style={{ fontSize: '1.4rem' }}>Genera ingresos con tu vehículo</h3>
               <p>Precio claro y sin regateo en la calle. Tú eliges cuándo manejas y cuánto.</p>
               <div className="bento-spacer" />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
-                <a
-                  href="https://play.google.com/store/apps/details?id=app.tricigo.driver"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bento-btn bento-btn--white"
-                  aria-label="Descarga TriciGo Conductor en Google Play"
-                >
-                  <GooglePlayIcon /> Google Play
-                </a>
-                <a
-                  href="https://apps.apple.com/app/id6785157051"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bento-btn bento-btn--white"
-                  aria-label="Descarga TriciGo Conductor en App Store"
-                >
-                  <AppStoreIcon /> App Store
-                </a>
+              <div className="hero__store-buttons" style={{ marginTop: '1.25rem' }}>
+                <StoreLinks
+                  app="driver"
+                  className="btn-store btn-store--white"
+                  label={(store) => `Descarga TriciGo Conductor en ${store}`}
+                />
                 <a href="/conductores" className="bento-btn bento-btn--ghost">
                   Mira cómo empezar
                 </a>
@@ -573,7 +524,7 @@ export default function HomeClient() {
                 style={{ width: 120, height: 120, objectFit: 'contain', marginBottom: '0.75rem' }}
               />
               <h3>Tu moto, tu negocio</h3>
-              <p>Miles de motorinas ya generan ingresos a su ritmo.</p>
+              <p>Conéctate cuando quieras y genera ingresos a tu ritmo.</p>
             </div>
 
             {/* Benefit — horarios */}
@@ -616,7 +567,15 @@ export default function HomeClient() {
             {HOME_FAQS.map((f, i) => (
               <details key={i} className="faq-item">
                 <summary>{f.q}</summary>
-                <p>{f.a}</p>
+                <p>
+                  {f.a}
+                  {f.link && (
+                    <>
+                      {' '}
+                      <Link href={f.link.href}>{f.link.label}</Link>
+                    </>
+                  )}
+                </p>
               </details>
             ))}
           </div>
@@ -632,7 +591,7 @@ export default function HomeClient() {
               <p>{t('home.download_cta_subtitle')}</p>
             </div>
             <div className="download-cta__buttons">
-              <StoreButtons variant="white" />
+              <StoreLinks className="btn-store btn-store--white" />
             </div>
           </div>
         </div>

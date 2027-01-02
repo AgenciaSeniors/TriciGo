@@ -6,21 +6,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
+import { useOpeningCovers } from '@tricigo/ui/motion';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
+import { isPushSheetDue, PUSH_SHEET_RESHOW_MS } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import { readPushPermission } from '@/lib/pushPermission';
 import { registerForPushNotifications } from '@/services/push.service';
-import { registerPushTokenForUser } from '@/hooks/useNotifications';
+import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
 
-// Timestamp (ms) of the last time we surfaced the soft-ask. We re-surface at
-// most once per RESHOW_INTERVAL_MS while notifications are NOT granted, so a
-// user who dismissed or denied isn't stranded forever (the previous version
-// showed this once and never again). The OS never re-prompts after the first
-// denial — the only recovery is system Settings — so when the permission is
-// already 'denied' the primary button deep-links there instead of firing a
-// silent no-op requestPermissions().
+// Timestamp (ms) of the last answer to the soft-ask. While notifications are
+// NOT granted it comes back when isPushSheetDue says so: the next day if the
+// system never asked, after 7 days if it did. Once the system asked, the way
+// back is system Settings, so the primary button deep-links there instead of
+// firing a silent no-op requestPermissions().
 const PROMPT_LAST_SHOWN_KEY = '@tricigo/notification_prompt_last_shown';
-const RESHOW_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 // A registration that FAILED is not an answer. Until now, saying yes and then
 // losing the token — the Cuban 403 from Google Cloud's edge in front of
 // exp.host is the case seen in production — cost the same 7 days of silence as
@@ -30,34 +30,54 @@ const RESHOW_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 // on every single launch.
 const ERROR_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
+// Lets other screens (the Moto Deportiva "Avísame" button) open this sheet on
+// demand when the OS will not ask again. The sheet stays the only owner of the
+// Settings deep-link and of the cooldown.
+const openRequestListeners = new Set<() => void>();
+export function requestNotificationPermissionSheet(): void {
+  openRequestListeners.forEach((fn) => fn());
+}
+
 /**
  * Friendly bottom sheet explaining why notifications are needed. Re-surfaces
- * periodically while permission is not granted (capped to once per 7 days so
- * it informs without nagging) and routes denied users to system Settings.
+ * while permission is not granted (see isPushSheetDue) and routes whoever
+ * already answered the system to its Settings.
  */
-export function NotificationPermissionSheet() {
+export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?: boolean } = {}) {
   const { t } = useTranslation('common');
   // Rendered inside a transparent RN Modal, which does NOT inherit the app's
   // SafeAreaView — pad the CTAs clear of the home indicator / gesture bar.
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
+  // A Modal is its own window: it would come up over the opening of the app.
+  const openingCovers = useOpeningCovers();
   const [denied, setDenied] = useState(false);
 
   useEffect(() => {
+    const open = () => {
+      readPushPermission()
+        .catch(() => 'denied' as const)
+        .then((state) => {
+          setDenied(state !== 'never_asked');
+          setVisible(true);
+        });
+    };
+    openRequestListeners.add(open);
+    return () => { openRequestListeners.delete(open); };
+  }, []);
+
+  useEffect(() => {
+    // On-demand mounts (the booking selection) never prompt by themselves.
+    if (!autoPrompt) return;
     let cancelled = false;
 
     async function check() {
       try {
-        const { status } = await Notifications.getPermissionsAsync();
-        if (status === 'granted') return; // already on — nothing to nudge
-
-        // Re-show at most once per interval so we inform without nagging.
-        const lastRaw = await AsyncStorage.getItem(PROMPT_LAST_SHOWN_KEY);
-        const last = lastRaw ? parseInt(lastRaw, 10) : 0;
-        if (last && Number.isFinite(last) && Date.now() - last < RESHOW_INTERVAL_MS) return;
+        const state = await readPushPermission();
+        if (!isPushSheetDue(state, await AsyncStorage.getItem(PROMPT_LAST_SHOWN_KEY))) return;
 
         if (!cancelled) {
-          setDenied(status === 'denied');
+          setDenied(state !== 'never_asked');
           // Show after a short delay (let the home screen load first)
           setTimeout(() => {
             if (!cancelled) setVisible(true);
@@ -70,7 +90,7 @@ export function NotificationPermissionSheet() {
 
     check();
     return () => { cancelled = true; };
-  }, []);
+  }, [autoPrompt]);
 
   /**
    * Stamp the cooldown. `retryAfterMs` is how long until the sheet may
@@ -78,9 +98,9 @@ export function NotificationPermissionSheet() {
    * second key: the check above needs no change, and a value written by an
    * older build still means exactly what it always meant.
    */
-  const markShown = useCallback(async (retryAfterMs: number = RESHOW_INTERVAL_MS) => {
+  const markShown = useCallback(async (retryAfterMs: number = PUSH_SHEET_RESHOW_MS) => {
     try {
-      const backdate = Math.max(0, RESHOW_INTERVAL_MS - retryAfterMs);
+      const backdate = Math.max(0, PUSH_SHEET_RESHOW_MS - retryAfterMs);
       await AsyncStorage.setItem(PROMPT_LAST_SHOWN_KEY, String(Date.now() - backdate));
     } catch {
       // best-effort
@@ -91,12 +111,15 @@ export function NotificationPermissionSheet() {
     // Default to the full cooldown. Only a registration that actually failed
     // earns the short one — a dismissal or a refusal is an answer, and
     // re-asking tomorrow would be nagging.
-    let retryAfterMs = RESHOW_INTERVAL_MS;
+    let retryAfterMs = PUSH_SHEET_RESHOW_MS;
     try {
+      // "Activar" turns the app's switch on too, in case the rider had turned
+      // it off: with it off, the token is not kept.
+      await switchNotificationsOn();
       // Re-read status fresh: if the OS already denied us, requestPermissions
       // is a silent no-op, so the only way back is system Settings.
-      const { status } = await Notifications.getPermissionsAsync();
-      if (status === 'denied') {
+      const state = await readPushPermission();
+      if (state === 'denied' || state === 'blocked') {
         await Linking.openSettings();
       } else {
         // This tap is the informed consent the OS dialog was missing, so it
@@ -114,7 +137,10 @@ export function NotificationPermissionSheet() {
         const id = useAuthStore.getState().user?.id;
         if (id) {
           const result = await registerPushTokenForUser(id, { promptIfNeeded: true });
-          if (result === 'error') retryAfterMs = ERROR_RETRY_INTERVAL_MS;
+          // If the system has still not asked, the plain stamp already means tomorrow.
+          if (result === 'error' && (await readPushPermission()) !== 'never_asked') {
+            retryAfterMs = ERROR_RETRY_INTERVAL_MS;
+          }
         } else {
           // Store not hydrated yet. push.service resolves the user from the
           // session instead, so the tap is never wasted — it just cannot say
@@ -139,7 +165,7 @@ export function NotificationPermissionSheet() {
     setVisible(false);
   }, [markShown]);
 
-  if (!visible) return null;
+  if (!visible || openingCovers) return null;
 
   return (
     <Modal
@@ -156,7 +182,7 @@ export function NotificationPermissionSheet() {
 
       {/* Bottom sheet */}
       <View
-        className="bg-white dark:bg-neutral-900 rounded-t-3xl px-6 pt-6"
+        className="bg-white dark:bg-cuban-dark-paper rounded-t-3xl px-6 pt-6"
         style={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
       >
         {/* Handle */}
@@ -171,14 +197,14 @@ export function NotificationPermissionSheet() {
         </View>
 
         <Text variant="h4" className="text-center mb-2">
-          {t('notifications.permission_title', { defaultValue: 'Activa las notificaciones' })}
+          {t('notifications.permission_title', { defaultValue: 'Notificaciones' })}
         </Text>
 
         <Text variant="body" color="secondary" className="text-center mb-6 leading-6">
           {denied
             ? t('notifications.permission_body_denied', {
                 defaultValue:
-                  'Las notificaciones están desactivadas. Activalas en Ajustes para enterarte cuando un conductor acepte tu viaje, llegue al punto de recogida, y cuando recibas mensajes.',
+                  'Las notificaciones están desactivadas. Actívalas en Ajustes para enterarte cuando un conductor acepte tu viaje, llegue al punto de recogida, y cuando recibas mensajes.',
               })
             : t('notifications.permission_body', {
                 defaultValue:
@@ -216,7 +242,7 @@ export function NotificationPermissionSheet() {
 
         <Button
           title={denied
-            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' })
             : t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })}
           onPress={handleEnable}
           fullWidth

@@ -24,7 +24,7 @@ export interface LostItem {
   driver_id: string;
   description: string;
   category: LostItemCategory;
-  photo_urls: string[];
+  photo_urls: (string | null)[] | null;
   status: LostItemStatus;
   driver_response: string | null;
   driver_found: boolean | null;

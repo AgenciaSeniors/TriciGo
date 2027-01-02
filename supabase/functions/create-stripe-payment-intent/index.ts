@@ -22,10 +22,14 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
 import { getStripe } from '../_shared/stripe.ts';
 import { realEmail } from '../_shared/email-guard.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { corporateFundingVerdict, type CorporateFundingVerdict } from '../_shared/corporate-funding.ts';
+import { rechargeShortfall, shortfallNotShown, shortfallToShow, wasShown } from '../_shared/recharge-shortfall.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 function getCorsHeaders(req: Request) {
@@ -59,7 +63,31 @@ interface CreateIntentRequest {
   recharge_type?: 'customer' | 'driver_quota' | 'tricicoin';
   corporate_account_id?: string;
   device_fingerprint?: string;
+  /** TG-493: see create-netopia-payment-intent. */
+  shortfall?: unknown;
   return_url_base?: string;
+}
+
+
+/** Loads what corporateFundingVerdict needs. Any lookup error counts as "not found". */
+async function checkCorporateFunding(
+  supabase: SupabaseClient,
+  accountId: string,
+  callerId: string,
+  callerIsPlatformAdmin: boolean,
+): Promise<CorporateFundingVerdict> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId)) return 'not_found';
+  const [{ data: account }, { data: membership }] = await Promise.all([
+    supabase.from('corporate_accounts').select('status, created_by').eq('id', accountId).maybeSingle(),
+    supabase.from('corporate_employees').select('id')
+      .eq('corporate_account_id', accountId).eq('user_id', callerId)
+      .eq('role', 'admin').eq('is_active', true).limit(1).maybeSingle(),
+  ]);
+  return corporateFundingVerdict(callerId, {
+    account: account ? { status: String(account.status), createdBy: (account.created_by as string | null) ?? null } : null,
+    callerIsActiveCorpAdmin: !!membership,
+    callerIsPlatformAdmin,
+  });
 }
 
 Deno.serve(async (req) => {
@@ -88,7 +116,7 @@ Deno.serve(async (req) => {
     }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const serviceRoleKey = getServiceKey();
 
     // ── Auth: the caller must present a valid user JWT ──────────────
     const authHeader = req.headers.get('Authorization');
@@ -126,6 +154,16 @@ Deno.serve(async (req) => {
     const isAdmin = roleRow && ['admin', 'super_admin'].includes(roleRow.role as string);
     if (!isAdmin && user.id !== user_id) {
       return J(403, { ok: false, error: 'forbidden', detail: 'can only recharge your own account' });
+    }
+
+    // ── Corporate recharges: only for an approved account the caller manages ──
+    // The corporate path lifts the cap to $10,000 and skips the velocity check,
+    // so it must not be open to anyone who types an account id.
+    if (isCorporate) {
+      const verdict = await checkCorporateFunding(supabase, corporate_account_id!, user.id, !!isAdmin);
+      if (verdict !== 'allowed') {
+        return J(verdict === 'not_found' ? 404 : 403, { ok: false, error: 'corporate_account_not_allowed', reason: verdict });
+      }
     }
 
     // ── Provider gate: OFF until KYC + live keys ────────────────────
@@ -181,6 +219,14 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Only the recharge a rider pays for themselves: the wallets of drivers and companies go below zero
+    // and any credit covers them, and what somebody else pays arrives whole.
+    const ownRider = !isCorporate && user_id === user.id && recharge_type !== 'tricicoin' && recharge_type !== 'driver_quota';
+    const shortfallCup = ownRider ? await rechargeShortfall(supabase, user_id) : 0;
+    const shortfall = shortfallToShow(shortfallCup, amountCupCredited);
+    if (!wasShown(body.shortfall, shortfall)) return J(409, shortfallNotShown(shortfall, exchangeRate));
+    const recoversCup = shortfall.covers_cup;
+
     // payment_intents row: user_id = the authenticated caller.
     const intentRow: Record<string, unknown> = {
       user_id,
@@ -200,6 +246,7 @@ Deno.serve(async (req) => {
       client_ip: clientIP,
     };
     if (corporate_account_id) intentRow.corporate_account_id = corporate_account_id;
+    if (recoversCup > 0) intentRow.recovers_cup = recoversCup;
 
     const { data: intent, error: insertError } = await supabase
       .from('payment_intents').insert(intentRow).select().single();
@@ -270,6 +317,7 @@ Deno.serve(async (req) => {
       feeUsd,
       chargeUsd,
       amountCupCredited,
+      recoversCup: recoversCup || undefined,
       exchangeRate,
       redirectUrl: session.url,
     });

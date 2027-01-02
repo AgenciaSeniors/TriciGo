@@ -3,6 +3,8 @@
 // mandao). Mirrors the province/city pattern: a shared <ServiceLanding> renderer
 // reads the unique copy from SERVICE_CONTENT (services-content.ts).
 
+import type { ServiceTypeSlug } from '@tricigo/types';
+
 export interface ServiceFaq {
   q: string;
   a: string;
@@ -14,48 +16,59 @@ export interface ServiceContent {
   metaDescription: string;
   h1: string;
   intro: string;
-  bodyParagraphs: string[];
   faqs: ServiceFaq[];
 }
 
 export interface ServiceDef {
   slug: string;
+  /** Booking intent, independent of which vehicles the price table lists. */
+  bookingService: ServiceTypeSlug;
   label: string;
   /** Vehicle image in /public/images/vehicles. */
   img: string;
   /** A related blog post to cross-link. */
   blogSlug: string;
   blogLabel: string;
+  /** A delivery page talks about a package, never about a passenger ride (TG-129). */
+  mode: 'passenger' | 'delivery';
 }
 
 export const SERVICES: ServiceDef[] = [
   {
     slug: 'triciclo',
+    bookingService: 'triciclo_basico',
     label: 'Triciclo',
     img: '/images/vehicles/triciclo.png',
     blogSlug: 'triciclo-electrico-cuba',
-    blogLabel: 'el triciclo eléctrico en Cuba',
+    blogLabel: 'el triciclo en Cuba',
+    mode: 'passenger',
   },
   {
     slug: 'moto',
+    bookingService: 'moto_standard',
     label: 'Moto',
     img: '/images/vehicles/moto.png',
     blogSlug: 'motorina-cuba-conductor-mensajero',
     blogLabel: 'la motorina como fuente de ingreso',
+    mode: 'passenger',
   },
   {
     slug: 'auto',
+    bookingService: 'auto_standard',
     label: 'Auto',
     img: '/images/vehicles/auto.png',
     blogSlug: 'tarifas-transporte-cuba-2026',
     blogLabel: 'las tarifas de transporte en Cuba 2026',
+    mode: 'passenger',
   },
   {
     slug: 'mensajeria',
+    bookingService: 'mensajeria',
     label: 'Mensajería',
     img: '/images/vehicles/mensajeria.png',
     blogSlug: 'mensajeria-a-domicilio-la-habana',
     blogLabel: 'mensajería a domicilio en La Habana',
+    mode: 'delivery',
   },
 ];
 

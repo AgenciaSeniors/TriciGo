@@ -2,46 +2,47 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
-import { useNotificationStore } from '@/stores/notification.store';
 import { useRideStore } from '@/stores/ride.store';
 import { triggerSelection } from '@tricigo/utils';
+import { tabBarHeight, tabBarHidden } from '@/lib/tabBar';
 
 export default function TabLayout() {
   const { t } = useTranslation('rider');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
   const insets = useSafeAreaInsets();
-  // BUG-235: hide tabs during active ride so the customer focuses on the
-  // map + driver tracking. Tabs aren't useful mid-trip.
+  // BUG-235, TG-106: the home tab has no bar during a ride or while booking (tabBarHidden).
   const flowStep = useRideStore((s) => s.flowStep);
-  const inActiveRide = flowStep === 'active' || flowStep === 'searching' || flowStep === 'reviewing';
 
   return (
     <Tabs
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: colors.brand.orange,
         tabBarInactiveTintColor: isDark ? darkColors.text.secondary : colors.neutral[500],
-        tabBarStyle: inActiveRide
+        tabBarStyle: tabBarHidden(flowStep, route.name)
           ? { display: 'none' }
           : {
-              backgroundColor: isDark ? darkColors.background.primary : colors.background.primary,
-              borderTopColor: isDark ? darkColors.border.default : colors.neutral[200],
+              backgroundColor: isDark ? cubanDark.bg.paper : colors.background.primary,
+              borderTopColor: isDark ? cubanDark.border : colors.neutral[200],
               paddingBottom: 8 + insets.bottom,
               paddingTop: 8,
-              height: 60 + insets.bottom,
+              height: tabBarHeight(flowStep, route.name, insets.bottom),
             },
+        // A name has 72 points in a bar of 360: with large text they read "Mis via…" and "TriciCo…".
+        tabBarAllowFontScaling: false,
         tabBarLabelStyle: {
           fontFamily: 'Montserrat',
           fontSize: 11,
           fontWeight: '600',
         },
-        animation: 'fade',
-      }}
+        // Not 'fade': two quick taps cut it halfway and left the second tab empty,
+        // with only the background, until the person changed tabs again (TG-13).
+        animation: 'none',
+      })}
     >
       <Tabs.Screen
         name="index"
@@ -50,8 +51,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="home" size={size} color={color} />
           ),
-          tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
-          tabBarBadgeStyle: { backgroundColor: colors.brand.orange, fontSize: 10, minWidth: 18, height: 18 },
         }}
         listeners={{ tabPress: () => triggerSelection() }}
       />
@@ -59,6 +58,8 @@ export default function TabLayout() {
         name="rides"
         options={{
           title: t('rides_history.title'),
+          // The page's title does not fit in the bar in Portuguese ("Minhas viagens").
+          tabBarLabel: t('tabs.rides'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="car" size={size} color={color} />
           ),

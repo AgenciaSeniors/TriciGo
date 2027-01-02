@@ -1,20 +1,24 @@
+import { createDriverQueueStorage } from '@/services/driverQueueStorage';
+import { loadPendingRideCloses } from '@/services/pendingRideClose';
+import { useDriverStore } from '@/stores/driver.store';
 import React, { useEffect } from 'react';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PostHogProvider, usePostHog } from 'posthog-react-native';
-import { initI18n } from '@tricigo/i18n';
 import { initAnalytics } from '@tricigo/utils';
-import NetInfo from '@react-native-community/netinfo';
+import '@/lib/connectivity';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   initOfflineQueue,
-  setOnlineStatus,
   registerAllOfflineMutations,
+  setOfflineQueueAccount,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useAuthStore } from '@/stores/auth.store';
 import { OfflineBanner } from '@/components/OfflineBanner';
+import { applyStartupLanguage, bootI18n } from '@/lib/i18nStartup';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -31,12 +35,12 @@ const queryClient = new QueryClient({
 });
 
 // Initialize offline queue with AsyncStorage adapter
-initOfflineQueue({
-  getItem: (key) => AsyncStorage.getItem(key),
-  setItem: (key, value) => AsyncStorage.setItem(key, value),
-  removeItem: (key) => AsyncStorage.removeItem(key),
-});
+initOfflineQueue(createDriverQueueStorage());
 registerAllOfflineMutations();
+
+// Before the first render: a useTranslation that renders before i18n exists
+// crashes the app on the next render (lib/i18nStartup.ts).
+bootI18n();
 
 const POSTHOG_API_KEY = process.env.EXPO_PUBLIC_POSTHOG_API_KEY ?? '';
 
@@ -57,27 +61,20 @@ function AnalyticsInit() {
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   useAuthInit();
+  useChatOutbox();
+  const driverId = useDriverStore((s) => s.profile?.id);
+  useEffect(() => { if (driverId) void loadPendingRideCloses(driverId); }, [driverId]);
   const user = useAuthStore((s) => s.user);
   useNotificationSetup(user?.id);
+  // Ratings and tickets kept without a connection go out only for the account that wrote them (TG-334).
+  useEffect(() => { setOfflineQueueAccount(user?.id ?? null); }, [user?.id]);
 
   useEffect(() => {
     (async () => {
       // Prioritize saved preference, default to Spanish
       const savedLang = await AsyncStorage.getItem('tricigo_language');
-      if (savedLang && ['es', 'en', 'pt'].includes(savedLang)) {
-        initI18n(savedLang);
-        return;
-      }
-      initI18n('es');
+      await applyStartupLanguage(savedLang);
     })();
-  }, []);
-
-  // Subscribe to network state changes
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      setOnlineStatus(state.isConnected ?? true);
-    });
-    return () => unsubscribe();
   }, []);
 
   const inner = (
@@ -86,7 +83,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <QueryClientProvider client={queryClient}>
         <OfflineBanner />
-        {children}
+        {/* Its own measure: with a notice above, the pages do not start under the clock,
+            and counting that space again left an empty strip below the notice (TG-334). */}
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          {children}
+        </SafeAreaProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

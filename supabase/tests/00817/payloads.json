@@ -1,0 +1,224 @@
+{
+  "plain cash ride, es": {
+    "template": "ride_receipt",
+    "recipient_email": "es@x.test",
+    "locale": "es",
+    "data": {
+      "locale": "es",
+      "completed_at": "2026-12-20T15:30:00+00:00",
+      "created_at": "2026-12-20T15:00:00+00:00",
+      "pickup_address": "El Capitolio",
+      "dropoff_address": "Hotel Nacional",
+      "driver_name": "Dario Prueba",
+      "service_type": "moto_standard",
+      "payment_method": "cash",
+      "distance_km": 4,
+      "duration_minutes": 16,
+      "final_fare": 2400,
+      "tip_amount": 0,
+      "charge": {
+        "ride": {
+          "created_at": "2026-12-20T15:00:00+00:00",
+          "is_scheduled": false,
+          "scheduled_at": null,
+          "estimated_fare_cup": 2400,
+          "final_fare_cup": 2400,
+          "discount_amount_cup": 0,
+          "shared_ride_discount_cup": 0,
+          "fare_raise_cup": 0,
+          "fare_raise_pct": 0,
+          "wait_time_charge_cup": 0,
+          "wait_time_minutes": 0,
+          "tip_amount": 0,
+          "surge_multiplier": 1,
+          "payment_method": "cash",
+          "wallet_amount_cup": 0,
+          "cash_amount_cup": 0
+        },
+        "snapshots": [
+          {
+            "snapshot_type": "estimate",
+            "total": 2400,
+            "surge_multiplier": 1,
+            "pre_waypoints_total": null,
+            "zone_min_fare": null,
+            "corporate_commission_rate": null,
+            "default_commission_rate_snapshot": 0.15,
+            "zone": null,
+            "rule": {
+              "time_window_start": "06:00:00",
+              "time_window_end": "12:00:00"
+            }
+          },
+          {
+            "snapshot_type": "final",
+            "total": 2400,
+            "surge_multiplier": 1,
+            "pre_waypoints_total": null,
+            "zone_min_fare": null,
+            "corporate_commission_rate": null,
+            "default_commission_rate_snapshot": 0.15,
+            "zone": null,
+            "rule": null
+          }
+        ],
+        "stops": []
+      }
+    }
+  },
+  "stops, raise, discounts, waiting, rain and a wallet that falls short, en": {
+    "template": "ride_receipt",
+    "recipient_email": "en@x.test",
+    "locale": "en",
+    "data": {
+      "locale": "en",
+      "completed_at": "2026-12-20T15:30:00+00:00",
+      "created_at": "2026-12-20T15:00:00+00:00",
+      "pickup_address": "El Capitolio",
+      "dropoff_address": "Miramar",
+      "driver_name": "Dario Prueba",
+      "service_type": "triciclo_basico",
+      "payment_method": "mixed",
+      "distance_km": 4,
+      "duration_minutes": 16,
+      "final_fare": 9837,
+      "tip_amount": 0,
+      "charge": {
+        "ride": {
+          "created_at": "2026-12-20T15:00:00+00:00",
+          "is_scheduled": false,
+          "scheduled_at": null,
+          "estimated_fare_cup": 10800,
+          "final_fare_cup": 9837,
+          "discount_amount_cup": 1200,
+          "shared_ride_discount_cup": 700,
+          "fare_raise_cup": 900,
+          "fare_raise_pct": 10,
+          "wait_time_charge_cup": 237,
+          "wait_time_minutes": 3,
+          "tip_amount": 0,
+          "surge_multiplier": 1.3,
+          "payment_method": "mixed",
+          "wallet_amount_cup": 4000,
+          "cash_amount_cup": 5837
+        },
+        "snapshots": [
+          {
+            "snapshot_type": "estimate",
+            "total": 10800,
+            "surge_multiplier": 1.3,
+            "pre_waypoints_total": 8400,
+            "zone_min_fare": null,
+            "corporate_commission_rate": null,
+            "default_commission_rate_snapshot": 0.15,
+            "zone": null,
+            "rule": {
+              "time_window_start": "06:00:00",
+              "time_window_end": "12:00:00"
+            }
+          },
+          {
+            "snapshot_type": "final",
+            "total": 9837,
+            "surge_multiplier": 1,
+            "pre_waypoints_total": null,
+            "zone_min_fare": null,
+            "corporate_commission_rate": null,
+            "default_commission_rate_snapshot": 0.15,
+            "zone": null,
+            "rule": null
+          }
+        ],
+        "stops": [
+          "Plaza de la Revolución",
+          "Calle 23 y 12"
+        ]
+      }
+    }
+  },
+  "airport minimum, pt": {
+    "template": "ride_receipt",
+    "recipient_email": "pt@x.test",
+    "locale": "pt",
+    "data": {
+      "locale": "pt",
+      "completed_at": "2026-12-20T15:30:00+00:00",
+      "created_at": "2026-12-20T15:00:00+00:00",
+      "pickup_address": "Terminal 3",
+      "dropoff_address": "Boyeros",
+      "driver_name": "Dario Prueba",
+      "service_type": "auto_standard",
+      "payment_method": "cash",
+      "distance_km": 4,
+      "duration_minutes": 16,
+      "final_fare": 24500,
+      "tip_amount": 0,
+      "charge": {
+        "ride": {
+          "created_at": "2026-12-20T15:00:00+00:00",
+          "is_scheduled": false,
+          "scheduled_at": null,
+          "estimated_fare_cup": 24500,
+          "final_fare_cup": 24500,
+          "discount_amount_cup": 0,
+          "shared_ride_discount_cup": 0,
+          "fare_raise_cup": 0,
+          "fare_raise_pct": 0,
+          "wait_time_charge_cup": 0,
+          "wait_time_minutes": 0,
+          "tip_amount": 0,
+          "surge_multiplier": 1,
+          "payment_method": "cash",
+          "wallet_amount_cup": 0,
+          "cash_amount_cup": 0
+        },
+        "snapshots": [
+          {
+            "snapshot_type": "estimate",
+            "total": 24500,
+            "surge_multiplier": 1,
+            "pre_waypoints_total": null,
+            "zone_min_fare": 24500,
+            "corporate_commission_rate": null,
+            "default_commission_rate_snapshot": 0.15,
+            "zone": {
+              "name": "Aeropuerto José Martí"
+            },
+            "rule": null
+          },
+          {
+            "snapshot_type": "final",
+            "total": 24500,
+            "surge_multiplier": 1,
+            "pre_waypoints_total": null,
+            "zone_min_fare": null,
+            "corporate_commission_rate": null,
+            "default_commission_rate_snapshot": 0.15,
+            "zone": null,
+            "rule": null
+          }
+        ],
+        "stops": []
+      }
+    }
+  },
+  "old ride without the estimate snapshot, blank language": {
+    "template": "ride_receipt",
+    "recipient_email": "blank@x.test",
+    "locale": "es",
+    "data": {
+      "locale": "es",
+      "completed_at": "2026-12-20T15:30:00+00:00",
+      "created_at": "2026-12-20T15:00:00+00:00",
+      "pickup_address": "Vedado",
+      "dropoff_address": "Cerro",
+      "driver_name": "Dario Prueba",
+      "service_type": "moto_standard",
+      "payment_method": "cash",
+      "distance_km": 4,
+      "duration_minutes": 16,
+      "final_fare": 1500,
+      "tip_amount": 0
+    }
+  }
+}

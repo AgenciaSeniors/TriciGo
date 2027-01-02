@@ -25,7 +25,6 @@ describe('customerService', () => {
         user_id: 'u-1',
         default_payment_method: 'cash',
         saved_locations: [],
-        emergency_contact: null,
       };
       const mockMaybeSingle = vi.fn().mockResolvedValue({ data: mockProfile, error: null });
       const mockEq = vi.fn(() => ({ maybeSingle: mockMaybeSingle }));
@@ -73,7 +72,6 @@ describe('customerService', () => {
         user_id: 'u-2',
         default_payment_method: 'cash',
         saved_locations: [],
-        emergency_contact: null,
       };
       const mockSingle = vi.fn().mockResolvedValue({ data: newProfile, error: null });
       const mockSelect = vi.fn(() => ({ single: mockSingle }));
@@ -88,7 +86,6 @@ describe('customerService', () => {
         user_id: 'u-2',
         default_payment_method: 'cash',
         saved_locations: [],
-        emergency_contact: null,
       });
       expect(mockSelect).toHaveBeenCalled();
       expect(result).toEqual(newProfile);
@@ -114,7 +111,6 @@ describe('customerService', () => {
         user_id: 'u-1',
         default_payment_method: 'nequi',
         saved_locations: [],
-        emergency_contact: null,
       };
       const mockSingle = vi.fn().mockResolvedValue({ data: updated, error: null });
       const mockSelect = vi.fn(() => ({ single: mockSingle }));
@@ -157,7 +153,6 @@ describe('customerService', () => {
         user_id: 'u-1',
         default_payment_method: 'cash',
         saved_locations: [],
-        emergency_contact: null,
       };
       const mockMaybeSingle = vi.fn().mockResolvedValue({ data: existingProfile, error: null });
       const mockEq = vi.fn(() => ({ maybeSingle: mockMaybeSingle }));
@@ -187,7 +182,6 @@ describe('customerService', () => {
         user_id: 'u-3',
         default_payment_method: 'cash',
         saved_locations: [],
-        emergency_contact: null,
       };
       const mockSingle = vi.fn().mockResolvedValue({ data: newProfile, error: null });
       const mockSelectCreate = vi.fn(() => ({ single: mockSingle }));
@@ -205,7 +199,6 @@ describe('customerService', () => {
         user_id: 'u-3',
         default_payment_method: 'cash',
         saved_locations: [],
-        emergency_contact: null,
       });
       expect(result).toEqual(newProfile);
     });

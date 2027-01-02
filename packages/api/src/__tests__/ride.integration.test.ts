@@ -49,7 +49,15 @@ const mockFrom = vi.fn().mockImplementation((table: string) => {
 
 vi.mock('../client', () => ({
   getSupabaseClient: () => ({
-    auth: { getUser: mockGetUser },
+    auth: {
+      getUser: mockGetUser,
+      // createRide reads the caller from the local session (TG-91): mirror whatever
+      // user mockGetUser hands out, so the tests keep setting it in one place.
+      getSession: vi.fn(async () => {
+        const { data } = await mockGetUser();
+        return { data: { session: data?.user ? { user: data.user } : null }, error: null };
+      }),
+    },
     from: mockFrom,
     rpc: mockRpc,
   }),
@@ -57,9 +65,16 @@ vi.mock('../client', () => ({
 
 // Mock utilities used by ride service
 vi.mock('@tricigo/utils', () => ({
+  MOTO_DEPORTIVA_SLUG: 'moto_deportiva',
+  cubaTimeZone: vi.fn().mockReturnValue('America/Santo_Domingo'),
   haversineDistance: vi.fn().mockReturnValue(3000),
   estimateRoadDistance: vi.fn().mockReturnValue(3900),
   estimateDuration: vi.fn().mockReturnValue(600),
+  // TG-106: a plausible route comes back unchanged.
+  // TG-89: a car's route is good for its vehicle.
+  checkRoute: vi.fn(() => ({ status: 'allowed', stretches: [] })),
+  tunnelBetween: () => null,
+  plausibleRoute: vi.fn((route: object) => ({ ...route, lifted: false })),
   cupToTrcCentavos: vi.fn().mockImplementation((cup: number, rate: number) =>
     Math.round(cup / rate),
   ),
@@ -69,6 +84,7 @@ vi.mock('@tricigo/utils', () => ({
     Math.round(fare * mult),
   ),
   matchPricingRule: vi.fn().mockReturnValue(null),
+  pricingClock: vi.fn().mockReturnValue({ hhmm: '12:00', day: 1 }),
   calculateFareRange: vi.fn().mockReturnValue({
     minFareCup: 400, maxFareCup: 600,
     minFareTrc: 4, maxFareTrc: 6,
@@ -80,6 +96,8 @@ vi.mock('@tricigo/utils', () => ({
   DEFAULT_EXCHANGE_RATE: 300,
   calculateTripDuration: vi.fn().mockReturnValue(600),
   cupToTrc: vi.fn().mockImplementation((cup: number) => Math.round(cup / 300)),
+  RIDE_CONFIG: { MIN_DISTANCE_M: 200, MAX_DISTANCE_M: 50_000 },
+  rideTooFarCause: vi.fn().mockReturnValue(null),
   trimNotes: vi.fn().mockImplementation((s: string | null | undefined) => (s && s.trim() ? s.trim() : null)),
 }));
 
@@ -87,6 +105,7 @@ vi.mock('@tricigo/utils', () => ({
 vi.mock('./exchange-rate.service', () => ({
   exchangeRateService: {
     getUsdCupRate: vi.fn().mockResolvedValue(120),
+    getConfirmedUsdCupRate: vi.fn().mockResolvedValue(120),
   },
 }));
 
@@ -273,16 +292,11 @@ describe('Ride Service Integration', () => {
 
   describe('addWaypointToActiveRide', () => {
     it('should throw MAX_WAYPOINTS_REACHED when limit exceeded', async () => {
-      const chain = chainable();
-      // The limit() call is the terminal for "get existing waypoints"
-      (chain.limit as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        data: [{ sort_order: 3 }],
-        error: null,
-      });
-      tableChains['ride_waypoints'] = chain;
+      mockRpc.mockResolvedValueOnce({ data: [1, 2, 3].map((sort_order) => ({ sort_order, latitude: 23.12, longitude: -82.36 })), error: null });
+      const ends = { pickup: { latitude: 23.13, longitude: -82.36 }, dropoff: { latitude: 23.14, longitude: -82.4 } };
 
       await expect(
-        rideService.addWaypointToActiveRide('ride-001', 'Stop 4', 23.12, -82.35),
+        rideService.addWaypointToActiveRide('ride-001', 'Stop 4', 23.12, -82.35, ends),
       ).rejects.toThrow('MAX_WAYPOINTS_REACHED');
     });
   });

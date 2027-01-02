@@ -13,4 +13,7 @@ export interface ChatMessage {
    *  recipient's unread badge, so the two can no longer disagree.
    *  Null on rows created before the migration. */
   read_at?: string | null;
+  /** The id the sender's device gave the message (00811). A second send with
+   *  the same key is the same message. Null on rows from older versions. */
+  client_key?: string | null;
 }

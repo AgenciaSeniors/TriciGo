@@ -1,29 +1,45 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Pressable, ScrollView, Linking, AppState } from 'react-native';
+import { View, Pressable, ScrollView, Linking, AppState, Alert, Keyboard, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Button } from '@tricigo/ui/Button';
+import { SuccessMark } from '@tricigo/ui/motion';
 import { Input } from '@tricigo/ui/Input';
+import { KeyboardAwareView, useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
+import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
+import { onKeyboardShown, revealFocusedField, scrollToView } from '@tricigo/ui/useRevealFocusedField';
+import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
+  formatTRC,
+  formatUSDWithCode,
   getErrorMessage,
+  isValidCubanPhone,
   logger,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
   RECHARGE_LIMITS,
+  checkRechargeAmount,
   translateNetopiaError,
 } from '@tricigo/utils';
-import { colors, midnightEmber } from '@tricigo/theme';
-import { paymentService } from '@tricigo/api/services/payment';
-import { walletService } from '@tricigo/api';
+import { useCardCountry } from '@tricigo/utils/cardCountry';
+import { colors, cubanDark, midnightEmber, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { paymentService, isBillingCountryNeeded, isCardRegionRefusal } from '@tricigo/api/services/payment';
+import { authService, walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
+import { InPersonRecharge } from '@/components/InPersonRecharge';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
+import { rechargeCreditCup } from '@/lib/rechargeCredit';
+import { useRechargeRate } from '@/hooks/useRechargeRate';
+import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 
 // RECARGA V2: presets in USD. Driver-quota uses the same customer
 // defaults (rounds 1-4). User picks NET amount; fee is additive 3%
@@ -41,38 +57,93 @@ const MAX_RECHARGE_USD = RECHARGE_LIMITS.customer.max;
 // If iOS/Android stop honoring the universal link, swap to the custom scheme
 // 'tricigo-driver://wallet'. See PROGRESS.md (2026-05-20 cutover).
 const RETURN_URL_BASE = 'https://tricigo.com/app/driver/wallet';
+// The page is always dark but NativeWind follows the phone, so <Text color="tertiary">
+// takes the light grey (#666666, 3.4:1 here). This keeps the grey it had before TG-100:
+// 7.6:1 on the page.
+const DARK_PAGE_TERTIARY = colors.neutral[400];
+
+// TG-104 R1-02 / R1-03: Screen already applies the top safe-area inset and the
+// 20 pt side margin. The scroll content only adds the space above the header line
+// (SCREEN_HEADER_TOP) and the bottom inset, so neither is counted twice.
+const RECHARGE_CONTENT = (bottomInset: number) => ({
+  paddingTop: SCREEN_HEADER_TOP,
+  paddingBottom: bottomInset + 16,
+});
+
+/** A link of the notice about cards. Two of them one over the other: what each one takes of the space between does not touch. */
+function NoticeLink({ text, onPress }: { text: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={onPress}
+      hitSlop={{ top: 10, bottom: 10, left: 12, right: 12 }}
+      style={{ marginTop: 20, alignSelf: 'flex-start' }}
+    >
+      <Text variant="caption" style={{ color: colors.brand.orange, fontWeight: '700', textDecorationLine: 'underline' }}>{text}</Text>
+    </Pressable>
+  );
+}
 
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
+  // The payment of a relative goes to the work balance only of an account whose role is driver: the
+  // server picks the wallet by the role (create-*-recharge-intent). An admin who also drives would
+  // get it as a passenger, so that account is sent to support. So is one whose number that page cannot
+  // find (it only takes Cuban mobiles). The rest is for the server to say when they pay (the page off, its card
+  // provider off, this wallet frozen), so the texts say that a relative can try, and support is always there.
+  const relativesCanTry = user?.role === 'driver' && isValidCubanPhone(user.phone ?? '');
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
-    useNetopiaCheckout();
+    useNetopiaCheckout(formatUSDWithCode);
 
   // Single source of truth: preset chips AND the input write the same state,
   // so tapping a preset fills the amount field (was two states — the preset
   // set `amount` but the input showed `customAmount`, leaving it blank).
   const [amount, setAmount] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  // Whose payment is on its way: somebody else who signs in meanwhile can pay (TG-493).
+  const [submittingFor, setSubmittingFor] = useState<string | null>(null);
+  const submitting = !!user?.id && submittingFor === user.id;
+  // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
+  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(user?.id, authService.getConfirmedPhone, authService.onSessionChange, submitting);
+  const [choosingCountry, setChoosingCountry] = useState(false);
+  const [countryMissing, setCountryMissing] = useState(false);
+  // The amount being typed in stays above the keyboard and the button on it. KeyboardAwareView makes the
+  // list shorter, so it ends over the keyboard and nothing of it is covered (the 0 below).
+  const listRef = useRef<ScrollView>(null);
+  const formRef = useRef<View>(null);
+  const cardCountryRef = useRef<View>(null);
+  const revealField = useAndroidFieldReveal(listRef, formRef, useAndroidKeyboardInset(formRef) > 0 ? 0 : null);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    return onKeyboardShown((keyboard) => revealFocusedField(keyboard, listRef.current, formRef.current, undefined, 0));
+  }, []);
   // Full-screen "redirecting to secure payment" overlay for the gap between
   // tapping Pay and the payment surface appearing (createRechargeIntent + proxy
   // prewarm) — so the form never just freezes. Hidden via present()'s onOpen.
-  const [preparingPayment, setPreparingPayment] = useState(false);
+  const [preparingFor, setPreparingFor] = useState<string | null>(null);
+  const preparingPayment = !!user?.id && preparingFor === user.id;
 
   // RECARGA V2 PARITY: success state. After NETOPIA returns and we've
   // polled the intent to `completed`, we stay on this screen and show
   // a "Ver recibo" chip once the PDF is generated (async post-webhook,
-  // ~5-10s). Mirror of the web wallet success step.
-  const [successView, setSuccessView] = useState<null | {
+  // ~5-10s). Mirror of the web wallet success step. It belongs to the account that paid and to that
+  // payment: another one that signs in here sees the form (TG-493).
+  const [paid, setSuccessView] = useState<null | {
+    account: string;
+    intentId: string;
     chargeUsd: number;
     tcCredited: number;
   }>(null);
-  const [successReceipt, setSuccessReceipt] = useState<null | {
+  const successView = paid && paid.account === user?.id ? paid : null;
+  const [paidReceipt, setSuccessReceipt] = useState<null | {
+    intentId: string;
     receipt_no: string;
     pdf_storage_path: string;
   }>(null);
+  const successReceipt = paidReceipt && paidReceipt.intentId === successView?.intentId ? paidReceipt : null;
   const [openingReceipt, setOpeningReceipt] = useState(false);
 
   // NaN-safe. `Number('')` is 0, but `Number('20.5.5')`, `Number('-')` and
@@ -84,13 +155,24 @@ export default function RechargeScreen() {
   // `amountUsd: NaN` — which JSON.stringify serialises to `null`.
   //
   // Collapsing invalid input to 0 fixes all of it at once: the guards return,
-  // the button disables, and the fee breakdown hides. The client screen
-  // already did this via `parseFloat` + an explicit `isNaN` check
-  // (apps/client/app/(tabs)/wallet.tsx); the driver was the one that missed
-  // it. Kept on `Number` rather than `parseFloat` deliberately — it is the
-  // stricter of the two ("20abc" is NaN here, but 20 under parseFloat).
-  const parsedAmount = Number(amount);
-  const selectedAmount = Number.isFinite(parsedAmount) ? parsedAmount : 0;
+  // the button disables, and the fee breakdown hides. What counts as an amount is the
+  // same as in the rider app and the web: "20,50" is 20.50, and "20abc" is not one.
+  const typedAmount = checkRechargeAmount(amount, RECHARGE_LIMITS.customer);
+  const selectedAmount = typedAmount.problem === 'too_low' || typedAmount.problem === 'too_high'
+    ? Number(amount.replace(',', '.')) : typedAmount.amountUsd ?? 0;
+
+  // TG-111: the CUP of TriciCoin each amount gives, with the rate and rounding
+  // the server uses (src/lib/rechargeCredit.ts). An estimate: the server reads
+  // the rate again when the payment starts. No usable rate (loading, missing,
+  // stale or failed) shows no number, never a default rate.
+  const rechargeRate = useRechargeRate();
+  const averageCommission = useRecentCommission();
+  const creditRate = rechargeRate.status === 'ready' ? rechargeRate.rate : null;
+  const selectedInRange = selectedAmount >= MIN_RECHARGE_USD && selectedAmount <= MAX_RECHARGE_USD;
+  const selectedCreditCup = selectedInRange ? rechargeCreditCup(selectedAmount, creditRate) : null;
+  const customTripsCovered = PRESET_AMOUNTS_USD.some((preset) => amount === String(preset))
+    ? null
+    : coveredTrips(selectedCreditCup, averageCommission);
 
   // RECARGA V2 PARITY: open the just-generated PDF via signed URL.
   const openSuccessReceipt = useCallback(async () => {
@@ -116,6 +198,13 @@ export default function RechargeScreen() {
     setAmount('');
   }, []);
 
+  // The button is always in view and the field that says it may not be: the form goes to it.
+  const askForCountry = useCallback(() => {
+    setCountryMissing(true);
+    Keyboard.dismiss();
+    scrollToView(listRef.current, formRef.current, cardCountryRef.current);
+  }, []);
+
   const handleRecharge = useCallback(async () => {
     if (!user?.id || selectedAmount <= 0) return;
     if (selectedAmount < MIN_RECHARGE_USD || selectedAmount > MAX_RECHARGE_USD) {
@@ -126,9 +215,16 @@ export default function RechargeScreen() {
       });
       return;
     }
+    if (!cardCountryPayment) {
+      askForCountry();
+      return;
+    }
 
-    setSubmitting(true);
-    setPreparingPayment(true);
+    // Once another account signs in, nothing of this payment is theirs. The server follows it on its own.
+    const isTheirs = () => useAuthStore.getState().user?.id !== user.id;
+    const done = (who: string | null) => (who === user.id ? null : who);
+    setSubmittingFor(user.id);
+    setPreparingFor(user.id);
     try {
       // 1. Create the intent — edge function returns NETOPIA hosted page URL.
       // RECARGA V2: send the NET USD; server adds the 3% min $0.50 fee
@@ -145,11 +241,13 @@ export default function RechargeScreen() {
           provider: 'netopia',
           userId: user.id,
           amountUsd: selectedAmount,
+          ...cardCountryPayment,
           rechargeType: 'tricicoin',
           returnUrl: RETURN_URL_BASE,
         }),
         prewarmNetopiaProxy(),
       ]);
+      if (isTheirs()) return;
       if (!result.redirectUrl) {
         throw new Error(t('wallet.recharge_no_url', { defaultValue: 'El procesador no devolvió URL de pago' }));
       }
@@ -158,15 +256,17 @@ export default function RechargeScreen() {
       //    through the VPS CONNECT proxy when enabled (else it falls back to
       //    WebBrowser — the exact pre-existing behavior). Resolves when NETOPIA
       //    redirects back to RETURN_URL_BASE (or the user closes the sheet).
-      await presentNetopiaCheckout({
+      const outcome = await presentNetopiaCheckout({
+        account: user.id,
         url: result.redirectUrl,
         returnUrlBase: RETURN_URL_BASE,
         intentId: result.intentId,
         amountUsd: selectedAmount,
         // Drop the "redirecting to secure payment" overlay the instant the
         // checkout surface (WebView modal or browser fallback) appears.
-        onOpen: () => setPreparingPayment(false),
+        onOpen: () => setPreparingFor(done),
       });
+      if (outcome === 'abandoned' || isTheirs()) return;
 
       // 3. ALWAYS poll the intent — the browser dismissal `type` is NOT
       //    a reliable success/cancel signal:
@@ -186,6 +286,7 @@ export default function RechargeScreen() {
       });
       // 30×2s ≈ 60s — covers a 3-D Secure OTP-by-SMS on a slow Cuban link.
       const final = await paymentService.pollIntentStatus(result.intentId, 30, 2000);
+      if (isTheirs()) return;
       if (final.status === 'completed') {
         void clearPendingRecharge();
         // RECARGA V2 PARITY: surface a success view with USD + TC and a
@@ -194,13 +295,16 @@ export default function RechargeScreen() {
         // doesn't land in time, the driver can still download it later
         // from wallet/index.tsx (we cached the receipts map there).
         setSuccessView({
+          account: user.id,
+          intentId: result.intentId,
           chargeUsd: result.chargeUsd,
           tcCredited: result.amountCupCredited,
         });
+        setAmount('');  // paid: the form that another account would see starts empty
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TC`,
+          text2: `${formatUSDWithCode(selectedAmount)} → +${result.amountCupCredited.toLocaleString('es-CU')} TriciCoin`,
         });
 
         // Fire-and-forget receipt poll. Stops as soon as the PDF row appears.
@@ -209,11 +313,13 @@ export default function RechargeScreen() {
             await new Promise((r) => setTimeout(r, 2000));
             try {
               const receipts = await walletService.getReceipts(user.id, 5);
+              if (isTheirs()) return;
               const found = receipts.find(
                 (r) => r.payment_intent_id === result.intentId && r.pdf_storage_path,
               );
               if (found?.pdf_storage_path) {
                 setSuccessReceipt({
+                  intentId: result.intentId,
                   receipt_no: found.receipt_no,
                   pdf_storage_path: found.pdf_storage_path,
                 });
@@ -249,13 +355,28 @@ export default function RechargeScreen() {
         });
       }
     } catch (err) {
+      // The country on the form is not the one of the phone any more: it shows it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        if (isTheirs()) return;
+        refusedCardCountry(err.country);
+        askForCountry();
+        return;
+      }
       logger.error('netopia_driver_recharge_failed', { error: String(err) });
-      Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      if (isTheirs()) return;
+      // A card paid from Cuba: the function's own text is English, and a toast shows one line,
+      // so the reason and where a relative can pay go in a dialog, as in the rider app.
+      if (isCardRegionRefusal(err)) {
+        Alert.alert(t('wallet.recharge_failed'), relativesCanTry
+          ? t('common:wallet.recharge_error_region_driver') : t('common:wallet.recharge_error_region_support'));
+      } else {
+        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      }
     } finally {
-      setPreparingPayment(false);
-      setSubmitting(false);
+      setPreparingFor(done);
+      setSubmittingFor(done);
     }
-  }, [user?.id, selectedAmount, t]);
+  }, [user?.id, selectedAmount, cardCountryPayment, refusedCardCountry, askForCountry, relativesCanTry, t]);
 
   // Track 2a: recover a recharge whose "Verificando…" poll was cut short by the
   // driver leaving the app. On mount + app-resume, re-check the persisted
@@ -273,7 +394,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TC`,
+          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TriciCoin`,
         });
       } else if (intent?.status === 'failed') {
         await clearPendingRecharge();
@@ -305,68 +426,44 @@ export default function RechargeScreen() {
   // again or navigates back to the wallet list.
   if (successView) {
     return (
-      <Screen bg="dark" statusBarStyle="light-content">
+      <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
         <ScrollView
-          contentContainerStyle={{
-            paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 16,
-            paddingHorizontal: 16,
-          }}
+          contentContainerStyle={RECHARGE_CONTENT(insets.bottom)}
         >
           {/* Header */}
-          <View className="flex-row items-center mb-6">
-            <Pressable
-              onPress={() => router.back()}
-              className="w-11 h-11 rounded-xl items-center justify-center mr-3"
-              style={{ backgroundColor: '#252540' }}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
-            >
-              <Ionicons name="arrow-back" size={20} color="#fff" />
-            </Pressable>
-            <Text variant="h2" color="inverse">
-              {t('wallet.recharge', { defaultValue: 'Recargar' })}
-            </Text>
-          </View>
+          <ScreenHeader
+            title={t('wallet.recharge', { defaultValue: 'Recargar' })}
+            onBack={() => router.back()}
+            backLabel={t('common.back', { defaultValue: 'Volver' })}
+            light
+          />
 
           {/* Success card */}
           <View
             style={{
-              backgroundColor: '#1a1a2e',
+              backgroundColor: cubanDark.bg.elev1,
               borderRadius: 16,
               padding: 24,
               alignItems: 'center',
               marginTop: 24,
             }}
           >
-            <View
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: 32,
-                backgroundColor: 'rgba(22,163,74,0.15)',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 16,
-              }}
-            >
-              <Ionicons name="checkmark-circle" size={40} color="#16A34A" />
-            </View>
+            <SuccessMark style={{ marginBottom: 16 }} />
             <Text variant="h3" color="inverse" style={{ marginBottom: 8 }}>
               {t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' })}
             </Text>
             <Text variant="body" color="secondary" style={{ color: midnightEmber.map.text.secondary, textAlign: 'center', marginBottom: 4 }}>
-              ${successView.chargeUsd.toFixed(2)} USD
+              {formatUSDWithCode(successView.chargeUsd)}
             </Text>
             <Text
               variant="metric"
               style={{ color: colors.brand.orange, marginBottom: 4 }}
             >
-              +{successView.tcCredited.toLocaleString('es-CU')} TC
+              +{formatTRC(successView.tcCredited)}
             </Text>
-            <Text variant="caption" color="tertiary" style={{ textAlign: 'center' }}>
+            <Text variant="caption" color="tertiary" style={{ color: DARK_PAGE_TERTIARY, textAlign: 'center' }}>
               {t('wallet.recharge_success_hint', {
-                defaultValue: 'Tu crédito de comisión se actualizó.',
+                defaultValue: 'Tu saldo TriciCoin se actualizó.',
               })}
             </Text>
           </View>
@@ -417,7 +514,7 @@ export default function RechargeScreen() {
                 marginTop: 16,
               }}
             >
-              <Text variant="caption" color="tertiary">
+              <Text variant="caption" color="tertiary" style={{ color: DARK_PAGE_TERTIARY }}>
                 {t('wallet.receipt_generating', {
                   defaultValue: 'Generando comprobante PDF…',
                 })}
@@ -456,25 +553,24 @@ export default function RechargeScreen() {
           defaultValue: 'Esto puede tardar unos segundos. No cierres la app.',
         })}
       />
+      {/* "Pagar con tarjeta" stays in view under the form, above the keyboard too. */}
+      <KeyboardAwareView>
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
+        ref={listRef}
+        testID="recharge-form"
+        // The button is under the list, and the Screen keeps both over the system bar: no inset here.
+        contentContainerStyle={RECHARGE_CONTENT(0)}
         keyboardShouldPersistTaps="handled"
+        onFocus={revealField}
       >
+        <View ref={formRef} collapsable={false}>
         {/* Header */}
-        <View className="flex-row items-center mb-6">
-          <Pressable
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-xl items-center justify-center mr-3"
-            style={{ backgroundColor: '#252540' }}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
-          >
-            <Ionicons name="arrow-back" size={20} color="#fff" />
-          </Pressable>
-          <Text variant="h2" color="inverse">
-            {t('wallet.recharge', { defaultValue: 'Recargar' })}
-          </Text>
-        </View>
+        <ScreenHeader
+          title={t('wallet.recharge', { defaultValue: 'Recargar' })}
+          onBack={() => router.back()}
+          backLabel={t('common.back', { defaultValue: 'Volver' })}
+          light
+        />
 
         <Text variant="body" color="secondary" className="mb-6" style={{ color: midnightEmber.map.text.secondary }}>
           {t('wallet.recharge_desc', { defaultValue: 'Selecciona o ingresa el monto que deseas recargar.' })}
@@ -484,38 +580,83 @@ export default function RechargeScreen() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
           {PRESET_AMOUNTS_USD.map((preset) => {
             const isSelected = amount === String(preset);
+            const presetLabel = formatUSDWithCode(preset, { omitWholeDecimals: true });
+            const presetCreditCup = rechargeCreditCup(preset, creditRate);
+            const tripsCovered = coveredTrips(presetCreditCup, averageCommission);
+            const coverageLabel = tripsCovered == null ? undefined : t('wallet.recharge_coverage_trips', { count: tripsCovered });
             return (
               <Pressable
                 key={preset}
                 onPress={() => setAmount(String(preset))}
-                style={({ pressed }) => [
-                  {
-                    flex: 1,
-                    minWidth: '45%',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    paddingVertical: 16,
-                    backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : '#1a1a2e',
-                    borderWidth: isSelected ? 2 : 1.5,
-                    borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
-                    borderRadius: 16,
-                    minHeight: 60,
-                  },
-                  pressed && { transform: [{ scale: 0.97 }] },
-                ]}
+                // A plain object: from a style function iOS dropped it and the
+                // amounts lost their boxes (TG-150).
+                style={{ flex: 1, minWidth: '45%' }}
                 accessibilityRole="button"
-                accessibilityLabel={`$${preset} USD`}
+                accessibilityState={{ selected: isSelected }}
+                accessibilityHint={coverageLabel}
+                accessibilityLabel={
+                  presetCreditCup != null
+                    ? t('wallet.recharge_preset_a11y', {
+                        defaultValue: '{{usd}}, recibes aprox. {{cup}}',
+                        usd: presetLabel,
+                        cup: formatCUP(presetCreditCup),
+                      })
+                    : presetLabel
+                }
               >
-                <Text
-                  variant="metric"
-                  style={{ color: isSelected ? colors.brand.orange : '#fff' }}
-                >
-                  ${preset}
-                </Text>
+                {({ pressed }) => (
+                  <View
+                    style={{
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingVertical: 16,
+                      backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : cubanDark.bg.elev1,
+                      borderWidth: isSelected ? 2 : 1.5,
+                      borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
+                      borderRadius: 16,
+                      minHeight: 60,
+                      paddingHorizontal: 8,
+                      transform: [{ scale: pressed ? 0.97 : 1 }],
+                    }}
+                  >
+                    <Text
+                      variant="metric"
+                      // One line: at 200 % text «100 USD» broke in two against the border.
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      style={{ color: isSelected ? colors.brand.orange : '#fff' }}
+                    >
+                      {presetLabel}
+                    </Text>
+                    {presetCreditCup != null && (
+                      <Text
+                        variant="caption"
+                        style={{
+                          color: isSelected ? colors.brand.orange : midnightEmber.map.text.secondary,
+                          marginTop: 2,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        ≈ {formatCUP(presetCreditCup)}
+                      </Text>
+                    )}
+                    {coverageLabel && (
+                      <Text variant="caption" style={{ color: isSelected ? colors.brand.orange : midnightEmber.map.text.secondary, marginTop: 2 }}>
+                        {coverageLabel}
+                      </Text>
+                    )}
+                  </View>
+                )}
               </Pressable>
             );
           })}
         </View>
+        {/* elTOQUE's terms ask to be named: once, under the first amounts its rate gives (TG-489). */}
+        {rechargeRate.status === 'ready' && rechargeRate.fromElToque && (
+          <Text variant="caption" style={{ color: DARK_PAGE_TERTIARY, marginTop: -12, marginBottom: 24 }}>
+            {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+          </Text>
+        )}
 
         {/* Custom amount (USD) */}
         <Text variant="bodySmall" color="secondary" className="mb-2" style={{ color: midnightEmber.map.text.secondary }}>
@@ -533,15 +674,75 @@ export default function RechargeScreen() {
         {/* Charge breakdown (additive fee) */}
         {selectedAmount > 0 && (() => {
           const fee = computeRechargeFeeUsd(selectedAmount);
-          const charge = computeRechargeChargeUsd(selectedAmount).toFixed(2);
+          const charge = computeRechargeChargeUsd(selectedAmount);
           return (
-            <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
+            <View style={{ backgroundColor: cubanDark.bg.elev1, borderRadius: 12, padding: 12, marginTop: 12 }}>
               <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
-                Pagarás ${charge} USD (incluye ${fee.toFixed(2)} de comisión de servicio)
+                {t('wallet.recharge_charge_note', {
+                  defaultValue: 'Pagarás {{charge}} (incluye {{fee}} de comisión de servicio)',
+                  charge: formatUSDWithCode(charge),
+                  fee: formatUSDWithCode(fee),
+                })}
               </Text>
+              {selectedCreditCup != null && creditRate != null && (
+                <>
+                  <Text variant="bodySmall" style={{ color: colors.brand.orange, fontWeight: '600', marginTop: 6 }}>
+                    {t('wallet.recharge_credit_estimate', {
+                      defaultValue: 'Recibes aprox. {{cup}} en TriciCoin',
+                      cup: formatCUP(selectedCreditCup),
+                    })}
+                  </Text>
+                  {customTripsCovered != null && (
+                    <Text variant="caption" style={{ color: DARK_PAGE_TERTIARY, marginTop: 2 }}>
+                      {t('wallet.recharge_coverage_trips', { count: customTripsCovered })}
+                    </Text>
+                  )}
+                  <Text variant="caption" color="tertiary" style={{ marginTop: 2, color: DARK_PAGE_TERTIARY }}>
+                    {t('wallet.recharge_credit_rate_note', {
+                      defaultValue:
+                        'Aproximado, con la tasa de ahora: 1 USD = {{rate}} CUP. El monto exacto se fija al iniciar el pago.',
+                      rate: creditRate.toLocaleString('es-CU', { maximumFractionDigits: 2 }),
+                    })}
+                  </Text>
+                </>
+              )}
             </View>
           );
         })()}
+
+        <View ref={cardCountryRef} testID="recharge-country" collapsable={false} style={{ marginTop: 16 }}>
+          <CardCountryField
+            variant="dark"
+            value={cardCountry}
+            onPress={() => setChoosingCountry(true)}
+            disabled={submitting}
+            error={!countryMissing ? null : !cardCountry ? t('common:wallet.card_country_required') : cardCountryChanged ? t('common:wallet.card_country_changed') : null}
+          />
+        </View>
+
+        {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
+            "Pagar con tarjeta", not after it. A relative's payment credits this same balance. */}
+        <View style={{ backgroundColor: cubanDark.bg.elev1, borderRadius: 12, padding: 12, marginTop: 12 }}>
+          <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
+            {relativesCanTry ? t('common:wallet.recharge_cuba_notice_driver') : t('common:wallet.recharge_cuba_notice_support')}
+          </Text>
+          {relativesCanTry && (
+            <NoticeLink
+              text={t('common:wallet.recharge_cuba_link')}
+              // Without a browser the address stays in the notice, to open it by hand.
+              onPress={() => {
+                Linking.openURL('https://tricigo.com/recargar').catch(() => {
+                  Toast.show({ type: 'error', text1: t('common:wallet.recharge_page_open_failed'), visibilityTime: 6000 });
+                });
+              }}
+            />
+          )}
+          <InPersonRecharge
+            message={t('common:wallet.recharge_in_person_message_driver')}
+            textStyle={{ color: midnightEmber.map.text.secondary, marginTop: 16 }}
+            linkStyle={{ color: colors.brand.orange, fontWeight: '700', textDecorationLine: 'underline' }}
+          />
+        </View>
 
         {/* Closed-loop notice — recharge credits pay platform commissions only */}
         <View
@@ -560,11 +761,19 @@ export default function RechargeScreen() {
           <Ionicons name="information-circle-outline" size={18} color={colors.brand.orange} />
           <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary, flex: 1 }}>
             {t('wallet.recharge_non_refundable', {
-              defaultValue: 'Estos créditos son no reembolsables y solo sirven para pagar comisiones de plataforma.',
+              defaultValue: 'Estos TriciCoin no son reembolsables y solo sirven para pagar comisiones de la plataforma.',
             })}
           </Text>
         </View>
 
+        <Text variant="caption" color="tertiary" className="mt-3 text-center" style={{ color: DARK_PAGE_TERTIARY }}>
+          {t('wallet.recharge_inapp_hint', {
+            defaultValue: 'Pagas de forma segura sin salir de la app.',
+          })}
+        </Text>
+        </View>
+      </ScrollView>
+      <View testID="recharge-footer" className="border-t border-white/[0.12] pt-3 pb-3" style={{ marginHorizontal: -SCREEN_GUTTER, paddingHorizontal: SCREEN_GUTTER }}>
         <Button
           title={t('wallet.pay_with_card', { defaultValue: 'Pagar con tarjeta' })}
           onPress={handleRecharge}
@@ -572,15 +781,18 @@ export default function RechargeScreen() {
           loading={submitting}
           size="lg"
           fullWidth
-          className="mt-6"
+          forceDark
         />
-
-        <Text variant="caption" color="tertiary" className="mt-3 text-center">
-          {t('wallet.recharge_inapp_hint', {
-            defaultValue: 'Pagas de forma segura sin salir de la app.',
-          })}
-        </Text>
-      </ScrollView>
+      </View>
+      </KeyboardAwareView>
+      <BottomSheet avoidKeyboard visible={choosingCountry} onClose={() => setChoosingCountry(false)} panelColor={cubanDark.bg.elev2}>
+        <CardCountryPicker
+          variant="dark"
+          value={cardCountry}
+          onChoose={(code) => { chooseCardCountry(code); setCountryMissing(false); setChoosingCountry(false); }}
+          onCancel={() => setChoosingCountry(false)}
+        />
+      </BottomSheet>
     </Screen>
   );
 }

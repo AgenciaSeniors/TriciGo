@@ -1,0 +1,82 @@
+/* The cards around booking (a short balance, an invite to split a fare, a ride for later): a title, a
+   text and what one can do. Orange is only for the action to take, and every button is 44 px or more. */
+.part-card {
+  padding: 1rem min(1rem, 5vw);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+:where(.part-card, .part-group) p {
+  margin: 0;
+}
+
+.part-title {
+  margin: 0 0 0.125rem;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.part-text {
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+}
+
+.part-error {
+  margin: 0.625rem 0 0;
+  padding: 0.1rem 0 0.1rem 0.5rem;
+  border-left: 3px solid var(--error);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.part-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.875rem;
+}
+
+.part-btn {
+  display: inline-flex;
+  flex: 1 1 8rem;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.5rem min(1rem, 4vw);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.part-btn:hover {
+  background: var(--bg-hover);
+}
+
+.part-btn--primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.part-btn--primary:hover {
+  background: var(--primary-dark);
+}
+
+.part-btn:disabled {
+  border-color: var(--border);
+  background: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}

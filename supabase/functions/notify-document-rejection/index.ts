@@ -18,6 +18,7 @@
 // Response:
 //   200 { sent: true }
 //   200 { sent: false, reason: 'no_real_email' }   // phone-OTP placeholder
+//   200 { sent: false, reason: 'no_proven_email' } // address never proven (00635)
 //   200 { sent: false, reason: 'document_missing' }
 //   401 / 403 / 400 / 500 as appropriate
 // ============================================================
@@ -28,6 +29,8 @@ import {
   DOC_TYPE_LABELS_ES,
   labelForCode,
 } from '../_shared/driverDocRejectionPresets.ts';
+import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { fetchMailableEmail } from '../_shared/mailable-emails.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
   .split(',')
@@ -77,7 +80,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const serviceRoleKey = getServiceKey();
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     if (!serviceRoleKey || !supabaseUrl) {
       return jsonResponse({ error: 'server_misconfigured' }, 500, corsHeaders);
@@ -85,7 +88,7 @@ Deno.serve(async (req) => {
 
     // ── Auth gate: service_role (DB triggers / cron) OR admin/super_admin JWT.
     const apiKey = req.headers.get('apikey') ?? '';
-    const isInternalCall = apiKey === serviceRoleKey;
+    const isInternalCall = isServiceKeyToken(apiKey);
 
     if (!isInternalCall) {
       const authHeader = req.headers.get('Authorization');
@@ -143,9 +146,14 @@ Deno.serve(async (req) => {
     type ProfileShape = { user_id: string; users: { full_name: string | null; email: string | null } };
     const profile = doc.driver_profiles as unknown as ProfileShape;
     const fullName = profile?.users?.full_name ?? '';
-    const email = realEmail(profile?.users?.email);
-    if (!email) {
+    if (!realEmail(profile?.users?.email)) {
       return jsonResponse({ sent: false, reason: 'no_real_email' }, 200, corsHeaders);
+    }
+    // 00635: only an address its owner proved (mailable_user_emails), never the one
+    // typed into the profile: the e-mail carries the account's name and the admin's note.
+    const email = await fetchMailableEmail(supabase, profile?.user_id);
+    if (!email) {
+      return jsonResponse({ sent: false, reason: 'no_proven_email' }, 200, corsHeaders);
     }
 
     const documentType = doc.document_type as keyof typeof DOC_TYPE_LABELS_ES;

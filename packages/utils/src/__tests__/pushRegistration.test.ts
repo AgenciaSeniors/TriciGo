@@ -2,11 +2,13 @@ import { describe, it, expect } from 'vitest';
 import {
   classifyPushPermission,
   describePushError,
+  isPushSheetDue,
   isRetryablePushTokenError,
   pushTokenRetryDelayMs,
   shouldSpendPushPrompt,
   PUSH_DETAIL_MAX_LEN,
   PUSH_TOKEN_MAX_ATTEMPTS,
+  shouldFallbackToProxy,
 } from '../pushRegistration';
 
 describe('classifyPushPermission — why a device has no push token', () => {
@@ -47,6 +49,33 @@ describe('classifyPushPermission — why a device has no push token', () => {
     expect(classifyPushPermission({})).toBe('denied');
     expect(classifyPushPermission({ status: null, canAskAgain: null })).toBe('denied');
     expect(classifyPushPermission({ status: 'provisional' })).toBe('denied');
+  });
+});
+
+describe('isPushSheetDue — when our own sheet comes back (TG-74)', () => {
+  const HOUR = 60 * 60 * 1000;
+  const answered = new Date(2026, 11, 10, 21, 30).getTime();
+  const due = (state: Parameters<typeof isPushSheetDue>[0], after: number) =>
+    isPushSheetDue(state, String(answered), answered + after);
+
+  it('while the system never asked, "Ahora no" lasts until the next day', () => {
+    expect(due('never_asked', 0)).toBe(false);
+    expect(due('never_asked', 2 * HOUR)).toBe(false); // 23:30, same day
+    expect(due('never_asked', 11 * HOUR)).toBe(true); // 8:30 the next morning
+    expect(due('never_asked', 48 * HOUR)).toBe(true);
+  });
+
+  it.each(['denied', 'blocked'] as const)('once the system asked (%s) it stays away for 7 days', (state) => {
+    expect(due(state, 24 * HOUR)).toBe(false);
+    expect(due(state, 7 * 24 * HOUR - 1)).toBe(false);
+    expect(due(state, 7 * 24 * HOUR)).toBe(true);
+  });
+
+  it('is due when it was never answered, and never with the permission on', () => {
+    expect(isPushSheetDue('never_asked', null)).toBe(true);
+    expect(isPushSheetDue('blocked', 'not a number')).toBe(true);
+    expect(isPushSheetDue('granted', null)).toBe(false);
+    expect(due('granted', 30 * 24 * HOUR)).toBe(false);
   });
 });
 
@@ -198,5 +227,49 @@ describe('pushTokenRetryDelayMs — backoff between attempts', () => {
 describe('PUSH_TOKEN_MAX_ATTEMPTS', () => {
   it('gives an intermittent block more than one chance, without hammering', () => {
     expect(PUSH_TOKEN_MAX_ATTEMPTS).toBe(3);
+  });
+});
+
+// The retry shipped in #1000 assumed the Cuban 403 was intermittent. It is not:
+// measured 2026-09-12, 9 of the 10 drivers hitting it had NEVER held a token.
+// Three attempts in ~3 s against a stable edge denial fail three times, so the
+// only thing that rescues them is asking a machine Expo will actually answer.
+describe('shouldFallbackToProxy', () => {
+  it('falls back on the Cuban 403 — the case the proxy exists for', () => {
+    const err = Object.assign(
+      new Error('Error encountered while fetching Expo token, expected an OK response, received: 403'),
+      { code: 'ERR_NOTIFICATIONS_SERVER_ERROR' },
+    );
+    expect(shouldFallbackToProxy(err)).toBe(true);
+  });
+
+  it('falls back on an error nobody has seen yet', () => {
+    // Same reasoning as isRetryablePushTokenError: deny-list, not allow-list.
+    // An allow-list would have refused the one failure that actually happened.
+    expect(shouldFallbackToProxy(new Error('something new'))).toBe(true);
+    expect(shouldFallbackToProxy(undefined)).toBe(true);
+  });
+
+  it('does NOT fall back on a misconfiguration the proxy cannot fix', () => {
+    // A missing projectId is missing on the proxy too. Retrying it there only
+    // costs the user a round trip before the same failure.
+    for (const code of ['ERR_NOTIFICATIONS_NO_EXPERIENCE_ID', 'ERR_NOTIFICATIONS_NO_APPLICATION_ID']) {
+      expect(shouldFallbackToProxy(Object.assign(new Error('x'), { code }))).toBe(false);
+    }
+  });
+
+  it('agrees with isRetryablePushTokenError — one policy, not two', () => {
+    // If these ever diverge, an error would be retried but not proxied (or the
+    // reverse) and the reason would live in nobody's head.
+    const cases: unknown[] = [
+      new Error('plain'),
+      Object.assign(new Error('a'), { code: 'ERR_NOTIFICATIONS_SERVER_ERROR' }),
+      Object.assign(new Error('b'), { code: 'ERR_NOTIFICATIONS_NO_EXPERIENCE_ID' }),
+      Object.assign(new Error('c'), { code: 'ERR_NOTIFICATIONS_NO_APPLICATION_ID' }),
+      null,
+    ];
+    for (const err of cases) {
+      expect(shouldFallbackToProxy(err)).toBe(isRetryablePushTokenError(err));
+    }
   });
 });

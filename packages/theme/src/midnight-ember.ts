@@ -55,16 +55,21 @@ export const midnightEmberMap = {
     /** Crema tibia — no white clínico (cubanDark.ink.primary). */
     primary: '#F4F0EA',
     secondary: '#B7C4CF',
-    tertiary: '#6B7F8F',
+    /** 5.1:1 or more on every map surface (was #6B7F8F, 3.6–4.6:1). TG-100.
+     *  Same value as `subtleText.dark`. Solid muted marks use `line.muted`. */
+    tertiary: '#8A9AAA',
     inverse: '#070A12',
     /** Texto sobre accent (orange). */
-    onAccent: '#FFFFFF',
+    onAccent: '#111111',
   },
   line: {
     /** Líneas crema tibia (cubanDark.line) — no blanco frío. */
     hairline: 'rgba(244,240,234,0.06)',
     default: 'rgba(244,240,234,0.12)',
     strong: 'rgba(244,240,234,0.20)',
+    /** Solid muted marks (drop-off dot, past trip steps): the old tertiary
+     *  #6B7F8F, kept when the text got lighter (TG-100). Not for text. */
+    muted: '#6B7F8F',
   },
 } as const;
 
@@ -79,9 +84,10 @@ export const midnightEmberScreen = {
   text: {
     primary: '#0F172A',
     secondary: '#475569',
-    tertiary: '#94A3B8',
+    /** 4.8:1 on `sunken`, 5.3:1 on white (was #94A3B8, 2.3–2.6:1). TG-100. */
+    tertiary: '#5E6D82',
     inverse: '#FFFFFF',
-    onAccent: '#FFFFFF',
+    onAccent: '#111111',
   },
   line: {
     hairline: '#F1F5F9',
@@ -275,83 +281,20 @@ export const driverText = {
   },
 
   // ── Buttons ───────────────────────────────
+  // The line is taller than the letters: at 1.0 Android cut the j, the g and the p.
   buttonLg: {
     fontFamily: 'Inter',
     fontSize: 16,
     fontWeight: '600' as const,
-    lineHeight: 16, // 16 × 1.0
+    lineHeight: 21, // 16 × 1.3
     letterSpacing: 0.2,
   },
   buttonMd: {
     fontFamily: 'Inter',
     fontSize: 14,
     fontWeight: '600' as const,
-    lineHeight: 14, // 14 × 1.0
+    lineHeight: 18, // 14 × 1.3
     letterSpacing: 0.2,
-  },
-} as const;
-
-// ──────────────────────────────────────────────────────────
-// Motion (closed dictionary)
-// ──────────────────────────────────────────────────────────
-//
-// Cualquier animación en driver DEBE caer en uno de estos 7 propósitos.
-// Si necesitás algo nuevo, se agrega al sistema con justificación.
-//
-// PROHIBIDOS (eliminados por análisis crítico):
-//   - radarSweep   (decorativo, "fitness app smell")
-//   - idlePulse    (causa ansiedad pasiva)
-//   - glowRing     (theatrical, dated, conflicts with brand precision)
-//   - ignitionPortal (3 anillos animados — sobre-uso de motion)
-//   - ambientGradient (anti-Linear)
-//
-
-/**
- * Diccionario cerrado de motion para driver.
- * Duraciones en ms, escalas relativas a 1.0.
- */
-export const driverMotion = {
-  /** Tap feedback inicial — siempre <100ms para sentirse "vivo". */
-  pressIn: {
-    duration: 80,
-    easing: 'easeOut' as const,
-    scale: 0.97,
-  },
-  /** Tap release — restore. */
-  pressOut: {
-    duration: 120,
-    easing: 'easeOut' as const,
-    scale: 1.0,
-  },
-  /** Sheets/modales suben — spring para sentirse natural. */
-  enter: {
-    duration: 280,
-    easing: 'spring' as const,
-    /** Referencia: spring.enter en interaction.ts. */
-    springPreset: 'enter' as const,
-  },
-  /** Exit siempre 70% de enter (sentirse responsivo). */
-  exit: {
-    duration: 200,
-    easing: 'easeIn' as const,
-  },
-  /** Route line draw, hero number reveal — one-shot emphasis. */
-  reveal: {
-    duration: 400,
-    easing: 'easeOut' as const,
-  },
-  /** Status indicator (online dot, recording dot). UNA cosa por pantalla. */
-  pulseStatus: {
-    duration: 1600,
-    easing: 'sine' as const,
-    loop: true,
-    opacityRange: [0.6, 1.0] as const,
-  },
-  /** Toast slide-in. */
-  toast: {
-    duration: 220,
-    easing: 'easeOut' as const,
-    translateY: 24,
   },
 } as const;
 
@@ -450,7 +393,6 @@ export const midnightEmber = {
   state: midnightEmberState,
   tripPhase: midnightEmberTripPhase,
   text: driverText,
-  motion: driverMotion,
   radius: driverRadius,
   shadow: driverShadow,
 } as const;
@@ -465,7 +407,6 @@ export type MidnightEmberAccent = typeof midnightEmberAccent;
 export type MidnightEmberState = typeof midnightEmberState;
 export type MidnightEmberTripPhase = typeof midnightEmberTripPhase;
 export type DriverTextVariant = keyof typeof driverText;
-export type DriverMotionPreset = keyof typeof driverMotion;
 export type DriverRadiusToken = keyof typeof driverRadius;
 export type DriverShadowToken = keyof typeof driverShadow;
 export type MidnightEmberToken = typeof midnightEmber;

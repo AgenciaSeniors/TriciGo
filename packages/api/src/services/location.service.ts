@@ -1,7 +1,32 @@
 import type { RideLocationEvent } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
+import { parsePostgisPoint, type PostgisPoint } from './_postgis-point';
 
 export const locationService = {
+  /** Admin record reader. Permission is gated by the caller and by RLS. */
+  async getRideTrack(rideId: string, currentDriverId: string | null): Promise<{ segments: PostgisPoint[][]; partial: boolean }> {
+    const segments: PostgisPoint[][] = [];
+    let segment: PostgisPoint[] = [];
+    for (let offset = 0; offset < 5000; offset += 500) {
+      let query = getSupabaseClient().from('ride_location_events').select('id,driver_id,location,recorded_at').eq('ride_id', rideId);
+      if (currentDriverId) query = query.eq('driver_id', currentDriverId);
+      const { data, error } = await query.order('recorded_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + 499);
+      if (error) throw error;
+      const rows = data ?? [];
+      for (const row of rows) {
+        const point = parsePostgisPoint(row.location);
+        if (point) segment.push(point);
+        else if (segment.length) { segments.push(segment); segment = []; }
+      }
+      if (rows.length < 500) {
+        if (segment.length) segments.push(segment);
+        return { segments, partial: false };
+      }
+    }
+    if (segment.length) segments.push(segment);
+    return { segments, partial: true };
+  },
+
   async recordRideLocation(params: {
     ride_id: string;
     driver_id: string;
@@ -56,7 +81,21 @@ export const locationService = {
       .eq('ride_id', rideId)
       .order('recorded_at', { ascending: true });
     if (error) throw error;
-    return (data ?? []) as RideLocationEvent[];
+    // The table has no latitude/longitude columns: `location` comes back as
+    // EWKB hex. Without this the rows reached the map with undefined
+    // coordinates (TG-82). A row whose point can't be read is dropped.
+    const events: RideLocationEvent[] = [];
+    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+      const point = parsePostgisPoint(
+        typeof row.latitude === 'number' && typeof row.longitude === 'number'
+          ? { latitude: row.latitude, longitude: row.longitude }
+          : row.location,
+      );
+      if (!point) continue;
+      const { location: _location, ...rest } = row;
+      events.push({ ...(rest as unknown as RideLocationEvent), latitude: point.latitude, longitude: point.longitude });
+    }
+    return events;
   },
 
   /**

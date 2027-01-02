@@ -1,5 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
+import { rateLimit, rateLimitResponse, refundRateLimit } from '../_shared/rate-limiter.ts';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { isAccountBanned, phoneConflictsWithAccount } from '../_shared/login-identity.ts';
+import { OTP_DAY_MS, OTP_FAIL_DAILY_MAX, otpFailDayKey } from '../_shared/otp-budget.ts';
 
 // ── CORS: restrict to allowed origins ──
 // BUG-090: No hardcoded fallback — if ALLOWED_ORIGINS is empty, reject all cross-origin requests
@@ -23,7 +26,7 @@ function getCorsHeaders(req: Request) {
 // SIGNED_OUT. With a stable password, login is just signInWithPassword (which
 // does NOT revoke), so both app sessions coexist — same as email/OAuth users.
 async function deriveStablePassword(userId: string): Promise<string> {
-  const secret = Deno.env.get('OTP_PASSWORD_SECRET') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+  const secret = Deno.env.get('OTP_PASSWORD_SECRET') ?? getServiceKey();
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
@@ -74,10 +77,32 @@ Deno.serve(async (req) => {
     const rlPhone = await rateLimit(`verify-otp:phone:${normalizedPhone}`, 10, 10 * 60 * 1000);
     if (!rlPhone.allowed) return rateLimitResponse(rlPhone.retryAfterMs, getCorsHeaders(req));
 
+    // And a day budget of FAILED checks per number, shared with link-phone (see
+    // _shared/otp-budget.ts). The token is taken here and given back below when the
+    // code turns out right, so only wrong, expired or exhausted codes count. Keyed
+    // on normalizedPhone because that exact string is what the code lookup matches.
+    const failKey = otpFailDayKey(normalizedPhone);
+    const rlFail = await rateLimit(failKey, OTP_FAIL_DAILY_MAX, OTP_DAY_MS);
+    if (!rlFail.allowed) {
+      const retryAfterSec = Math.ceil(rlFail.retryAfterMs / 1000);
+      return new Response(
+        JSON.stringify({ error: 'Too many attempts. Try again later.', reason: 'too_many_attempts', retryAfterSec }),
+        {
+          status: 429,
+          headers: {
+            ...getCorsHeaders(req),
+            'Content-Type': 'application/json',
+            'Retry-After': String(retryAfterSec),
+            'Access-Control-Expose-Headers': 'Retry-After',
+          },
+        },
+      );
+    }
+
     // Supabase client (needed for both Cuba and user creation)
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+      getServiceKey(),
     );
 
     // ── Verify against otp_codes via verify_cuba_otp RPC (all phones, D7-only) ──
@@ -92,6 +117,7 @@ Deno.serve(async (req) => {
 
     if (rpcError) {
       console.error('verify_cuba_otp RPC failed:', rpcError);
+      await refundRateLimit(failKey, OTP_DAY_MS, rlFail.source); // nothing was checked
       return new Response(
         JSON.stringify({ error: 'Verification service unavailable' }),
         { status: 503, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
@@ -105,18 +131,17 @@ Deno.serve(async (req) => {
       // first attempt burns the code, so a plain retry would 400 and strand them.
       // Allow re-minting the session within that short window (the attacker would
       // still need the real code, so this opens no enumeration/brute-force hole).
-      let recentlyVerified = false;
-      if (result?.error === 'no_active_code') {
-        const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
-        const { data: recent } = await supabase
-          .from('otp_codes')
-          .select('id')
-          .eq('phone', normalizedPhone)
-          .eq('code', code)
-          .gte('verified_at', cutoff)
-          .limit(1);
-        recentlyVerified = !!(recent && recent.length > 0);
-      }
+      // Whatever the check said (TG-499): with an older code of the number still active,
+      // the check compares with that one and answers `invalid_code`.
+      const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+      const { data: recent } = await supabase
+        .from('otp_codes')
+        .select('id')
+        .eq('phone', normalizedPhone)
+        .eq('code', code)
+        .gte('verified_at', cutoff)
+        .limit(1);
+      const recentlyVerified = !!(recent && recent.length > 0);
       if (!recentlyVerified) {
         // Map the RPC error to a STABLE, client-facing `reason` code so the app can
         // show a precise message. `no_active_code` (expired / never issued / already
@@ -139,6 +164,9 @@ Deno.serve(async (req) => {
       }
       console.log('OTP recently verified — idempotent session re-mint');
     }
+    // The code was right (now, or within the last 3 minutes): give the token back.
+    // Back where the limiter counted it: in memory when check_rate_limit failed.
+    await refundRateLimit(failKey, OTP_DAY_MS, rlFail.source);
 
     // Do not log the phone number (PII). The user id is logged later if needed.
     console.log('OTP verified');
@@ -154,8 +182,12 @@ Deno.serve(async (req) => {
     // createUser, hit a phone-collision 500 and could never log in). The RPC is service_role-only.
     let existingUserId: string | undefined;
     try {
+      // By phone ONLY. The email branch matched phone_<n>@tricigo.app, an
+      // address anyone can register through GoTrue's public signup before the
+      // owner of <n> shows up; no account needs it (every one verify-otp made
+      // has its phone, confirmed).
       const { data: foundId, error: lookupError } = await supabase.rpc('lookup_auth_user_by_contact', {
-        p_email: devEmail,
+        p_email: null,
         p_phone: normalizedPhone,
       });
       if (lookupError) throw lookupError;
@@ -169,23 +201,57 @@ Deno.serve(async (req) => {
     }
 
     let userId: string;
+    // Sign-in address of an existing account, from the lookup below. The session is
+    // minted by address, so it is kept in case the second lookup further down fails.
+    let accountEmail: string | undefined;
 
     if (existingUserId) {
       userId = existingUserId;
-      // Ensure the phone is set + confirmed — but ONLY when it's actually missing.
-      // Writing it on every login is an unnecessary mutation of the shared auth.users
-      // (and a potential second session-revocation source alongside the password write);
-      // skip it once the phone is already present. Never fatal to login.
+      // Proving this phone opens only an account that holds it CONFIRMED.
+      // GoTrue's public phone signup can leave an account with this number
+      // unconfirmed (signup is open). Fail closed if the account can't be read.
+      let accountPhone: string | null | undefined;
+      let accountPhoneConfirmedAt: string | null | undefined;
+      let accountBannedUntil: string | null | undefined;
       try {
-        const { data: existing } = await supabase.auth.admin.getUserById(userId);
-        if (!existing?.user?.phone) {
-          await supabase.auth.admin
-            .updateUserById(userId, { phone: normalizedPhone, phone_confirm: true })
-            .catch((e) => console.warn('updateUserById phone failed (non-fatal):', e));
-        }
+        const { data: existing, error: getErr } = await supabase.auth.admin.getUserById(userId);
+        if (getErr || !existing?.user) throw getErr ?? new Error('user not found');
+        accountPhone = existing.user.phone;
+        accountPhoneConfirmedAt = existing.user.phone_confirmed_at;
+        accountBannedUntil = existing.user.banned_until;
+        if (existing.user.email) accountEmail = existing.user.email;
       } catch (e) {
-        console.warn('getUserById phone check failed (non-fatal):', e);
+        console.error('getUserById before login failed:', e);
+        return new Response(
+          JSON.stringify({ error: 'Authentication service unavailable' }),
+          { status: 503, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
+        );
       }
+      if (phoneConflictsWithAccount(accountPhone, normalizedPhone, accountPhoneConfirmedAt)) {
+        console.error(`verify-otp: account ${userId} belongs to another phone; refusing login`);
+        return new Response(
+          JSON.stringify({
+            error: 'This number is linked to another account. Contact support.',
+            reason: 'account_conflict',
+          }),
+          { status: 409, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
+        );
+      }
+      // Blocked from the admin panel (00629). Without this the password heal
+      // below would rewrite the password and the sign-in would still fail,
+      // ending in a generic 500.
+      if (isAccountBanned(accountBannedUntil)) {
+        console.warn(`verify-otp: account ${userId} is blocked; refusing login`);
+        return new Response(
+          JSON.stringify({
+            error: 'This account is blocked. Contact support.',
+            reason: 'account_blocked',
+          }),
+          { status: 403, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
+        );
+      }
+      // The account already has this phone (checked above), so nothing to write:
+      // no mutation of auth.users on login, and no extra session revocation.
     } else {
       // Create new user
       const { data: newUser, error: createError } = await supabase.auth.admin.createUser({
@@ -199,6 +265,19 @@ Deno.serve(async (req) => {
 
       if (createError || !newUser.user) {
         console.error('Failed to create user:', createError);
+        // The synthetic email is already taken: someone registered
+        // phone_<n>@tricigo.app through GoTrue's signup, or the number's
+        // previous owner moved to another one with link-phone. Support has to
+        // clear it; say so instead of a generic 500.
+        if (createError && /already|registered|exists/i.test(createError.message)) {
+          return new Response(
+            JSON.stringify({
+              error: 'This number is linked to another account. Contact support.',
+              reason: 'account_conflict',
+            }),
+            { status: 409, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(
           JSON.stringify({ error: 'Failed to create account' }),
           { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
@@ -251,14 +330,33 @@ Deno.serve(async (req) => {
     // was linked later, this is NOT the synthetic devEmail (e.g. a real gmail). Using
     // devEmail for session minting made Strategy B's generateLink CREATE a brand-new
     // synthetic-email user and mint a session for THAT empty user — the "app asks for
-    // all my data again as if I never registered" bug. Fall back to devEmail (correct
-    // for phone-only users, where email === devEmail).
-    let authEmail = devEmail;
+    // all my data again as if I never registered" bug. Start from the address the first
+    // lookup returned (an existing account), and fall back to devEmail only without one
+    // (a new account, or a phone-only user, where email === devEmail): if this second
+    // lookup fails, an account with a real address still gets its own magic link.
+    let authEmail = accountEmail ?? devEmail;
     try {
       const { data: u } = await supabase.auth.admin.getUserById(userId);
       if (u?.user?.email) authEmail = u.user.email;
     } catch (e) {
       console.warn('getUserById(email) failed, using devEmail:', e instanceof Error ? e.message : String(e));
+    }
+
+    // A password the person chose (a team invitation code, the panel's password reset,
+    // set-password-after-otp) is marked in users.password_set_at. Strategy A writes the
+    // derived password whenever its sign-in fails, so with the mark, or when it cannot be
+    // read, the session comes from the magic link only: no password written, no session closed.
+    let keepPassword = true;
+    try {
+      const { data: mark, error: markErr } = await supabase
+        .from('users')
+        .select('password_set_at')
+        .eq('id', userId)
+        .maybeSingle();
+      if (markErr) console.error('password_set_at read failed, using the magic link:', markErr.message);
+      else keepPassword = Boolean((mark as { password_set_at?: string | null } | null)?.password_set_at);
+    } catch (e) {
+      console.error('password_set_at read threw, using the magic link:', e instanceof Error ? e.message : String(e));
     }
 
     // Strategy A — stable-password grant (NEVER log/return the password).
@@ -268,38 +366,36 @@ Deno.serve(async (req) => {
     // password when the sign-in fails (existing user whose password isn't the
     // deterministic value yet, e.g. first login after this deploy or a secret
     // rotation). That "heal" write happens once, then every later login is write-free.
-    // NOTE (latent conflict): this clobbers any user-chosen password from
-    // set-password-after-otp on every OTP login. Harmless today — phone users have no
-    // password-login path and password_set_at is unread — but if that's ever enabled,
-    // skip Strategy A (use the magic-link path below) when password_set_at is set.
-    try {
-      const stablePassword = await deriveStablePassword(userId);
-      let { data: pwData, error: pwErr } = await supabase.auth.signInWithPassword({
-        email: authEmail,
-        password: stablePassword,
-      });
-      if (pwErr) {
-        const { error: pwSetErr } = await supabase.auth.admin.updateUserById(userId, { password: stablePassword });
-        if (pwSetErr) {
-          console.error('updateUserById(password) failed:', pwSetErr.message);
-        } else {
-          ({ data: pwData, error: pwErr } = await supabase.auth.signInWithPassword({
-            email: authEmail,
-            password: stablePassword,
-          }));
-          if (pwErr) console.error('signInWithPassword (post-heal) failed:', pwErr.message);
+    if (!keepPassword) {
+      try {
+        const stablePassword = await deriveStablePassword(userId);
+        let { data: pwData, error: pwErr } = await supabase.auth.signInWithPassword({
+          email: authEmail,
+          password: stablePassword,
+        });
+        if (pwErr) {
+          const { error: pwSetErr } = await supabase.auth.admin.updateUserById(userId, { password: stablePassword });
+          if (pwSetErr) {
+            console.error('updateUserById(password) failed:', pwSetErr.message);
+          } else {
+            ({ data: pwData, error: pwErr } = await supabase.auth.signInWithPassword({
+              email: authEmail,
+              password: stablePassword,
+            }));
+            if (pwErr) console.error('signInWithPassword (post-heal) failed:', pwErr.message);
+          }
         }
+        if (pwData?.session) {
+          session = {
+            access_token: pwData.session.access_token,
+            refresh_token: pwData.session.refresh_token,
+            expires_in: pwData.session.expires_in,
+            user: pwData.session.user,
+          };
+        }
+      } catch (e) {
+        console.error('password-grant strategy threw:', e instanceof Error ? e.message : String(e));
       }
-      if (pwData?.session) {
-        session = {
-          access_token: pwData.session.access_token,
-          refresh_token: pwData.session.refresh_token,
-          expires_in: pwData.session.expires_in,
-          user: pwData.session.user,
-        };
-      }
-    } catch (e) {
-      console.error('password-grant strategy threw:', e instanceof Error ? e.message : String(e));
     }
 
     // Strategy B — magic-link hashed_token (fallback; PKCE-correct)
@@ -339,6 +435,22 @@ Deno.serve(async (req) => {
       return new Response(
         JSON.stringify({ error: 'Failed to create session' }),
         { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
+      );
+    }
+
+    // The session is minted by EMAIL, so it must belong to the account this
+    // phone resolved to. If that account's email is held by another account
+    // (or the magic-link path created a new user for it), refuse instead of
+    // handing the caller a session for someone else.
+    const sessionUserId = (session.user as { id?: string } | null)?.id;
+    if (sessionUserId !== userId) {
+      console.error(`verify-otp: session minted for ${sessionUserId ?? 'unknown'} instead of ${userId}; refusing`);
+      return new Response(
+        JSON.stringify({
+          error: 'This number is linked to another account. Contact support.',
+          reason: 'account_conflict',
+        }),
+        { status: 409, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
       );
     }
 

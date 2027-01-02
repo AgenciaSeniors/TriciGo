@@ -8,9 +8,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { readPanelPreference, savePanelPreference } from './panelPreferences';
 
 type SidebarContextType = {
-  /** Mobile drawer open (only relevant <md) */
+  /** The menu over the page, on phones and tablets (only relevant under lg) */
   isOpen: boolean;
   toggle: () => void;
   close: () => void;
@@ -34,7 +35,7 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(COLLAPSE_KEY);
+    const saved = readPanelPreference(COLLAPSE_KEY);
     if (saved === '1') setIsCollapsed(true);
   }, []);
 
@@ -43,7 +44,7 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
   const toggleCollapsed = useCallback(() => {
     setIsCollapsed((v) => {
       const next = !v;
-      window.localStorage.setItem(COLLAPSE_KEY, next ? '1' : '0');
+      savePanelPreference(COLLAPSE_KEY, next ? '1' : '0');
       return next;
     });
   }, []);

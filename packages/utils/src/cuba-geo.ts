@@ -26,6 +26,37 @@ export const CUBA_PROVINCES: GeoOption[] = [
   { value: 'isla_de_la_juventud', label: 'Isla de la Juventud' },
 ];
 
+// The UI order differs from the level-4 polygon codes in cuba_admin_areas.
+const isoByProvince = new Map<string, string>([
+  ['pinar_del_rio', 'CU-01'],
+  ['la_habana', 'CU-03'],
+  ['matanzas', 'CU-04'],
+  ['villa_clara', 'CU-05'],
+  ['cienfuegos', 'CU-06'],
+  ['sancti_spiritus', 'CU-07'],
+  ['ciego_de_avila', 'CU-08'],
+  ['camaguey', 'CU-09'],
+  ['las_tunas', 'CU-10'],
+  ['holguin', 'CU-11'],
+  ['granma', 'CU-12'],
+  ['santiago_de_cuba', 'CU-13'],
+  ['guantanamo', 'CU-14'],
+  ['artemisa', 'CU-15'],
+  ['mayabeque', 'CU-16'],
+  ['isla_de_la_juventud', 'CU-99'],
+]);
+const provinceByIso = new Map(Array.from(isoByProvince, ([value, iso]) => [iso, value]));
+
+/** Accept only a province option value. Municipality values can overlap. */
+export function provinceIsoFromValue(value: string | null | undefined): string | null {
+  return value == null ? null : isoByProvince.get(value) ?? null;
+}
+
+/** Return the province option value for an exact level-4 polygon code. */
+export function provinceValueFromIso(iso: string | null | undefined): string | null {
+  return iso == null ? null : provinceByIso.get(iso) ?? null;
+}
+
 export const CUBA_MUNICIPALITIES: Record<string, GeoOption[]> = {
   pinar_del_rio: [
     { value: 'sandino', label: 'Sandino' },

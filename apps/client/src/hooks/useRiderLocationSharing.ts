@@ -4,6 +4,7 @@ import { getSupabaseClient, realtimeStatusLogger } from '@tricigo/api';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { noteUnaskedFix } from '@/lib/latestPosition';
 
 /**
  * Shares the rider's location via Supabase Realtime broadcast during
@@ -17,8 +18,12 @@ import { useRideStore } from '@/stores/ride.store';
  */
 export function useRiderLocationSharing() {
   const userId = useAuthStore((s) => s.user?.id);
-  const activeRide = useRideStore((s) => s.activeRide);
-  const flowStep = useRideStore((s) => s.flowStep);
+  // Two rides are followed while the switch is on or a guest ride exists (B2: off only stops new guest bookings).
+  const dual = useRideStore((s) => s.guestRidesEnabled || s.trackingRideSlots);
+  const activeRide = useRideStore((s) => dual
+    ? Object.values(s.activeRidesById).find((ride) => ride.customer_id === userId && ride.requester_rides_along !== false)
+    : s.activeRide);
+  const flowStep = useRideStore((s) => dual ? null : s.flowStep);
   const subscriptionRef = useRef<Location.LocationSubscription | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
 
@@ -29,9 +34,10 @@ export function useRiderLocationSharing() {
     // Only share location during pickup phase
     const shouldShare =
       !!rideId &&
-      !!userId &&
-      (flowStep === 'searching' || flowStep === 'active') &&
-      (rideStatus === 'searching' || rideStatus === 'accepted' || rideStatus === 'arrived_at_pickup');
+      !!userId && activeRide?.requester_rides_along !== false &&
+      (dual || flowStep === 'searching' || flowStep === 'active') &&
+      (rideStatus === 'searching' || rideStatus === 'accepted' || rideStatus === 'arrived_at_pickup'
+        || (dual && rideStatus === 'driver_en_route'));
 
     if (!shouldShare) {
       // Cleanup
@@ -50,7 +56,7 @@ export function useRiderLocationSharing() {
       try {
         // Check location permissions (should already be granted from address search)
         const { status } = await Location.getForegroundPermissionsAsync();
-        if (status !== 'granted') return;
+        if (cancelled || status !== 'granted') return;
 
         // RT-01 (audit round 6): PRIVATE broadcast channel, authorized by RLS on
         // realtime.messages so only the ride's customer + assigned driver can join
@@ -59,6 +65,7 @@ export function useRiderLocationSharing() {
         // realtime.messages policy (is_ride_party) can authorize the topic.
         const supabase = getSupabaseClient();
         await supabase.realtime.setAuth();
+        if (cancelled) return;
         channelRef.current = supabase.channel(`rider-location:${rideId}`, {
           config: { private: true },
         });
@@ -73,7 +80,10 @@ export function useRiderLocationSharing() {
             timeInterval: 15000, // every 15 seconds
           },
           (loc) => {
-            if (cancelled || !channelRef.current) return;
+            if (cancelled) return;
+            // They may be booking another ride meanwhile, with a pickup the app wrote (TG-355).
+            noteUnaskedFix(loc);
+            if (!channelRef.current) return;
 
             // Broadcast rider location to the channel
             channelRef.current.send({
@@ -109,5 +119,5 @@ export function useRiderLocationSharing() {
         channelRef.current = null;
       }
     };
-  }, [userId, activeRide?.id, activeRide?.status, flowStep]);
+  }, [userId, activeRide?.id, activeRide?.status, activeRide?.requester_rides_along, dual, flowStep]);
 }

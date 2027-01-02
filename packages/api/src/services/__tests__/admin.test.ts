@@ -1,11 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMockQueryChain } from './helpers/mockSupabase';
+import { getErrorMessage } from '@tricigo/utils';
 
 // Mock the Supabase client — default to a full chainable
 const mockFrom = vi.fn(() => createMockQueryChain());
 const mockRpc = vi.fn();
 const mockCreateSignedUrl = vi.fn();
-const mockStorage = { from: vi.fn(() => ({ createSignedUrl: mockCreateSignedUrl })) };
+const mockCreateSignedUrls = vi.fn();
+const mockStorage = {
+  from: vi.fn(() => ({ createSignedUrl: mockCreateSignedUrl, createSignedUrls: mockCreateSignedUrls })),
+};
 const mockInvoke = vi.fn();
 const mockSupabase = {
   from: mockFrom,
@@ -18,7 +22,7 @@ vi.mock('../../client', () => ({
   getSupabaseClient: () => mockSupabase,
 }));
 
-// Mock notification service (used by approve/reject/suspend)
+// Mock notification service (sendToUser is still used by other admin methods)
 vi.mock('../notification.service', () => ({
   notificationService: {
     sendToUser: vi.fn().mockResolvedValue(undefined),
@@ -33,41 +37,181 @@ vi.mock('../notification.service', () => ({
 vi.mock('../exchange-rate.service', () => ({
   exchangeRateService: {
     getUsdCupRate: vi.fn().mockResolvedValue(680),
+    getFreshUsdCupRate: vi.fn().mockResolvedValue(680),
   },
 }));
 
 // Import after mock is set up
 import { adminService } from '../admin.service';
+import { rideAssistService } from '../ride-assist.service';
+import { exchangeRateService } from '../exchange-rate.service';
 
 describe('adminService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Restore default chainable after clearAllMocks
+    // clearAllMocks keeps the mockReturnValueOnce queues, so a test that leaves
+    // once-values unconsumed would shift every later test. Reset the two mocks
+    // that tests queue on (not resetAllMocks: it would wipe the factory defaults).
+    mockFrom.mockReset();
+    mockRpc.mockReset();
+    // Restore default chainable after the reset
     mockFrom.mockImplementation(() => createMockQueryChain());
   });
 
   // ==================== Dashboard ====================
+  describe('getDriverUtilization', () => {
+    it.each([null, [], { online: 1, busy: null, idle: 1, offline: 0 }, { online: 1, busy: 0, idle: 1, offline: NaN }])(
+      'rejects unavailable utilization rather than showing a measured zero: %j', async (data) => {
+        mockRpc.mockResolvedValue({ data, error: null });
+        await expect(adminService.getDriverUtilization()).rejects.toThrow();
+      },
+    );
+
+    it('retains a measured all-zero snapshot', async () => {
+      const row = { online: 0, busy: 0, idle: 0, offline: 0 };
+      mockRpc.mockResolvedValue({ data: [row], error: null });
+      await expect(adminService.getDriverUtilization()).resolves.toEqual(row);
+    });
+
+    it('passes the caller abort signal to the snapshot query', async () => {
+      const signal = new AbortController().signal;
+      const abortSignal = vi.fn().mockResolvedValue({ data: { online: 2, busy: 1, idle: 1, offline: 3 }, error: null });
+      mockRpc.mockReturnValue({ abortSignal });
+      await adminService.getDriverUtilization(signal);
+      expect(abortSignal).toHaveBeenCalledWith(signal);
+    });
+  });
+
+  describe('getPlatformEarnings', () => {
+    const row = { platform_balance: 981, earnings_today: 888, earnings_this_week: 834, earnings_this_month: 1456, commission_rate: 0.15 };
+
+    it('preserves the legacy eight-date commission and all other raw CUP amounts', async () => {
+      mockRpc.mockResolvedValue({ data: [row], error: null });
+      await expect(adminService.getPlatformEarnings()).resolves.toEqual(row);
+      expect(mockRpc).toHaveBeenCalledWith('get_platform_earnings');
+    });
+
+    it.each([null, [], { ...row, earnings_this_week: null }, { ...row, earnings_this_month: 'invalid' }])(
+      'rejects missing or invalid earnings instead of manufacturing amounts: %j', async (data) => {
+        mockRpc.mockResolvedValue({ data, error: null });
+        await expect(adminService.getPlatformEarnings()).rejects.toThrow();
+      },
+    );
+  });
+
   describe('getDashboardMetrics', () => {
-    it('returns metrics from rpc when data is an array', async () => {
-      const metrics = {
-        active_rides: 5,
-        total_rides_today: 42,
-        online_drivers: 12,
-        total_revenue_today: 500000,
-        pending_verifications: 3,
-        open_incidents: 1,
-      };
-      mockRpc.mockResolvedValueOnce({ data: [metrics], error: null });
+    // Two reads at once: the home's metrics (00737) and the vehicle queue's number (00745).
+    function rpcAnswers(answers: Record<string, { data: unknown; error: unknown }>) {
+      mockRpc.mockImplementation((name: string) =>
+        Promise.resolve(answers[name] ?? { data: null, error: { code: 'PGRST202', message: `no ${name}` } }));
+      openDisputes({ count: 2, error: null });
+    }
+    // The third one: the open disputes, a count on the view every role of the page reads (00865).
+    function openDisputes(answer: { count: number | null; error: unknown }) {
+      const eq = vi.fn(() => Promise.resolve(answer));
+      const select = vi.fn(() => ({ eq }));
+      mockFrom.mockReturnValue({ select });
+      return { eq, select };
+    }
+    const metrics = {
+      active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1, completed_today: 20,
+      canceled_today: 15, online_with_signal: 9, commission_today: null, drivers_to_review: 5,
+      unfinished_signups: 824, pending_businesses: 14, open_tickets: 6, pending_poi_submissions: 0,
+    };
+
+    it('returns metrics from rpc when data is an array, with the vehicle queue', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: 3, error: null },
+      });
 
       const result = await adminService.getDashboardMetrics();
 
       expect(mockRpc).toHaveBeenCalledWith('get_admin_dashboard_metrics');
-      expect(result).toEqual(metrics);
+      expect(mockRpc).toHaveBeenCalledWith('ops_vehicles_to_review');
+      expect(result).toEqual({ ...metrics, vehicles_to_review: 3, open_disputes: 2, parcels_to_decide: 0 });
+    });
+
+    it('counts the undelivered parcels that wait for the team, and a read that failed is not a zero', async () => {
+      const parcels = [{ state: 'support', return_status: null }, { state: 'held', return_status: 'failed' }, { state: 'support', return_status: 'authorized' }, { state: 'waiting', return_status: null }];
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null }, admin_open_business_parcels: { data: parcels, error: null } });
+      expect((await adminService.getDashboardMetrics()).parcels_to_decide).toBe(2);
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null }, admin_open_business_parcels: { data: null, error: { code: '42501' } } });
+      expect((await adminService.getDashboardMetrics()).parcels_to_decide).toBeNull();
+    });
+
+    it('before 00745, the vehicle queue is not known and the rest still shows', async () => {
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null } });
+
+      const result = await adminService.getDashboardMetrics();
+
+      expect(result).toEqual({ ...metrics, vehicles_to_review: null, open_disputes: 2, parcels_to_decide: 0 });
+    });
+
+    it('counts the open disputes, and does not turn a failed count into 0', async () => {
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null } });
+      const { eq, select } = openDisputes({ count: 0, error: null });
+      expect((await adminService.getDashboardMetrics()).open_disputes).toBe(0);
+      expect(mockFrom).toHaveBeenCalledWith('panel_ride_disputes');
+      expect(select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+      expect(eq).toHaveBeenCalledWith('status', 'open');
+
+      openDisputes({ count: null, error: { code: '57014', message: 'canceling statement' } });
+      const failed = await adminService.getDashboardMetrics();
+      expect(failed.open_disputes).toBeNull();
+      expect(failed.open_incidents).toBe(1);
+      openDisputes({ count: null, error: null });
+      expect((await adminService.getDashboardMetrics()).open_disputes).toBeNull();
+    });
+
+    it('a marketing account gets no vehicle number (the server answers null)', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: null, error: null },
+      });
+
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBeNull();
+    });
+
+    it('reads a count sent as text, and nothing else that is not a count', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: '12', error: null },
+      });
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBe(12);
+
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: -1, error: null },
+      });
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBeNull();
+    });
+
+    it('before 00737, leaves as unknown what the old function counted wrong', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: {
+          data: [{
+            active_rides: 5, total_rides_today: 42, online_drivers: 14, total_revenue_today: 1565,
+            pending_verifications: 829, open_incidents: 1, searching_rides: 2,
+          }],
+          error: null,
+        },
+        ops_vehicles_to_review: { data: 2, error: null },
+      });
+
+      const result = await adminService.getDashboardMetrics();
+
+      expect(result).toMatchObject({ active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1 });
+      expect([result.online_with_signal, result.commission_today, result.drivers_to_review, result.open_tickets])
+        .toEqual([null, null, null, null]);
     });
 
     it('throws on rpc error', async () => {
       const err = { message: 'RPC failed', code: '500' };
-      mockRpc.mockResolvedValueOnce({ data: null, error: err });
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: null, error: err },
+        ops_vehicles_to_review: { data: 3, error: null },
+      });
 
       await expect(adminService.getDashboardMetrics()).rejects.toEqual(err);
     });
@@ -198,6 +342,48 @@ describe('adminService', () => {
       expect(result.scoreEvents).toEqual(scoreEvents);
     });
 
+    it('reads the work wallet in the same request as the profile, not after it', async () => {
+      const tricicoin = { account_type: 'tricicoin', balance: 500, held_balance: 0, is_active: true, is_frozen: false, frozen_reason: null };
+      const profile = {
+        id: 'd-1',
+        user_id: 'u-1',
+        users: {
+          full_name: 'Juan', phone: '555', email: null,
+          wallet_accounts: [{ ...tricicoin, account_type: 'customer_cash', balance: 9 }, tricicoin],
+        },
+      };
+      const chain1 = createMockQueryChain();
+      chain1.single.mockResolvedValue({ data: profile, error: null });
+      mockFrom
+        .mockReturnValueOnce(chain1)
+        .mockReturnValueOnce(createMockQueryChain({ data: [], error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [], error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+
+      const result = await adminService.getDriverDetail('d-1');
+
+      expect(chain1.select).toHaveBeenCalledWith(expect.stringContaining('wallet_accounts!wallet_accounts_user_id_fkey('));
+      expect(chain1.eq).toHaveBeenCalledWith('users.wallet_accounts.account_type', 'tricicoin');
+      expect(mockFrom).toHaveBeenCalledTimes(4);
+      expect(result.wallet).toEqual({ balance: 500, held_balance: 0, is_active: true, is_frozen: false, frozen_reason: null });
+      expect(result.profile.users).toEqual({ full_name: 'Juan', phone: '555', email: null });
+    });
+
+    it('returns a null wallet when the driver has no work wallet yet', async () => {
+      const profile = { id: 'd-1', users: { full_name: 'Juan', phone: '555', email: null, wallet_accounts: [] } };
+      const chain1 = createMockQueryChain();
+      chain1.single.mockResolvedValue({ data: profile, error: null });
+      mockFrom
+        .mockReturnValueOnce(chain1)
+        .mockReturnValueOnce(createMockQueryChain({ data: [], error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [], error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+
+      const result = await adminService.getDriverDetail('d-1');
+
+      expect(result.wallet).toBeNull();
+    });
+
     it('throws when profile query errors', async () => {
       const err = { message: 'Not found', code: 'PGRST116' };
       const chain1 = createMockQueryChain();
@@ -253,6 +439,37 @@ describe('adminService', () => {
     });
   });
 
+  describe('getDocumentUrls', () => {
+    it('signs every document in one request', async () => {
+      mockCreateSignedUrls.mockResolvedValueOnce({
+        data: [
+          { path: 'a.jpg', signedUrl: 'https://s/a', error: null },
+          { path: 'b.jpg', signedUrl: '', error: 'Object not found' },
+        ],
+        error: null,
+      });
+
+      const result = await adminService.getDocumentUrls(['a.jpg', 'b.jpg']);
+
+      expect(mockStorage.from).toHaveBeenCalledWith('driver-documents');
+      expect(mockCreateSignedUrls).toHaveBeenCalledTimes(1);
+      expect(mockCreateSignedUrls).toHaveBeenCalledWith(['a.jpg', 'b.jpg'], 3600);
+      expect(result).toEqual({ 'a.jpg': 'https://s/a', 'b.jpg': null });
+    });
+
+    it('makes no request without documents', async () => {
+      expect(await adminService.getDocumentUrls([])).toEqual({});
+      expect(mockCreateSignedUrls).not.toHaveBeenCalled();
+    });
+
+    it('throws when the request fails', async () => {
+      const err = { message: 'denied' };
+      mockCreateSignedUrls.mockResolvedValueOnce({ data: null, error: err });
+
+      await expect(adminService.getDocumentUrls(['a.jpg'])).rejects.toEqual(err);
+    });
+  });
+
   describe('getDocumentUrl', () => {
     it('returns signed URL for document', async () => {
       mockCreateSignedUrl.mockResolvedValueOnce({
@@ -275,146 +492,45 @@ describe('adminService', () => {
     });
   });
 
-  describe('approveDriver', () => {
-    it('updates driver status to approved and logs admin action', async () => {
-      // 00491: approval first pre-checks an active vehicle.
-      const vehicleChain = createMockQueryChain({ data: { id: 'v-1' }, error: null });
-      const updateChain = createMockQueryChain({ data: null, error: null });
-      const insertChain = createMockQueryChain({ data: null, error: null });
+  describe('verifyDocument (00672: ops_review_driver_document)', () => {
+    it('verifies through the ops function', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { success: true, is_verified: true }, error: null });
 
-      mockFrom
-        .mockReturnValueOnce(vehicleChain)  // vehicles pre-check
-        .mockReturnValueOnce(updateChain)   // driver_profiles.update
-        .mockReturnValueOnce(insertChain);  // admin_actions.insert
-      // 4th call (driver_profiles.select for notification) uses default chain
+      await adminService.verifyDocument('doc-1', true);
 
-      await adminService.approveDriver('d-1', 'admin-1');
-
-      expect(mockFrom).toHaveBeenNthCalledWith(1, 'vehicles');
-      expect(mockFrom).toHaveBeenNthCalledWith(2, 'driver_profiles');
-      expect(updateChain.update).toHaveBeenCalledWith(expect.objectContaining({
-        status: 'approved',
-        approved_at: expect.any(String),
-      }));
-      expect(updateChain.eq).toHaveBeenCalledWith('id', 'd-1');
-      expect(mockFrom).toHaveBeenNthCalledWith(3, 'admin_actions');
-      expect(insertChain.insert).toHaveBeenCalledWith({
-        admin_id: 'admin-1',
-        action: 'approve_driver',
-        target_type: 'driver_profile',
-        target_id: 'd-1',
+      expect(mockRpc).toHaveBeenCalledWith('ops_review_driver_document', {
+        p_document_id: 'doc-1',
+        p_verified: true,
+        p_message: null,
+        p_reason_codes: [],
+        p_note: null,
       });
+      expect(mockFrom).not.toHaveBeenCalled();
+      expect(mockInvoke).not.toHaveBeenCalled();
     });
 
-    it('throws driver_has_no_active_vehicle when the driver has no active vehicle (00495)', async () => {
-      const vehicleChain = createMockQueryChain({ data: null, error: null }); // no vehicle
-      mockFrom.mockReturnValueOnce(vehicleChain);
+    it('rejects with the composed message, the codes and the note', async () => {
+      mockRpc.mockResolvedValueOnce({ data: { success: true, is_verified: false }, error: null });
 
-      await expect(adminService.approveDriver('d-1', 'admin-1')).rejects.toThrow(/driver_has_no_active_vehicle/);
+      await adminService.verifyDocument('doc-1', false, '  Se ve movida ', ['blurry', '']);
+
+      const args = mockRpc.mock.calls[0]![1];
+      expect(args.p_reason_codes).toEqual(['blurry']);
+      expect(args.p_note).toBe('Se ve movida');
+      expect(args.p_message).toContain('Se ve movida');
     });
 
-    // Same regression as driverService.setOnlineStatus: ignoring the query
-    // error turned a transient failure into a bogus "this driver has no
-    // vehicle". The 00495 approval guard sits ABOVE the is_admin() bypass, so
-    // falling through to the trigger is safe for admin callers too.
-    it('falls through to the update when the vehicle pre-check query FAILS', async () => {
-      const vehicleChain = createMockQueryChain({
-        data: null,
-        error: { message: 'TypeError: Network request failed', code: '' },
-      });
-      const updateChain = createMockQueryChain({ data: null, error: null });
-      const insertChain = createMockQueryChain({ data: null, error: null });
-      mockFrom
-        .mockReturnValueOnce(vehicleChain)
-        .mockReturnValueOnce(updateChain)
-        .mockReturnValueOnce(insertChain);
-
-      await adminService.approveDriver('d-1', 'admin-1');
-
-      expect(mockFrom).toHaveBeenNthCalledWith(2, 'driver_profiles');
-      expect(updateChain.update).toHaveBeenCalledWith(expect.objectContaining({
-        status: 'approved',
-      }));
+    it('refuses a rejection with no reason before calling the server', async () => {
+      await expect(adminService.verifyDocument('doc-1', false, '  ', [])).rejects.toThrow('Rejection reason is required');
+      expect(mockRpc).not.toHaveBeenCalled();
     });
 
-    it('throws if update fails', async () => {
-      // 00491: mock an active vehicle so the flow reaches the update.
-      const vehicleChain = createMockQueryChain({ data: { id: 'v-1' }, error: null });
-      const chain = createMockQueryChain({ data: null, error: { message: 'Update failed', code: '42P01' } });
-      mockFrom.mockReturnValueOnce(vehicleChain).mockReturnValueOnce(chain);
-
-      await expect(adminService.approveDriver('d-1', 'admin-1')).rejects.toEqual({ message: 'Update failed', code: '42P01' });
+    it("throws the server's refusal with its code", async () => {
+      mockRpc.mockResolvedValueOnce({ data: { error: 'self_action' }, error: null });
+      await expect(adminService.verifyDocument('doc-1', true)).rejects.toMatchObject({ code: 'self_action' });
     });
   });
 
-  describe('rejectDriver', () => {
-    it('updates driver status to rejected and logs admin action with reason', async () => {
-      const updateChain = createMockQueryChain({ data: null, error: null });
-      const insertChain = createMockQueryChain({ data: null, error: null });
-
-      mockFrom
-        .mockReturnValueOnce(updateChain)
-        .mockReturnValueOnce(insertChain);
-
-      await adminService.rejectDriver('d-1', 'admin-1', 'Invalid documents');
-
-      expect(mockFrom).toHaveBeenNthCalledWith(1, 'driver_profiles');
-      expect(updateChain.update).toHaveBeenCalledWith({ status: 'rejected' });
-      expect(updateChain.eq).toHaveBeenCalledWith('id', 'd-1');
-      expect(mockFrom).toHaveBeenNthCalledWith(2, 'admin_actions');
-      expect(insertChain.insert).toHaveBeenCalledWith({
-        admin_id: 'admin-1',
-        action: 'reject_driver',
-        target_type: 'driver_profile',
-        target_id: 'd-1',
-        reason: 'Invalid documents',
-      });
-    });
-
-    it('throws if update fails', async () => {
-      const chain = createMockQueryChain({ data: null, error: { message: 'Update failed', code: '42P01' } });
-      mockFrom.mockReturnValueOnce(chain);
-
-      await expect(adminService.rejectDriver('d-1', 'admin-1', 'Bad docs')).rejects.toEqual({ message: 'Update failed', code: '42P01' });
-    });
-  });
-
-  describe('suspendDriver', () => {
-    it('updates driver to suspended with reason and logs admin action', async () => {
-      const updateChain = createMockQueryChain({ data: null, error: null });
-      const insertChain = createMockQueryChain({ data: null, error: null });
-
-      mockFrom
-        .mockReturnValueOnce(updateChain)
-        .mockReturnValueOnce(insertChain);
-
-      await adminService.suspendDriver('d-1', 'admin-1', 'Fraud detected');
-
-      expect(mockFrom).toHaveBeenNthCalledWith(1, 'driver_profiles');
-      expect(updateChain.update).toHaveBeenCalledWith(expect.objectContaining({
-        status: 'suspended',
-        is_online: false,
-        suspended_at: expect.any(String),
-        suspended_reason: 'Fraud detected',
-      }));
-      expect(updateChain.eq).toHaveBeenCalledWith('id', 'd-1');
-      expect(mockFrom).toHaveBeenNthCalledWith(2, 'admin_actions');
-      expect(insertChain.insert).toHaveBeenCalledWith({
-        admin_id: 'admin-1',
-        action: 'suspend_driver',
-        target_type: 'driver_profile',
-        target_id: 'd-1',
-        reason: 'Fraud detected',
-      });
-    });
-
-    it('throws if update fails', async () => {
-      const chain = createMockQueryChain({ data: null, error: { message: 'Update failed', code: '42P01' } });
-      mockFrom.mockReturnValueOnce(chain);
-
-      await expect(adminService.suspendDriver('d-1', 'admin-1', 'Fraud')).rejects.toEqual({ message: 'Update failed', code: '42P01' });
-    });
-  });
 
   // ==================== Users ====================
   describe('getUsers', () => {
@@ -450,7 +566,8 @@ describe('adminService', () => {
 
       const result = await adminService.getUsers(0, 20, { search: 'Maria' });
 
-      expect(chain.or).toHaveBeenCalledWith('full_name.ilike.%Maria%,phone.ilike.%Maria%');
+      // Quoted operands, and no email arm: the notification picker keeps name and phone.
+      expect(chain.or).toHaveBeenCalledWith('full_name.ilike."%Maria%",phone.ilike."%Maria%"');
       expect(result).toEqual(users);
     });
 
@@ -530,24 +647,103 @@ describe('adminService', () => {
     });
   });
 
+  // The panel used to write users.level / users.is_active with a plain UPDATE.
+  // users has no admin UPDATE policy, so PostgREST touched 0 rows and the page
+  // still said it worked; and is_active alone never stopped a login. Both go
+  // through audited RPCs now (00629).
   describe('updateUserLevel', () => {
-    it('updates user level', async () => {
-      const chain = createMockQueryChain({ data: null, error: null });
-      mockFrom.mockReturnValueOnce(chain);
+    it('calls admin_set_user_level', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: { user_id: 'u-1', level: 'oro', previous_level: 'bronce' },
+        error: null,
+      });
 
       await adminService.updateUserLevel('u-1', 'oro');
 
-      expect(mockFrom).toHaveBeenCalledWith('users');
-      expect(chain.update).toHaveBeenCalledWith({ level: 'oro' });
-      expect(chain.eq).toHaveBeenCalledWith('id', 'u-1');
+      expect(mockRpc).toHaveBeenCalledWith('admin_set_user_level', { p_user_id: 'u-1', p_level: 'oro' });
+      expect(mockFrom).not.toHaveBeenCalled();
     });
 
-    it('throws on supabase error', async () => {
-      const err = { message: 'Update failed', code: '42P01' };
-      const chain = createMockQueryChain({ data: null, error: err });
-      mockFrom.mockReturnValueOnce(chain);
+    it('surfaces the server message when the caller is not a super admin', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: '42501',
+          message: 'Solo un super admin puede cambiar el nivel de una cuenta.',
+          details: 'not_super_admin',
+        },
+      });
 
-      await expect(adminService.updateUserLevel('u-1', 'plata')).rejects.toEqual(err);
+      await expect(adminService.updateUserLevel('u-1', 'plata')).rejects.toMatchObject({
+        code: 'not_super_admin',
+        message: 'Solo un super admin puede cambiar el nivel de una cuenta.',
+      });
+    });
+  });
+
+  describe('toggleUserActive', () => {
+    it('blocks through admin_set_user_active with the reason', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: { user_id: 'u-1', is_active: false, sessions_closed: 2 },
+        error: null,
+      });
+
+      const res = await adminService.toggleUserActive('u-1', false, 'Fraude');
+
+      expect(mockRpc).toHaveBeenCalledWith('admin_set_user_active', {
+        p_user_id: 'u-1',
+        p_active: false,
+        p_reason: 'Fraude',
+      });
+      expect(res).toEqual({ isActive: false, sessionsClosed: 2 });
+      // The function writes the audit row itself.
+      expect(mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('unblocks without a reason', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: { user_id: 'u-1', is_active: true, sessions_closed: 0 },
+        error: null,
+      });
+
+      const res = await adminService.toggleUserActive('u-1', true);
+
+      expect(mockRpc).toHaveBeenCalledWith('admin_set_user_active', {
+        p_user_id: 'u-1',
+        p_active: true,
+        p_reason: null,
+      });
+      expect(res).toEqual({ isActive: true, sessionsClosed: 0 });
+    });
+
+    it('surfaces the server message and its code', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: '42501',
+          message: 'Solo un super admin puede bloquear o desbloquear a otro administrador.',
+          details: 'target_is_staff',
+        },
+      });
+
+      const err = await adminService.toggleUserActive('u-2', false, 'x').catch((e: unknown) => e);
+      expect(err).toMatchObject({
+        code: 'target_is_staff',
+        message: 'Solo un super admin puede bloquear o desbloquear a otro administrador.',
+      });
+      // What the panel's toast shows: the server message, not "Sesión expirada".
+      expect(getErrorMessage(err)).toBe('Solo un super admin puede bloquear o desbloquear a otro administrador.');
+    });
+
+    it('says the database is not updated yet when the function is missing', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'PGRST202', message: 'Could not find the function public.admin_set_user_active', details: null },
+      });
+
+      const err = await adminService.toggleUserActive('u-1', false, 'x').catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'RPC_MISSING' });
+      expect(getErrorMessage(err)).toMatch(/todavía no tiene esta función/);
     });
   });
 
@@ -613,7 +809,8 @@ describe('adminService', () => {
       const result = await adminService.getRides({});
 
       expect(mockFrom).toHaveBeenCalledWith('rides');
-      expect(chain.select).toHaveBeenCalledWith('*');
+      expect(chain.select).toHaveBeenCalledWith(expect.stringContaining('customer_id'));
+      expect(chain.select.mock.calls[0]?.[0]).not.toMatch(/\*|passenger_name|passenger_phone/);
       expect(chain.range).toHaveBeenCalledWith(0, 19);
       expect(result).toEqual(rides);
     });
@@ -658,7 +855,20 @@ describe('adminService', () => {
 
       const result = await adminService.getRides({ search: 'Vedado' });
 
-      expect(chain.or).toHaveBeenCalledWith('pickup_address.ilike.%Vedado%,dropoff_address.ilike.%Vedado%');
+      expect(chain.or).toHaveBeenCalledWith('pickup_address.ilike."%Vedado%",dropoff_address.ilike."%Vedado%"');
+      expect(result).toEqual(rides);
+    });
+
+    it('finds a ride by its 8-character code (with or without #, any case)', async () => {
+      const rides = [{ id: 'f1a2b3c4-0000-4000-8000-000000000001' }];
+      const chain = createMockQueryChain({ data: rides, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      const result = await adminService.getRides({ search: ' #F1A2B3C4 ' });
+
+      expect(chain.gte).toHaveBeenCalledWith('id', 'f1a2b3c4-0000-0000-0000-000000000000');
+      expect(chain.lte).toHaveBeenCalledWith('id', 'f1a2b3c4-ffff-ffff-ffff-ffffffffffff');
+      expect(chain.or).not.toHaveBeenCalled();
       expect(result).toEqual(rides);
     });
 
@@ -750,6 +960,101 @@ describe('adminService', () => {
       expect(result.driverInfo).toBeNull();
       expect(result.customerInfo).toEqual({ name: 'Ana', phone: '555-3' });
     });
+
+    it('reads a cargo delivery through ops_delivery_details when delivery_details shows nothing (operator, 00668)', async () => {
+      const ride = { id: 'r-3', driver_id: null, customer_id: 'u-3', ride_mode: 'cargo' };
+      const opsRow = { ride_id: 'r-3', recipient_name: 'Rosa', delivery_otp_validated_at: null };
+
+      const chain1 = createMockQueryChain();
+      chain1.single.mockResolvedValue({ data: ride, error: null });
+      const chain2 = createMockQueryChain({ data: [], error: null });
+      const chain3 = createMockQueryChain();
+      chain3.maybeSingle.mockResolvedValue({ data: null, error: null });
+      const chain4 = createMockQueryChain();
+      chain4.single.mockResolvedValue({ data: { full_name: 'Carl', phone: '555-4' }, error: null });
+      const chainDd = createMockQueryChain();
+      chainDd.maybeSingle.mockResolvedValue({ data: null, error: null });
+      const chainOps = createMockQueryChain();
+      chainOps.maybeSingle.mockResolvedValue({ data: opsRow, error: null });
+      const chainMsgs = createMockQueryChain({ data: [], error: null });
+
+      mockFrom
+        .mockReturnValueOnce(chain1)    // rides
+        .mockReturnValueOnce(chain2)    // ride_transitions
+        .mockReturnValueOnce(chain3)    // ride_pricing_snapshots
+        .mockReturnValueOnce(chain4)    // users (customer)
+        .mockReturnValueOnce(chainDd)   // delivery_details: nothing for an operator
+        .mockReturnValueOnce(chainOps)  // ops_delivery_details
+        .mockReturnValueOnce(chainMsgs); // ride_messages
+
+      const result = await adminService.getRideDetail('r-3');
+
+      expect(mockFrom).toHaveBeenCalledWith('ops_delivery_details');
+      expect(chainOps.eq).toHaveBeenCalledWith('ride_id', 'r-3');
+      expect(chainOps.maybeSingle).toHaveBeenCalled();
+      expect(result.delivery).toEqual(opsRow);
+    });
+
+    it('does not read ops_delivery_details when delivery_details returns the row (admin)', async () => {
+      const ride = { id: 'r-4', driver_id: null, customer_id: 'u-4', ride_mode: 'cargo' };
+      const ddRow = { ride_id: 'r-4', recipient_name: 'Rosa', delivery_otp: '4821' };
+
+      const chain1 = createMockQueryChain();
+      chain1.single.mockResolvedValue({ data: ride, error: null });
+      const chain2 = createMockQueryChain({ data: [], error: null });
+      const chain3 = createMockQueryChain();
+      chain3.maybeSingle.mockResolvedValue({ data: null, error: null });
+      const chain4 = createMockQueryChain();
+      chain4.single.mockResolvedValue({ data: { full_name: 'Carl', phone: '555-4' }, error: null });
+      const chainDd = createMockQueryChain();
+      chainDd.maybeSingle.mockResolvedValue({ data: ddRow, error: null });
+      const chainMsgs = createMockQueryChain({ data: [], error: null });
+
+      mockFrom
+        .mockReturnValueOnce(chain1)
+        .mockReturnValueOnce(chain2)
+        .mockReturnValueOnce(chain3)
+        .mockReturnValueOnce(chain4)
+        .mockReturnValueOnce(chainDd)
+        .mockReturnValueOnce(chainMsgs);
+
+      const result = await adminService.getRideDetail('r-4');
+
+      expect(mockFrom).not.toHaveBeenCalledWith('ops_delivery_details');
+      expect(result.delivery).toEqual(ddRow);
+    });
+
+    it('leaves delivery null when neither delivery_details nor ops_delivery_details has the row', async () => {
+      const ride = { id: 'r-5', driver_id: null, customer_id: 'u-5', ride_mode: 'cargo' };
+
+      const chain1 = createMockQueryChain();
+      chain1.single.mockResolvedValue({ data: ride, error: null });
+      const chain2 = createMockQueryChain({ data: [], error: null });
+      const chain3 = createMockQueryChain();
+      chain3.maybeSingle.mockResolvedValue({ data: null, error: null });
+      const chain4 = createMockQueryChain();
+      chain4.single.mockResolvedValue({ data: { full_name: 'Carl', phone: '555-5' }, error: null });
+      const chainDd = createMockQueryChain();
+      chainDd.maybeSingle.mockResolvedValue({ data: null, error: null });
+      const chainOps = createMockQueryChain();
+      chainOps.maybeSingle.mockResolvedValue({ data: null, error: null });
+      const chainMsgs = createMockQueryChain({ data: [], error: null });
+
+      mockFrom
+        .mockReturnValueOnce(chain1)    // rides
+        .mockReturnValueOnce(chain2)    // ride_transitions
+        .mockReturnValueOnce(chain3)    // ride_pricing_snapshots
+        .mockReturnValueOnce(chain4)    // users (customer)
+        .mockReturnValueOnce(chainDd)   // delivery_details: no row
+        .mockReturnValueOnce(chainOps)  // ops_delivery_details: no row either
+        .mockReturnValueOnce(chainMsgs); // ride_messages
+
+      const result = await adminService.getRideDetail('r-5');
+
+      expect(mockFrom).toHaveBeenCalledWith('delivery_details');
+      expect(mockFrom).toHaveBeenCalledWith('ops_delivery_details');
+      expect(result.delivery).toBeNull();
+    });
   });
 
   // ==================== Audit ====================
@@ -786,6 +1091,7 @@ describe('adminService', () => {
       const result = await adminService.getAdminActions(0, 50, {});
 
       expect(mockFrom).toHaveBeenCalledWith('admin_actions');
+      expect(chain.select).toHaveBeenCalledWith('*, actor:users!admin_actions_admin_id_fkey(full_name, phone, email, role)');
       expect(chain.range).toHaveBeenCalledWith(0, 49);
       expect(result).toEqual(actions);
     });
@@ -800,9 +1106,140 @@ describe('adminService', () => {
         dateTo: '2026-03-10',
       });
 
-      expect(chain.gte).toHaveBeenCalledWith('created_at', '2026-03-01');
-      expect(chain.lt).toHaveBeenCalledWith('created_at', '2026-03-11');
+      expect(chain.gte).toHaveBeenCalledWith('created_at', '2026-03-01T05:00:00.000Z');
+      expect(chain.lt).toHaveBeenCalledWith('created_at', '2026-03-11T04:00:00.000Z');
       expect(result).toEqual(actions);
+    });
+
+    it.each([
+      ['2026-12-08', '2026-12-08T04:00:00.000Z', '2026-12-09T04:00:00.000Z'],
+      ['2026-01-08', '2026-01-08T05:00:00.000Z', '2026-01-09T05:00:00.000Z'],
+      ['2026-12-31', '2026-12-31T04:00:00.000Z', '2027-01-01T04:00:00.000Z'],
+      ['2027-11-07', '2027-11-07T04:00:00.000Z', '2027-11-08T05:00:00.000Z'],
+    ])('shares Havana bounds and all predicates on %s', async (day, start, end) => {
+      const filters = { dateFrom: day, dateTo: day, action: 'update_platform_config', adminId: 'person',
+        targetType: 'platform_config', targetId: '  Mixed_Case  ' };
+      const chains = Array.from({ length: 3 }, () => {
+        const chain = createMockQueryChain({ data: Array(21).fill({ id: 'test' }), error: null });
+        chain.abortSignal = vi.fn(() => chain);
+        mockFrom.mockReturnValueOnce(chain);
+        return chain;
+      });
+      const [legacy, page, count] = chains;
+      await adminService.getAdminActions(1, 20, filters);
+      expect(legacy!.gte).toHaveBeenCalledWith('created_at', start);
+      expect(legacy!.limit).not.toHaveBeenCalled();
+      const result = await adminService.getAdminActionsPage({ filters, page: 1, pageSize: 20,
+        sort: { columnId: 'action', direction: 'asc' } });
+      expect(result.rows).toHaveLength(20);
+      expect(result.hasMore).toBe(true);
+      expect(page!.order.mock.calls).toEqual([['created_at', { ascending: false, nullsFirst: false }], ['id', { ascending: true }]]);
+      expect(page!.range).toHaveBeenCalledWith(20, 40);
+      const { signal } = new AbortController();
+      await adminService.getAdminActionsTotal(filters, signal);
+      expect(count!.abortSignal).toHaveBeenCalledWith(signal);
+      expect(count!.select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+      for (const chain of chains) {
+        expect(chain.gte).toHaveBeenCalledWith('created_at', start);
+        expect(chain.lt).toHaveBeenCalledWith('created_at', end);
+        expect(chain.eq.mock.calls).toEqual([
+          ['admin_id', 'person'], ['action', filters.action], ['target_type', filters.targetType], ['target_id', 'Mixed_Case'],
+        ]);
+      }
+    });
+
+    it.each([{ dateTo: '2026-02-30' }, { dateFrom: 'invalid' }, { dateFrom: '2026-04-03', dateTo: '2026-04-02' }])(
+      'rejects invalid audit filters %j before reading', async filters => {
+        await expect(adminService.getAdminActions(0, 20, filters)).rejects.toThrow();
+        expect(mockFrom).not.toHaveBeenCalled();
+      });
+
+    it('bounds audit suggestions without interpreting pattern characters or OR expressions', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+      await adminService.searchAuditPeople('A%_\\,(x)');
+      expect(chain.select).toHaveBeenCalledWith('id,full_name,role');
+      expect(chain.ilike).toHaveBeenCalledWith('full_name', '%A\\%\\_\\\\,(x)%');
+      expect(chain.or).not.toHaveBeenCalled();
+      expect(chain.limit).toHaveBeenCalledWith(11);
+      expect(chain.order.mock.calls.map(([key]: string[]) => key)).toEqual(['full_name', 'id']);
+      await adminService.searchAuditPeople('**');
+      await adminService.searchAuditPeople(' a ');
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+    });
+
+    it('never reads ledger data for an adjustment, a proposal or a malformed audit link', async () => {
+      const target_id = '00000000-0000-4000-8000-000000000099';
+      const payload = { refund_transaction_id: target_id, refund_amount_trc: 10 };
+      const paid = { id: 'd', action: 'dispute_escalation_refunded', target_type: 'ride_dispute', target_id, new_values: payload };
+      const invalid = [
+        { ...paid, action: 'adjust_wallet', target_type: 'wallet_account' },
+        { ...paid, action: 'dispute_escalated' },
+        { ...paid, action: 'reverse_gift', target_type: 'wallet_transfer', target_id: 'bad' },
+        { ...paid, action: 'approve_recharge', target_type: 'user' },
+        { ...paid, new_values: { ...payload, redacted: true } },
+        { ...paid, new_values: { ...payload, refund_transaction_id: 'bad' } },
+        { ...paid, new_values: { refund_amount_trc: 10 } },
+        { ...paid, new_values: { ...payload, refund_amount_trc: 0 } },
+      ];
+      expect((await adminService.getAuditMovements(invalid)).size).toBe(0);
+      expect(mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('preserves a valid recharge when another target in the audit batch is unreadable', async () => {
+      const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+      const events = [1, 2].map(n => ({
+        id: id(n + 10), action: 'approve_recharge', target_type: 'wallet_recharge_request', target_id: id(n), new_values: null,
+        admin_id: id(9),
+      }));
+      const transactions = [1, 2].map(n => ({
+        id: id(n + 20), idempotency_key: 'recharge:' + id(n), type: 'recharge', status: 'posted',
+        reference_type: 'recharge_request', reference_id: id(n), created_by: id(9),
+        ledger_entries: [{ account_id: id(4), amount: 50, balance_after: 70 }],
+      }));
+      const accounts = createMockQueryChain({ data: [{ id: id(4), user_id: id(3), account_type: 'customer_cash' }], error: null });
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: transactions, error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [{ id: id(1), user_id: id(3), amount: 50, status: 'approved' }], error: null }))
+        .mockReturnValueOnce(accounts);
+      const result = await adminService.getAuditMovements(events);
+      expect(accounts.in).toHaveBeenCalledWith('user_id', [id(3)]);
+      expect([...result]).toEqual([[id(11), [{ amount: 50, before: 20, after: 70 }]]]);
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('links a recharge movement only to the event of the admin who created the transaction', async () => {
+      const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+      const events = [7, 8].map(admin => ({
+        id: id(admin + 10), action: 'approve_recharge', target_type: 'wallet_recharge_request', target_id: id(1),
+        new_values: null, admin_id: id(admin),
+      }));
+      const transaction = {
+        id: id(21), idempotency_key: 'recharge:' + id(1), type: 'recharge', status: 'posted',
+        reference_type: 'recharge_request', reference_id: id(1), created_by: id(7),
+        ledger_entries: [{ account_id: id(4), amount: 50, balance_after: 70 }],
+      };
+      const transactions = createMockQueryChain({ data: [transaction], error: null });
+      mockFrom.mockReturnValueOnce(transactions)
+        .mockReturnValueOnce(createMockQueryChain({ data: [{ id: id(1), user_id: id(3), amount: 50, status: 'approved' }], error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: [{ id: id(4), user_id: id(3), account_type: 'customer_cash' }], error: null }));
+      const result = await adminService.getAuditMovements(events);
+      expect([...result.keys()]).toEqual([id(17)]);
+      expect(transactions.in).toHaveBeenCalledWith('idempotency_key', ['recharge:' + id(1)]);
+      expect(transactions.select.mock.calls[0][0]).toContain('created_by');
+      expect(JSON.stringify(mockFrom.mock.results.map(r => r.value.eq?.mock?.calls ?? []))).not.toContain(id(7));
+    });
+
+    it('chunks visible audit targets and exact keys into groups of at most twenty', async () => {
+      const rows = Array.from({ length: 41 }, (_, i) => ({
+        id: String(i), action: 'approve_recharge', target_type: 'wallet_recharge_request',
+        target_id: '00000000-0000-4000-8000-' + String(i).padStart(12, '0'), new_values: null,
+      }));
+      mockFrom.mockImplementation(() => createMockQueryChain({ data: [], error: null }));
+      await adminService.getAuditMovements(rows);
+      const calls = mockFrom.mock.results.map(r => r.value.in.mock.calls[0]);
+      for (const key of ['id', 'idempotency_key']) {
+        expect(calls.filter(c => c[0] === key).map(c => c[1].length)).toEqual([20, 20, 1]);
+      }
     });
   });
 
@@ -840,9 +1277,41 @@ describe('adminService', () => {
       const result = await adminService.getAdminTransactions(0, 20);
 
       expect(mockFrom).toHaveBeenCalledWith('ledger_transactions');
-      expect(chain.select).toHaveBeenCalledWith('*, ledger_entries(amount)');
+      expect(chain.select).toHaveBeenCalledWith(
+        '*, ledger_entries!ledger_entries_transaction_id_fkey(amount, account:wallet_accounts!ledger_entries_account_id_fkey(user_id, owner:users!wallet_accounts_user_id_fkey(full_name, phone, email)))',
+      );
       expect(chain.range).toHaveBeenCalledWith(0, 19);
-      expect(result).toEqual([{ id: 'lt-1', type: 'recharge', amount: 5000 }]);
+      expect(result).toEqual([{ id: 'lt-1', type: 'recharge', amount: 5000, participants: [] }]);
+    });
+
+    // The refund of a recharge (00467) writes one debit, which can be part of the amount (00639).
+    it.each([
+      ['a refund', 'refund', [-13600], -13600],
+      ['a partial refund', 'refund', [-350], -350],
+      ['several debits', 'adjustment', [-100, -20], -120],
+      ['debits and credits', 'ride_payment', [-115, 100, 15], 115],
+      ['no entries', 'adjustment', [], 0],
+    ])('the amount of %s', async (_what, type, legs, amount) => {
+      const ledger_entries = (legs as number[]).map((leg) => ({ amount: leg }));
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [{ id: 'lt-1', type, ledger_entries }], error: null }));
+      const [row] = await adminService.getAdminTransactions(0, 20);
+      expect(row!.amount).toBe(amount);
+    });
+
+    it('keeps distinct account owners, including unreadable users, without changing the amount', async () => {
+      const sender = { user_id: 'sender', owner: { full_name: 'Test Sender' } };
+      const recipient = { user_id: 'recipient', owner: null };
+      const ledger_entries = [
+        { amount: -100, account: sender },
+        { amount: 60, account: recipient },
+        { amount: 30, account: recipient },
+        { amount: 10, account: null },
+      ];
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [{ ledger_entries }], error: null }));
+
+      expect(await adminService.getAdminTransactions()).toEqual([
+        { amount: 100, participants: [sender, recipient] },
+      ]);
     });
 
     it('throws on supabase error', async () => {
@@ -909,7 +1378,7 @@ describe('adminService', () => {
     });
 
     it('processes a rejected recharge', async () => {
-      const updateChain = createMockQueryChain({ data: null, error: null });
+      const updateChain = createMockQueryChain({ data: [{ id: 'rr-1' }], error: null });
       const insertChain = createMockQueryChain({ data: null, error: null });
 
       mockFrom
@@ -924,10 +1393,22 @@ describe('adminService', () => {
         rejection_reason: 'Invalid receipt',
       }));
       expect(updateChain.eq).toHaveBeenCalledWith('id', 'rr-1');
+      expect(updateChain.eq).toHaveBeenCalledWith('status', 'pending');
       expect(insertChain.insert).toHaveBeenCalledWith(expect.objectContaining({
         action: 'reject_recharge',
         reason: 'Invalid receipt',
       }));
+    });
+
+    it('fails, and logs no action, when the request is no longer pending', async () => {
+      // RLS (00627) touches 0 rows; PostgREST answers OK with an empty list.
+      const updateChain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(updateChain);
+
+      await expect(
+        adminService.processRecharge('rr-1', 'admin-1', false, 'Invalid receipt'),
+      ).rejects.toThrow('ya no está pendiente');
+      expect(mockFrom).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -957,7 +1438,7 @@ describe('adminService', () => {
 
   describe('updateServiceTypeConfig', () => {
     it('updates service type config with updated_at', async () => {
-      const chain = createMockQueryChain({ data: null, error: null });
+      const chain = createMockQueryChain({ data: [{ id: 'stc-1' }], error: null });
       mockFrom.mockReturnValueOnce(chain);
 
       await adminService.updateServiceTypeConfig('stc-1', { base_fare_cup: 5000 });
@@ -973,7 +1454,7 @@ describe('adminService', () => {
     });
 
     it('does not add USD anchors when no CUP field changes', async () => {
-      const chain = createMockQueryChain({ data: null, error: null });
+      const chain = createMockQueryChain({ data: [{ id: 'stc-1' }], error: null });
       mockFrom.mockReturnValueOnce(chain);
 
       await adminService.updateServiceTypeConfig('stc-1', { is_active: false });
@@ -981,6 +1462,13 @@ describe('adminService', () => {
       const payload = chain.update.mock.calls[0][0];
       expect(payload).not.toHaveProperty('base_fare_usd');
       expect(payload).toMatchObject({ is_active: false });
+    });
+
+    it('says it was not saved when the server wrote no row', async () => {
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+
+      await expect(adminService.updateServiceTypeConfig('stc-1', { is_active: false }))
+        .rejects.toMatchObject({ code: 'NOTHING_WRITTEN' });
     });
 
     it('throws on supabase error', async () => {
@@ -994,17 +1482,17 @@ describe('adminService', () => {
 
   // ==================== Pricing Rules ====================
   describe('getPricingRules', () => {
-    it('returns paginated pricing rules ordered by service_type', async () => {
+    it('returns the whole table, ordered by service', async () => {
       const rules = [{ id: 'pr-1', service_type: 'moto', base_fare_cup: 3000 }];
       const chain = createMockQueryChain({ data: rules, error: null });
       mockFrom.mockReturnValueOnce(chain);
 
-      const result = await adminService.getPricingRules(0, 20);
+      expect(await adminService.getPricingRules()).toEqual(rules);
 
       expect(mockFrom).toHaveBeenCalledWith('pricing_rules');
-      expect(chain.order).toHaveBeenCalledWith('service_type');
-      expect(chain.range).toHaveBeenCalledWith(0, 19);
-      expect(result).toEqual(rules);
+      expect(chain.order.mock.calls).toEqual([['service_type'], ['id']]);
+      expect(chain.range).not.toHaveBeenCalled();
+      expect(chain.eq).not.toHaveBeenCalled();
     });
 
     it('throws on supabase error', async () => {
@@ -1013,6 +1501,25 @@ describe('adminService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(adminService.getPricingRules()).rejects.toEqual(err);
+    });
+  });
+
+  describe('listGifts', () => {
+    it.each([
+      ['all', [], [], []],
+      ['gift', [['kind', 'gift']], [['reversed_at', null]], []],
+      ['reversed', [], [], [['reversed_at.not.is.null,kind.eq.gift_reversal']]],
+    ] as const)('applies the %s tab on the server', async (filter, eqCalls, isCalls, orCalls) => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.listGifts(21, 40, filter);
+
+      expect(mockFrom).toHaveBeenCalledWith('wallet_transfers');
+      expect(chain.range).toHaveBeenCalledWith(40, 60);
+      expect(chain.eq.mock.calls).toEqual(eqCalls);
+      expect(chain.is.mock.calls).toEqual(isCalls);
+      expect(chain.or.mock.calls).toEqual(orCalls);
     });
   });
 
@@ -1058,6 +1565,17 @@ describe('adminService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(adminService.updatePricingRule('pr-1', {})).rejects.toEqual(err);
+    });
+
+    it('writes only while the band has what was checked, and says when it has not', async () => {
+      const seen = { min_fare_cup: 781, is_active: false };
+      const chain = createMockQueryChain({ data: [{ id: 'pr-1' }], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+      await adminService.updatePricingRule('pr-1', { is_active: true }, seen);
+      expect(chain.eq.mock.calls).toEqual([['id', 'pr-1'], ['min_fare_cup', 781], ['is_active', false]]);
+
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+      await expect(adminService.updatePricingRule('pr-1', { is_active: true }, seen)).rejects.toMatchObject({ code: 'PRICING_RULE_CHANGED' });
     });
   });
 
@@ -1106,6 +1624,32 @@ describe('adminService', () => {
   });
 
   describe('updatePlatformConfig', () => {
+    it.each([[10, 20, 30], []].map((value) => ({ value })))('stores a finite numeric list unchanged: $value', async ({ value }) => {
+      const chain = createMockQueryChain({ data: null, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.updatePlatformConfig('fare_raise_steps_pct', value);
+
+      expect(chain.upsert).toHaveBeenCalledWith(
+        { key: 'fare_raise_steps_pct', value },
+        { onConflict: 'key' },
+      );
+    });
+
+    it.each([{}, null, [1, 'a'], ['1'], [[1]], [NaN], [Infinity], [-Infinity], NaN, Infinity, -Infinity].map((value) => ({ value })))('rejects unsupported JSON before accessing the table: $value', async ({ value }) => {
+      await expect(adminService.updatePlatformConfig('sample', value as never)).rejects.toThrow(TypeError);
+      expect(mockFrom).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 12.5, -3].map((value) => ({ value })))('stores a finite scalar number unchanged: $value', async ({ value }) => {
+      const chain = createMockQueryChain({ data: null, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.updatePlatformConfig('commission_rate', value);
+
+      expect(chain.upsert).toHaveBeenCalledWith({ key: 'commission_rate', value }, { onConflict: 'key' });
+    });
+
     it('updates platform config', async () => {
       const chain = createMockQueryChain({ data: null, error: null });
       mockFrom.mockReturnValueOnce(chain);
@@ -1209,4 +1753,208 @@ describe('adminService', () => {
     });
   });
 
+  // ==================== Live fleet ====================
+  // The vehicle of each driver on the live map is cached (the map refetches on every realtime
+  // update). Since 00745 a driver can change the vehicle he works with, so an entry lasts a minute.
+  // The cache is module-level: each test uses its own driver ids.
+  describe('getOnlineFleet (vehicle cache)', () => {
+    const T0 = new Date('2026-12-09T12:00:00Z').getTime();
+
+    function fleetRow(driverId: string) {
+      return {
+        driver_id: driverId, user_id: `u-${driverId}`, full_name: 'Conductor', phone: '+5355550100',
+        status: 'approved', is_online: true, is_on_break: false, last_heartbeat_at: null,
+        lat: 23.13, lng: -82.36, current_heading: null, current_ride_id: null, current_ride_status: null,
+      };
+    }
+
+    function vehiclesRead(rows: { driver_id: string; type: string; plate_number: string }[], error: unknown = null) {
+      return createMockQueryChain({ data: error ? null : rows, error });
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(T0);
+      // The "Solo mensajería" mark (TG-4) is its own read: these tests count the vehicle reads only.
+      vi.spyOn(rideAssistService, 'getCargoOnlyFlags').mockResolvedValue({});
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('marks the drivers on "Solo mensajería" (TG-4)', async () => {
+      const id = 'dp-fleet-cargo-only';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'bicicleta', plate_number: 'Sin chapa' }]));
+      vi.mocked(rideAssistService.getCargoOnlyFlags).mockResolvedValueOnce({ [id]: true });
+
+      const fleet = await adminService.getOnlineFleet();
+      expect(rideAssistService.getCargoOnlyFlags).toHaveBeenCalledWith([id]);
+      expect(fleet[0]).toMatchObject({ driver_id: id, cargo_only: true, vehicle_type: 'bicicleta' });
+    });
+
+    it("keeps a driver's vehicle for a minute, then reads it again and shows the new one", async () => {
+      const id = 'dp-fleet-ttl-1';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'moto', plate_number: 'M100100' }]));
+
+      const first = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledWith('vehicles');
+      expect(first[0]).toMatchObject({ driver_id: id, vehicle_type: 'moto', vehicle_plate: 'M100100' });
+
+      vi.setSystemTime(T0 + 59_000);
+      const second = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+      expect(second[0]).toMatchObject({ vehicle_type: 'moto', vehicle_plate: 'M100100' });
+
+      // He chose his auto meanwhile: a minute after the read, the map reads it again.
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'auto', plate_number: 'P123450' }]));
+      vi.setSystemTime(T0 + 60_000);
+      const third = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+      expect(third[0]).toMatchObject({ vehicle_type: 'auto', vehicle_plate: 'P123450' });
+    });
+
+    it('reads again, after a minute, a driver who had no vehicle to show', async () => {
+      const id = 'dp-fleet-ttl-2';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([]));
+
+      const first = await adminService.getOnlineFleet();
+      expect(first[0]).toMatchObject({ vehicle_type: null, vehicle_plate: null });
+
+      await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'triciclo', plate_number: 'Sin chapa' }]));
+      vi.setSystemTime(T0 + 61_000);
+      const third = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+      expect(third[0]).toMatchObject({ vehicle_type: 'triciclo', vehicle_plate: 'Sin chapa' });
+    });
+
+    it('reads only the drivers whose entry is missing or older than a minute', async () => {
+      const old = 'dp-fleet-ttl-3';
+      const fresh = 'dp-fleet-ttl-4';
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(old)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: old, type: 'moto', plate_number: 'M200200' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 30_000);
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(fresh)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: fresh, type: 'auto', plate_number: 'P300300' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 61_000);
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(old), fleetRow(fresh)], error: null });
+      const chain = vehiclesRead([{ driver_id: old, type: 'moto', plate_number: 'M200200' }]);
+      mockFrom.mockImplementationOnce(() => chain);
+      const result = await adminService.getOnlineFleet();
+
+      expect(chain.in).toHaveBeenCalledWith('driver_id', [old]);
+      expect(result.map((d) => d.vehicle_plate)).toEqual(['M200200', 'P300300']);
+    });
+
+    it('keeps showing the last vehicle it read when a refresh fails, and tries again a minute later', async () => {
+      const id = 'dp-fleet-ttl-5';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'moto', plate_number: 'M400400' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 60_000);
+      mockFrom.mockImplementationOnce(() => vehiclesRead([], { code: '57014', message: 'canceling statement' }));
+      const failed = await adminService.getOnlineFleet();
+      expect(failed[0]).toMatchObject({ vehicle_type: 'moto', vehicle_plate: 'M400400' });
+
+      // Not on every refetch: the failed read counts as a read for a minute.
+      vi.setSystemTime(T0 + 90_000);
+      await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+
+      vi.setSystemTime(T0 + 120_000);
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'auto', plate_number: 'P500500' }]));
+      const recovered = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(3);
+      expect(recovered[0]).toMatchObject({ vehicle_type: 'auto', vehicle_plate: 'P500500' });
+    });
+  });
+
+});
+
+
+describe('updateZone', () => {
+  it('saves the row and refuses an answer that wrote none', async () => {
+    const chain = createMockQueryChain({ data: [{ id: 'z1' }], error: null });
+    mockFrom.mockReturnValueOnce(chain);
+    await adminService.updateZone('z1', { is_active: false });
+    expect(chain.update).toHaveBeenCalledWith({ is_active: false, updated_at: expect.any(String) });
+    expect(chain.eq).toHaveBeenCalledWith('id', 'z1');
+
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+    await expect(adminService.updateZone('z1', { name: 'Centro' })).rejects.toMatchObject({ code: 'NOTHING_WRITTEN' });
+  });
+});
+
+describe('TG-167 atomic price save on confirmed FX', () => {
+  const rule = { service_type: 'moto_standard' as const, base_fare_cup: 1940,
+    per_km_rate_cup: 970, per_minute_rate_cup: 0, min_fare_cup: 2910 };
+  const saved = { data: [{ id: 'stc' }], error: null };
+  const saves = [
+    () => adminService.updateServiceTypeConfig('stc', { ...rule, per_wait_minute_rate_cup: 485 }),
+    () => adminService.updatePricingRule('rule', rule),
+    () => adminService.createPricingRule(rule),
+  ];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFrom.mockImplementation(() => createMockQueryChain(saved));
+    vi.mocked(exchangeRateService.getFreshUsdCupRate).mockReset().mockResolvedValue(970);
+  });
+  afterEach(() => vi.useRealTimers());
+  it.each(saves.map((save, i) => [i, save] as const))('save %s uses one fresh answer and exact anchors', async (_, save) => {
+    const chain = createMockQueryChain(saved);
+    mockFrom.mockReturnValue(chain);
+    await save();
+    const mutation = chain.update.mock.calls[0]?.[0] ?? chain.insert.mock.calls[0]?.[0];
+    expect(mutation).toMatchObject({ base_fare_cup: 1940, base_fare_usd: 2, per_km_rate_usd: 1,
+      per_minute_rate_cup: 0, per_minute_rate_usd: 0, min_fare_usd: 3 });
+    expect(exchangeRateService.getFreshUsdCupRate).toHaveBeenCalledTimes(1);
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+  });
+  it.each([null, 0, NaN, Infinity, 99, 5001])('no price table mutation when fresh answer is %s', async (rate) => {
+    vi.mocked(exchangeRateService.getFreshUsdCupRate).mockResolvedValue(rate);
+    for (const save of saves) await expect(save()).rejects.toMatchObject({ code: 'FX_UNAVAILABLE' });
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+  it('a rejected lookup fails the whole payload, then explicit retry saves once', async () => {
+    const chain = createMockQueryChain(saved);
+    mockFrom.mockReturnValue(chain);
+    vi.mocked(exchangeRateService.getFreshUsdCupRate).mockRejectedValueOnce(new Error('offline'));
+    await expect(saves[0]!()).rejects.toMatchObject({ code: 'FX_UNAVAILABLE' });
+    expect(chain.update).not.toHaveBeenCalled();
+    await saves[0]!();
+    expect(chain.update).toHaveBeenCalledTimes(1);
+    expect(chain.update).toHaveBeenCalledWith(expect.objectContaining({ per_wait_minute_rate_cup: 485, per_wait_minute_rate_usd: 0.5 }));
+  });
+  it('no mutation before confirmation or after timeout, even with a successful late reply', async () => {
+    vi.useFakeTimers();
+    let resolve!: (rate: number) => void;
+    vi.mocked(exchangeRateService.getFreshUsdCupRate).mockReturnValue(new Promise((r) => { resolve = r; }));
+    const pendingSave = saves[0]!();
+    const result = pendingSave.then(() => ({ code: 'SAVED' }), (error: { code: string }) => error);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(mockFrom).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toMatchObject({ code: 'FX_UNAVAILABLE' });
+    resolve(970);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+  it('metadata and active toggles require no FX', async () => {
+    await adminService.updateServiceTypeConfig('stc', { name_es: 'Nombre', is_active: false });
+    await adminService.updatePricingRule('rule', { time_window_start: '06:00', is_active: true });
+    expect(exchangeRateService.getFreshUsdCupRate).not.toHaveBeenCalled();
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+  });
 });

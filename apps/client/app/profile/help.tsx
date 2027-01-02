@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Pressable, FlatList, RefreshControl, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
@@ -12,18 +13,26 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { Input } from '@tricigo/ui/Input';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTokens } from '@/hooks/useTokens';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
-import { supportService } from '@tricigo/api';
-import { getErrorMessage, logger, triggerHaptic, formatTimestamp } from '@tricigo/utils';
+import { onQueuedWorkSent, rideService, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
+import { logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl, readErrorKey } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useSupportPhone } from '@/hooks/useSupportPhone';
 import { ErrorState } from '@tricigo/ui/ErrorState';
-import type { SupportTicket, TicketCategory } from '@tricigo/types';
+import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
+import { ticketAsksForRide, ticketRideLabel, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
+import { helpTicketPreset } from '@/lib/helpTicketPreset';
 
-// Same contact details support.tsx already links to (support.tsx:30,37).
+// Same e-mail support.tsx links to. The WhatsApp numbers: the operator on shift
+// (useSupportPhone, 00683) first, then platform_config's list (useSupportPhones, 00682).
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
-const SUPPORT_PHONE = '+5545998622511';
+
+// Each contact row is a 44 dp touch area, with 4 dp between neighbours (TG-336).
+const CONTACT_TOUCH = { minHeight: 44, justifyContent: 'center', marginBottom: 4 } as const;
 
 const FAQ_KEYS = [
   'faq_q1', 'faq_q2', 'faq_q3', 'faq_q4', 'faq_q5',
@@ -48,7 +57,10 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 };
 
 export default function HelpScreen() {
-  const { t } = useTranslation('common');
+  const insets = useSafeAreaInsets();
+  const { t, i18n } = useTranslation('common');
+  const { newTicket, rideId: linkedRideId } = useLocalSearchParams<{ newTicket?: string; rideId?: string }>();
+  const { shownAddress } = useShownAddress();
   const tokens = useTokens();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const CARD_SHADOW = {
@@ -59,7 +71,13 @@ export default function HelpScreen() {
     elevation: 2,
   };
   const userId = useAuthStore((s) => s.user?.id);
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const { phone: contactPhone } = useSupportPhone();
+  const configPhones = useSupportPhones();
+  const supportPhones = orderSupportPhones(contactPhone, configPhones);
+  const primaryPhoneLabel = formatPhoneForDisplay(primarySupportPhone(supportPhones));
+  // The open question, by its FAQ key: an index into the filtered list points at another question
+  // once a pending search narrows it (R1 of #1789).
+  const [expandedKey, setExpandedKey] = useState<(typeof FAQ_KEYS)[number] | null>(null);
   const [faqSearch, setFaqSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   // Bugfix: `NodeJS.Timeout` isn't available in React-Native's global
@@ -72,7 +90,7 @@ export default function HelpScreen() {
 
   const handleSearchChange = (text: string) => {
     setFaqSearch(text);
-    setExpandedIdx(null);
+    setExpandedKey(null);
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     searchTimeoutRef.current = setTimeout(() => setDebouncedSearch(text), 300);
   };
@@ -90,23 +108,58 @@ export default function HelpScreen() {
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // The ride the problem is about (TG-94): the last rides, offered for ride, payment and complaint
+  // tickets. Optional; loaded when the form opens.
+  const [recentRides, setRecentRides] = useState<Ride[]>([]);
+  const [rideId, setRideId] = useState<string | null>(null);
 
+  // Only a first read that fails is told, in the place of the list (TG-329). Later, without a
+  // connection, the tickets already read stay: covered by "Error", one just written looked lost (TG-334).
+  const readFor = useRef<string | null>(null);
+  // Only the newest read writes the screen: one that ends later, with rows or
+  // with a failure, is from before (TG-390).
+  const latestRead = useRef(0);
   const fetchTickets = useCallback(async () => {
     if (!userId) return;
+    const read = ++latestRead.current;
     setLoadingTickets(true);
     try {
       const data = await supportService.getUserTickets(userId);
+      if (read !== latestRead.current) return;
+      readFor.current = userId;
       setTickets(data);
+      setError(null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (read !== latestRead.current) return;
+      const cause = readErrorKey(err, 'rider.help_tickets');
+      if (readFor.current !== userId) setError(cause);
     } finally {
-      setLoadingTickets(false);
+      if (read === latestRead.current) setLoadingTickets(false);
     }
   }, [userId]);
 
+  // Again on every return to the screen and to the app: support changes a ticket's status from
+  // the panel, and a list loaded once kept saying "Abierto" (TG-94).
+  useRefreshOnFocus(fetchTickets);
+  // One that waited for a connection shows up when it goes out.
+  useEffect(() => onQueuedWorkSent('support.createTicket', fetchTickets), [fetchTickets]);
+
   useEffect(() => {
-    fetchTickets();
-  }, [fetchTickets]);
+    if (!sheetVisible || !userId) return;
+    let cancelled = false;
+    rideService
+      .getRideHistory(userId, 0, TICKET_RIDE_CHOICES)
+      .then((rides) => {
+        if (!cancelled) setRecentRides(rides);
+      })
+      .catch((err) => {
+        logger.warn('[Help] Failed to load recent rides', { error: String(err) });
+        if (!cancelled) setRecentRides([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sheetVisible, userId]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -114,11 +167,27 @@ export default function HelpScreen() {
     setRefreshing(false);
   }, [fetchTickets]);
 
+  // The Safety Center links here with ?newTicket=safety: open the ticket form
+  // with the subject written, instead of the FAQ that sent the rider back (QA R4-06).
+  const presetOpenedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const preset = helpTicketPreset(newTicket);
+    const presetId = `${newTicket}:${linkedRideId ?? ''}`;
+    if (!preset || presetOpenedRef.current === presetId) return;
+    presetOpenedRef.current = presetId;
+    setCategory(preset.category);
+    setSubject(t(preset.subjectKey));
+    setRideId(linkedRideId ?? null);
+    setDescription('');
+    setSheetVisible(true);
+  }, [newTicket, linkedRideId, t]);
+
   const handleCreateTicket = () => {
     triggerHaptic('light');
     setCategory('ride_issue');
     setSubject('');
     setDescription('');
+    setRideId(null);
     setSheetVisible(true);
   };
 
@@ -126,8 +195,7 @@ export default function HelpScreen() {
     if (!userId) return;
     // UX: silent return when subject was empty left the Submit button
     // feeling unresponsive. Nudge the user toward the required field
-    // with a warning haptic + info toast, matching the edit.tsx and
-    // emergency-contact.tsx patterns.
+    // with a warning haptic + info toast, matching the edit.tsx pattern.
     if (!subject.trim()) {
       triggerHaptic('warning');
       Toast.show({
@@ -138,16 +206,19 @@ export default function HelpScreen() {
     }
     setSubmitting(true);
     try {
-      await supportService.createTicket({
+      const delivery = await sendTicketOrQueue({
         user_id: userId,
+        ride_id: ticketAsksForRide(category) ? rideId ?? undefined : undefined,
         category,
         subject: subject.trim(),
         description: description.trim() || undefined,
       });
       setSheetVisible(false);
-      Toast.show({ type: 'success', text1: t('profile.help_ticket_created') });
+      Toast.show(delivery === 'sent'
+        ? { type: 'success', text1: t('profile.help_ticket_created') }
+        : { type: 'info', text1: t('offline_banner.ticket_queued'), text2: t('offline_banner.queued_note') });
       triggerHaptic('success');
-      fetchTickets();
+      if (delivery === 'sent') fetchTickets();
     } catch (err) {
       logger.warn('[Help] Failed to create ticket', { error: String(err) });
       Toast.show({ type: 'error', text1: t('profile.help_ticket_error') });
@@ -166,7 +237,8 @@ export default function HelpScreen() {
               <Text variant="body" className="font-semibold" numberOfLines={1} style={{ color: tokens.ink.primary }}>
                 {item.subject}
               </Text>
-              <Text variant="caption" style={{ color: tokens.ink.subtle, marginTop: 2 }}>
+              {/* TG-399: ink.subtle is 4.29:1 on the dark card; secondary passes. Light keeps subtle (5.5:1). */}
+              <Text variant="caption" style={{ color: isDark ? tokens.ink.secondary : tokens.ink.subtle, marginTop: 2 }}>
                 {formatTimestamp(item.created_at, 'short')}
               </Text>
             </View>
@@ -180,16 +252,17 @@ export default function HelpScreen() {
     );
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchTickets(); }} />;
-
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('profile.help_title')} onBack={() => router.back()} />
 
         <FlatList
           data={tickets}
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           keyExtractor={(item) => item.id}
+          // TG-326: a first tap on a FAQ opens it with the keyboard open.
+          keyboardShouldPersistTaps="handled"
           renderItem={renderTicket}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={tokens.accent.orange} />
@@ -208,12 +281,14 @@ export default function HelpScreen() {
               />
 
               {(() => {
-                const query = debouncedSearch.trim().toLowerCase();
+                // Fold accents and case on each side separately (TG-266), like the web Help page.
+                const fold = (value: string) => stripAccents(value).toLowerCase();
+                const query = fold(debouncedSearch.trim());
                 const filtered = FAQ_KEYS.filter((key) => {
                   if (!query) return true;
-                  const question = t(`profile.${key}`).toLowerCase();
+                  const question = fold(t(`profile.${key}`));
                   const answerKey = key.replace('_q', '_a');
-                  const answer = t(`profile.${answerKey}`).toLowerCase();
+                  const answer = fold(t(`profile.${answerKey}`, { phone: primaryPhoneLabel }));
                   return question.includes(query) || answer.includes(query);
                 });
 
@@ -225,17 +300,20 @@ export default function HelpScreen() {
                   );
                 }
 
-                return filtered.map((key, idx) => {
+                return filtered.map((key) => {
                   const answerKey = key.replace('_q', '_a');
-                  const isExpanded = expandedIdx === idx;
+                  const isExpanded = expandedKey === key;
+                  // TG-336: the whole card toggles, not only its 21 dp question row.
+                  // A plain style object: a style function can lose the box on the phone.
                   return (
-                    <View key={key} style={{ backgroundColor: tokens.bg.elev1, borderRadius: 14, padding: 14, marginBottom: 12, ...CARD_SHADOW }}>
-                      <Pressable
-                        onPress={() => setExpandedIdx(isExpanded ? null : idx)}
-                        className="flex-row items-center justify-between"
-                        accessibilityRole="button"
-                        accessibilityState={{ expanded: isExpanded }}
-                      >
+                    <Pressable
+                      key={key}
+                      onPress={() => setExpandedKey(isExpanded ? null : key)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isExpanded }}
+                      style={{ backgroundColor: tokens.bg.elev1, borderRadius: 14, padding: 14, marginBottom: 12, minHeight: 44, justifyContent: 'center', ...CARD_SHADOW }}
+                    >
+                      <View className="flex-row items-center justify-between">
                         <Text variant="body" className="flex-1 mr-2" style={{ color: tokens.ink.primary }}>
                           {t(`profile.${key}`)}
                         </Text>
@@ -244,13 +322,13 @@ export default function HelpScreen() {
                           size={20}
                           color={tokens.ink.subtle}
                         />
-                      </Pressable>
+                      </View>
                       {isExpanded && (
                         <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginTop: 8 }}>
-                          {t(`profile.${answerKey}`)}
+                          {t(`profile.${answerKey}`, { phone: primaryPhoneLabel })}
                         </Text>
                       )}
-                    </View>
+                    </Pressable>
                   );
                 });
               })()}
@@ -261,26 +339,38 @@ export default function HelpScreen() {
                 {/* Both rows were plain <Text>: the contact details were
                     shown but could not be tapped, so reaching support meant
                     copying them by hand. Same targets support.tsx uses. */}
+                {/* TG-336: minHeight inside a style function was lost on the phone
+                    (18.5 dp rows, the two phones touching). The 44 dp box is a
+                    plain style; the pressed opacity goes on the inner row. */}
                 <Pressable
-                  className="flex-row items-center mb-1"
                   onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=Soporte%20TriciGo`)}
                   accessibilityRole="link"
                   accessibilityLabel={SUPPORT_EMAIL}
-                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
+                  style={CONTACT_TOUCH}
                 >
-                  <Ionicons name="mail-outline" size={18} color={tokens.ink.secondary} />
-                  <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{SUPPORT_EMAIL}</Text>
+                  {({ pressed }) => (
+                    <View className="flex-row items-center" style={{ opacity: pressed ? 0.6 : 1 }}>
+                      <Ionicons name="mail-outline" size={18} color={tokens.ink.secondary} />
+                      <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{SUPPORT_EMAIL}</Text>
+                    </View>
+                  )}
                 </Pressable>
-                <Pressable
-                  className="flex-row items-center"
-                  onPress={() => Linking.openURL(`https://wa.me/${SUPPORT_PHONE.replace(/\D/g, '')}`)}
-                  accessibilityRole="link"
-                  accessibilityLabel={SUPPORT_PHONE}
-                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
-                >
-                  <Ionicons name="logo-whatsapp" size={18} color={tokens.ink.secondary} />
-                  <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{SUPPORT_PHONE}</Text>
-                </Pressable>
+                {supportPhones.map((phone) => (
+                  <Pressable
+                    key={phone}
+                    onPress={() => Linking.openURL(supportWhatsAppUrl(phone))}
+                    accessibilityRole="link"
+                    accessibilityLabel={formatPhoneForDisplay(phone)}
+                    style={CONTACT_TOUCH}
+                  >
+                    {({ pressed }) => (
+                      <View className="flex-row items-center" style={{ opacity: pressed ? 0.6 : 1 }}>
+                        <Ionicons name="logo-whatsapp" size={18} color={tokens.ink.secondary} />
+                        <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{formatPhoneForDisplay(phone)}</Text>
+                      </View>
+                    )}
+                  </Pressable>
+                ))}
               </View>
 
               {/* Create ticket button */}
@@ -306,6 +396,9 @@ export default function HelpScreen() {
                 <SkeletonListItem />
                 <SkeletonListItem />
               </View>
+            ) : error ? (
+              // The rest of Help stays: a ticket can be written without a connection.
+              <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchTickets(); }} />
             ) : (
               <EmptyState
                 icon="chatbubble-ellipses-outline"
@@ -317,9 +410,10 @@ export default function HelpScreen() {
       </View>
 
       {/* Create Ticket BottomSheet */}
-      <BottomSheet visible={sheetVisible} onClose={() => setSheetVisible(false)}>
+      <BottomSheet avoidKeyboard visible={sheetVisible} onClose={() => setSheetVisible(false)}>
         <View className="px-4 pb-6">
           <Text variant="h4" className="mb-4">{t('profile.help_new_ticket')}</Text>
+          <Text variant="bodySmall" color="secondary" className="mb-4">{t('profile.help_reply_delivery')}</Text>
 
           {/* Category picker */}
           <Text variant="bodySmall" color="secondary" className="mb-2">{t('profile.help_category_label')}</Text>
@@ -332,7 +426,8 @@ export default function HelpScreen() {
                   onPress={() => setCategory(cat.value)}
                   style={{
                     paddingHorizontal: 12,
-                    paddingVertical: 6,
+                    minHeight: 44,
+                    justifyContent: 'center',
                     borderRadius: 999,
                     backgroundColor: active ? tokens.accent.orange : tokens.bg.elev2,
                   }}
@@ -344,6 +439,44 @@ export default function HelpScreen() {
               );
             })}
           </View>
+
+          {/* The ride the problem is about */}
+          {ticketAsksForRide(category) && rideId && !recentRides.some((ride) => ride.id === rideId) && (
+            <Pressable onPress={() => setRideId(null)} accessibilityRole="button">
+              <Text variant="bodySmall" className="mb-2">{t('profile.help_linked_ride', { id: rideId.substring(0, 8) })}</Text>
+            </Pressable>
+          )}
+          {ticketAsksForRide(category) && recentRides.length > 0 && (
+            <>
+              <Text variant="bodySmall" color="secondary" className="mb-2">{t('profile.help_ride_label')}</Text>
+              <View className="flex-row flex-wrap gap-2 mb-4">
+                {recentRides.map((ride) => {
+                  const active = rideId === ride.id;
+                  const label = ticketRideLabel(ride.created_at, shownAddress(ride.dropoff_address), i18n.language);
+                  return (
+                    <Pressable
+                      key={ride.id}
+                      onPress={() => setRideId(active ? null : ride.id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={label}
+                      style={{
+                        paddingHorizontal: 12,
+                        minHeight: 44,
+                        justifyContent: 'center',
+                        borderRadius: 999,
+                        backgroundColor: active ? tokens.accent.orange : tokens.bg.elev2,
+                      }}
+                    >
+                      <Text variant="caption" style={{ fontWeight: '600', color: active ? '#FFFFFF' : tokens.ink.secondary }}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          )}
 
           {/* Subject */}
           <Text variant="bodySmall" color="secondary" className="mb-2">{t('profile.help_subject_label')}</Text>

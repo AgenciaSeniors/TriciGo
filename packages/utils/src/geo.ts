@@ -3,9 +3,14 @@
 // Haversine distance, road estimates, and Havana location presets
 // ============================================================
 
-import type { ServiceTypeSlug } from '@tricigo/types';
+import { localizeMapboxAddress } from './mapboxAddress';
+import { joinAddressParts } from './addressParts';
+import { cleanPlaceName, houseBehindStreet, isCoordinateText, isNearText, isSameText, nearText, withoutNearText } from './addressText';
+import { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressPlaces';
+import type { ServiceTypeSlug, VehicleRouteNotice } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
+import { askSearchRpc } from './searchRpc';
 
 export interface GeoPoint {
   latitude: number;
@@ -20,42 +25,46 @@ export interface LocationPreset {
 }
 
 /**
- * Havana location presets for ride selection (no geocoding API).
+ * Popular places of Havana, to choose without searching.
+ *
+ * Each point is on a street that a car reaches next to the place, and the address names
+ * that street. They were checked one by one (TG-460): the sources and the distances are in
+ * `__tests__/presetPlaces.test.ts`, which fails if a place moves more than 60 m.
  */
 export const HAVANA_PRESETS: readonly LocationPreset[] = [
-  { label: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado', latitude: 23.1375, longitude: -82.3964 },
-  { label: 'Capitolio', address: 'Paseo del Prado, Centro Habana', latitude: 23.1352, longitude: -82.3599 },
-  { label: 'Plaza de la Catedral', address: 'Empedrado, Habana Vieja', latitude: 23.1407, longitude: -82.3505 },
-  { label: 'Miramar Trade Center', address: '5ta Ave y 76, Miramar', latitude: 23.1170, longitude: -82.4268 },
-  { label: 'Universidad de La Habana', address: 'Calle L, Vedado', latitude: 23.1367, longitude: -82.3838 },
-  { label: 'Malecón', address: 'Malecón y Crespo', latitude: 23.1445, longitude: -82.3667 },
-  { label: 'Parque Central', address: 'Paseo del Prado, Habana', latitude: 23.1370, longitude: -82.3590 },
-  { label: 'Plaza de la Revolución', address: 'Plaza de la Revolución', latitude: 23.1210, longitude: -82.3826 },
+  { label: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado', latitude: 23.14338, longitude: -82.38085 },
+  { label: 'Capitolio', address: 'Paseo del Prado esq. Teniente Rey, La Habana Vieja', latitude: 23.13525, longitude: -82.35878 },
+  { label: 'Plaza de la Catedral', address: 'Empedrado esq. San Ignacio, La Habana Vieja', latitude: 23.1409, longitude: -82.3523 },
+  { label: 'Miramar Trade Center', address: '3ra Avenida esq. 78, Miramar', latitude: 23.10874, longitude: -82.44152 },
+  { label: 'Universidad de La Habana', address: 'San Lázaro esq. L, Vedado', latitude: 23.13734, longitude: -82.38105 },
+  { label: 'Malecón', address: 'Malecón y Crespo, Centro Habana', latitude: 23.14359, longitude: -82.36145 },
+  { label: 'Parque Central', address: 'Paseo del Prado esq. San Rafael, La Habana Vieja', latitude: 23.13745, longitude: -82.35905 },
+  { label: 'Plaza de la Revolución', address: 'Avenida Paseo, frente al Memorial José Martí', latitude: 23.12378, longitude: -82.38631 },
 ] as const;
 
 /**
- * Location presets for major Cuban cities outside Havana.
+ * Popular places of other cities. Same rule as HAVANA_PRESETS.
  */
 export const CUBA_CITY_PRESETS: readonly LocationPreset[] = [
   // Santiago de Cuba
-  { label: 'Parque Céspedes', address: 'Parque Céspedes, Santiago de Cuba', latitude: 20.0217, longitude: -75.8295 },
-  { label: 'Hotel Casa Granda', address: 'Heredia 201, Santiago de Cuba', latitude: 20.0215, longitude: -75.8289 },
+  { label: 'Parque Céspedes', address: 'Heredia e/ San Pedro y Santo Tomás, Santiago de Cuba', latitude: 20.02121, longitude: -75.82944 },
+  { label: 'Hotel Casa Granda', address: 'Heredia 201 esq. San Pedro, Santiago de Cuba', latitude: 20.02128, longitude: -75.8292 },
   // Camagüey
-  { label: 'Plaza del Carmen', address: 'Plaza del Carmen, Camagüey', latitude: 21.3808, longitude: -77.9170 },
+  { label: 'Plaza del Carmen', address: 'Carmen esq. Hermanos Agüero, Camagüey', latitude: 21.3799, longitude: -77.92356 },
   // Holguín
-  { label: 'Plaza de la Marqueta', address: 'Calle Frexes, Holguín', latitude: 20.8872, longitude: -76.2630 },
-  // Trinidad
-  { label: 'Plaza Mayor', address: 'Plaza Mayor, Trinidad', latitude: 21.8024, longitude: -79.9841 },
-  // Varadero
-  { label: 'Hotel Internacional', address: 'Avenida 1ra, Varadero', latitude: 23.1547, longitude: -81.2480 },
+  { label: 'Plaza de la Marqueta', address: 'Mártires e/ Martí y Luz Caballero, Holguín', latitude: 20.88548, longitude: -76.25965 },
+  // Trinidad: the streets around the square are for people on foot
+  { label: 'Plaza Mayor', address: 'Boca esq. Peña, Trinidad', latitude: 21.80552, longitude: -79.9858 },
+  // Varadero: the Hotel Internacional was built again with this name
+  { label: 'Hotel Meliá Internacional', address: 'Avenida Las Américas, Varadero', latitude: 23.15843, longitude: -81.23996 },
   // Cienfuegos
-  { label: 'Parque Martí', address: 'Parque José Martí, Cienfuegos', latitude: 22.1461, longitude: -80.4530 },
+  { label: 'Parque Martí', address: 'Avenida 54 esq. Calle 27, Cienfuegos', latitude: 22.14561, longitude: -80.45311 },
   // Santa Clara
-  { label: 'Monumento Che Guevara', address: 'Plaza de la Revolución, Santa Clara', latitude: 22.4025, longitude: -79.9720 },
+  { label: 'Monumento Che Guevara', address: 'Avenida de los Desfiles, Santa Clara', latitude: 22.40226, longitude: -79.97945 },
   // Pinar del Río
-  { label: 'Centro Histórico', address: 'Calle Martí, Pinar del Río', latitude: 22.4175, longitude: -83.6978 },
+  { label: 'Centro Histórico', address: 'Calle Martí esq. Rafael Morales, Pinar del Río', latitude: 22.41635, longitude: -83.69825 },
   // Matanzas
-  { label: 'Parque de la Libertad', address: 'Parque de la Libertad, Matanzas', latitude: 23.0411, longitude: -81.5775 },
+  { label: 'Parque de la Libertad', address: 'Milanés e/ Ayuntamiento y Santa Teresa, Matanzas', latitude: 23.04666, longitude: -81.57834 },
 ] as const;
 
 /** All presets: Havana + rest of Cuba */
@@ -100,6 +109,22 @@ export function jitterLocation(
 }
 
 /**
+ * A position that can be measured, shown or sent, or null. 0,0 is not a place of any
+ * ride: it is where a missing position falls when code writes `?? 0` (a stop at 0,0
+ * read «23992 km», an SOS without a GPS fix sent a map link to the Gulf of Guinea).
+ * Write `usablePosition(p?.latitude, p?.longitude)`, never `p?.latitude ?? 0`.
+ * Same rule as `validCoordinates` in supabase/functions/_shared/sos-message.ts (the SOS
+ * Edge Function, which cannot import this package): keep them in sync.
+ */
+export function usablePosition(latitude: unknown, longitude: unknown): GeoPoint | null {
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  if (latitude === 0 && longitude === 0) return null;
+  return { latitude, longitude };
+}
+
+/**
  * Haversine distance between two points in meters.
  */
 export function haversineDistance(from: GeoPoint, to: GeoPoint): number {
@@ -130,6 +155,39 @@ export function haversineDistance(from: GeoPoint, to: GeoPoint): number {
  */
 export function estimateRoadDistance(straightLineM: number): number {
   return straightLineM * 1.3;
+}
+
+/** TG-106: how much shorter than the straight line a road route may be
+ *  before it is taken for a bad answer (pins off the road, inside a block). */
+export const ROUTE_SNAP_TOLERANCE_M = 100;
+
+/**
+ * TG-106: a road route shorter than the straight line through its points is
+ * not a route. The router can snap both points onto the same street segment
+ * (a one-way street, swapped points) and answer ~0 m: "0.0 km · ~1 min" for a
+ * trip that read "0.5 km" the other way round.
+ *
+ * Such an answer is lifted, never dropped: its distance becomes the straight
+ * line through the same points (stops included), and its duration the larger
+ * of the router's and the estimate for that distance. Both only grow, so a
+ * fare computed from the result is never lower than from the router's answer.
+ * The lift goes to the straight line itself and not to the 1.3x road estimate,
+ * so crossing the tolerance moves the distance by at most the tolerance: a
+ * real route 101 m short of the line is not quoted 30 % longer (zone review of
+ * #1462). A plausible route, or one through a point that is not a usable
+ * position (0,0, out of range, NaN), comes back unchanged.
+ */
+export function plausibleRoute<R extends { distance_m: number; duration_s: number }>(
+  route: R,
+  points: { latitude: number; longitude: number }[],
+): R & { lifted: boolean } {
+  if (points.some((p) => !usablePosition(p.latitude, p.longitude))) return { ...route, lifted: false };
+  let lineM = 0;
+  for (let i = 0; i < points.length - 1; i++) lineM += haversineDistance(points[i]!, points[i + 1]!);
+  if (route.distance_m + ROUTE_SNAP_TOLERANCE_M >= lineM) return { ...route, lifted: false };
+  const distance_m = Math.max(route.distance_m, lineM);
+  const duration_s = Math.max(route.duration_s, estimateDuration(distance_m, 'auto_standard'));
+  return { ...route, distance_m, duration_s, lifted: true };
 }
 
 /**
@@ -230,6 +288,140 @@ export function projectPointOnPolyline(
     segmentIndex: bestSegment,
     projectedPoint: bestProjected,
     distanceAlongRouteM: cumulativeM,
+  };
+}
+
+/**
+ * Where on a route to look for a point, in metres along it.
+ *
+ * A route that passes a place twice (out to a stop and back the same way, a loop that
+ * crosses itself) has two points at the same distance from the driver, and the projection
+ * over the whole line takes the first. On the way back it put the driver, and the arrival
+ * maneuver, on the way out: what was left jumped back to the whole route, and the
+ * navigation stopped at the turnaround as if it had arrived (TG-78 cross-review). The
+ * navigation knows where the driver can be (from the current step on, not far past the
+ * next one) and looks only there.
+ */
+export interface RouteWindow {
+  /** Default: the start of the line. Nothing before it is looked at. */
+  fromM?: number;
+  /** Default: the end of the line. */
+  toM?: number;
+  /**
+   * If the point is further than this from the window, the rest of the line after it is
+   * looked at too: a GPS fix that skipped past the window (the app was in the background)
+   * is followed on the route instead of read as a detour. Default: never.
+   */
+  nearM?: number;
+  /**
+   * Where the vehicle had got to along the line. The stretch from `fromM` to a little past
+   * it is looked at first, and a point on that stretch is there, even if a later pass over
+   * the same street is nearer: with a fix every few metres, the two passes of a street
+   * differ by less than the GPS error (TG-78 dispatch review). A point on the stretch just
+   * before `fromM` went back (a GPS jump ahead that ended, a driver who reverses) if that is
+   * clearly less far along the line than a later pass: it stays at the window's start, as
+   * far from it as it is. At a turnaround both are as far, and it went on. Default: nothing
+   * first.
+   */
+  lastM?: number;
+}
+
+/** How far past `lastM` a vehicle can be one GPS fix later. */
+const ROUTE_NEXT_FIX_M = 60;
+/** A point this near to the stretch around `lastM` is on it: GPS error plus a carriageway. */
+const ROUTE_SAME_PASS_M = 15;
+/** How far behind `lastM` a vehicle that went back is recognised. */
+const ROUTE_WENT_BACK_M = 300;
+/** How much less far than the later pass going back has to be. */
+const ROUTE_WENT_BACK_MARGIN_M = 30;
+
+/**
+ * projectPointOnPolyline, only over the window (see RouteWindow). A point outside it
+ * projects onto its nearest end, unless `nearM` lets the rest of the line ahead count.
+ */
+export function projectPointOnPolylineWithin(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  window: RouteWindow = {},
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  const { fromM = 0, lastM } = window;
+  if (lastM == null || !Number.isFinite(lastM)) return projectInWindow(point, polyline, window);
+
+  const next = projectOnPart(point, polyline, fromM, lastM + ROUTE_NEXT_FIX_M);
+  if (haversineDistance(point, next.projectedPoint) <= ROUTE_SAME_PASS_M) return next;
+
+  const onward = projectInWindow(point, polyline, window);
+  const behind = projectOnPart(point, polyline, lastM - ROUTE_WENT_BACK_M, fromM);
+  const wentBack =
+    haversineDistance(point, behind.projectedPoint) <= (window.nearM ?? ROUTE_SAME_PASS_M) &&
+    lastM - behind.distanceAlongRouteM + ROUTE_WENT_BACK_MARGIN_M < onward.distanceAlongRouteM - lastM;
+  return wentBack ? projectOnPart(point, polyline, fromM, fromM) : onward;
+}
+
+/** The window, then the rest of the line ahead if the point is further than `nearM` from it. */
+function projectInWindow(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  window: RouteWindow,
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  const fromM = window.fromM ?? 0;
+  const inWindow = projectOnPart(point, polyline, fromM, window.toM ?? Number.POSITIVE_INFINITY);
+  const nearM = window.nearM;
+  if (nearM == null || !(haversineDistance(point, inWindow.projectedPoint) > nearM)) return inWindow;
+  const ahead = projectOnPart(point, polyline, fromM, Number.POSITIVE_INFINITY);
+  return haversineDistance(point, ahead.projectedPoint) < haversineDistance(point, inWindow.projectedPoint)
+    ? ahead
+    : inWindow;
+}
+
+/** projectPointOnPolyline over the part of the line between `fromAlongM` and `toAlongM`. */
+function projectOnPart(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  fromAlongM: number,
+  toAlongM: number,
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  if (polyline.length < 2) return projectPointOnPolyline(point, polyline);
+  // Length along the line at each vertex.
+  const at: number[] = [0];
+  for (let i = 0; i < polyline.length - 1; i++) {
+    at.push(at[i]! + haversineDistance(polyline[i]!, polyline[i + 1]!));
+  }
+  const total = at[at.length - 1]!;
+  const from = Math.min(total, Math.max(0, Number.isFinite(fromAlongM) ? fromAlongM : 0));
+  const to = Math.max(from, Math.min(total, Number.isNaN(toAlongM) ? total : toAlongM));
+  if (from === 0 && to === total) return projectPointOnPolyline(point, polyline);
+
+  // The point at `m` metres along the line, and the segment it is on.
+  const pointAt = (m: number): { index: number; point: GeoPoint } => {
+    if (m <= 0) return { index: 0, point: polyline[0]! };
+    if (m >= total) return { index: polyline.length - 2, point: polyline[polyline.length - 1]! };
+    let i = 0;
+    while (i < polyline.length - 2 && at[i + 1]! <= m) i++;
+    const a = polyline[i]!;
+    const b = polyline[i + 1]!;
+    const length = at[i + 1]! - at[i]!;
+    const f = length > 0 ? (m - at[i]!) / length : 0;
+    return {
+      index: i,
+      point: {
+        latitude: a.latitude + (b.latitude - a.latitude) * f,
+        longitude: a.longitude + (b.longitude - a.longitude) * f,
+      },
+    };
+  };
+
+  const start = pointAt(from);
+  if (to - from < 1e-6) {
+    return { segmentIndex: start.index, projectedPoint: start.point, distanceAlongRouteM: from };
+  }
+  const end = pointAt(to);
+  const part = [start.point, ...polyline.slice(start.index + 1, end.index + 1), end.point];
+  const projection = projectPointOnPolyline(point, part);
+  return {
+    segmentIndex: start.index + projection.segmentIndex,
+    projectedPoint: projection.projectedPoint,
+    distanceAlongRouteM: from + projection.distanceAlongRouteM,
   };
 }
 
@@ -370,8 +562,10 @@ export const AVG_SPEEDS: Record<ServiceTypeSlug, number> = {
   triciclo_premium: 10,
   triciclo_cargo: 8,
   moto_standard: 22,
+  moto_deportiva: 22,
   auto_standard: 18,
   auto_confort: 20,
+  bicicleta_envio: 12,
   mensajeria: 15,
 };
 
@@ -398,14 +592,26 @@ export function estimateDuration(
  * - suburban: wider avenues, fewer stops, less congestion
  * - intercity: highways and main roads between cities
  * - null means vehicle type is not available for that tier (falls back to suburban)
+ *
+ * TG-107: the urban speeds of triciclo, moto and auto come from 35 completed rides
+ * (2026-08-16 to 2026-12-14, test accounts left out, road distance over the duration the
+ * server measured): median 16.3 km/h triciclo (12 rides), 19.0 moto (17), 23.3 auto (6).
+ * Each urban figure is that median times TRAFFIC_DELAY_FACTOR, so a city trip comes out
+ * at the measured speed. They were 10, 25 and 20: the triciclo took about half the time
+ * promised and the moto a quarter more. Confort and Moto Deportiva follow their vehicle;
+ * cargo and mensajeria had no rides to measure and keep their figures. The rider sees these
+ * minutes when booking and, from the same function, during the trip (`vehicleTripMinutes`).
+ * They never set the fare: that uses the router's neutral duration.
  */
 export const SPEED_PROFILES: Record<ServiceTypeSlug, { urban: number; suburban: number; intercity: number | null }> = {
-  triciclo_basico:  { urban: 10, suburban: 12, intercity: null },
-  triciclo_premium: { urban: 10, suburban: 12, intercity: null },
+  triciclo_basico:  { urban: 18, suburban: 20, intercity: null },
+  triciclo_premium: { urban: 18, suburban: 20, intercity: null },
   triciclo_cargo:   { urban: 8,  suburban: 10, intercity: null },
-  moto_standard:    { urban: 25, suburban: 40, intercity: 55 },
-  auto_standard:    { urban: 20, suburban: 35, intercity: 50 },
-  auto_confort:     { urban: 22, suburban: 38, intercity: 55 },
+  moto_standard:    { urban: 21, suburban: 40, intercity: 55 },
+  moto_deportiva:   { urban: 21, suburban: 40, intercity: 55 },
+  auto_standard:    { urban: 26, suburban: 35, intercity: 50 },
+  auto_confort:     { urban: 26, suburban: 38, intercity: 55 },
+  bicicleta_envio:  { urban: 12, suburban: 14, intercity: null },
   mensajeria:       { urban: 15, suburban: 25, intercity: 40 },
 };
 
@@ -458,6 +664,51 @@ export function calculateTripDuration(
   }
 
   return Math.round(totalSeconds * TRAFFIC_DELAY_FACTOR);
+}
+
+/**
+ * Whole minutes a vehicle takes to cover a road distance, with the booking's speed model
+ * (`calculateTripDuration`), rounded up like the booking card. Under a minute is 0, shown as
+ * "less than a minute". Null without a usable distance.
+ *
+ * TG-107: the rider's trip shows these minutes in every state, so booking and the trip in
+ * progress give the same figure for the same distance. A router's own driving time is a
+ * car's; a triciclo or a moto does not go at that speed.
+ */
+export function vehicleTripMinutes(
+  distanceM: number | null | undefined,
+  serviceType: ServiceTypeSlug,
+): number | null {
+  if (distanceM == null || !Number.isFinite(distanceM) || distanceM < 0) return null;
+  const seconds = calculateTripDuration(distanceM, serviceType);
+  return seconds < 60 ? 0 : Math.ceil(seconds / 60);
+}
+
+/**
+ * TG-353: the minutes a stop adds to a trip, as the rider will see them. The server sets the trip's
+ * duration with the same model (`_vehicle_trip_duration_s`, migration 00795) from the distance
+ * plus the stop's detour, so this is the difference between the two totals the trip shows
+ * (each rounded up like `vehicleTripMinutes`), never negative. Null without a usable distance.
+ * `shownSeconds` is the duration the trip has now; without it, the vehicle's minutes for `distanceM`.
+ */
+export function addedTripMinutes(
+  distanceM: number | null | undefined,
+  addedM: number | null | undefined,
+  serviceType: ServiceTypeSlug,
+  shownSeconds?: number | null,
+): number | null {
+  const fromVehicle = vehicleTripMinutes(distanceM, serviceType);
+  if (fromVehicle == null || addedM == null || !Number.isFinite(addedM)) return null;
+  // No detour: the server keeps the trip's minutes as they are (00795), whatever their source.
+  if (addedM <= 0) return 0;
+  // The trip shows the minutes it has stored, which can come from another vehicle (a service change
+  // keeps them) or from the old 25 km/h measure: count from those when there are some.
+  const before =
+    shownSeconds != null && Number.isFinite(shownSeconds) && shownSeconds > 0
+      ? Math.ceil(shownSeconds / 60)
+      : fromVehicle;
+  const after = vehicleTripMinutes((distanceM as number) + Math.max(0, addedM), serviceType);
+  return after == null ? null : Math.max(0, after - before);
 }
 
 /** Assumed average speed (km/h) of Mapbox/OSRM driving profile in urban Havana */
@@ -566,6 +817,33 @@ export function findNearestPreset(
   return minDist <= thresholdM ? nearest : null;
 }
 
+/** How near a preset has to be to name a point without a street after it. */
+const NEAR_PRESET_RADIUS_M = 5000;
+
+/**
+ * The text for a point whose address names no street (TG-105): cleaning took
+ * out a Plus code or a coordinate, and at best a town is left. Every form is
+ * one the server's ride backstop (`_ride_address_is_placeholder`, 00546)
+ * replaces with the real corner or place of the coordinates, anywhere in Cuba:
+ *  1. "Cerca de <preset>", the nearest preset within 5 km, when only known
+ *     places are left (a town says less than the preset);
+ *  2. "Cerca de <what is left>" ("Cerca de Baracoa", "Cerca de El Jamal");
+ *  3. the coordinate, when nothing is left. The search lists show it as
+ *     "Punto en el mapa".
+ * The town alone ("Baracoa") must never be sent: it is a valid address for the
+ * backstop, so the ride would keep it and the driver would have no street.
+ */
+export function pointAddressText(left: string, point: GeoPoint): string {
+  const finite = Number.isFinite(point.latitude) && Number.isFinite(point.longitude);
+  const text = withoutNearText(left).trim();
+  const place = isCoordinateText(text) ? '' : text;
+  const onlyPlaces = !place || place.split(',').every((s) => isCubanPlaceName(s));
+  const preset = finite && onlyPlaces ? findNearestPreset(point, NEAR_PRESET_RADIUS_M) : null;
+  if (preset) return nearText(preset.label);
+  if (place) return nearText(place);
+  return finite ? `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}` : left;
+}
+
 // ============================================================
 // OSRM Routing + Nominatim Geocoding (shared across all apps)
 // ============================================================
@@ -579,6 +857,8 @@ export interface RouteResult {
   distance_m: number;
   /** Route duration in seconds */
   duration_s: number;
+  /** TG-89: set when this route's vehicle may not use a stretch of the car's (see @tricigo/api vehicleRoutes). */
+  vehicle_route?: VehicleRouteNotice;
 }
 
 /** A single navigation step from OSRM */
@@ -606,7 +886,8 @@ export interface NavigationStep {
   /**
    * 0-based index of the passenger waypoint this step ARRIVES at — the
    * "arrive" maneuver ending a non-final leg in a multi-stop route. Used to
-   * announce "Llegaste a la Parada N" instead of "Llegaste a tu destino".
+   * name the stop ("Estás llegando a la Parada N", "Llegada a la parada N")
+   * instead of the destination.
    * Undefined for normal turn steps and for the final dropoff arrival.
    */
   waypoint_index?: number;
@@ -665,6 +946,22 @@ export interface AddressSearchResult {
    * row must go through pin confirmation before it can become a destination.
    */
   zoneLike?: boolean;
+  /**
+   * TG-105: the provider's address was a Plus code or a coordinate, so the
+   * row has no street line of its own. The dropdown builds one from the row's
+   * coordinates (the Cuban "X e/ Y y Z" form) instead of showing the code.
+   */
+  addressNeedsStreet?: boolean;
+  /**
+   * TG-105: the row as it was before its text was cleaned. The dropdown tells
+   * repeated rows apart by it (see `asReceived`); it is never shown.
+   */
+  received?: { address: string; displayName?: string };
+  /**
+   * Who found the row. It is saved with it: a list that shows a place of Google or Mapbox has to name
+   * them, also without connection.
+   */
+  provider?: SearchBoxResult['source'];
 }
 
 /* ─── Nominatim throttle ─── */
@@ -696,9 +993,29 @@ const NOMINATIM_HEADERS: Record<string, string> = {
 /** Cuba bounding box for Nominatim search (SW lng, SW lat, NE lng, NE lat) */
 const CUBA_VIEWBOX = '-85.0,19.5,-74.0,23.5';
 
-/** Returns true if the given lat/lng is within Cuba's geographic bounding box */
-function isInCubaBox(lat: number, lng: number): boolean {
-  return lat >= 19.5 && lat <= 23.5 && lng >= -85.0 && lng <= -74.0;
+/**
+ * Cuba as the search stack sees it: the bbox of search-places-google's
+ * post-fetch check, of search_pois_smart (00696) and of the dispatch
+ * geofence (00526). 0.2° wider than CUBA_VIEWBOX so cayos and coastal
+ * venues stay inside.
+ */
+export const CUBA_SEARCH_BBOX = { minLat: 19.3, maxLat: 23.7, minLng: -85.2, maxLng: -73.8 } as const;
+
+/**
+ * The origin a search should be biased to: the rider's position when it is
+ * inside Cuba, otherwise null. A position outside Cuba (a relative booking
+ * from Miami, a phone whose GPS is abroad) means the same as no position:
+ * a nationwide search. Every provider call goes through this (QA R5-07).
+ */
+export function searchOriginInCuba(
+  p: { latitude: number; longitude: number } | null | undefined,
+): { latitude: number; longitude: number } | null {
+  if (!p) return null;
+  const { latitude, longitude } = p;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  const b = CUBA_SEARCH_BBOX;
+  if (latitude < b.minLat || latitude > b.maxLat || longitude < b.minLng || longitude > b.maxLng) return null;
+  return { latitude, longitude };
 }
 
 /* ─── Shared Mapbox Token Helper ─── */
@@ -1353,7 +1670,7 @@ async function fetchETAsOSRM(
  * Parse a Directions route (Mapbox or OSRM — identical shape with
  * `geometries=geojson&steps=true`) into a NavigationRouteResult. The last step
  * of each NON-final leg is the "arrive" at passenger waypoint `legIndex`, so
- * it's tagged with `waypoint_index` for the "Llegaste a la Parada N" voice cue.
+ * it's tagged with `waypoint_index` for the "Estás llegando a la Parada N" voice cue.
  */
 export function parseNavigationRoute(route: {
   geometry?: { coordinates?: [number, number][] };
@@ -1403,6 +1720,37 @@ export function parseNavigationRoute(route: {
   };
 }
 
+/** Per server. A request that never ends kept the navigation waiting for it. */
+const NAVIGATION_ROUTE_TIMEOUT_MS = 8000;
+
+/**
+ * GET `url` and read its JSON within NAVIGATION_ROUTE_TIMEOUT_MS, the body included: a server
+ * that sends the headers and stalls in the body kept a reroute waiting for good (TG-78
+ * cross-review). The request is aborted at the limit, and the wait ends there even if the
+ * body ignores the abort. Null when the answer is not OK.
+ */
+async function fetchJsonWithinLimit(url: string): Promise<unknown | null> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('route request timed out'));
+    }, NAVIGATION_ROUTE_TIMEOUT_MS);
+  });
+  const read = (async () => {
+    const res = await fetch(url, { signal: controller.signal });
+    return res.ok ? ((await res.json()) as unknown) : null;
+  })();
+  // A late failure of the abandoned read is not an unhandled rejection.
+  read.catch(() => {});
+  try {
+    return await Promise.race([read, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Fetch a turn-by-turn navigation route (with steps) from `from` to `to`,
  * optionally through intermediate `waypoints` (in visit order). Tries Mapbox
@@ -1428,13 +1776,9 @@ export async function fetchNavigationRoute(
       const url =
         `https://api.mapbox.com/directions/v5/mapbox/driving/${coordStr}` +
         `?overview=full&geometries=geojson&steps=true&access_token=${token}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const data = await res.json();
-        const parsed = parseNavigationRoute(data?.routes?.[0]);
+      const data = (await fetchJsonWithinLimit(url)) as { routes?: unknown[] } | null;
+      if (data) {
+        const parsed = parseNavigationRoute(data.routes?.[0] as Parameters<typeof parseNavigationRoute>[0]);
         if (parsed && parsed.steps.length > 0) return parsed;
       }
     } catch {
@@ -1447,116 +1791,28 @@ export async function fetchNavigationRoute(
     const url =
       `https://router.project-osrm.org/route/v1/driving/${coordStr}` +
       `?overview=full&geometries=geojson&steps=true`;
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return parseNavigationRoute(data?.routes?.[0]);
+    const data = (await fetchJsonWithinLimit(url)) as { routes?: unknown[] } | null;
+    if (!data) return null;
+    return parseNavigationRoute(data.routes?.[0] as Parameters<typeof parseNavigationRoute>[0]);
   } catch {
     return null;
   }
 }
 
-/* ─── Cross-Street Detection via Overpass API ─── */
+/* ─── Our own streets (street_intersections) ─── */
 
-// In-memory cache for cross-street results (streets don't change)
-const crossStreetCache = new Map<string, { streets: string[]; main?: string; ts: number }>();
-const CROSS_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
-const CROSS_CACHE_MAX = 200;
-
-function crossCacheKey(lat: number, lng: number): string {
-  // Round to ~11m precision — same block = same cross streets
-  return `${lat.toFixed(4)},${lng.toFixed(4)}`;
-}
-
-// Overpass API mirrors — race for fastest response
-const OVERPASS_MIRRORS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
-
-async function queryOverpassRace(query: string): Promise<{ elements?: Array<{ tags?: { name?: string }; center?: { lat: number; lon: number }; lat?: number; lon?: number; geometry?: Array<{ lat: number; lon: number }> }> }> {
-  const encoded = encodeURIComponent(query);
-  const controller = new AbortController();
-
-  const promises = OVERPASS_MIRRORS.map((mirror) =>
-    fetch(`${mirror}?data=${encoded}`, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'TriciGo/1.0 (https://tricigo.com)' },
-    }).then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
-    }),
-  );
-
-  try {
-    // Promise.any resolves with the FIRST successful response
-    const result = await Promise.any(promises);
-    controller.abort(); // Cancel slower mirror
-    return result;
-  } catch {
-    // All mirrors failed
-    return { elements: [] };
-  }
+interface NearestBlock {
+  mainStreet: string;
+  crossStreets: string[];
+  municipality?: string;
+  province?: string;
 }
 
 /**
- * Distance from a point to a line segment (in approximate meters).
- * Used to determine which street the user actually tapped on.
- * All inputs are (lat, lng). We convert to approximate meters BEFORE
- * computing the perpendicular projection so N-S and E-W distances
- * are weighted equally.
+ * The block of our own table at a point: null when it has none there, 'failed'
+ * when it could not be asked (no connection, an error, more than 3 s).
  */
-function pointToSegmentDistanceM(
-  px: number, py: number,
-  ax: number, ay: number,
-  bx: number, by: number,
-): number {
-  // Convert to meters relative to point P so the projection is isotropic
-  const cosLat = Math.cos(px * Math.PI / 180);
-  const mPerDegLat = 111000;
-  const mPerDegLng = 111000 * cosLat;
-
-  // P in meters (origin)
-  const pmx = 0, pmy = 0;
-  // A in meters relative to P
-  const amx = (ax - px) * mPerDegLat;
-  const amy = (ay - py) * mPerDegLng;
-  // B in meters relative to P
-  const bmx = (bx - px) * mPerDegLat;
-  const bmy = (by - py) * mPerDegLng;
-
-  const dx = bmx - amx;
-  const dy = bmy - amy;
-  if (dx === 0 && dy === 0) {
-    return Math.sqrt(amx * amx + amy * amy);
-  }
-  let t = ((pmx - amx) * dx + (pmy - amy) * dy) / (dx * dx + dy * dy);
-  t = Math.max(0, Math.min(1, t));
-  const cx = amx + t * dx;
-  const cy = amy + t * dy;
-  return Math.sqrt(cx * cx + cy * cy);
-}
-
-/**
- * Minimum distance from a point to a way (polyline) in meters.
- */
-function minDistToWay(lat: number, lng: number, geom: Array<{ lat: number; lon: number }>): number {
-  let min = Infinity;
-  for (let i = 0; i < geom.length - 1; i++) {
-    const d = pointToSegmentDistanceM(lat, lng, geom[i]!.lat, geom[i]!.lon, geom[i + 1]!.lat, geom[i + 1]!.lon);
-    if (d < min) min = d;
-  }
-  return min;
-}
-
-/**
- * Lookup pre-computed cross-streets from Supabase (instant, ~5-10ms).
- * Returns null if table is empty or no match within radius.
- */
-export async function lookupCrossStreetsSupabase(
-  lat: number,
-  lng: number,
-): Promise<{ mainStreet: string; crossStreets: string[]; municipality?: string; province?: string } | null> {
+async function askNearestBlock(lat: number, lng: number): Promise<NearestBlock | 'failed' | null> {
   try {
     const supabaseUrl =
       (typeof process !== 'undefined' && (
@@ -1585,7 +1841,7 @@ export async function lookupCrossStreetsSupabase(
     });
     clearTimeout(timeoutId);
 
-    if (!res.ok) return null;
+    if (!res.ok) return 'failed';
     const data = await res.json();
     if (!data || !Array.isArray(data) || data.length === 0) return null;
 
@@ -1599,8 +1855,17 @@ export async function lookupCrossStreetsSupabase(
       province: row.province || undefined,
     };
   } catch {
-    return null; // Fallback to Overpass
+    return 'failed';
   }
+}
+
+/**
+ * Lookup pre-computed cross-streets from Supabase (instant, ~5-10ms).
+ * Returns null if table is empty or no match within radius.
+ */
+export async function lookupCrossStreetsSupabase(lat: number, lng: number): Promise<NearestBlock | null> {
+  const block = await askNearestBlock(lat, lng);
+  return block === 'failed' ? null : block;
 }
 
 /**
@@ -1791,7 +2056,7 @@ async function lookupNearestPoi(
 
 /**
  * Lookup intersection coordinates by street names from Supabase (~5ms).
- * Uses pre-computed street_intersections table instead of slow Overpass (~1-5s).
+ * Uses the pre-computed street_intersections table.
  * Returns null if no matching intersection found.
  */
 export async function lookupIntersectionPoint(
@@ -1800,6 +2065,7 @@ export async function lookupIntersectionPoint(
   crossStreet2?: string,
   proximity?: { latitude: number; longitude: number },
 ): Promise<{ address: string; latitude: number; longitude: number } | null> {
+  const origin = searchOriginInCuba(proximity);
   try {
     const supabaseUrl =
       (typeof process !== 'undefined' && (
@@ -1827,8 +2093,8 @@ export async function lookupIntersectionPoint(
         p_main: mainStreet,
         p_cross1: crossStreet1,
         p_cross2: crossStreet2 || null,
-        p_lat: proximity?.latitude ?? null, // Bug 1a: no Havana fallback (null → neutral)
-        p_lng: proximity?.longitude ?? null,
+        p_lat: origin?.latitude ?? null, // Bug 1a: no Havana fallback (null → neutral)
+        p_lng: origin?.longitude ?? null,
         p_radius_m: 5000,
       }),
       signal: controller.signal,
@@ -1871,7 +2137,9 @@ export interface CubanParsed {
  *   "Castillo e/ "                    → { main: "Castillo", cross1: "", partial: "waiting_cross1" }
  *   "Reina entre Campanario"          → { main: "Reina", cross1: "Campanario", partial: "waiting_cross2" }
  */
-export function parseCubanAddress(query: string): CubanParsed | null {
+export function parseCubanAddress(input: string): CubanParsed | null {
+  // A trailing space after "e/", "entre" or "y" must not match a street name.
+  const query = input.trimEnd();
   let m: RegExpMatchArray | null;
 
   // COMPLETE: "X entre Y y Z" or "X e/ Y y Z"
@@ -1967,14 +2235,18 @@ function stripAccentsLower(s: string): string {
  * "e/" / "entre" form or the "X y Y" / "X esq. Y" form — because there is
  * nothing left to ask. The corner check runs on the head segment: an address
  * like "Calle 23 y 12, Vedado" carries a comma, which parseCornerQuery
- * deliberately rejects on a raw query.
+ * deliberately rejects on a raw query. A house number ("Calle Cuba #402") is
+ * an answer too, and "Cerca de …" or a coordinate names no street at all
+ * (TG-105).
  */
 export function bareStreetName(address: string): string | null {
   if (!address) return null;
+  if (isNearText(address) || isCoordinateText(address)) return null;
   if (parseCubanAddress(address)) return null;
   const head = address.split(',')[0]?.trim() ?? '';
   if (!head) return null;
   if (parseCornerQuery(head)) return null;
+  if (/#\s*\d/.test(address)) return null;
   return head;
 }
 
@@ -2007,12 +2279,12 @@ export function parseCornerQuery(query: string): CornerParsed | null {
 /**
  * Suggest cross-streets for a main street from Supabase (~5ms).
  * Uses pre-computed street_intersections table.
- * Replaces slow Overpass-based suggestCrossStreets() (~1-5s).
  */
 export async function suggestCrossStreetsSupabase(
   mainStreet: string,
   proximity?: { latitude: number; longitude: number },
 ): Promise<string[]> {
+  const origin = searchOriginInCuba(proximity);
   try {
     const supabaseUrl =
       (typeof process !== 'undefined' && (
@@ -2038,8 +2310,8 @@ export async function suggestCrossStreetsSupabase(
       },
       body: JSON.stringify({
         p_main: mainStreet,
-        p_lat: proximity?.latitude ?? null, // Bug 1a: no Havana fallback (null → neutral)
-        p_lng: proximity?.longitude ?? null,
+        p_lat: origin?.latitude ?? null, // Bug 1a: no Havana fallback (null → neutral)
+        p_lng: origin?.longitude ?? null,
         p_radius_m: 3000,
       }),
       signal: controller.signal,
@@ -2077,8 +2349,9 @@ const STREET_PREFIXES = /^(calle|avenida|ave?\.?|calzada|callejón|paseo|carrete
  * lists in sync when adding a new fallback string.
  */
 const PLACEHOLDER_ADDRESSES: ReadonlySet<string> = new Set([
-  // t('home.detecting_address') in es / en / pt
+  // t('home.detecting_address') in es / en / pt, in the app and on the web
   'Detectando dirección...',
+  'Finding your address...',
   'Detecting address...',
   'Detectando endereço...',
   'Ubicación seleccionada en el mapa',
@@ -2102,6 +2375,14 @@ export function isGenericStreetAddress(address: string): boolean {
   if (trimmed.includes(' e/ ') || trimmed.includes(' entre ')) return false;
   if (/^\d+\s/.test(trimmed)) return true;
   return false;
+}
+
+/** The street line of a point, in parts: what `completeAddress` adds to a picked address. */
+export interface StreetLine {
+  /** "Obispo e/ Cuba y San Ignacio", "Línea y Calle G", "Calle Martí" or "". */
+  street: string;
+  municipality?: string;
+  province?: string;
 }
 
 /**
@@ -2128,182 +2409,16 @@ export function isGenericStreetAddress(address: string): boolean {
 export async function enrichWithCrossStreets(
   lat: number,
   lng: number,
-): Promise<{ address: string } | null> {
+): Promise<(StreetLine & { address: string }) | null> {
   const result = await lookupCrossStreetsSupabase(lat, lng);
   if (!result || result.crossStreets.length === 0) return null;
   const { mainStreet, crossStreets, municipality, province } = result;
-  let streetPart = mainStreet;
-  if (crossStreets.length >= 2) {
-    streetPart = `${mainStreet} e/ ${crossStreets[0]} y ${crossStreets[1]}`;
-  } else if (crossStreets.length === 1) {
-    streetPart = `${mainStreet} y ${crossStreets[0]}`;
-  }
+  const streetPart = buildStreetPart(mainStreet, distinctCrossStreets(mainStreet, crossStreets));
   const parts = [streetPart];
   if (municipality) parts.push(municipality);
   if (province && province !== municipality) parts.push(province);
 
-  return { address: parts.join(', ') };
-}
-
-/**
- * Get the dominant bearing (angle in degrees) of a way's geometry near a point.
- * Used to determine if two streets are crossing (perpendicular) vs parallel.
- */
-function wayBearingNear(
-  lat: number,
-  lng: number,
-  geom: Array<{ lat: number; lon: number }>,
-): number {
-  // Find the segment closest to the point
-  let bestIdx = 0;
-  let bestDist = Infinity;
-  for (let i = 0; i < geom.length - 1; i++) {
-    const d = pointToSegmentDistanceM(lat, lng, geom[i]!.lat, geom[i]!.lon, geom[i + 1]!.lat, geom[i + 1]!.lon);
-    if (d < bestDist) { bestDist = d; bestIdx = i; }
-  }
-  const cosLat = Math.cos(lat * Math.PI / 180);
-  const dlat = (geom[bestIdx + 1]!.lat - geom[bestIdx]!.lat);
-  const dlng = (geom[bestIdx + 1]!.lon - geom[bestIdx]!.lon) * cosLat;
-  return Math.atan2(dlng, dlat) * 180 / Math.PI;
-}
-
-/**
- * Check if two bearings are "crossing" (angle difference > 25 degrees).
- * Bearings can be 0-360 or -180-180; we normalize the difference.
- */
-function isCrossingAngle(bearing1: number, bearing2: number): boolean {
-  let diff = Math.abs(bearing1 - bearing2) % 180;
-  if (diff > 90) diff = 180 - diff;
-  return diff > 25; // > 25° means they cross, not parallel
-}
-
-/**
- * Find the nearest street + cross streets using Overpass geometry.
- * Uses `out body geom` to get full way geometries, then calculates
- * which way is geometrically closest to the tap point = main street.
- * Cross streets must actually CROSS the main street (not be parallel).
- */
-async function findNearestStreetAndCross(
-  lat: number,
-  lng: number,
-): Promise<{ mainStreet: string; crossStreets: string[]; municipality?: string; province?: string } | null> {
-  // 1. Check in-memory cache (0ms)
-  const key = crossCacheKey(lat, lng);
-  const cached = crossStreetCache.get(key);
-  if (cached && cached.main && Date.now() - cached.ts < CROSS_CACHE_TTL) {
-    return { mainStreet: cached.main, crossStreets: cached.streets };
-  }
-
-  // 2. Check Supabase pre-computed table (5-10ms)
-  try {
-    const supabaseResult = await lookupCrossStreetsSupabase(lat, lng);
-    if (supabaseResult && supabaseResult.crossStreets.length > 0) {
-      // Cache the Supabase result locally
-      if (crossStreetCache.size >= CROSS_CACHE_MAX) {
-        const oldest = crossStreetCache.keys().next().value;
-        if (oldest) crossStreetCache.delete(oldest);
-      }
-      crossStreetCache.set(key, { main: supabaseResult.mainStreet, streets: supabaseResult.crossStreets, ts: Date.now() });
-      return supabaseResult;
-    }
-  } catch { /* fallback to Overpass */ }
-
-  // 3. Overpass fallback for areas not in pre-computed table (1-6s)
-  const query = `[out:json][timeout:5];way(around:120,${lat},${lng})["highway"]["name"];out body geom;`;
-
-  try {
-    const data = await queryOverpassRace(query);
-    if (!data?.elements?.length) return null;
-
-    // Calculate distance and bearing from tap point to each way's geometry
-    const waysWithInfo = data.elements
-      .filter(el => el.tags?.name && el.geometry && el.geometry.length >= 2)
-      .map(el => ({
-        name: el.tags!.name!,
-        dist: minDistToWay(lat, lng, el.geometry!),
-        bearing: wayBearingNear(lat, lng, el.geometry!),
-        geom: el.geometry!,
-      }))
-      .sort((a, b) => a.dist - b.dist);
-
-    if (!waysWithInfo.length) return null;
-
-    // Closest way = main street
-    const mainWay = waysWithInfo[0]!;
-    const mainStreet = mainWay.name;
-
-    // Cross streets: different name AND crossing angle (not parallel)
-    // First try strict crossing angle, then fall back to any different name
-    const crossStreets: string[] = [];
-    const seen = new Set<string>([mainStreet.toLowerCase()]);
-
-    // Pass 1: Streets that truly cross (angle > 25°)
-    for (const w of waysWithInfo) {
-      if (crossStreets.length >= 2) break;
-      const nameLower = w.name.toLowerCase();
-      if (seen.has(nameLower)) continue;
-      if (isCrossingAngle(mainWay.bearing, w.bearing)) {
-        crossStreets.push(w.name);
-        seen.add(nameLower);
-      }
-    }
-
-    // Pass 2: If we still need more, accept any different name within 80m
-    if (crossStreets.length < 2) {
-      for (const w of waysWithInfo) {
-        if (crossStreets.length >= 2) break;
-        const nameLower = w.name.toLowerCase();
-        if (seen.has(nameLower)) continue;
-        if (w.dist <= 80) {
-          crossStreets.push(w.name);
-          seen.add(nameLower);
-        }
-      }
-    }
-
-    // Cache
-    if (crossStreetCache.size >= CROSS_CACHE_MAX) {
-      const oldest = crossStreetCache.keys().next().value;
-      if (oldest) crossStreetCache.delete(oldest);
-    }
-    crossStreetCache.set(key, { main: mainStreet, streets: crossStreets, ts: Date.now() });
-
-    return { mainStreet, crossStreets };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Legacy: Find cross streets near a coordinate (used as fallback).
- */
-async function findCrossStreets(
-  lat: number,
-  lng: number,
-  mainRoad: string,
-): Promise<string[]> {
-  const key = crossCacheKey(lat, lng);
-  const cached = crossStreetCache.get(key);
-  if (cached && Date.now() - cached.ts < CROSS_CACHE_TTL) {
-    return cached.streets;
-  }
-  const query = `[out:json][timeout:5];way(around:120,${lat},${lng})["highway"]["name"];out tags;`;
-  try {
-    const data = await queryOverpassRace(query);
-    const mainLower = mainRoad.toLowerCase();
-    const roads = (data.elements || [])
-      .map((el) => el.tags?.name)
-      .filter((name): name is string => !!name && name.toLowerCase() !== mainLower);
-    const streets = [...new Set(roads)].slice(0, 2);
-    if (crossStreetCache.size >= CROSS_CACHE_MAX) {
-      const oldest = crossStreetCache.keys().next().value;
-      if (oldest) crossStreetCache.delete(oldest);
-    }
-    crossStreetCache.set(key, { main: mainRoad, streets, ts: Date.now() });
-    return streets;
-  } catch {
-    return [];
-  }
+  return { address: parts.join(', '), street: streetPart, municipality, province };
 }
 
 /* ─── Nominatim Reverse Geocoding ─── */
@@ -2314,15 +2429,32 @@ async function findCrossStreets(
  * while `joinStructured` still produces the legacy single comma string for the
  * many `reverseGeocode` callers that expect `Promise<string>`.
  */
-export interface StructuredAddress {
+export interface StructuredAddress extends StreetLine {
   /** Recognizable POI name — only set when one sits within POI_INCLUSION_THRESHOLD_M. */
   poiName?: string;
-  /** "Belascoaín e/ San Lázaro y San Rafael" | "Calle Martí" | "" (locality / POI-only). */
-  street: string;
-  municipality?: string;
-  province?: string;
   /** Which fallback layer produced this — for tests/telemetry, never rendered. */
-  source: 'cross_streets' | 'overpass' | 'road' | 'nearest_street' | 'locality' | 'poi_only';
+  source: 'cross_streets' | 'road' | 'nearest_street' | 'locality' | 'poi_only';
+}
+
+/** Ignore segments of the same street, including parenthesized aliases (TG-88). */
+function distinctCrossStreets(main: string, crosses: string[]): string[] {
+  const seen = sameStreetNames(main, true);
+  const distinct: string[] = [];
+  for (const cross of crosses) {
+    const names = sameStreetNames(cross, true);
+    if (!names.size || [...names].some((name) => [...seen].some((previous) => {
+      const type = name.match(SAME_STREET_PREFIX)?.[1];
+      const previousType = previous.match(SAME_STREET_PREFIX)?.[1];
+      // An omitted type is compatible with either spelling. Two explicit
+      // types must agree, including the common avenue/boulevard abbreviations.
+      const canonicalType = (value: string) => value.replace(/^ave?\.?$/, 'avenida').replace(/^blvd$/, 'boulevard');
+      if (type && previousType && canonicalType(type) !== canonicalType(previousType)) return false;
+      return name.replace(SAME_STREET_PREFIX, '').trim() === previous.replace(SAME_STREET_PREFIX, '').trim();
+    }))) continue;
+    distinct.push(cross);
+    for (const name of names) seen.add(name);
+  }
+  return distinct;
 }
 
 /** Format the Cuban "X e/ Y y Z" / "X y Y" / "X" street line from a main + crosses. */
@@ -2335,7 +2467,6 @@ function buildStreetPart(main: string, cross: string[]): string {
 /** Raw inputs gathered by `reverseGeocodeStructured`, fed to the pure composer. */
 export interface ReverseGeocodeParts {
   cross: { mainStreet: string; crossStreets: string[]; municipality?: string; province?: string } | null;
-  overpass: { mainStreet: string; crossStreets: string[] } | null;
   metadata: { road: string; municipality: string; province: string; poiName: string } | null;
   nearestStreet: { mainStreet: string; municipality?: string; province?: string } | null;
   poi: { name: string; distance_m: number } | null;
@@ -2361,25 +2492,17 @@ export function composeStructuredAddress(p: ReverseGeocodeParts): StructuredAddr
 
   // Layer 1 — Supabase pre-computed cross-streets
   if (p.cross && p.cross.crossStreets.length > 0) {
+    const crosses = distinctCrossStreets(p.cross.mainStreet, p.cross.crossStreets);
     return {
       poiName: poi,
-      street: buildStreetPart(p.cross.mainStreet, p.cross.crossStreets),
+      street: buildStreetPart(p.cross.mainStreet, crosses),
       municipality: metaMuni || p.cross.municipality || undefined,
       province: metaProv || p.cross.province || undefined,
-      source: 'cross_streets',
+      // A duplicated segment is not evidence of an exact intersection.
+      source: crosses.length === p.cross.crossStreets.length ? 'cross_streets' : 'nearest_street',
     };
   }
-  // Layer 2 — Overpass-derived cross-streets
-  if (p.overpass && p.overpass.mainStreet) {
-    return {
-      poiName: poi,
-      street: buildStreetPart(p.overpass.mainStreet, p.overpass.crossStreets),
-      municipality: metaMuni || undefined,
-      province: metaProv || undefined,
-      source: 'overpass',
-    };
-  }
-  // Layer 3 — Mapbox/Nominatim road name
+  // Layer 2 — Mapbox/Nominatim road name
   if (p.metadata?.road) {
     return {
       poiName: poi,
@@ -2389,7 +2512,7 @@ export function composeStructuredAddress(p: ReverseGeocodeParts): StructuredAddr
       source: 'road',
     };
   }
-  // Layer 4 — relaxed single nearest street (sparse provincial coverage)
+  // Layer 3 — relaxed single nearest street (sparse provincial coverage)
   if (p.nearestStreet?.mainStreet) {
     return {
       poiName: poi,
@@ -2399,11 +2522,11 @@ export function composeStructuredAddress(p: ReverseGeocodeParts): StructuredAddr
       source: 'nearest_street',
     };
   }
-  // Layer 5 — locality only (municipality / province, empty street)
+  // Layer 4 — locality only (municipality / province, empty street)
   if (metaMuni || metaProv) {
     return { poiName: poi, street: '', municipality: metaMuni || undefined, province: metaProv || undefined, source: 'locality' };
   }
-  // Layer 6 — POI only
+  // Layer 5 — POI only
   if (poiName) {
     return { poiName, street: '', source: 'poi_only' };
   }
@@ -2427,7 +2550,7 @@ export function joinStructured(s: StructuredAddress): string {
 /**
  * Top-level cache for `reverseGeocode`. Keyed by ~50m cell so a dragged
  * pin that wobbles within the same cell skips the whole pipeline (Supabase
- * cross-streets + Mapbox metadata + nearest POI + Overpass fallback).
+ * cross-streets + Mapbox metadata + nearest POI).
  * TTL 24h is short enough to pick up admin POI edits the next session and
  * long enough to absorb the chatter of a single ride confirmation flow.
  *
@@ -2437,6 +2560,12 @@ export function joinStructured(s: StructuredAddress): string {
  */
 const reverseGeocodeCache = new Map<string, { result: StructuredAddress | null; ts: number }>();
 const REVERSE_GEOCODE_CACHE_TTL = 24 * 60 * 60 * 1000;
+/**
+ * "No address" is a cut of the signal more often than a place without one. Kept for a day, every
+ * retry of a picker read it here and nobody asked again (TG-8); this long, two screens in a row
+ * do not wait for it twice.
+ */
+const NO_ADDRESS_CACHE_TTL = 10_000;
 const REVERSE_GEOCODE_CACHE_MAX = 1000;
 
 /**
@@ -2467,11 +2596,13 @@ export const POI_INCLUSION_THRESHOLD_M = 20;
  * always yields at least a street, even in sparse provincial areas (Bug 2a):
  *
  *   1. Supabase pre-computed cross-streets         ─┐
- *   2. Overpass cross-streets (raced 6s)            │
- *   3. Mapbox/Nominatim road name                   ├─ first hit wins, with a
- *   4. Relaxed single nearest street (RPC 00378)    │   proximity-gated POI on top
- *   5. Locality (municipality / province) only      │
- *   6. Nearby POI name only                         ─┘
+ *   2. Mapbox/Nominatim road name                   │
+ *   3. Relaxed single nearest street (RPC 00378)    ├─ first hit wins, with a
+ *   4. Locality (municipality / province) only      │   proximity-gated POI on top
+ *   5. Nearby POI name only                         ─┘
+ *
+ * The point is where somebody is, or is going: it goes to our database, Mapbox
+ * and Nominatim, and to nobody else (addressServices.test.ts).
  *
  * Cached 24h on a ~50m grid cell. `reverseGeocode` wraps this and flattens to
  * the legacy comma string for the existing `Promise<string>` callers.
@@ -2484,7 +2615,7 @@ export async function reverseGeocodeStructured(
 
   const cacheKey = quantizeCell(lat, lng);
   const cached = reverseGeocodeCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < REVERSE_GEOCODE_CACHE_TTL) {
+  if (cached && Math.abs(Date.now() - cached.ts) < (cached.result ? REVERSE_GEOCODE_CACHE_TTL : NO_ADDRESS_CACHE_TTL)) {
     return cached.result;
   }
   const cacheAndReturn = (result: StructuredAddress | null): StructuredAddress | null => {
@@ -2498,8 +2629,8 @@ export async function reverseGeocodeStructured(
 
   try {
     // Supabase cross-streets + Mapbox/Nominatim metadata + nearest POI in parallel.
-    const [cross, metadata, nearestPoi] = await Promise.all([
-      lookupCrossStreetsSupabase(lat, lng).catch(() => null),
+    const [first, metadata, nearestPoi] = await Promise.all([
+      askNearestBlock(lat, lng),
       fetchMetadataMapbox(lat, lng)
         .then(r => r || fetchMetadataNominatim(lat, lng))
         .catch(() => null),
@@ -2508,22 +2639,13 @@ export async function reverseGeocodeStructured(
 
     const poi = nearestPoi ? { name: nearestPoi.name, distance_m: nearestPoi.distance_m } : null;
 
-    // Fast path: cross-streets present → compose immediately (skip Overpass).
-    if (cross && cross.crossStreets.length > 0) {
-      return cacheAndReturn(composeStructuredAddress({ cross, overpass: null, metadata, nearestStreet: null, poi }));
-    }
+    // Our corners again when the first request failed: over a weak connection a
+    // second try often gets the block.
+    const cross = first === 'failed' ? await lookupCrossStreetsSupabase(lat, lng) : first;
 
-    // Overpass fallback (raced 6s) for streets absent from the pre-computed table.
-    let overpass: { mainStreet: string; crossStreets: string[] } | null = null;
-    try {
-      let overpassTimer: ReturnType<typeof setTimeout>;
-      overpass = await Promise.race([
-        findNearestStreetAndCross(lat, lng).then(r => { clearTimeout(overpassTimer); return r; }),
-        new Promise<null>(resolve => { overpassTimer = setTimeout(() => resolve(null), 6000); }),
-      ]);
-    } catch { overpass = null; }
-    if (overpass && overpass.mainStreet) {
-      return cacheAndReturn(composeStructuredAddress({ cross: null, overpass, metadata, nearestStreet: null, poi }));
+    // Fast path: cross-streets present → compose immediately.
+    if (cross && cross.crossStreets.length > 0) {
+      return cacheAndReturn(composeStructuredAddress({ cross, metadata, nearestStreet: null, poi }));
     }
 
     // No cross-streets and no Mapbox road → try the relaxed single-nearest-street
@@ -2533,7 +2655,7 @@ export async function reverseGeocodeStructured(
       nearestStreet = await lookupNearestMainStreet(lat, lng).catch(() => null);
     }
 
-    return cacheAndReturn(composeStructuredAddress({ cross: null, overpass: null, metadata, nearestStreet, poi }));
+    return cacheAndReturn(composeStructuredAddress({ cross: null, metadata, nearestStreet, poi }));
   } catch {
     return cacheAndReturn(null);
   }
@@ -2651,145 +2773,6 @@ export async function snapToNearestRoad(
   }
 }
 
-/* ─── Cuban Intersection Search ─── */
-
-/**
- * Find the EXACT intersection point of two streets using shared OSM nodes.
- * In OpenStreetMap, when two streets cross, they share a NODE at the intersection.
- * This queries for nodes that belong to BOTH ways = the real intersection point.
- */
-export async function findIntersection(
-  mainStreet: string,
-  crossStreet1: string,
-  crossStreet2?: string,
-  proximity?: { latitude: number; longitude: number },
-): Promise<{ address: string; latitude: number; longitude: number } | null> {
-  try {
-    const lat = proximity?.latitude || 23.1136;
-    const lng = proximity?.longitude || -82.3666;
-    // Make regex accent-tolerant for Overpass: replace vowels with '.' wildcard
-    // "Cadiz" → "C.d.z" matches "Cádiz"; "Suarez" → "S..r.z" matches "Suárez"
-    // Only replaces vowels (not consonants) to keep regex specific enough
-    const esc = (s: string) => s
-      .replace(/[\\"/]/g, '')
-      .replace(/[();\[\]~^$*+?{}|]/g, '') // Strip Overpass QL / regex metacharacters
-      .replace(/[aáàâãä]/gi, '.')
-      .replace(/[eéèêë]/gi, '.')
-      .replace(/[iíìîï]/gi, '.')
-      .replace(/[oóòôõö]/gi, '.')
-      .replace(/[uúùûü]/gi, '.')
-      .replace(/ñ/gi, '.');
-
-    // For short street names (1-2 chars like "L", "M"), prefix with "Calle "
-    // because in OSM Cuba, single-letter streets are named "Calle L", "Calle M", etc.
-    const nameFilter = (s: string) => {
-      const clean = s.replace(/"/g, '');
-      if (clean.length <= 2) return `["name"~"(Calle |^)${clean}$",i]`;
-      return `["name"~"${esc(s)}",i]`;
-    };
-
-    // Build ONE combined Overpass query that finds intersections with BOTH cross streets
-    const mainF = nameFilter(mainStreet);
-    const cross1F = nameFilter(crossStreet1);
-
-    let query: string;
-    if (crossStreet2) {
-      const cross2F = nameFilter(crossStreet2);
-      query = `[out:json][timeout:5];`
-        + `way${mainF}["highway"](around:3000,${lat},${lng})->.main;`
-        + `way${cross1F}["highway"](around:3000,${lat},${lng})->.c1;`
-        + `way${cross2F}["highway"](around:3000,${lat},${lng})->.c2;`
-        + `(node(w.main)(w.c1);node(w.main)(w.c2););out;`;
-    } else {
-      query = `[out:json][timeout:5];`
-        + `way${mainF}["highway"](around:3000,${lat},${lng})->.main;`
-        + `way${cross1F}["highway"](around:3000,${lat},${lng})->.c1;`
-        + `node(w.main)(w.c1);out;`;
-    }
-
-    const data = await Promise.race([
-      queryOverpassRace(query).catch(() => null),
-      new Promise<null>(resolve => setTimeout(() => resolve(null), 5000)),
-    ]);
-
-    // Fallback: If Overpass fails to find shared nodes, try Nominatim forward geocoding
-    if (!data?.elements?.length) {
-      try {
-        const fullAddr = crossStreet2
-          ? `${mainStreet} y ${crossStreet1}, Cuba`
-          : `${mainStreet} y ${crossStreet1}, Cuba`;
-        const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(fullAddr)}&format=json&countrycodes=cu&limit=3&viewbox=${lng - 0.05},${lat - 0.05},${lng + 0.05},${lat + 0.05}&bounded=1`;
-        const nomRes = await throttledFetch(nomUrl, { 'Accept-Language': 'es' });
-        if (nomRes.ok) {
-          const nomData = await nomRes.json();
-          if (nomData?.length > 0) {
-            const best = nomData[0];
-            const bLat = parseFloat(best.lat);
-            const bLng = parseFloat(best.lon);
-            if (isFinite(bLat) && isFinite(bLng)) {
-              const address = crossStreet2
-                ? `${mainStreet} e/ ${crossStreet1} y ${crossStreet2}`
-                : `${mainStreet} y ${crossStreet1}`;
-              return { address, latitude: bLat, longitude: bLng };
-            }
-          }
-        }
-      } catch { /* continue to return null */ }
-      return null;
-    }
-
-    // All returned nodes are intersections of main with either cross1 or cross2
-    // We need to figure out which node belongs to which intersection
-    // Strategy: find the node closest to the map center for each cross street
-    // Since we can't distinguish nodes from the combined output, we use position:
-    // - If we have 2+ nodes, the most separated ones are likely the two different intersections
-    const nodes = data.elements.filter(n => n.lat != null && n.lon != null);
-    if (!nodes.length) return null;
-
-    let point1: { lat: number; lon: number };
-    let point2: { lat: number; lon: number } | null = null;
-
-    if (nodes.length === 1) {
-      point1 = { lat: nodes[0]!.lat!, lon: nodes[0]!.lon! };
-    } else if (crossStreet2 && nodes.length >= 2) {
-      // With 2 cross streets, we expect 2 intersection groups
-      // Sort by distance from map center, take the 2 most different positions
-      const sorted = nodes
-        .map(n => ({ lat: n.lat!, lon: n.lon! }))
-        .sort((a, b) => {
-          const da = haversineDistance({ latitude: lat, longitude: lng }, { latitude: a.lat, longitude: a.lon });
-          const db = haversineDistance({ latitude: lat, longitude: lng }, { latitude: b.lat, longitude: b.lon });
-          return da - db;
-        });
-      point1 = sorted[0]!;
-      // Find the node that is farthest from point1 (= the other intersection)
-      let maxDist = 0;
-      point2 = sorted[1] ?? null;
-      for (const n of sorted.slice(1)) {
-        const d = haversineDistance({ latitude: point1.lat, longitude: point1.lon }, { latitude: n.lat, longitude: n.lon });
-        if (d > maxDist) { maxDist = d; point2 = n; }
-      }
-    } else {
-      // Just take the closest node
-      point1 = { lat: nodes[0]!.lat!, lon: nodes[0]!.lon! };
-    }
-
-    if (!point1) return null;
-
-    // Final coordinates: midpoint between two intersections, or the single intersection
-    const finalLat = point2 ? (point1.lat + point2.lat) / 2 : point1.lat;
-    const finalLng = point2 ? (point1.lon + point2.lon) / 2 : point1.lon;
-
-    const address = crossStreet2
-      ? `${mainStreet} e/ ${crossStreet1} y ${crossStreet2}`
-      : `${mainStreet} y ${crossStreet1}`;
-
-    return { address, latitude: finalLat, longitude: finalLng };
-  } catch {
-    return null;
-  }
-}
-
 /* ─── Address Validation ─── */
 
 /**
@@ -2882,11 +2865,16 @@ export async function searchAddressMapbox(
   query: string,
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 5,
+  outcome?: SearchOutcome,
 ): Promise<AddressSearchResult[]> {
+  const origin = searchOriginInCuba(proximity);
   // Cache lookup
-  const key = geocodeCacheKey(query, proximity, limit);
+  const key = geocodeCacheKey(query, origin, limit);
   const cached = geocodeCache.get(key);
-  if (cached && Date.now() - cached.ts < GEOCODE_CACHE_TTL) return cached.results;
+  if (cached && Date.now() - cached.ts < GEOCODE_CACHE_TTL) {
+    if (outcome) outcome.saved = true;
+    return cached.results;
+  }
 
   try {
     const token =
@@ -2896,18 +2884,15 @@ export async function searchAddressMapbox(
       )) || '';
     if (!token) return [];
 
-    const inCuba = proximity ? isInCubaBox(proximity.latitude, proximity.longitude) : true;
     const params = new URLSearchParams({
       q: query,
+      country: 'cu',
       language: 'es',
       limit: String(limit),
       access_token: token,
     });
-    if (inCuba) {
-      params.set('country', 'cu');
-    }
-    if (proximity) {
-      params.set('proximity', `${proximity.longitude},${proximity.latitude}`);
+    if (origin) {
+      params.set('proximity', `${origin.longitude},${origin.latitude}`);
     }
 
     const url = `https://api.mapbox.com/search/geocode/v6/forward?${params}`;
@@ -2924,7 +2909,7 @@ export async function searchAddressMapbox(
     const results = features.map((f: Record<string, unknown>) => {
       const props = f.properties as Record<string, unknown> | undefined;
       const geom = f.geometry as { coordinates: [number, number] } | undefined;
-      const address = (props?.full_address as string) || (props?.name as string) || '';
+      const address = localizeMapboxAddress((props?.full_address as string) || (props?.name as string) || '') || (props?.name as string) || '';
       const [lng, lat] = geom?.coordinates ?? [0, 0];
       return {
         address,
@@ -2957,6 +2942,23 @@ export async function searchAddressMapbox(
 /* ─── Forward Geocoding (Mapbox primary → Nominatim fallback) ─── */
 
 /**
+ * TG-105: what `cleanProviderResult` does, for a row of `searchAddress`. Its
+ * name is an address too. The text to send is one the server resolves, and the
+ * text as it came stays in `received`, so the list merges what it merged.
+ */
+function cleanFallbackRow(row: AddressSearchResult): AddressSearchResult {
+  const cleaned = cleanAddress(row.address);
+  const address = addressLostItsStreet(row.address) ? pointAddressText(cleaned, row) : cleaned || row.address;
+  const named = !!row.displayName && row.displayName !== row.address;
+  return {
+    ...row,
+    address,
+    displayName: named ? cleanAddress(row.displayName) || address : address,
+    received: { address: row.address, displayName: row.displayName },
+  };
+}
+
+/**
  * Search for addresses in Cuba. Tries Mapbox Geocoding v6 first (faster, better POI),
  * falls back to Nominatim if Mapbox fails or returns no results.
  */
@@ -2964,12 +2966,13 @@ export async function searchAddress(
   query: string,
   limit = 5,
   proximity: { latitude: number; longitude: number } | null = null,
+  outcome?: SearchOutcome,
 ): Promise<AddressSearchResult[]> {
   if (!query || query.trim().length < 2) return [];
 
   // Try Mapbox first (faster, no rate limit)
-  const mapboxResults = await searchAddressMapbox(query, proximity, limit);
-  if (mapboxResults.length > 0) return mapboxResults;
+  const mapboxResults = await searchAddressMapbox(query, proximity, limit, outcome);
+  if (mapboxResults.length > 0) return mapboxResults.map((row) => ({ ...cleanFallbackRow(row), provider: 'mapbox' }));
 
   // Fallback to Nominatim
   try {
@@ -3002,7 +3005,8 @@ export async function searchAddress(
         longitude: parseFloat(item.lon as string),
         displayName,
       };
-    }).filter(r => isFinite(r.latitude) && isFinite(r.longitude));
+    }).filter(r => isFinite(r.latitude) && isFinite(r.longitude))
+      .map(cleanFallbackRow);
   } catch {
     return [];
   }
@@ -3017,7 +3021,7 @@ export interface SearchBoxResult {
   place_name: string;
   full_address: string;
   category?: string;
-  source: 'searchbox' | 'nominatim' | 'overpass' | 'supabase' | 'google' | 'mapbox';
+  source: 'searchbox' | 'nominatim' | 'supabase' | 'google' | 'mapbox';
   specificity: number; // 0-1: 1 = unique named POI, 0 = generic
   /**
    * Smart-search metadata (only populated when the row came from
@@ -3030,6 +3034,66 @@ export interface SearchBoxResult {
   matchedCategory?: string | null;       // tricigo_category detected from query
   matchReason?: 'name_exact' | 'name_prefix' | 'name_substring' | 'category_only';
   tricigoCategory?: string | null;       // category of the actual row
+  /** TG-105: the provider address was a Plus code or a coordinate (see `cleanProviderResult`). */
+  addressNeedsStreet?: boolean;
+  /** The text before TG-105 cleaned it (see `asReceived`). Never shown, never sent. */
+  received?: ReceivedText;
+}
+
+/** The name and the address of a row as the provider sent them. */
+export interface ReceivedText {
+  place_name: string;
+  address: string;
+}
+
+/**
+ * The row with the provider's own text, the one that decides what is a street,
+ * a zone or a repeated place, and the order of the list (TG-105). Cleaning
+ * only changes what the rider reads: "402 Santa Catalina" shares 2 of 3 words
+ * with "Calle Santa Catalina" and stays; compared as "Calle Santa Catalina
+ * #402" it would share 3 of 4 and be taken for the same place.
+ */
+export function asReceived<T extends { received?: ReceivedText }>(row: T): T {
+  return row.received ? { ...row, ...row.received } : row;
+}
+
+/**
+ * TG-105: clean the text of a Google or Mapbox row before anything shows it.
+ * The name and the address are two fields and stay two: the address loses Plus
+ * codes, the country and postal codes (`cleanAddress`), the name is kept as it
+ * came (`cleanPlaceName`). The house number was already moved behind its street
+ * by whoever had the geocoder's own street name (the Edge Function for Google,
+ * `searchAddressSearchBox` for Mapbox); no text is read here to guess it. A row
+ * whose address was only a Plus code or a coordinate is flagged so the dropdown
+ * can build its street line from the coordinates, and until then its address is
+ * `pointAddressText`, never the bare town: whoever commits the row before (or
+ * without) that line still sends something the server turns into the real
+ * corner. The text as it came stays in `received`, for `asReceived`. Returns null
+ * for a row with no text at all.
+ */
+export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null {
+  const needsStreet = !!row.addressNeedsStreet || addressLostItsStreet(row.address) || addressLostItsStreet(row.full_address);
+  const address = cleanAddress(row.address);
+  const fullAddress = cleanAddress(row.full_address);
+  // A row that brings `received` was already cleaned by who knew its type.
+  const name = cleanPlaceName(row.place_name, row.address, row.received ? null : row.category);
+  if (!address && !name && !needsStreet) return null;
+  // A venue with nothing but a Plus code for an address is still found by its
+  // name, unless that is a town too ("Reparto Barbosa").
+  const left = name && isSameText(address, name) ? '' : address;
+  const onlyPoint = needsStreet && (!!left || !name || name.split(',').every((s) => isCubanPlaceName(s)));
+  const shown = onlyPoint ? pointAddressText(left || name, row) : address || name;
+  const cleaned: T = {
+    ...row,
+    address: shown,
+    // Stays empty when the provider gave none (searchOutsideCuba: an empty
+    // localized address keeps full_address "").
+    full_address: needsStreet && row.full_address ? shown : fullAddress,
+    place_name: name && !isNearText(name) ? name : shown,
+    received: row.received ?? { place_name: row.place_name, address: row.address },
+  };
+  if (needsStreet) cleaned.addressNeedsStreet = true;
+  return cleaned;
 }
 
 /** Known generic category words — results matching ONLY these get low specificity */
@@ -3297,6 +3361,26 @@ export function tricigoCategoryEmoji(category?: string | null): string {
 }
 
 /**
+ * What a search service tells besides its rows. All of them answer an empty
+ * list when they get no answer (no network, a timeout, an error status), so a
+ * caller that has to tell "there is no such place" from "we could not ask"
+ * passes one of these and reads `failed` afterwards (TG-408).
+ *
+ * `saved` says that the rows come from a copy in memory: nobody was asked now,
+ * so they do not prove that there is a connection.
+ */
+export interface SearchOutcome {
+  failed?: boolean;
+  saved?: boolean;
+}
+
+/** Notes that a service got no answer. It still returns its usual empty list. */
+function noAnswer(outcome: SearchOutcome | undefined): [] {
+  if (outcome) outcome.failed = true;
+  return [];
+}
+
+/**
  * Search using Mapbox Search Box API — returns real POI names.
  * e.g., "Hospital Hermanos Ameijeiras" instead of just "Hospital".
  */
@@ -3305,14 +3389,16 @@ export async function searchAddressSearchBox(
   proximity: { latitude: number; longitude: number } | null = null,
   signal?: AbortSignal,
   limit = 10,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
+  const origin = searchOriginInCuba(proximity);
   try {
     const token =
       (typeof process !== 'undefined' && (
         process.env?.EXPO_PUBLIC_MAPBOX_TOKEN ??
         process.env?.NEXT_PUBLIC_MAPBOX_TOKEN
       )) || '';
-    if (!token) return [];
+    if (!token) return noAnswer(outcome);
 
     const params = new URLSearchParams({
       q: query,
@@ -3322,8 +3408,8 @@ export async function searchAddressSearchBox(
       access_token: token,
       types: 'poi,address,street,place,neighborhood',
     });
-    if (proximity) {
-      params.set('proximity', `${proximity.longitude},${proximity.latitude}`);
+    if (origin) {
+      params.set('proximity', `${origin.longitude},${origin.latitude}`);
     }
 
     const url = `https://api.mapbox.com/search/searchbox/v1/forward?${params}`;
@@ -3333,16 +3419,23 @@ export async function searchAddressSearchBox(
     const res = await fetch(url, effectiveSignal ? { signal: effectiveSignal } : undefined);
     if (timeout) clearTimeout(timeout);
 
-    if (!res.ok) return [];
+    if (!res.ok) return noAnswer(outcome);
     const data = await res.json();
     const features = data?.features;
-    if (!Array.isArray(features)) return [];
+    if (!Array.isArray(features)) return noAnswer(outcome);
 
-    return features.map((f: Record<string, unknown>) => {
+    return features.map((f: Record<string, unknown>): SearchBoxResult => {
       const props = f.properties as Record<string, unknown> | undefined;
       const geom = f.geometry as { coordinates: [number, number] } | undefined;
-      const name = (props?.name as string) || '';
-      const fullAddr = (props?.full_address as string) || (props?.place_formatted as string) || '';
+      // TG-105: Mapbox gives the street apart from the house number, so "402
+      // Cuba" is written "Calle Cuba #402" without guessing. A venue keeps its name.
+      const context = props?.context as { address?: { street_name?: string }; street?: { name?: string } } | undefined;
+      const streets = [context?.address?.street_name, context?.street?.name];
+      const isAddress = props?.feature_type === 'address' || props?.feature_type === 'secondary_address';
+      const rawName = (props?.name as string) || '';
+      const rawAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '');
+      const name = isAddress ? houseBehindStreet(cleanPlaceName(rawName, rawAddr, 'address'), streets) : rawName;
+      const fullAddr = rawAddr.split(', ').map((s) => houseBehindStreet(s, streets)).join(', ');
       const poiCategory = (props?.poi_category as string[])
         ?? ((props?.poi_category_ids as string[]) || []);
       const category = Array.isArray(poiCategory) && poiCategory.length > 0
@@ -3357,7 +3450,8 @@ export async function searchAddressSearchBox(
         full_address: fullAddr,
         category: typeof category === 'string' ? category : '',
         source: 'searchbox' as const,
-        specificity: computeSpecificity(name),
+        received: { place_name: rawName, address: rawAddr || rawName },
+        specificity: computeSpecificity(rawName),
         // PR J (2026-05-25): translate Mapbox poi_category (e.g. "fuel",
         // "lodging", "food") into our tricigo vocabulary so the search
         // dropdown can render the right emoji via tricigoCategoryEmoji.
@@ -3366,9 +3460,9 @@ export async function searchAddressSearchBox(
         // array (line above), so we forward it as-is.
         tricigoCategory: mapExternalCategoryToTricigo('mapbox', category),
       };
-    });
+    }).map(cleanProviderResult).filter((r: SearchBoxResult | null): r is SearchBoxResult => r !== null);
   } catch {
-    return [];
+    return noAnswer(outcome);
   }
 }
 
@@ -3443,7 +3537,9 @@ export async function searchAddressGoogle(
   signal?: AbortSignal,
   limit = 10,
   sessionToken?: string,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
+  const origin = searchOriginInCuba(proximity);
   if (!supabase || !query || query.trim().length < 2) return [];
   // signal-aware short-circuit: if caller already aborted, don't fire
   if (signal?.aborted) return [];
@@ -3452,7 +3548,7 @@ export async function searchAddressGoogle(
     const { data, error } = await supabase.functions.invoke('search-places-google', {
       body: {
         query: query.trim(),
-        proximity: proximity ?? undefined,
+        proximity: origin ?? undefined,
         limit,
         session_token: sessionToken,
       },
@@ -3460,7 +3556,7 @@ export async function searchAddressGoogle(
 
     if (error) {
       // EF failure — caller will fall back to Mapbox
-      return [];
+      return noAnswer(outcome);
     }
 
     const payload = data as {
@@ -3470,12 +3566,12 @@ export async function searchAddressGoogle(
     } | null;
 
     if (!payload || !Array.isArray(payload.data) || payload.fallback) {
-      return [];
+      return noAnswer(outcome);
     }
 
     return payload.data
       .filter((r) => typeof r.latitude === 'number' && typeof r.longitude === 'number')
-      .map((r) => ({
+      .map((r): SearchBoxResult => ({
         address: r.address ?? '',
         latitude: r.latitude as number,
         longitude: r.longitude as number,
@@ -3491,9 +3587,17 @@ export async function searchAddressGoogle(
         // tricigoCategoryEmoji. Without this, Google rows show the 📍
         // default for everything that's not literally named "restaurant".
         tricigoCategory: mapExternalCategoryToTricigo('google', r.matchedCategory),
-      }));
+        // TG-105: the EF (from v3 of its cache) flags a row whose Google
+        // address was a Plus code it could not turn into a street line.
+        ...(r.addressNeedsStreet === true ? { addressNeedsStreet: true } : {}),
+        ...(r.received ? { received: r.received } : {}),
+      }))
+      // TG-105: the EF cleans too, but its 30-day cache and older deploys keep
+      // serving the raw text, so every row is cleaned again here.
+      .map(cleanProviderResult)
+      .filter((r): r is SearchBoxResult => r !== null);
   } catch {
-    return [];
+    return noAnswer(outcome);
   }
 }
 
@@ -3519,14 +3623,16 @@ export async function searchAddressUnified(
   signal?: AbortSignal,
   limit = 10,
   sessionToken?: string,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
   // Try Google first — it has the best Cuban coverage for the long-tail
   // of mypimes / paladares / kioscos that aren't in OSM/Mapbox.
   mapLogger.search({ query, provider: 'google', count: 0, stage: 'fire' });
   const startGoogle = Date.now();
+  const google: SearchOutcome = {};
   const googleResults = supabase
-    ? await searchAddressGoogle(query, supabase, proximity, signal, limit, sessionToken)
-    : [];
+    ? await searchAddressGoogle(query, supabase, proximity, signal, limit, sessionToken, google)
+    : noAnswer(google);
   mapLogger.search({
     query,
     provider: 'google',
@@ -3539,7 +3645,10 @@ export async function searchAddressUnified(
   // Fallback to Mapbox SearchBox (the existing implementation)
   mapLogger.search({ query, provider: 'mapbox', count: 0, stage: 'fire', fallback: true });
   const startMapbox = Date.now();
-  const mapboxResults = await searchAddressSearchBox(query, proximity, signal, limit);
+  const mapbox: SearchOutcome = {};
+  const mapboxResults = await searchAddressSearchBox(query, proximity, signal, limit, mapbox);
+  // One provider that answered "nothing" is an answer.
+  if (google.failed && mapbox.failed) noAnswer(outcome);
   mapLogger.search({
     query,
     provider: 'mapbox',
@@ -3619,57 +3728,50 @@ export function tokenOverlapRatio(a: string, b: string): number {
   return hits / Math.max(ta.size, tb.size);
 }
 
+interface SearchPlaceLike {
+  latitude: number;
+  longitude: number;
+  place_name?: string;
+  address?: string;
+  received?: ReceivedText;
+}
+
 /**
- * Drop entries from `secondary` that duplicate any entry in `primary`.
- * A "duplicate" matches either by coordinate proximity (<=100 m) OR
- * by name token overlap (>=0.7). Returns the surviving secondary
- * entries in their original order.
+ * Whether two search rows are the same place, by the rule
+ * `dedupeSearchResults` drops on: within 100 m with names that share at least
+ * 30% of their words (a cafe and a bank on the same corner stay apart), or
+ * names that share at least 70% within 5 km ("Bar El Rincón" in La Habana and
+ * in Santiago stay apart). Exported so `capSearchResults` can find the row
+ * that stands for one of ours after the dedupe (QA R6-01, round 7).
+ */
+export function isSameSearchPlace(rowA: SearchPlaceLike, rowB: SearchPlaceLike): boolean {
+  const a = asReceived(rowA);
+  const b = asReceived(rowB);
+  const meters = haversineDistance(
+    { latitude: a.latitude, longitude: a.longitude },
+    { latitude: b.latitude, longitude: b.longitude },
+  );
+  const overlap = tokenOverlapRatio(a.place_name ?? a.address ?? '', b.place_name ?? b.address ?? '');
+  if (meters <= COORD_DEDUP_RADIUS_M && overlap >= 0.3) return true;
+  return overlap >= NAME_DEDUP_THRESHOLD && meters <= 5000;
+}
+
+/**
+ * Drop entries from `secondary` that duplicate any entry in `primary`
+ * (`isSameSearchPlace`). Returns the surviving secondary entries in their
+ * original order.
  *
  * Used by AddressSearchInput / AddressSearchBar / AddressAutocomplete
  * to suppress cuba_pois rows that already appear in Google search
  * results above them.
  */
-export function dedupeSearchResults<T extends {
-  latitude: number;
-  longitude: number;
-  place_name?: string;
-  address?: string;
-}>(
+export function dedupeSearchResults<T extends SearchPlaceLike>(
   primary: ReadonlyArray<T>,
   secondary: ReadonlyArray<T>,
 ): T[] {
   if (primary.length === 0 || secondary.length === 0) return [...secondary];
 
-  const survivors = secondary.filter((sec) => {
-    for (const pri of primary) {
-      // Coord-distance check
-      const meters = haversineDistance(
-        { latitude: sec.latitude, longitude: sec.longitude },
-        { latitude: pri.latitude, longitude: pri.longitude },
-      );
-      if (meters <= COORD_DEDUP_RADIUS_M) {
-        // Coordinates match — also do a quick name sanity check so we
-        // don't dedupe a cafe and a bank that happen to be on the same
-        // street corner. If names are completely unrelated keep both.
-        const nameA = sec.place_name ?? sec.address ?? '';
-        const nameB = pri.place_name ?? pri.address ?? '';
-        if (tokenOverlapRatio(nameA, nameB) >= 0.3) return false;
-      }
-      // Pure name match (works when one source lacks precise coords)
-      const nameA = sec.place_name ?? sec.address ?? '';
-      const nameB = pri.place_name ?? pri.address ?? '';
-      if (tokenOverlapRatio(nameA, nameB) >= NAME_DEDUP_THRESHOLD) {
-        // Names strongly match — also require proximity (< 5 km) to
-        // avoid deduping "Bar El Rincón" in Habana vs Santiago.
-        const meters = haversineDistance(
-          { latitude: sec.latitude, longitude: sec.longitude },
-          { latitude: pri.latitude, longitude: pri.longitude },
-        );
-        if (meters <= 5000) return false;
-      }
-    }
-    return true;
-  });
+  const survivors = secondary.filter((sec) => !primary.some((pri) => isSameSearchPlace(sec, pri)));
 
   const droppedCount = secondary.length - survivors.length;
   if (droppedCount > 0) {
@@ -3683,146 +3785,6 @@ export function dedupeSearchResults<T extends {
     });
   }
   return survivors;
-}
-
-/** OSM tag mappings for POI category searches */
-const OVERPASS_POI_TAGS: Record<string, string> = {
-  hotel: '["tourism"="hotel"]',
-  hostal: '["tourism"~"guest_house|hostel"]',
-  restaurante: '["amenity"~"restaurant|fast_food|cafe"]',
-  restaurant: '["amenity"~"restaurant|fast_food|cafe"]',
-  cafe: '["amenity"="cafe"]',
-  cafeteria: '["amenity"~"cafe|fast_food"]',
-  bar: '["amenity"="bar"]',
-  universidad: '["amenity"~"university|college"]',
-  escuela: '["amenity"="school"]',
-  hospital: '["amenity"~"hospital|clinic"]',
-  clinica: '["amenity"~"clinic|hospital"]',
-  policlinico: '["amenity"~"clinic|hospital"]',
-  farmacia: '["amenity"="pharmacy"]',
-  museo: '["tourism"="museum"]',
-  iglesia: '["amenity"="place_of_worship"]',
-  parque: '["leisure"="park"]',
-  mercado: '["shop"~"supermarket|convenience|mall"]',
-  tienda: '["shop"~"supermarket|convenience|department_store"]',
-  banco: '["amenity"="bank"]',
-  gasolinera: '["amenity"="fuel"]',
-  teatro: '["amenity"="theatre"]',
-  cine: '["amenity"="cinema"]',
-  biblioteca: '["amenity"="library"]',
-  terminal: '["amenity"="bus_station"]',
-  estacion: '["amenity"~"bus_station|ferry_terminal"]',
-  embajada: '["amenity"="embassy"]',
-  aeropuerto: '["aeroway"="aerodrome"]',
-  gimnasio: '["leisure"~"fitness_centre|sports_centre"]',
-  piscina: '["leisure"="swimming_pool"]',
-  playa: '["natural"="beach"]',
-};
-
-const OVERPASS_MIRRORS_GEO = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
-
-/**
- * Search OpenStreetMap POIs via Overpass API.
- * Returns named POIs matching the query within radius of proximity.
- */
-export async function searchOverpassPOI(
-  query: string,
-  proximity: { latitude: number; longitude: number },
-  limit = 8,
-): Promise<SearchBoxResult[]> {
-  try {
-    const normalized = query.toLowerCase().trim()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const words = normalized.split(/\s+/);
-
-    // Find matching OSM tag filter from query words
-    let tagFilter = '';
-    for (const word of words) {
-      if (OVERPASS_POI_TAGS[word]) {
-        tagFilter = OVERPASS_POI_TAGS[word]!;
-        break;
-      }
-    }
-
-    const { latitude: lat, longitude: lng } = proximity;
-    const radius = 20000; // 20km search radius
-
-    // Escape query for Overpass regex — strip QL metacharacters to prevent injection
-    const escOverpass = (s: string) => s
-      .replace(/[\\"/]/g, '')
-      .replace(/[();\[\]~^$*+?{}|]/g, '')
-      .replace(/[aáàâãä]/gi, '.')
-      .replace(/[eéèêë]/gi, '.')
-      .replace(/[iíìîï]/gi, '.')
-      .replace(/[oóòôõö]/gi, '.')
-      .replace(/[uúùûü]/gi, '.')
-      .replace(/ñ/gi, '.');
-    const escaped = escOverpass(normalized);
-
-    let overpassQuery: string;
-    if (tagFilter) {
-      // Tag search + name search union: covers both tagged POIs and name matches
-      const nameWords = words.filter(w => !OVERPASS_POI_TAGS[w]).map(escOverpass);
-      const nameFilter = nameWords.length > 0
-        ? `["name"~"${nameWords.join('|')}",i]`
-        : '["name"]';
-      // Union: tag-filtered POIs + any POI with query word in name
-      overpassQuery = `[out:json][timeout:6];(node${tagFilter}${nameFilter}(around:${radius},${lat},${lng});way${tagFilter}${nameFilter}(around:${radius},${lat},${lng});node["name"~"${escaped}",i](around:${radius},${lat},${lng});way["name"~"${escaped}",i](around:${radius},${lat},${lng}););out center ${limit};`;
-    } else {
-      // Generic name search: find any named POI matching query
-      overpassQuery = `[out:json][timeout:6];(node["name"~"${escaped}",i](around:${radius},${lat},${lng});way["name"~"${escaped}",i](around:${radius},${lat},${lng}););out center ${limit};`;
-    }
-
-    const encoded = encodeURIComponent(overpassQuery);
-    const abortCtrl = new AbortController();
-    const fetchTimeout = setTimeout(() => abortCtrl.abort(), 10000);
-    let res: any;
-    try {
-      res = await Promise.any(
-        OVERPASS_MIRRORS_GEO.map(m =>
-          fetch(`${m}?data=${encoded}`, { signal: abortCtrl.signal }).then(r => {
-            if (!r.ok) throw new Error('fail');
-            return r.json();
-          })
-        ),
-      );
-    } finally {
-      clearTimeout(fetchTimeout);
-    }
-
-    if (!res?.elements?.length) return [];
-
-    return res.elements
-      .filter((el: any) => el.tags?.name)
-      .map((el: any) => {
-        const elLat = el.lat ?? el.center?.lat ?? 0;
-        const elLng = el.lon ?? el.center?.lon ?? 0;
-        const name = el.tags.name;
-        const street = el.tags['addr:street'] || '';
-        const housenumber = el.tags['addr:housenumber'] || '';
-        const suburb = el.tags['addr:suburb'] || el.tags['addr:neighbourhood'] || '';
-        const addr = [street, housenumber, suburb].filter(Boolean).join(', ') || '';
-
-        // Build category from OSM tags
-        const category = el.tags.amenity || el.tags.tourism || el.tags.shop || el.tags.leisure || '';
-
-        return {
-          address: addr || name,
-          latitude: elLat,
-          longitude: elLng,
-          place_name: name,
-          full_address: addr,
-          category,
-          source: 'overpass' as const,
-          specificity: computeSpecificity(name),
-        };
-      });
-  } catch {
-    return [];
-  }
 }
 
 /**
@@ -3851,7 +3813,7 @@ function poisSearchCacheKey(
 /**
  * Search Cuba POIs from Supabase database.
  * Uses PostGIS spatial search + pg_trgm trigram similarity.
- * Much faster than Overpass (~50ms vs 2-10s) and handles ANY query.
+ * Fast (~50ms) and handles ANY query.
  *
  * Cached in-memory for 24h. Same query within ~11km reuses the result.
  * Saves bandwidth on repetitive autocomplete sessions ("ho" → "hos" →
@@ -3863,40 +3825,24 @@ export async function searchPoisSupabase(
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 10,
   externalSignal?: AbortSignal,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
+  const origin = searchOriginInCuba(proximity);
   // Cache lookup
-  const cacheKey = poisSearchCacheKey(query, proximity, limit);
+  const cacheKey = poisSearchCacheKey(query, origin, limit);
   const cached = poisSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < POIS_SEARCH_CACHE_TTL) {
+    if (outcome) outcome.saved = true;
     return cached.results;
   }
 
   try {
-    const supabaseUrl =
-      (typeof process !== 'undefined' && (
-        process.env?.NEXT_PUBLIC_SUPABASE_URL ??
-        process.env?.EXPO_PUBLIC_SUPABASE_URL
-      )) || '';
-    const supabaseKey =
-      (typeof process !== 'undefined' && (
-        process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
-        process.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY
-      )) || '';
-    if (!supabaseUrl || !supabaseKey) return [];
-
-    // Bug 1a: never default to Havana center — a null proximity stays null so
+    // Bug 1a: never default to Havana center — a null origin stays null so
     // the RPC ranks nationally instead of sending an out-of-province rider to
-    // Havana results. Verified: search_pois_smart→[], search_streets→text-ranked.
-    const lat = proximity?.latitude ?? null;
-    const lng = proximity?.longitude ?? null;
+    // Havana results. Both RPCs receive null coordinates for a national search.
+    const lat = origin?.latitude ?? null;
+    const lng = origin?.longitude ?? null;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    // Abort internal controller when external signal fires
-    if (externalSignal) {
-      if (externalSignal.aborted) { clearTimeout(timeout); return []; }
-      externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
-    }
     // search_pois_smart (migration 00255) supersedes the legacy search_pois:
     //   - Detects category intent via Spanish/Cuban-vernacular keyword
     //     dictionary (longest-prefix match on `cuba_search_keywords`).
@@ -3905,21 +3851,8 @@ export async function searchPoisSupabase(
     //     to the bottom server-side, so we don't have to re-rank here.
     //   - Returns `matched_category`, `match_reason`, `tricigo_category`
     //     which the cliente uses to suppress unrelated streets.
-    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/search_pois_smart`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': supabaseKey,
-        'Authorization': `Bearer ${supabaseKey}`,
-      },
-      body: JSON.stringify({ query, lat, lng, radius_m: 30000, max_results: limit }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-
-    if (!res.ok) return [];
-    const data = await res.json();
-    if (!Array.isArray(data)) return [];
+    const data = await askSearchRpc('search_pois_smart', { query, lat, lng, radius_m: 30000, max_results: limit }, externalSignal);
+    if (!data) return noAnswer(outcome);
 
     const results: SearchBoxResult[] = data.map((r: Record<string, unknown>) => {
       const name = (r.name as string) || '';
@@ -3936,12 +3869,17 @@ export async function searchPoisSupabase(
         // Real category match with a proper name — high signal.
         specificity = Math.max(specificity, 0.8);
       }
+      // TG-105: some of our own places carry a Plus code or the country too.
+      const point = { latitude: r.latitude as number, longitude: r.longitude as number };
+      const joined = joinAddressParts(cleanAddress(r.address as string | null), r.municipality as string | null, r.province as string | null);
+      const needsStreet = addressLostItsStreet(r.address as string | null);
+      const address = needsStreet ? pointAddressText(joined, point) : joined;
       return {
-        address: [r.address, r.municipality, r.province].filter(Boolean).join(', ') || name,
-        latitude: r.latitude as number,
-        longitude: r.longitude as number,
+        address: address || name,
+        ...point,
+        ...(needsStreet ? { addressNeedsStreet: true } : {}),
         place_name: name,
-        full_address: [r.address, r.municipality, r.province].filter(Boolean).join(', '),
+        full_address: address,
         category: (r.subcategory as string) || (r.category as string) || '',
         source: 'supabase' as const,
         specificity,
@@ -3960,8 +3898,40 @@ export async function searchPoisSupabase(
 
     return results;
   } catch {
-    return [];
+    return noAnswer(outcome);
   }
+}
+
+// Prefixes that do not change which street it is ("12" and "Calle 12" are one
+// street). Compared after stripAccentsLower, so no accents here.
+const SAME_STREET_PREFIX = /^(calle|avenida|ave?\.?|calzada|callejon|paseo|carretera|autopista|boulevard|blvd|camino|sendero|pasaje)\s+/;
+
+/** Every name a street side goes by: "Padre Varela (Belascoaín)" → padre varela, belascoain. */
+function sameStreetNames(side: string, preserveType = false): Set<string> {
+  const names = new Set<string>();
+  const alias = side.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  for (const part of alias ? [alias[1], alias[2]] : [side]) {
+    const normalized = stripAccentsLower(part ?? '').trim();
+    const n = preserveType ? normalized : normalized.replace(SAME_STREET_PREFIX, '').trim();
+    if (n) names.add(n);
+  }
+  return names;
+}
+
+/**
+ * Whether a "X e/ Y" label names a street crossing itself. OSM tags one
+ * segment "12" and the next "Calle 12", so `street_intersections` has rows
+ * like "12 e/ Calle 12" that are not a corner at all (QA R3-09).
+ */
+export function isSelfIntersectionLabel(address: string): boolean {
+  const head = (address ?? '').split(',')[0] ?? '';
+  const corner = head.match(/^(.+?)\s+e\/\s+(.+)$/i);
+  if (!corner || !corner[1] || !corner[2]) return false;
+  const main = sameStreetNames(corner[1]);
+  return corner[2].split(/\s+y\s+/i).some((cross) => {
+    for (const n of sameStreetNames(cross)) if (main.has(n)) return true;
+    return false;
+  });
 }
 
 /**
@@ -3972,60 +3942,40 @@ export async function searchStreetsSupabase(
   query: string,
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 10,
+  outcome?: SearchOutcome,
+  signal?: AbortSignal,
 ): Promise<SearchBoxResult[]> {
+  const origin = searchOriginInCuba(proximity);
   try {
-    const supabaseUrl =
-      (typeof process !== 'undefined' && (
-        process.env?.NEXT_PUBLIC_SUPABASE_URL ??
-        process.env?.EXPO_PUBLIC_SUPABASE_URL
-      )) || '';
-    const supabaseKey =
-      (typeof process !== 'undefined' && (
-        process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
-        process.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY
-      )) || '';
     // One character is a legitimate Cuban street query: the single-letter and
     // single-digit grids of Vedado, Miramar and dozens of repartos are 11% of
     // every intersection in the country. search_streets (00553) answers those
     // with exact matching only, so it stays cheap and precise.
-    if (!supabaseUrl || !supabaseKey || query.trim().length < 1) return [];
+    if (query.trim().length < 1) return [];
 
-    // Bug 1a: never default to Havana center — a null proximity stays null so
+    // Bug 1a: never default to Havana center — a null origin stays null so
     // the RPC ranks nationally instead of sending an out-of-province rider to
-    // Havana results. Verified: search_pois_smart→[], search_streets→text-ranked.
-    const lat = proximity?.latitude ?? null;
-    const lng = proximity?.longitude ?? null;
+    // Havana results. Both RPCs receive null coordinates for a national search.
+    const lat = origin?.latitude ?? null;
+    const lng = origin?.longitude ?? null;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/search_streets`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': supabaseKey,
-        'Authorization': `Bearer ${supabaseKey}`,
-      },
-      body: JSON.stringify({ query, lat, lng, max_results: limit }),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+    const data = await askSearchRpc('search_streets', { query, lat, lng, max_results: limit }, signal);
+    if (!data) return noAnswer(outcome);
 
-    if (!res.ok) return [];
-    const data = await res.json();
-    if (!Array.isArray(data)) return [];
-
-    return data.map((r: Record<string, unknown>) => ({
-      address: [r.address, r.municipality, r.province].filter(Boolean).join(', '),
+    return data
+      .filter((r: Record<string, unknown>) => !isSelfIntersectionLabel(String(r.address ?? '')))
+      .map((r: Record<string, unknown>) => ({
+      address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null),
       latitude: r.latitude as number,
       longitude: r.longitude as number,
       place_name: r.name as string,
-      full_address: [r.address, r.municipality, r.province].filter(Boolean).join(', '),
+      full_address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null),
       category: 'street',
       source: 'supabase' as const,
       specificity: computeSpecificity(r.name as string),
     }));
   } catch {
-    return [];
+    return noAnswer(outcome);
   }
 }
 

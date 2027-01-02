@@ -208,3 +208,116 @@ describe('walletTxnIcon', () => {
     expect(walletTxnIcon({ kind: 'fx', direction: 'in' })).toBe('swap-vertical');
   });
 });
+
+// ── TG-122: the server's movement kinds, shared with the 00778 rehearsal ─────────────────────
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { WalletMovementKind } from '@tricigo/types';
+import {
+  classifyWalletMovement,
+  walletMovementGroup,
+  movementMatchesFilter,
+  WALLET_MOVEMENT_FILTERS,
+  giftReviewReasons,
+  movementNote,
+  movementNoteLines,
+} from '../ledger';
+
+describe('classifyWalletMovement (mirror of 00778 _wallet_movement_kind)', () => {
+  const rows = ['00778', '00860']
+    .flatMap((n) => readFileSync(join(__dirname, `../../../../supabase/tests/${n}/kinds.psv`), 'utf8').split(/\r?\n/))
+    .filter((l) => l !== '' && !l.startsWith('#'))
+    .map((l) => l.split('|'));
+
+  it('reads the shared fixtures', () => {
+    expect(rows.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it.each(rows)('%s / %s / %s is %s in group "%s"', (type, ref, metaKind, kind, group) => {
+    const got = classifyWalletMovement(type, ref || null, metaKind || null);
+    expect(got).toBe(kind);
+    expect(walletMovementGroup(got)).toBe(group || null);
+  });
+
+  it('"all" shows every kind, a group only its own', () => {
+    expect(WALLET_MOVEMENT_FILTERS).toEqual(['all', 'rides', 'recharges', 'gifts', 'bonuses', 'adjustments']);
+    expect(movementMatchesFilter('commission', 'all')).toBe(true);
+    expect(movementMatchesFilter('commission', 'rides')).toBe(false);
+    expect(movementMatchesFilter('gift_reversal', 'gifts')).toBe(true);
+    expect(movementMatchesFilter('fx', 'adjustments')).toBe(true);
+    expect(movementMatchesFilter('refund', 'adjustments')).toBe(false);
+  });
+
+  it('a positive staff adjustment is an adjustment, never a refund', () => {
+    expect(classifyWalletMovement('adjustment', 'admin_action', null)).toBe('adjustment');
+  });
+});
+
+describe('giftReviewReasons', () => {
+  it('never flags a gift by its amount alone', () => {
+    expect(giftReviewReasons({ amount: 9_999, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 10_000, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 1_000_000, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
+  });
+
+  it('flags the same name after case, spaces and accents, with different accounts', () => {
+    expect(giftReviewReasons({ amount: 50, senderName: '  José  Pérez', recipientName: 'jose perez ' })).toEqual(['same_name']);
+    expect(giftReviewReasons({ amount: 20_000, senderName: 'María', recipientName: 'MARIA' })).toEqual(['same_name']);
+  });
+
+  it('never flags a reversal, a platform sender or empty or placeholder names by name', () => {
+    expect(giftReviewReasons({ amount: 50_000, senderName: 'Ana', recipientName: 'Ana', isReversal: true })).toEqual([]);
+    expect(giftReviewReasons({ amount: 50, senderName: 'TriciGo', recipientName: 'TriciGo', fromPlatform: true })).toEqual([]);
+    expect(giftReviewReasons({ amount: 50, senderName: '', recipientName: '' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 50, senderName: 'Alguien', recipientName: 'alguien' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 50, senderName: null, recipientName: 'Ana' })).toEqual([]);
+  });
+});
+
+// ── The second line of a movement (00820) ────────────────────────────────────────────────────
+describe('movementNote', () => {
+  const says = (title: string, description: string | null, kind: WalletMovementKind = 'adjustment', gift_note: string | null = null) =>
+    movementNote({ kind, description, gift_note }, title);
+
+  it('is the text stored with the movement, whatever the language of the title', () => {
+    expect(says('Pago de viaje', 'Pago de viaje #1a2b3c4d', 'ride')).toBe('Pago de viaje #1a2b3c4d');
+    expect(says('Ride payment', 'Pago de viaje #1a2b3c4d', 'ride')).toBe('Pago de viaje #1a2b3c4d');
+    expect(says('Ajuste', 'Devolución del viaje del 12/12')).toBe('Devolución del viaje del 12/12');
+    expect(says('Bono', 'Bono de referido - codigo ROSA12', 'bonus')).toBe('Bono de referido - codigo ROSA12');
+    expect(says('Ajuste', '🎁')).toBe('🎁');
+  });
+
+  it('is not shown when it only repeats the title', () => {
+    expect(says('Comisión', 'comision', 'commission')).toBeNull();
+    expect(says('Comisión · Hotel Nacional', 'Comisión.', 'commission')).toBeNull();
+    expect(says('Pago de viaje', 'Pago de viaje', 'ride')).toBeNull();
+    // A word inside another one is not a repetition.
+    expect(says('Ajuste', 'Aj')).toBe('Aj');
+  });
+
+  it('is the note of a gift, and the stored text of a gift from the team', () => {
+    expect(says('Regalo recibido', null, 'gift', 'Para el café')).toBe('Para el café');
+    expect(says('Regalo recibido', 'otro texto', 'gift', 'Para el café')).toBe('Para el café');
+    expect(says('Regalo recibido', 'Gracias por tu paciencia', 'gift')).toBe('Gracias por tu paciencia');
+    expect(says('Regalo recibido', null, 'gift')).toBeNull();
+    // What a person wrote for the other one stays, even if it is the title.
+    expect(says('Regalo recibido', null, 'gift', 'Regalo')).toBe('Regalo');
+  });
+
+  it('takes more lines with large text, so that the same words are read', () => {
+    expect([0.85, 1, 1.15, 1.5, 2, 3.1, NaN].map(movementNoteLines)).toEqual([3, 3, 4, 5, 6, 6, 3]);
+  });
+
+  it('is one line of text, and cannot turn the row around', () => {
+    expect(says('Ajuste', '  Devolución\n\tdel \u00a0viaje  ')).toBe('Devolución del viaje');
+    expect(says('Ajuste', 'Pago \u202e000,1\u202c de \u2067más\u2069')).toBe('Pago 000,1 de más');
+    expect(says('Ajuste', '<b>https://evil.example</b>')).toBe('<b>https://evil.example</b>');
+    expect(says('Ajuste', 'Devo\u200bluci\u00adón\ufeff')).toBe('Devolución');
+    // The characters that join an emoji stay in it, and a text made only of hidden ones is no text.
+    expect(says('Ajuste', 'Para la 👨\u200d👩\u200d👧')).toBe('Para la 👨\u200d👩\u200d👧');
+    for (const empty of [null, '', '   ', '\u202e', '\u200b', '\u200c\u200d', ' \ufe0f\u2060 ']) {
+      expect(says('Ajuste', empty), JSON.stringify(empty)).toBeNull();
+      expect(says('Regalo recibido', null, 'gift', empty), JSON.stringify(empty)).toBeNull();
+    }
+  });
+});

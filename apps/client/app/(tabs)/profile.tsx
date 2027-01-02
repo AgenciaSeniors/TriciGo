@@ -1,64 +1,75 @@
 import React, { useState, useCallback } from 'react';
-import { View, Pressable, ScrollView, RefreshControl, StyleSheet } from 'react-native';
+import { View, Pressable, ScrollView, RefreshControl, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { MenuRow } from '@tricigo/ui/MenuRow';
+import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
-import { authService } from '@tricigo/api';
-import { realEmail } from '@tricigo/utils';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
+import { authService, useFeatureFlag } from '@tricigo/api';
+import { formatAccountPhoneForDisplay, realEmail, triggerHaptic } from '@tricigo/utils';
+import Toast from 'react-native-toast-message';
+import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
+import { EmailConfirmRow } from '@/components/EmailConfirmRow';
 import { router } from 'expo-router';
-import type { UserLevel } from '@tricigo/types';
-import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { Platform } from 'react-native';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP, type ThemeMode } from '@tricigo/theme';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { ProfileRow } from '@/components/profile/ProfileRow';
+import { TierBadge } from '@/components/profile/TierBadge';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Switch } from 'react-native';
 
-// Loyalty tier badge styling per level (bronce -> diamante). Color is paired with
-// an icon so the tier is never conveyed by color alone (a11y). Kept intentionally
-// light; richer visuals (progress to next tier) can be layered later.
-const TIER_BADGE: Record<
-  UserLevel,
-  { variant: React.ComponentProps<typeof StatusBadge>['variant']; icon: React.ComponentProps<typeof Ionicons>['name'] }
-> = {
-  bronce: { variant: 'warning', icon: 'medal-outline' },
-  plata: { variant: 'neutral', icon: 'medal-outline' },
-  oro: { variant: 'warning', icon: 'medal' },
-  platino: { variant: 'info', icon: 'trophy' },
-  diamante: { variant: 'success', icon: 'diamond' },
-};
+// Appearance options. `system` follows the phone (Appearance), and is listed
+// first: it is the one a rider who changed it by mistake wants back.
+const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; defaultLabel: string }[] = [
+  { mode: 'system', labelKey: 'profile.theme_auto', defaultLabel: 'Automático' },
+  { mode: 'light', labelKey: 'profile.theme_light', defaultLabel: 'Claro' },
+  { mode: 'dark', labelKey: 'profile.theme_dark', defaultLabel: 'Oscuro' },
+];
 
 // Web profile: uses real user data from auth store
 function WebProfileScreen() {
+  const screenEdges = useTabScreenEdges('profile');
   const { t } = useTranslation('common');
   const user = useAuthStore((s) => s.user);
   const reset = useAuthStore((s) => s.reset);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const handleLogout = async () => {
+  const doLogout = async () => {
     setLoggingOut(true);
     try {
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       await AsyncStorage.multiRemove([
-        '@tricigo/notifications_enabled', '@tricigo/sms_enabled',
+        '@tricigo/sms_enabled',
         '@tricigo/notification_pref_ride_updates', '@tricigo/notification_pref_promotions',
         '@tricigo/notification_pref_chat', '@tricigo/notification_pref_payment',
         '@tricigo/notification_permission_shown', '@tricigo/recent_addresses',
         '@tricigo/prediction_cache',
       ]).catch(() => {});
       reset();
-    } catch { setLoggingOut(false); }
+    } catch {
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
+      setLoggingOut(false);
+    }
+  };
+
+  // Ask first, like the driver app (TG-74). RN's Alert is a no-op on web.
+  const handleLogout = () => {
+    const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
+      ? window.confirm(t('profile.logout_confirm_msg', { defaultValue: '¿Seguro que quieres cerrar sesión?' }))
+      : true;
+    if (ok) void doLogout();
   };
 
   const menuSections = [
@@ -81,7 +92,7 @@ function WebProfileScreen() {
     {
       title: t('profile.section_business', { defaultValue: 'Negocios' }),
       items: [
-        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Cuentas corporativas' }), href: '/profile/corporate', iconBg: 'neutral' as const },
+        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Corporativo' }), href: '/profile/corporate', iconBg: 'neutral' as const },
       ],
     },
     {
@@ -97,29 +108,28 @@ function WebProfileScreen() {
   ];
 
   return (
-    <Screen scroll bg="cuban" padded>
+    <Screen scroll bg="cuban" padded edges={screenEdges}>
       <View className="pt-4">
-        <Text variant="h4" className="mb-6">{t('profile.title', { defaultValue: 'Perfil' })}</Text>
+        <ScreenTitle style={{ marginBottom: 20 }}>{t('profile.title', { defaultValue: 'Perfil' })}</ScreenTitle>
         <Card variant="filled" padding="md" className="mb-6 flex-row items-center">
           <View className="mr-4">
             <View style={{
               background: 'linear-gradient(135deg, #FF4D00, #FF8A5C)',
               borderRadius: 32, padding: 3,
             } as any}>
-              <View style={{ borderRadius: 29, overflow: 'hidden' }}>
-                <Avatar
-                  uri={user?.avatar_url}
-                  name={user?.full_name ?? 'U'}
-                  size={56}
-                  onPress={() => router.push('/profile/edit')}
-                  showEditBadge
-                />
-              </View>
+              {/* The avatar is round by itself: a round box around it cut its camera. */}
+              <Avatar
+                uri={user?.avatar_url}
+                name={user?.full_name ?? 'U'}
+                size={56}
+                onPress={() => router.push('/profile/edit')}
+                showEditBadge
+              />
             </View>
           </View>
           <View className="flex-1">
-            <Text variant="h4">{user?.full_name ?? t('common.no_name', { defaultValue: 'Sin nombre' })}</Text>
-            <Text variant="caption" color="secondary">{realEmail(user?.email) ?? user?.phone ?? ''}</Text>
+            <Text variant="h4">{user?.full_name ?? t('no_name', { defaultValue: 'Sin nombre' })}</Text>
+            <Text variant="caption" color="secondary">{realEmail(user?.email) ?? formatAccountPhoneForDisplay(user?.phone)}</Text>
           </View>
         </Card>
 
@@ -158,16 +168,33 @@ function WebProfileScreen() {
 }
 
 function NativeProfileScreen() {
+  const screenEdges = useTabScreenEdges('profile');
   const { t } = useTranslation('common');
   const user = useAuthStore((s) => s.user);
   const isLoading = useAuthStore((s) => s.isLoading);
   const reset = useAuthStore((s) => s.reset);
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
+  const themeMode = useThemeStore((s) => s.mode);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
+  const recurringRidesEnabled = useFeatureFlag('recurring_rides_enabled');
   const setUser = useAuthStore((s) => s.setUser);
   const [loggingOut, setLoggingOut] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  // "Confirma tu correo" (00643): shown under the phone while the address is
+  // unconfirmed. Not dismissible: since 00635 receipts only reach a proven address.
+  const emailConfirm = useEmailConfirmation(user?.id);
+  const refreshEmailStatus = emailConfirm.refresh;
+  const resendEmailLink = async () => {
+    const result = await emailConfirm.resend();
+    if (result.status === 'sent') {
+      triggerHaptic('success');
+      Toast.show({ type: 'success', text1: t('email_notice.sent_short', { defaultValue: 'Enlace enviado' }) });
+    } else if (result.status === 'failed') {
+      Toast.show({ type: 'error', text1: t(result.errorKey) });
+    }
+  };
 
   // Cuban Modern shadows (mirror driver profile).
   const HERO_SHADOW = {
@@ -191,16 +218,6 @@ function NativeProfileScreen() {
     shadowRadius: 18,
     elevation: 10,
   };
-  const tintFor = (bg?: string): string => {
-    switch (bg) {
-      case 'primary': return '#FF4D00';
-      case 'info': return '#3B82F6';
-      case 'success': return '#22C55E';
-      case 'warning': return '#F59E0B';
-      case 'error': return '#EF4444';
-      default: return tokens.ink.secondary;
-    }
-  };
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -208,12 +225,13 @@ function NativeProfileScreen() {
       const freshUser = await authService.getCurrentUser();
       if (freshUser) setUser(freshUser);
     } catch { /* best effort */ }
+    refreshEmailStatus();
     setRefreshing(false);
-  }, [setUser]);
+  }, [setUser, refreshEmailStatus]);
 
   if (isLoading) {
     return (
-      <Screen scroll bg="cuban" padded>
+      <Screen scroll bg="cuban" padded edges={screenEdges}>
         <View className="pt-4">
           <SkeletonCard lines={2} />
           <SkeletonCard lines={3} />
@@ -222,13 +240,13 @@ function NativeProfileScreen() {
     );
   }
 
-  const handleLogout = async () => {
+  const doLogout = async () => {
     setLoggingOut(true);
     try {
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       // Clear sensitive data from AsyncStorage
       const keysToRemove = [
-        '@tricigo/notifications_enabled',
         '@tricigo/sms_enabled',
         '@tricigo/notification_pref_ride_updates',
         '@tricigo/notification_pref_promotions',
@@ -242,8 +260,23 @@ function NativeProfileScreen() {
       reset();
       // Auth guard handles redirect
     } catch {
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
       setLoggingOut(false);
     }
+  };
+
+  // Ask first, like the driver app (TG-74): the button sits at the end of a
+  // long scroll and a stray tap used to end the session on the spot.
+  const handleLogout = () => {
+    triggerHaptic('warning');
+    Alert.alert(
+      t('profile.logout_confirm_title', { defaultValue: 'Cerrar sesión' }),
+      t('profile.logout_confirm_msg', { defaultValue: '¿Seguro que quieres cerrar sesión?' }),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        { text: t('profile.logout', { defaultValue: 'Cerrar sesión' }), style: 'destructive', onPress: () => { void doLogout(); } },
+      ],
+    );
   };
 
   const menuSections = [
@@ -267,7 +300,12 @@ function NativeProfileScreen() {
       items: [
         // PASS2: the recurring-rides screen existed but no menu linked to it
         // (orphan since the feature shipped) — the web hub already lists it.
-        { icon: 'repeat-outline' as const, label: t('recurring.title', { ns: 'rider', defaultValue: 'Viajes recurrentes' }), onPress: () => router.push('/profile/recurring-rides'), iconBg: 'primary' as const },
+        // TG-93: only while `recurring_rides_enabled` is on. The screen
+        // behind it says "no disponible" when the flag is off, so the entry
+        // promised a feature the rider could not use.
+        ...(recurringRidesEnabled
+          ? [{ icon: 'repeat-outline' as const, label: t('recurring.title', { ns: 'rider', defaultValue: 'Viajes recurrentes' }), onPress: () => router.push('/profile/recurring-rides'), iconBg: 'primary' as const }]
+          : []),
         { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Corporativo' }), onPress: () => router.push('/profile/corporate'), iconBg: 'neutral' as const },
       ],
     },
@@ -277,16 +315,16 @@ function NativeProfileScreen() {
         { icon: 'settings-outline' as const, label: t('profile.settings', { defaultValue: 'Configuración' }), onPress: () => router.push('/profile/settings'), iconBg: 'neutral' as const },
         { icon: 'gift-outline' as const, label: t('profile.referral_title'), onPress: () => router.push('/profile/referral'), iconBg: 'warning' as const },
         { icon: 'help-circle-outline' as const, label: t('profile.help'), onPress: () => router.push('/profile/help'), iconBg: 'neutral' as const },
-        { icon: 'newspaper-outline' as const, label: t('profile.blog_title', { defaultValue: 'Blog' }), onPress: () => router.push('/profile/blog'), iconBg: 'info' as const },
+        { icon: 'newspaper-outline' as const, label: t('profile.blog', { defaultValue: 'Blog' }), onPress: () => router.push('/profile/blog'), iconBg: 'info' as const },
         { icon: 'information-circle-outline' as const, label: t('profile.about'), onPress: () => router.push('/profile/about'), iconBg: 'neutral' as const },
       ],
     },
   ];
 
   return (
-    <Screen bg="cuban" padded={false}>
+    <Screen bg="cuban" padded={false} edges={screenEdges}>
       <ScrollView
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16 }}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: SCREEN_GUTTER }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -297,15 +335,8 @@ function NativeProfileScreen() {
           />
         }
       >
-        <View
-          className="pt-4"
-          style={{ backgroundColor: tokens.bg.paper, flex: 1 }}
-        >
-          <View className="flex-row items-center justify-between mb-4">
-            <Text style={{ color: tokens.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
-              {t('profile.title')}
-            </Text>
-          </View>
+        <View style={{ backgroundColor: tokens.bg.paper, flex: 1, paddingTop: SCREEN_HEADER_TOP }}>
+          <ScreenTitle style={{ marginBottom: 16 }}>{t('profile.title')}</ScreenTitle>
 
           {/* Identity hero — 3-layer (gradient base + orange glow), driver
               parity, no stats row. Avatar keeps its photo + gradient ring. */}
@@ -318,11 +349,13 @@ function NativeProfileScreen() {
                   end={{ x: 1, y: 1 }}
                   style={StyleSheet.absoluteFillObject}
                 />
+                {/* The glow is gone at the middle of its box, so the box can end
+                    without a straight edge across the card. */}
                 <LinearGradient
                   colors={[tokens.accent.orangeGlow, 'transparent']}
                   start={{ x: 1, y: 0 }}
-                  end={{ x: 0.3, y: 0.7 }}
-                  style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
+                  end={{ x: 0.5, y: 0.5 }}
+                  style={{ position: 'absolute', top: 0, right: 0, width: 252, height: 252 }}
                   pointerEvents="none"
                 />
                 <View style={{ padding: 20, flexDirection: 'row', alignItems: 'center' }}>
@@ -333,15 +366,14 @@ function NativeProfileScreen() {
                       end={{ x: 1, y: 1 }}
                       style={{ borderRadius: 35.5, padding: 2.5 }}
                     >
-                      <View style={{ borderRadius: 33, overflow: 'hidden' }}>
-                        <Avatar
-                          uri={user?.avatar_url}
-                          name={user?.full_name ?? 'U'}
-                          size={62}
-                          onPress={() => router.push('/profile/edit')}
-                          showEditBadge
-                        />
-                      </View>
+                      {/* The avatar is round by itself: a round box around it cut its camera. */}
+                      <Avatar
+                        uri={user?.avatar_url}
+                        name={user?.full_name ?? 'U'}
+                        size={62}
+                        onPress={() => router.push('/profile/edit')}
+                        showEditBadge
+                      />
                     </LinearGradient>
                   </View>
                   <View style={{ flex: 1 }}>
@@ -353,52 +385,59 @@ function NativeProfileScreen() {
                       style={{ color: tokens.ink.primary, fontFamily: 'Montserrat_700Bold', fontSize: 20, letterSpacing: -0.4 }}
                       numberOfLines={2}
                     >
-                      {user?.full_name ?? 'Usuario'}
+                      {user?.full_name ?? t('profile.name_missing', { defaultValue: 'Usuario' })}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {user?.phone ?? '+53 5XXXXXXX o 6XXXXXXX'}
+                      {formatAccountPhoneForDisplay(user?.phone) || t('profile.phone_missing_hint', { defaultValue: 'Sin teléfono registrado' })}
                     </Text>
+                    {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
+                      <EmailConfirmRow
+                        email={emailConfirm.status.email}
+                        linkSent={emailConfirm.linkSent}
+                        resending={emailConfirm.resending}
+                        onResend={resendEmailLink}
+                        isDark={isDark}
+                      />
+                    )}
                     {/* Tier badge sits below (own row, hugs content) — driver parity. */}
                     {user?.level && (
                       <View style={{ alignSelf: 'flex-start', marginTop: 8 }}>
-                        <StatusBadge
-                          label={t(`profile.level_${user.level}`)}
-                          variant={(TIER_BADGE[user.level] ?? TIER_BADGE.bronce).variant}
-                          icon={(TIER_BADGE[user.level] ?? TIER_BADGE.bronce).icon}
-                        />
+                        <TierBadge level={user.level} label={t(`profile.level_${user.level}`)} isDark={isDark} />
                       </View>
                     )}
                   </View>
+                  {/* Its size is a plain style: Android dropped it from a style function. */}
                   <Pressable
                     onPress={() => router.push('/profile/edit')}
-                    style={({ pressed }) => [
-                      {
-                        width: 40,
-                        height: 40,
+                    style={{ width: 44, height: 44 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('profile.edit_profile')}
+                  >
+                    {({ pressed }) => (
+                      <View style={{
+                        width: 44,
+                        height: 44,
                         borderRadius: 12,
                         backgroundColor: tokens.bg.elev2,
                         alignItems: 'center',
                         justifyContent: 'center',
-                      },
-                      pressed && { transform: [{ scale: 0.94 }] },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('profile.edit_profile')}
-                  >
-                    <Ionicons name="pencil" size={16} color={tokens.ink.secondary} />
+                        transform: [{ scale: pressed ? 0.94 : 1 }],
+                      }}>
+                        <Ionicons name="pencil" size={16} color={tokens.ink.secondary} />
+                      </View>
+                    )}
                   </Pressable>
                 </View>
               </View>
             </View>
           </AnimatedCard>
 
-          {/* Quick dark mode toggle — own Cuban card, reachable in 1 tap. */}
+          {/* Appearance: light, dark or automatic (follows the phone). The old
+              switch only offered light or dark, so whoever touched it could
+              never get back to following the system. */}
           <AnimatedCard delay={60}>
             <View
               style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
                 backgroundColor: tokens.bg.elev1,
                 borderRadius: 16,
                 paddingVertical: 12,
@@ -407,30 +446,62 @@ function NativeProfileScreen() {
                 ...CARD_SHADOW,
               }}
             >
-              <View className="flex-row items-center gap-2">
+              <View className="flex-row items-center gap-2 mb-2">
                 <Ionicons name={isDark ? 'moon' : 'sunny-outline'} size={18} color={tokens.accent.orange} />
                 <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>
-                  {t('profile.dark_mode', { defaultValue: 'Modo oscuro' })}
+                  {t('profile.appearance', { defaultValue: 'Apariencia' })}
                 </Text>
               </View>
-              <Switch
-                value={isDark}
-                onValueChange={(v) => setThemeMode(v ? 'dark' : 'light')}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
-              />
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={t('profile.appearance', { defaultValue: 'Apariencia' })}
+                style={{ flexDirection: 'row', gap: 8 }}
+              >
+                {THEME_OPTIONS.map((option) => {
+                  const selected = themeMode === option.mode;
+                  const label = t(option.labelKey, { defaultValue: option.defaultLabel });
+                  return (
+                    <Pressable
+                      key={option.mode}
+                      onPress={() => {
+                        if (!selected) setThemeMode(option.mode);
+                      }}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      aria-checked={selected}
+                      accessibilityLabel={label}
+                      style={{
+                        flex: 1,
+                        minHeight: 40,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: selected ? tokens.accent.orange : tokens.line,
+                        backgroundColor: selected ? tokens.bg.elev2 : 'transparent',
+                      }}
+                    >
+                      <Text
+                        variant="bodySmall"
+                        style={{ color: selected ? tokens.accent.orange : tokens.ink.secondary, fontWeight: selected ? '600' : '400' }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
           </AnimatedCard>
 
-          {/* Menu sections — Cuban cards with tinted icon-box rows. */}
+          {/* Menu sections — Cuban cards; the icon box is the shared one (IconTile). */}
           {menuSections.map((section) => (
             <ProfileSection key={section.title} title={section.title}>
               {section.items.map((item, idx) => (
                 <ProfileRow
                   key={item.label}
                   icon={item.icon}
-                  tint={tintFor(item.iconBg)}
+                  iconBg={item.iconBg}
                   label={item.label}
                   onPress={item.onPress}
                   isLast={idx === section.items.length - 1}

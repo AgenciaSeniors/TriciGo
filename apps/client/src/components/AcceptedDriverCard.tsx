@@ -5,11 +5,13 @@
 // ============================================================
 
 import React, { useEffect, useRef } from 'react';
-import { View, Image, Animated, StyleSheet } from 'react-native';
+import { View, Animated, StyleSheet } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { getInitials, formatRating } from '@tricigo/utils';
+import { formatRating } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
 import type { DriverAcceptedBroadcast } from '@tricigo/types';
 
@@ -31,13 +33,13 @@ export function AcceptedDriverCard({ driver, onAnimationComplete }: AcceptedDriv
   useEffect(() => {
     // Card spring-in
     Animated.parallel([
-      Animated.spring(scaleAnim, {
+      Motion.spring(scaleAnim, {
         toValue: 1,
         friction: 5,
         tension: 60,
         useNativeDriver: true,
       }),
-      Animated.timing(opacityAnim, {
+      Motion.timing(opacityAnim, {
         toValue: 1,
         duration: 200,
         useNativeDriver: true,
@@ -46,7 +48,7 @@ export function AcceptedDriverCard({ driver, onAnimationComplete }: AcceptedDriv
 
     // Checkmark bounce (delayed)
     const checkTimer = setTimeout(() => {
-      Animated.spring(checkScaleAnim, {
+      Motion.spring(checkScaleAnim, {
         toValue: 1,
         friction: 4,
         tension: 80,
@@ -102,14 +104,10 @@ export function AcceptedDriverCard({ driver, onAnimationComplete }: AcceptedDriv
 
       {/* Driver info row */}
       <View style={styles.driverRow}>
-        {/* Avatar */}
-        {driver.avatarUrl ? (
-          <Image source={{ uri: driver.avatarUrl }} style={styles.avatar} />
-        ) : (
-          <View style={styles.avatarFallback}>
-            <Text style={styles.avatarInitials}>{getInitials(driver.name)}</Text>
-          </View>
-        )}
+        {/* Avatar: the shared one, inside a green ring (56 px with the ring) */}
+        <View style={styles.avatarRing}>
+          <Avatar uri={driver.avatarUrl} name={driver.name} size={52} decorative />
+        </View>
 
         {/* Name + rating + vehicle */}
         <View style={styles.driverInfo}>
@@ -171,27 +169,15 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 12,
   },
-  avatar: {
+  avatarRing: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    borderWidth: 2,
-    borderColor: colors.success.DEFAULT,
-  },
-  avatarFallback: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.brand.orange,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
     borderWidth: 2,
     borderColor: colors.success.DEFAULT,
-  },
-  avatarInitials: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: '700',
   },
   driverInfo: {
     flex: 1,

@@ -11,7 +11,7 @@
  *     - EarningsHeader (sin uso ahora — reemplazado por hero card Cuban)
  *     - PeriodTabs                — Hoy / Semana / Mes pill row
  *     - EarningsGoalCard          — daily goal + milestone toasts
- *     - EarningsStatsCards        — 6 stat cards (3 × 2)
+ *     - EarningsStatsCards        — rating and trip metrics
  *     - PerformanceMetricsSection — driver KPIs (acceptance, etc.)
  *     - QuestsSection             — quest progress list
  *     - RecentActivitySection     — collapsible txn list
@@ -22,30 +22,27 @@
  *   Hook (intacto):
  *     - useEarningsData — fetch (critical / deferred / trend / tx pagination)
  */
-import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import React, { useMemo, useState, useRef, useEffect } from 'react';
 import {
   View,
   ScrollView,
   RefreshControl,
   Animated,
   Easing,
-  StyleSheet,
   useColorScheme,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanLight, cubanDark, colors, midnightEmber } from '@tricigo/theme';
-import { formatCUP, formatUSD, trcToUsd, DEFAULT_EXCHANGE_RATE } from '@tricigo/utils';
-import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import type { Ride } from '@tricigo/types';
+import { cubanLight, cubanDark, colors, midnightEmber, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { formatCUP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { EarningsBarChart } from '@/components/EarningsBarChart';
-import type { BarChartDataPoint } from '@/components/EarningsBarChart';
 import { HourlyHeatmap } from '@/components/HourlyHeatmap';
 import { PersonalPeakHours } from '@/components/earnings/PersonalPeakHours';
 import { useDriverPeakHours } from '@/hooks/useDriverPeakHours';
@@ -53,7 +50,9 @@ import { EarningsByZoneChart } from '@/components/EarningsByZoneChart';
 import { useDriverEarningsByZone } from '@/hooks/useDriverEarningsByZone';
 import { useEarningsData, getDateRange, type Period } from '@/hooks/useEarningsData';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { tripNetEarnings } from '@/utils/tripNetEarnings';
+import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
+import { periodEarningsStats } from '@/utils/periodEarningsStats';
+import { earningsChartSeries } from '@/utils/earningsChart';
 import { PeriodTabs } from '@/components/earnings/PeriodTabs';
 import { EarningsGoalCard } from '@/components/earnings/EarningsGoalCard';
 import { EarningsStatsCards } from '@/components/earnings/EarningsStatsCards';
@@ -64,31 +63,8 @@ import { RecentActivitySection } from '@/components/earnings/RecentActivitySecti
 // Tabular-nums style for number alignment
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
 
-/**
- * Aggregate completed trips by day for the bar chart. NET earnings per
- * day (fare − commission + tip) matches the headline totals.
- */
-function groupTripsByDay(
-  trips: Ride[],
-  commissionRate: number,
-): Map<string, { earnings: number; count: number }> {
-  const grouped = new Map<string, { earnings: number; count: number }>();
-  for (const trip of trips) {
-    const dateKey = new Date(trip.completed_at ?? trip.created_at).toLocaleDateString('es-CU', {
-      day: '2-digit',
-      month: '2-digit',
-    });
-    const existing = grouped.get(dateKey) ?? { earnings: 0, count: 0 };
-    existing.earnings += tripNetEarnings(trip, commissionRate);
-    existing.count += 1;
-    grouped.set(dateKey, existing);
-  }
-  return grouped;
-}
-
-function NativeEarningsScreen() {
+function NativeEarningsScreen({ userId }: { userId?: string }) {
   const { t } = useTranslation('driver');
-  const userId = useAuthStore((s) => s.user?.id);
   const driverProfileId = useDriverStore((s) => s.profile?.id);
 
   // Cuban Modern palette — warm cream / navy profundo
@@ -107,24 +83,6 @@ function NativeEarningsScreen() {
   const [period, setPeriod] = useState<Period>('day');
   const [txExpanded, setTxExpanded] = useState(false);
 
-  // Live USD/CUP rate for the "≈ $X" hint. The DEFAULT_EXCHANGE_RATE constant is
-  // 520 while the real rate is ~665, so the hint overstated earnings by ~28%
-  // (100,000 TC displayed as $192.31 instead of $150.38). Seed with the constant
-  // so there is never a blank, then replace it with the live rate.
-  //
-  // Refetched on focus, not just on mount: Expo tabs do NOT unmount, so a plain
-  // useEffect([]) would freeze this at whatever the rate was when the app booted
-  // — the stale-on-mount class in CLAUDE.md. wallet.tsx re-reads the rate inside
-  // its useFocusEffect for the same reason.
-  const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
-  const refetchRate = useCallback(() => {
-    exchangeRateService
-      .getUsdCupRate()
-      .then(setExchangeRate)
-      .catch(() => { /* keep the previous value; the hint is an approximation */ });
-  }, []);
-  useRefreshOnFocus(refetchRate);
-
   // N2 — personal peak hours
   const { data: peakHours, loading: peakHoursLoading } = useDriverPeakHours({
     driverId: driverProfileId,
@@ -136,10 +94,10 @@ function NativeEarningsScreen() {
     loading,
     refreshing,
     periodTrips,
+    tripsUnread,
     commissionRate,
     avgRating,
     totalReviews,
-    todayEarnings,
     prevPeriodEarnings,
     quests,
     driverStats,
@@ -161,41 +119,12 @@ function NativeEarningsScreen() {
   // up without a manual pull-to-refresh. `refetch` is stable (useCallback).
   useRefreshOnFocus(refetch);
 
-  // Per-period stats derived from the trips list.
-  const periodStats = useMemo(() => {
-    let totalEarnings = 0;
-    let totalCommission = 0;
-    let completedCount = 0;
-    let totalDurationSec = 0;
-
-    for (const trip of periodTrips) {
-      const fare = trip.final_fare_cup ?? trip.estimated_fare_cup;
-      totalEarnings += fare;
-      const serverCommission = (trip as Ride & { commission_amount?: number | null }).commission_amount;
-      totalCommission += serverCommission != null
-        ? serverCommission
-        : Math.round(fare * commissionRate);
-      completedCount++;
-      totalDurationSec += trip.actual_duration_s ?? trip.estimated_duration_s ?? 0;
-    }
-
-    const avgPerTrip = completedCount > 0 ? Math.round(totalEarnings / completedCount) : 0;
-    const netEarnings = totalEarnings - totalCommission;
-    const totalHours = totalDurationSec / 3600;
-    const ridesPerHour = totalHours > 0 ? completedCount / totalHours : 0;
-    const earningsPerHour = totalHours > 0 ? Math.round(netEarnings / totalHours) : 0;
-
-    return {
-      totalEarnings,
-      totalCommission,
-      netEarnings,
-      completedCount,
-      avgPerTrip,
-      totalHours,
-      ridesPerHour,
-      earningsPerHour,
-    };
-  }, [periodTrips, commissionRate]);
+  // Per-period stats derived from the trips list. Net includes tips, like the
+  // chart, the goal card and the previous period the trend compares against.
+  const periodStats = useMemo(
+    () => periodEarningsStats(periodTrips, commissionRate),
+    [periodTrips, commissionRate],
+  );
 
   const periodRange = useMemo(() => getDateRange(period), [period]);
   const { data: earningsByZone, loading: earningsByZoneLoading } = useDriverEarningsByZone({
@@ -205,28 +134,38 @@ function NativeEarningsScreen() {
     enabled: !!driverProfileId,
   });
 
-  const chartData: BarChartDataPoint[] = useMemo(() => {
-    const dailyData = groupTripsByDay(periodTrips, commissionRate);
-    const today = new Date().toLocaleDateString('es-CU', { day: '2-digit', month: '2-digit' });
-    return Array.from(dailyData.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([label, val]) => ({
-        label,
-        value: val.earnings,
-        isToday: label === today,
-      }));
-  }, [periodTrips, commissionRate]);
+  // TG-97 (9): the week shows its seven days, Monday to Sunday, not only the
+  // days with trips; the month keeps its days with trips, in date order.
+  const chartData = useMemo(
+    () =>
+      earningsChartSeries(periodTrips, period, commissionRate, [
+        t('earnings.weekday_mon'),
+        t('earnings.weekday_tue'),
+        t('earnings.weekday_wed'),
+        t('earnings.weekday_thu'),
+        t('earnings.weekday_fri'),
+        t('earnings.weekday_sat'),
+        t('earnings.weekday_sun'),
+      ]),
+    [periodTrips, period, commissionRate, t],
+  );
 
   const trendPct = useMemo(() => {
-    if (prevPeriodEarnings == null || prevPeriodEarnings === 0) return null;
+    if (prevPeriodEarnings == null || prevPeriodEarnings === 0 || periodStats.netEarnings === null) return null;
     // #2 (audit 2026-06-04): comparar NET vs NET. El hero muestra netEarnings y
     // prevPeriodEarnings ya es net (suma de tripNetEarnings); antes usaba
     // totalEarnings (BRUTO) → la tendencia no coincidía con el número mostrado.
     return Math.round(((periodStats.netEarnings - prevPeriodEarnings) / prevPeriodEarnings) * 100);
   }, [periodStats.netEarnings, prevPeriodEarnings]);
+  // No change is neither good nor bad, as on the home.
+  const trend = trendPct === null || trendPct === 0
+    ? { symbol: '→', ink: palette.ink.secondary, fill: palette.bg.elev2 }
+    : trendPct > 0
+      ? { symbol: '↑', ink: isDark ? colors.success.light : colors.success.dark, fill: '#22C55E22' }
+      : { symbol: '↓', ink: isDark ? colors.error.onDark : colors.error.dark, fill: '#EF444422' };
 
   const hasNoEarningsData =
-    !loading && periodStats.totalEarnings === 0 && periodStats.completedCount === 0;
+    !loading && !tripsUnread && periodStats.totalEarnings === 0 && periodStats.completedCount === 0;
 
   // ── Stagger entrance — 5 sections ──────────────────────────────────
   const fadeAnim = useRef([
@@ -238,10 +177,10 @@ function NativeEarningsScreen() {
   ]).current;
   useEffect(() => {
     if (!loading) {
-      Animated.stagger(
+      Motion.stagger(
         80,
         fadeAnim.map((a) =>
-          Animated.timing(a, {
+          Motion.timing(a, {
             toValue: 1,
             duration: 380,
             useNativeDriver: true,
@@ -261,12 +200,22 @@ function NativeEarningsScreen() {
   });
 
   // ── Hero copy by period ────────────────────────────────────────────
-  const heroLabel =
-    period === 'day'
-      ? t('earnings.hero_today', { defaultValue: 'Ganaste hoy' })
-      : period === 'week'
-        ? t('earnings.hero_week', { defaultValue: 'Ganaste esta semana' })
-        : t('earnings.hero_month', { defaultValue: 'Ganaste este mes' });
+  const breakdown = [
+    { label: t('earnings.breakdown_fares'), amount: formatCUP(periodStats.totalEarnings) },
+    {
+      label: t('earnings.tx_commission'),
+      amount: periodStats.totalCommission ? `−${formatCUP(periodStats.totalCommission)}` : formatCUP(0),
+    },
+  ];
+  if (periodStats.totalTips > 0) {
+    breakdown.push({ label: t('earnings.breakdown_tips'), amount: `+${formatCUP(periodStats.totalTips)}` });
+  }
+  if (periodStats.totalSubsidy !== 0) {
+    breakdown.push({
+      label: t('trip.promo_subsidy'),
+      amount: periodStats.totalSubsidy === null ? t('earnings.amount_unread') : `+${formatCUP(periodStats.totalSubsidy)}`,
+    });
+  }
 
   const tripsCountLabel =
     periodStats.completedCount === 1
@@ -277,10 +226,12 @@ function NativeEarningsScreen() {
         });
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 }}
+          contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, paddingBottom: 32 }}
+          // TG-326: a first tap on "Guardar meta" reaches the button with the keyboard open.
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -291,23 +242,7 @@ function NativeEarningsScreen() {
           }
         >
           {/* ── Hero Earnings Card ─────────────────────────────────── */}
-          <Animated.View style={[sectionStyle(0), { borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
-            {/* Layer 1: base gradient */}
-            <LinearGradient
-              colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFillObject}
-            />
-            {/* Layer 2: orange glow corner */}
-            <LinearGradient
-              colors={[palette.accent.orangeGlow, 'transparent']}
-              start={{ x: 1, y: 0 }}
-              end={{ x: 0.3, y: 0.7 }}
-              style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
-              pointerEvents="none"
-            />
-            {/* Layer 3: content */}
+          <Animated.View style={[sectionStyle(0), { backgroundColor: palette.bg.elev1, borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
             <View style={{ padding: 24 }}>
               <Text
                 style={{
@@ -319,7 +254,7 @@ function NativeEarningsScreen() {
                   marginBottom: 10,
                 }}
               >
-                {heroLabel}
+                {t('earnings.breakdown_net')}
               </Text>
               <Text
                 style={{
@@ -333,9 +268,25 @@ function NativeEarningsScreen() {
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
-                {loading ? '—' : formatCUP(periodStats.netEarnings)}
+                {loading || tripsUnread || periodStats.netEarnings === null ? '—' : formatCUP(periodStats.netEarnings)}
               </Text>
-              {!loading && (
+              {!loading && !tripsUnread && (
+                <View style={{ marginTop: 12, gap: 4 }}>
+                  {breakdown.map(({ label, amount }) => (
+                    // The label wraps: at 360 dp a long one pushed its amount off the card. The amount
+                    // never breaks: with large text, when not even that is enough, the whole amount goes
+                    // below (TG-109). A one-word label has no second line to take, so it keeps its width.
+                    <View key={label} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+                      <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: label.includes(' ') ? '45%' : 'auto', color: palette.ink.secondary }}>{label}</Text>
+                      <Text style={{ flexShrink: 0, marginLeft: 'auto', textAlign: 'right', color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              {!loading && periodStats.netEarnings === null && (
+                <SubsidyUnreadNotice color={palette.ink.secondary} retrying={refreshing} onRetry={refetch} />
+              )}
+              {!loading && !tripsUnread && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
                   <View
                     style={{
@@ -350,11 +301,11 @@ function NativeEarningsScreen() {
                     style={{
                       fontSize: 14,
                       fontWeight: '600',
-                      color: palette.accent.warm,
+                      color: palette.accent.warmText,
                       ...TABULAR,
                     }}
                   >
-                    {tripsCountLabel} · ≈ {formatUSD(trcToUsd(periodStats.netEarnings, exchangeRate))}
+                    {tripsCountLabel}
                   </Text>
                 </View>
               )}
@@ -366,16 +317,16 @@ function NativeEarningsScreen() {
                     alignSelf: 'flex-start',
                     flexDirection: 'row',
                     alignItems: 'center',
-                    backgroundColor: trendPct >= 0 ? '#22C55E22' : '#EF444422',
+                    backgroundColor: trend.fill,
                     borderRadius: 9999,
                     paddingHorizontal: 12,
                     paddingVertical: 5,
                   }}
                 >
-                  <Text style={{ color: trendPct >= 0 ? '#16A34A' : '#DC2626', fontSize: 12, fontWeight: '700', marginRight: 4 }}>
-                    {trendPct >= 0 ? '↑' : '↓'}
+                  <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', marginRight: 4 }}>
+                    {trend.symbol}
                   </Text>
-                  <Text style={{ color: trendPct >= 0 ? '#16A34A' : '#DC2626', fontSize: 12, fontWeight: '700', ...TABULAR }}>
+                  <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', ...TABULAR }}>
                     {Math.abs(trendPct)}% {t('earnings.vs_prev_period', { defaultValue: 'vs período anterior' })}
                   </Text>
                 </View>
@@ -392,19 +343,25 @@ function NativeEarningsScreen() {
             </View>
           ) : (
             <>
-              {/* ── Daily Goal ───────────────────────────────────── */}
-              <Animated.View style={sectionStyle(1)}>
-                <EarningsGoalCard currentEarnings={todayEarnings} />
-              </Animated.View>
-
               {/* ── Period Tabs ──────────────────────────────────── */}
-              <Animated.View style={sectionStyle(2)}>
+              <Animated.View style={sectionStyle(1)}>
                 <PeriodTabs period={period} onChange={setPeriod} />
               </Animated.View>
 
+              {/* ── Daily Goal ───────────────────────────────────────
+                  A goal for the day, so only under "Hoy" (TG-97, 11). It sits
+                  below the tabs, so the tabs stay put when it is not there. */}
+              {period === 'day' && !tripsUnread && (
+                <Animated.View style={sectionStyle(2)}>
+                  <EarningsGoalCard currentEarnings={periodStats.netEarnings} />
+                </Animated.View>
+              )}
+
               {/* ── Charts + Stats ───────────────────────────────── */}
               <Animated.View style={sectionStyle(3)}>
-                {hasNoEarningsData ? (
+                {tripsUnread ? (
+                  <ErrorState title={t('earnings.load_error')} retryLabel={t('common.retry')} retrying={refreshing} onRetry={refetch} />
+                ) : hasNoEarningsData ? (
                   <EmptyState
                     icon="wallet-outline"
                     title={
@@ -429,10 +386,8 @@ function NativeEarningsScreen() {
                     )}
                     <EarningsStatsCards
                       stats={periodStats}
-                      trendPct={trendPct}
                       avgRating={avgRating}
                       totalReviews={totalReviews}
-                      period={period}
                     />
                     {periodTrips.length > 0 && (
                       <HourlyHeatmap trips={periodTrips} theme={isDark ? 'dark' : 'light'} />
@@ -444,12 +399,13 @@ function NativeEarningsScreen() {
               </Animated.View>
 
               {/* ── Quests + Performance + Activity ──────────────── */}
-              {!hasNoEarningsData && (
+              {!hasNoEarningsData && !tripsUnread && (
                 <Animated.View style={sectionStyle(4)}>
                   <QuestsSection quests={quests} />
                   <PerformanceMetricsSection stats={driverStats} />
                   <RecentActivitySection
                     transactions={transactions}
+                    userId={userId}
                     accountId={txAccountId}
                     loading={txLoading}
                     hasMore={txHasMore}
@@ -467,7 +423,8 @@ function NativeEarningsScreen() {
 }
 
 export default function EarningsScreen() {
-  return <NativeEarningsScreen />;
+  const userId = useAuthStore((s) => s.user?.id);
+  return <NativeEarningsScreen key={userId} userId={userId} />;
 }
 
 // Reference: midnightEmber kept imported for potential subcomponent override

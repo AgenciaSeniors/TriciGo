@@ -9,12 +9,12 @@
 // selfie), a 1600px max-side JPEG at quality 0.7 is more than
 // sufficient and typically lands at 200–400 KB — a 10× reduction.
 //
-// PDFs pass through untouched: they're usually already small, and
+// PDFs skip compression: they're usually already small, and
 // we don't have a client-side PDF compressor.
 // ============================================================
 
 import * as ImageManipulator from 'expo-image-manipulator';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
 export interface CompressResult {
@@ -30,6 +30,74 @@ export interface CompressResult {
 
 const MAX_DIMENSION = 1600;
 const JPEG_QUALITY = 0.7;
+
+const PENDING_UPLOAD_MAX_AGE_SECONDS = 24 * 60 * 60;
+let uploadSequence = 0;
+// Form fields and recovery can hold these for longer than the cleanup age.
+// Keep every file retained by this process until the session ends.
+const sessionPendingUploads = new Set<string>();
+
+/** Best-effort housekeeping, deliberately not awaited by compression. */
+async function cleanPendingUploads(directory: string, currentUri: string): Promise<void> {
+  try {
+    const cutoff = Date.now() / 1000 - PENDING_UPLOAD_MAX_AGE_SECONDS;
+    const names = await FileSystem.readDirectoryAsync(directory);
+    for (const name of names) {
+      const uri = directory + name;
+      if (uri === currentUri || sessionPendingUploads.has(uri)) continue;
+      try {
+        const info = await FileSystem.getInfoAsync(uri);
+        if (
+          info.exists && !info.isDirectory && info.modificationTime < cutoff &&
+          !sessionPendingUploads.has(uri)
+        ) {
+          await FileSystem.deleteAsync(uri, { idempotent: true });
+        }
+      } catch {
+        // A missing or busy entry must not prevent cleaning the others.
+      }
+    }
+  } catch {
+    // The directory may not exist yet, or the disk may be unavailable.
+  }
+}
+
+function startPendingUploadCleanup(currentUri: string): void {
+  if (Platform.OS !== 'web' && FileSystem.documentDirectory) {
+    void cleanPendingUploads(`${FileSystem.documentDirectory}pending-uploads/`, currentUri);
+  }
+}
+
+/**
+ * Android may evict cache while the user fills the form. Keep uploads in documents.
+ * Picker originals remain readable for recovery; only our derived output may move.
+ */
+async function retainPendingUpload(uri: string, moveDerived = false): Promise<string> {
+  if (
+    Platform.OS === 'web' || !FileSystem.documentDirectory || !FileSystem.cacheDirectory ||
+    !uri.startsWith(FileSystem.cacheDirectory)
+  ) return uri;
+  try {
+    const directory = `${FileSystem.documentDirectory}pending-uploads/`;
+    await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+    // Preserve the extension, with a fresh name even for simultaneous picks of the same photo.
+    const extension = /\.[a-z0-9]{1,10}$/i.exec(uri)?.[0] ?? '';
+    const target = `${directory}${Date.now()}-${uploadSequence++}-${Math.random().toString(36).slice(2)}${extension}`;
+    // Register before the async write so concurrent housekeeping cannot collect it.
+    sessionPendingUploads.add(target);
+    try {
+      if (moveDerived) await FileSystem.moveAsync({ from: uri, to: target });
+      else await FileSystem.copyAsync({ from: uri, to: target });
+      return target;
+    } catch {
+      sessionPendingUploads.delete(target);
+      return uri;
+    }
+  } catch {
+    // Keeping cache is better than blocking the upload if the disk is full.
+    return uri;
+  }
+}
 
 /**
  * Get the byte size of a local file URI, or 0 on any error.
@@ -61,12 +129,18 @@ export async function compressDocument(
   uri: string,
   mimeType?: string,
 ): Promise<CompressResult> {
+  startPendingUploadCleanup(uri);
   const originalBytes = await getFileSize(uri);
 
   // PDFs and unknown types pass through — we don't compress those here.
   const isImage = !mimeType || mimeType.startsWith('image/');
   if (!isImage) {
-    return { uri, originalBytes, compressedBytes: originalBytes, wasCompressed: false };
+    return {
+      uri: await retainPendingUpload(uri),
+      originalBytes,
+      compressedBytes: originalBytes,
+      wasCompressed: false,
+    };
   }
 
   try {
@@ -82,10 +156,15 @@ export async function compressDocument(
     const compressedBytes = await getFileSize(manipulated.uri);
     // Sanity check: if the "compressed" file somehow grew, keep the original.
     if (compressedBytes > 0 && originalBytes > 0 && compressedBytes >= originalBytes) {
-      return { uri, originalBytes, compressedBytes: originalBytes, wasCompressed: false };
+      return {
+        uri: await retainPendingUpload(uri),
+        originalBytes,
+        compressedBytes: originalBytes,
+        wasCompressed: false,
+      };
     }
     return {
-      uri: manipulated.uri,
+      uri: await retainPendingUpload(manipulated.uri, manipulated.uri !== uri),
       originalBytes,
       compressedBytes,
       wasCompressed: true,
@@ -94,7 +173,12 @@ export async function compressDocument(
     // Best-effort: on any error, fall back to the original. Upload can
     // still proceed (just slower) — we never want the driver to be
     // blocked from onboarding because manipulation failed.
-    return { uri, originalBytes, compressedBytes: originalBytes, wasCompressed: false };
+    return {
+      uri: await retainPendingUpload(uri),
+      originalBytes,
+      compressedBytes: originalBytes,
+      wasCompressed: false,
+    };
   }
 }
 

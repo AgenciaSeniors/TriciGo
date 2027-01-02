@@ -22,7 +22,7 @@ export default function PromoDeepLinkScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const { t } = useTranslation('common');
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const setPromoCode = useRideStore((s) => s.setPromoCode);
+  const choosePromoCode = useRideStore((s) => s.choosePromoCode);
 
   useEffect(() => {
     if (!code) return;
@@ -36,7 +36,8 @@ export default function PromoDeepLinkScreen() {
     }
 
     // Authenticated — save promo and navigate to home
-    setPromoCode(code);
+    // The link's code is the rider's choice, also when its text is the one already in the field.
+    choosePromoCode(code, 'link');
     router.replace('/(tabs)');
   }, [code, isAuthenticated]);
 

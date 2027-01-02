@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, TextInput, Pressable, Alert, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -9,13 +9,15 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { disputeService, getSupabaseClient, uploadFileFromUri } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { disputeService, DISPUTE_DESCRIPTION_MIN, DISPUTE_DESCRIPTION_MAX } from '@tricigo/api';
+import { getErrorMessage, isUnreadablePickedPhoto } from '@tricigo/utils';
 import { compressImage } from '@/lib/compressImage';
+import { uploadDisputeEvidence } from '@/lib/disputeEvidence';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useAuth } from '@/lib/useAuth';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
+import { useTokens } from '@/hooks/useTokens';
 import { Ionicons } from '@expo/vector-icons';
 import type { DisputeReason } from '@tricigo/types';
 
@@ -34,6 +36,12 @@ const REASONS: DisputeReason[] = [
 
 const MAX_EVIDENCE_PHOTOS = 4;
 
+const EVIDENCE_PHOTO = 80;
+/** The photo and the room its button takes over the top and the right side. */
+const EVIDENCE_TILE = { width: EVIDENCE_PHOTO + 12, height: EVIDENCE_PHOTO + 12, paddingTop: 12, paddingRight: 12 } as const;
+/** 44 dp to touch; the circle drawn in its centre is over the corner of the photo. */
+const EVIDENCE_REMOVE = { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
+
 export default function DisputeFormScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const { t } = useTranslation('rider');
@@ -41,10 +49,12 @@ export default function DisputeFormScreen() {
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
+  const tokens = useTokens();
 
   const [reason, setReason] = useState<DisputeReason | null>(null);
   const [description, setDescription] = useState('');
   const [evidenceUris, setEvidenceUris] = useState<string[]>([]);
+  const sending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -52,8 +62,15 @@ export default function DisputeFormScreen() {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4">
-          <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="tertiary">Feature not available</Text>
+          <ScreenHeader title={t('ride.report_issue')} onBack={() => router.back()} />
+          <Text variant="body" color="tertiary">
+            {t('common:errors.feature_unavailable', { defaultValue: 'Esta función todavía no está disponible.' })}
+          </Text>
+          <Button
+            title={t('ride.after_ride_support')}
+            onPress={() => router.push({ pathname: '/profile/help', params: { newTicket: 'ride_issue', rideId } })}
+            className="mt-4"
+          />
         </View>
       </Screen>
     );
@@ -71,12 +88,24 @@ export default function DisputeFormScreen() {
       return;
     }
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsMultipleSelection: true,
-      selectionLimit: MAX_EVIDENCE_PHOTOS - evidenceUris.length,
-      quality: 0.7,
-    });
+    // The picker can reject (on iPhone, a photo in iCloud the phone cannot download:
+    // Sentry TRICIGO-MOBILE-14). The button runs this without awaiting it, so an uncaught
+    // rejection would close the picker and show nothing.
+    let result: ImagePicker.ImagePickerResult;
+    try {
+      result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsMultipleSelection: true,
+        selectionLimit: MAX_EVIDENCE_PHOTOS - evidenceUris.length,
+        quality: 0.7,
+      });
+    } catch (err) {
+      Alert.alert(
+        t('common:errors.generic_title', { defaultValue: 'Error' }),
+        isUnreadablePickedPhoto(err) ? t('common:errors.photo_unreadable') : t('common:errors.photo_picker_failed'),
+      );
+      return;
+    }
 
     if (!result.canceled && result.assets.length > 0) {
       // PASS #3 UPLOAD-DISPUTE: compress each image before keeping it. Gallery
@@ -100,52 +129,34 @@ export default function DisputeFormScreen() {
     setEvidenceUris((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const uploadEvidence = async (): Promise<string[]> => {
-    if (evidenceUris.length === 0) return [];
-
-    const supabase = getSupabaseClient();
-    const urls: string[] = [];
-
-    for (let i = 0; i < evidenceUris.length; i++) {
-      const uri = evidenceUris[i]!;
-      const ext = uri.split('.').pop() || 'jpg';
-      const fileName = `${Date.now()}_${i}.${ext}`;
-      const storagePath = `disputes/${rideId}/${userId}/${fileName}`;
-
-      // RN-safe upload via FormData. fetch(uri).blob() throws
-      // "Network request failed" on native. See _storage-upload.ts.
-      await uploadFileFromUri('dispute-evidence', storagePath, uri, {
-        fileName,
-        mimeType: `image/${ext}`,
-      });
-
-      const { data: urlData } = supabase.storage
-        .from('dispute-evidence')
-        .getPublicUrl(storagePath);
-      urls.push(urlData.publicUrl);
-    }
-
-    return urls;
-  };
-
   const handleSubmit = async () => {
-    if (!reason || !description.trim() || !rideId || !userId) return;
+    const text = description.trim();
+    if (sending.current || !reason || !text || !rideId || !userId) return;
+    if (text.length < DISPUTE_DESCRIPTION_MIN || text.length > DISPUTE_DESCRIPTION_MAX) {
+      const message = text.length < DISPUTE_DESCRIPTION_MIN
+        ? t('dispute.description_short', { limit: DISPUTE_DESCRIPTION_MIN })
+        : t('dispute.description_long', { limit: DISPUTE_DESCRIPTION_MAX });
+      Alert.alert(t('common.error'), message);
+      return;
+    }
+    sending.current = true;
 
     setSubmitting(true);
     try {
-      const evidenceUrls = await uploadEvidence();
+      const evidenceUrls = await uploadDisputeEvidence(rideId, userId, evidenceUris);
 
       await disputeService.createDispute({
         ride_id: rideId,
         opened_by: userId,
         reason,
-        description: description.trim(),
+        description: text,
         evidence_urls: evidenceUrls,
       });
       setSubmitted(true);
     } catch (err: unknown) {
       Alert.alert(t('common.error'), getErrorMessage(err));
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };
@@ -188,7 +199,7 @@ export default function DisputeFormScreen() {
             <Pressable
               key={r}
               onPress={() => setReason(r)}
-              className={`px-4 py-3 flex-row items-center border-b border-neutral-100 dark:border-neutral-800 ${
+              className={`px-4 py-3 flex-row items-center border-b border-neutral-100 dark:border-cuban-dark-border ${
                 reason === r ? 'bg-primary-500/10' : ''
               }`}
             >
@@ -210,10 +221,10 @@ export default function DisputeFormScreen() {
         {/* Description */}
         <Text variant="label" className="mb-2">{t('dispute.description_label')}</Text>
         <TextInput
-          className="border border-neutral-200 dark:border-neutral-700 rounded-xl px-4 py-3 text-base min-h-[120px] mb-4"
+          className="border border-neutral-200 dark:border-cuban-dark-border rounded-xl px-4 py-3 text-base min-h-[120px] mb-4"
           placeholder={t('dispute.description_placeholder')}
-          placeholderTextColor={isDark ? darkColors.text.tertiary : '#999'}
-          style={isDark ? { color: darkColors.text.primary, backgroundColor: darkColors.background.secondary } : undefined}
+          placeholderTextColor={isDark ? darkColors.text.secondary : colors.neutral[600]}
+          style={isDark ? { color: darkColors.text.primary, backgroundColor: cubanDark.bg.elev1 } : undefined}
           value={description}
           onChangeText={setDescription}
           multiline
@@ -228,24 +239,27 @@ export default function DisputeFormScreen() {
           {t('dispute.evidence_hint', { defaultValue: 'Adjunta capturas o fotos como evidencia (máx. {{max}})', max: MAX_EVIDENCE_PHOTOS })}
         </Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-6">
-          <View className="flex-row gap-2">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="mb-6">
+          <View className="flex-row">
             {evidenceUris.map((uri, index) => (
-              <View key={uri} className="relative">
+              // The list cuts what is outside of it, so the room for the button is inside the tile.
+              <View key={uri} testID="evidence-tile" style={EVIDENCE_TILE}>
                 <Image
                   source={{ uri }}
                   transition={200}
-                  style={{ width: 80, height: 80, borderRadius: 8 }}
+                  style={{ width: EVIDENCE_PHOTO, height: EVIDENCE_PHOTO, borderRadius: 8 }}
                   contentFit="cover"
                   accessibilityLabel={t('dispute.evidence_photo', { defaultValue: 'Foto de evidencia {{n}}', n: index + 1 })}
                 />
                 <Pressable
                   onPress={() => removeEvidence(index)}
-                  className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 items-center justify-center"
+                  style={EVIDENCE_REMOVE}
                   accessibilityRole="button"
-                  accessibilityLabel={t('common.delete', { defaultValue: 'Eliminar' })}
+                  accessibilityLabel={`${t('common.delete', { defaultValue: 'Eliminar' })}: ${t('dispute.evidence_photo', { defaultValue: 'Foto de evidencia {{n}}', n: index + 1 })}`}
                 >
-                  <Ionicons name="close" size={14} color="#fff" />
+                  <View style={{ width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: tokens.bg.paper, backgroundColor: tokens.ink.primary, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="close" size={16} color={tokens.bg.paper} />
+                  </View>
                 </Pressable>
               </View>
             ))}
@@ -253,13 +267,14 @@ export default function DisputeFormScreen() {
             {evidenceUris.length < MAX_EVIDENCE_PHOTOS && (
               <Pressable
                 onPress={pickImage}
-                className="w-20 h-20 rounded-lg border-2 border-dashed border-neutral-300 dark:border-neutral-600 items-center justify-center bg-neutral-50 dark:bg-neutral-800"
+                style={{ width: EVIDENCE_PHOTO, height: EVIDENCE_PHOTO, marginTop: evidenceUris.length > 0 ? EVIDENCE_TILE.paddingTop : 0 }}
+                className="rounded-lg border-2 border-dashed border-neutral-300 dark:border-cuban-dark-border items-center justify-center bg-neutral-50 dark:bg-cuban-dark-elev1"
                 accessibilityRole="button"
                 accessibilityLabel={t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
               >
                 <Ionicons name="camera-outline" size={24} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
                 <Text variant="caption" color="secondary" className="mt-1 text-[10px]">
-                  {t('dispute.add_photo', { defaultValue: 'Agregar' })}
+                  {t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
                 </Text>
               </Pressable>
             )}

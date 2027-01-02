@@ -1,9 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pinConfidence } from '../mapPicker';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   haversineDistance,
+  plausibleRoute,
+  ROUTE_SNAP_TOLERANCE_M,
   estimateRoadDistance,
   estimateDuration,
   calculateTripDuration,
+  vehicleTripMinutes,
+  addedTripMinutes,
+  SPEED_PROFILES,
   adjustETAForVehicle,
   HAVANA_PRESETS,
   HAVANA_CENTER,
@@ -28,22 +36,25 @@ import {
   POI_INCLUSION_THRESHOLD_M,
   parseCornerQuery,
   bareStreetName,
+  projectPointOnPolyline,
+  projectPointOnPolylineWithin,
+  usablePosition,
   type SearchBoxResult,
   type TricigoCategory,
   type StructuredAddress,
 } from '../geo';
 
 describe('haversineDistance', () => {
-  it('calculates distance between Capitolio and Hotel Nacional (~3.8km)', () => {
+  it('calculates distance between Capitolio and Hotel Nacional (~2.4km)', () => {
     const capitolio = HAVANA_PRESETS.find((p) => p.label === 'Capitolio')!;
     const hotelNacional = HAVANA_PRESETS.find((p) => p.label === 'Hotel Nacional')!;
     const distance = haversineDistance(
       { latitude: capitolio.latitude, longitude: capitolio.longitude },
       { latitude: hotelNacional.latitude, longitude: hotelNacional.longitude },
     );
-    // ~3.8 km straight-line distance
-    expect(distance).toBeGreaterThan(3000);
-    expect(distance).toBeLessThan(5000);
+    // ~2.4 km straight-line distance
+    expect(distance).toBeGreaterThan(2000);
+    expect(distance).toBeLessThan(3000);
   });
 
   it('returns 0 for identical points', () => {
@@ -60,6 +71,108 @@ describe('haversineDistance', () => {
     );
     expect(distance).toBeGreaterThan(50);
     expect(distance).toBeLessThan(500);
+  });
+});
+
+describe('usablePosition', () => {
+  it('keeps a real position', () => {
+    expect(usablePosition(23.1357, -82.3666)).toEqual({ latitude: 23.1357, longitude: -82.3666 });
+    expect(usablePosition(0, -82.3666)).toEqual({ latitude: 0, longitude: -82.3666 });
+  });
+
+  it.each([
+    ['0,0, where `?? 0` puts a missing position', 0, 0],
+    ['nothing', undefined, undefined],
+    ['null', null, null],
+    ['one side missing', 23.13, undefined],
+    ['NaN', Number.NaN, -82.36],
+    ['out of range', 123, -82.36],
+    ['text', '23.13', '-82.36'],
+  ])('is null for %s', (_label, lat, lng) => {
+    expect(usablePosition(lat, lng)).toBeNull();
+  });
+});
+
+describe('projectPointOnPolylineWithin — a place passed twice (TG-78)', () => {
+  const pt = (latitude: number, longitude: number) => ({ latitude, longitude });
+  const lengthOf = (line: Array<{ latitude: number; longitude: number }>, upTo = line.length - 1) => {
+    let m = 0;
+    for (let i = 0; i < upTo; i++) m += haversineDistance(line[i]!, line[i + 1]!);
+    return m;
+  };
+  // Out from A to B and back to A along the same street, ≈ 409 m.
+  const A = pt(23.13, -82.38);
+  const outAndBack = [A, pt(23.13, -82.379), pt(23.13, -82.378), pt(23.13, -82.379), A];
+  const total = lengthOf(outAndBack);
+
+  it('the projection over the whole line puts a point on the way back on the way out', () => {
+    expect(projectPointOnPolyline(A, outAndBack).distanceAlongRouteM).toBeCloseTo(0, 0);
+  });
+
+  it('from the turnaround on, it is on the way back', () => {
+    const back = projectPointOnPolylineWithin(A, outAndBack, { fromM: total / 2 });
+    expect(back.distanceAlongRouteM).toBeCloseTo(total, 0);
+    const halfway = projectPointOnPolylineWithin(pt(23.13, -82.379), outAndBack, { fromM: total / 2 - 20 });
+    expect(halfway.distanceAlongRouteM).toBeCloseTo(total * 0.75, -1);
+    expect(halfway.segmentIndex).toBe(2);
+  });
+
+  it('without a window it is the whole line; past the end, the last point', () => {
+    const p = pt(23.13, -82.3785);
+    expect(projectPointOnPolylineWithin(p, outAndBack)).toEqual(projectPointOnPolyline(p, outAndBack));
+    const past = projectPointOnPolylineWithin(p, outAndBack, { fromM: total + 50 });
+    expect(past.distanceAlongRouteM).toBeCloseTo(total, 6);
+    expect(past.projectedPoint).toEqual(A);
+  });
+
+  // East along one street, north, west, then south across the first street at -82.378.
+  const loop = [pt(23.13, -82.38), pt(23.13, -82.376), pt(23.134, -82.376), pt(23.134, -82.378), pt(23.126, -82.378)];
+  // On the first street, 3 m from the crossing and 4.5 m off it: the later pass is closer.
+  const nearCrossing = pt(23.13004, -82.37803);
+
+  it('a later pass that is closer, beyond the window, does not count', () => {
+    const anywhere = projectPointOnPolyline(nearCrossing, loop);
+    expect(anywhere.distanceAlongRouteM).toBeGreaterThan(lengthOf(loop, 3));
+    const inWindow = projectPointOnPolylineWithin(nearCrossing, loop, { fromM: 0, toM: lengthOf(loop, 2), nearM: 35 });
+    expect(inWindow.segmentIndex).toBe(0);
+    expect(inWindow.distanceAlongRouteM).toBeCloseTo(haversineDistance(loop[0]!, pt(23.13, -82.37803)), 0);
+  });
+
+  it('around where the vehicle had got to, that pass wins over a nearer later one', () => {
+    // The way back is drawn 5.5 m north; the fix is 4.4 m north of the way out.
+    const twoLanes = [A, pt(23.13, -82.378), pt(23.13005, -82.378), pt(23.13005, -82.38)];
+    const fix = pt(23.13004, -82.3795);
+    const anyPass = projectPointOnPolylineWithin(fix, twoLanes, { fromM: 0 });
+    expect(anyPass.distanceAlongRouteM).toBeGreaterThan(350);
+    const samePass = projectPointOnPolylineWithin(fix, twoLanes, { fromM: 0, lastM: 45 });
+    expect(samePass.distanceAlongRouteM).toBeGreaterThan(45);
+    expect(samePass.distanceAlongRouteM).toBeLessThan(60);
+  });
+
+  it('a point on the stretch just behind went back: it is not on a later pass over the same street', () => {
+    // It had got 180 m along the way out and is now at 100 m: 50 m before the window.
+    const back = pt(23.13, -82.38 + 100 / 102400);
+    const laterPass = projectPointOnPolylineWithin(back, outAndBack, { fromM: 150, nearM: 35 });
+    expect(laterPass.distanceAlongRouteM).toBeGreaterThan(300);
+    const behind = projectPointOnPolylineWithin(back, outAndBack, { fromM: 150, nearM: 35, lastM: 180 });
+    expect(behind.distanceAlongRouteM).toBeCloseTo(150, 0);
+    expect(haversineDistance(back, behind.projectedPoint)).toBeGreaterThan(45);
+  });
+
+  it('a fix that is not around there is looked for in the window as before', () => {
+    const onWestStreet = pt(23.134, -82.377);
+    expect(projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, nearM: 35, lastM: 50 }))
+      .toEqual(projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, nearM: 35 }));
+  });
+
+  it('a fix far beyond the window (a GPS gap) is looked for further on', () => {
+    const onWestStreet = pt(23.134, -82.377);
+    const toM = lengthOf(loop, 1) + 50;
+    const clamped = projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, toM });
+    expect(clamped.distanceAlongRouteM).toBeCloseTo(toM, 0);
+    const followed = projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, toM, nearM: 35 });
+    expect(followed.segmentIndex).toBe(2);
+    expect(haversineDistance(onWestStreet, followed.projectedPoint)).toBeLessThan(1);
   });
 });
 
@@ -107,39 +220,128 @@ describe('calculateTripDuration', () => {
   });
 
   it('uses urban speed only for short routes (<8km)', () => {
-    // 3000m, moto urban = 25 km/h = 6.944 m/s
-    // 3000 / 6.944 = 432s × 1.10 = 475.2 → 475
+    // 3000m, moto urban = 21 km/h = 5.833 m/s
+    // 3000 / 5.833 = 514.3s × 1.10 = 565.7 → 566
     const duration = calculateTripDuration(3000, 'moto_standard');
-    expect(duration).toBe(475);
+    expect(duration).toBe(566);
   });
 
   it('blends urban + suburban for mid-range routes (8-35km)', () => {
-    // 15000m, auto: urban 20 km/h, suburban 35 km/h
-    // First 8000m at 5.556 m/s = 1440s
+    // 15000m, auto: urban 26 km/h, suburban 35 km/h
+    // First 8000m at 7.222 m/s = 1107.7s
     // Next 7000m at 9.722 m/s = 720s
-    // Total = 2160s × 1.10 = 2376
+    // Total = 1827.7s × 1.10 = 2010.5 → 2010
     const duration = calculateTripDuration(15000, 'auto_standard');
-    expect(duration).toBe(2376);
+    expect(duration).toBe(2010);
   });
 
   it('uses all three tiers for long intercity routes', () => {
-    // 100000m, moto: urban 25, suburban 40, intercity 55
-    // First 8000m at 6.944 m/s = 1152s
+    // 100000m, moto: urban 21, suburban 40, intercity 55
+    // First 8000m at 5.833 m/s = 1371.4s
     // Next 27000m at 11.111 m/s = 2430s
     // Last 65000m at 15.278 m/s = 4254.5s
-    // Total = 7836.5s × 1.10 = 8620.2 → 8620
+    // Total = 8056s × 1.10 = 8861.6 → 8862
     const duration = calculateTripDuration(100000, 'moto_standard');
-    expect(duration).toBe(8620);
+    expect(duration).toBe(8862);
   });
 
   it('falls back to suburban speed for triciclo intercity', () => {
-    // 50000m, triciclo: urban 10, suburban 12, intercity null → uses 12
-    // First 8000m at 2.778 m/s = 2880s
-    // Next 27000m at 3.333 m/s = 8100s
-    // Last 15000m at 3.333 m/s = 4500s (fallback to suburban)
-    // Total = 15480s × 1.10 = 17028
+    // 50000m, triciclo: urban 18, suburban 20, intercity null → uses 20
+    // First 8000m at 5 m/s = 1600s
+    // Next 27000m at 5.556 m/s = 4860s
+    // Last 15000m at 5.556 m/s = 2700s (fallback to suburban)
+    // Total = 9160s × 1.10 = 10076
     const duration = calculateTripDuration(50000, 'triciclo_basico');
-    expect(duration).toBe(17028);
+    expect(duration).toBe(10076);
+  });
+
+  // TG-107: the urban speeds come from 35 completed rides (2026-08-16 to 2026-12-14, test
+  // accounts left out): median 16.3 km/h triciclo, 19.0 moto, 23.3 auto. With the 10 % delay,
+  // a 4-6 km city trip has to come out at those speeds, within half a km/h.
+  it.each([
+    ['triciclo_basico', 4000, 16.3],
+    ['moto_standard', 4400, 19.0],
+    ['auto_standard', 5900, 23.3],
+  ] as const)('%s crosses the city at the measured speed', (service, distanceM, measuredKmh) => {
+    const kmh = (distanceM / 1000) / (calculateTripDuration(distanceM, service) / 3600);
+    expect(Math.abs(kmh - measuredKmh)).toBeLessThan(0.5);
+  });
+
+  it('keeps every suburban speed at or above the urban one', () => {
+    for (const profile of Object.values(SPEED_PROFILES)) {
+      expect(profile.suburban).toBeGreaterThanOrEqual(profile.urban);
+    }
+  });
+});
+
+describe('addedTripMinutes (TG-353)', () => {
+  it('is the difference of the two totals with the vehicle speed, not 25 km/h', () => {
+    // Cross-review: 4001 m to 8000 m added 10 min in the web preview for every vehicle.
+    const triciclo = addedTripMinutes(4001, 3999, 'triciclo_basico');
+    const moto = addedTripMinutes(4001, 3999, 'moto_standard');
+    expect(triciclo).toBe(vehicleTripMinutes(8000, 'triciclo_basico')! - vehicleTripMinutes(4001, 'triciclo_basico')!);
+    expect(moto).toBe(vehicleTripMinutes(8000, 'moto_standard')! - vehicleTripMinutes(4001, 'moto_standard')!);
+    expect(triciclo).toBe(15);
+    expect(moto).toBe(13);
+  });
+
+  it('crosses the 8 km urban tier like the trip does', () => {
+    expect(addedTripMinutes(7000, 3000, 'moto_standard')).toBe(
+      vehicleTripMinutes(10000, 'moto_standard')! - vehicleTripMinutes(7000, 'moto_standard')!,
+    );
+  });
+
+  it('is never negative and unknown without a distance', () => {
+    expect(addedTripMinutes(5000, 0, 'moto_standard')).toBe(0);
+    expect(addedTripMinutes(5000, -300, 'moto_standard')).toBe(0);
+    expect(addedTripMinutes(null, 1000, 'moto_standard')).toBeNull();
+    expect(addedTripMinutes(5000, Number.NaN, 'moto_standard')).toBeNull();
+  });
+
+  it('counts from the minutes the trip shows when it has them (cross-review r9, R1)', () => {
+    // A car trip of 6000 m (914 s) moved to a triciclo keeps its 914 s: the stop takes it to the
+    // triciclo's minutes for 7000 m, 10 more than the 16 it shows.
+    expect(vehicleTripMinutes(7000, 'triciclo_basico')).toBe(26);
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 914)).toBe(10);
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 1320)).toBe(4);
+    // Without stored minutes, or with ones the trip cannot show, the vehicle's.
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', null)).toBe(
+      vehicleTripMinutes(7000, 'triciclo_basico')! - vehicleTripMinutes(6000, 'triciclo_basico')!,
+    );
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 0)).toBe(addedTripMinutes(6000, 1000, 'triciclo_basico'));
+    // No detour: the server keeps the 914 s, so nothing is added (cross-review r10, R1).
+    expect(addedTripMinutes(6000, 0, 'triciclo_basico', 914)).toBe(0);
+    expect(addedTripMinutes(6000, -5, 'triciclo_basico', 914)).toBe(0);
+    // Any detour moves the trip to the vehicle's minutes for the new distance.
+    expect(addedTripMinutes(6000, 1, 'triciclo_basico', 914)).toBe(vehicleTripMinutes(6001, 'triciclo_basico')! - 16);
+    // Stored minutes longer than the new total: nothing added, never negative.
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 5000)).toBe(0);
+  });
+});
+
+describe('vehicleTripMinutes', () => {
+  it('is the booking duration in whole minutes, rounded up', () => {
+    // 4800m triciclo: 960s × 1.10 = 1056s = 17.6 min → 18
+    expect(vehicleTripMinutes(4800, 'triciclo_basico')).toBe(18);
+    expect(vehicleTripMinutes(4800, 'triciclo_basico')).toBe(Math.ceil(calculateTripDuration(4800, 'triciclo_basico') / 60));
+  });
+
+  it('is 0 under a minute, so the screen says "less than a minute"', () => {
+    expect(vehicleTripMinutes(30, 'moto_standard')).toBe(0);
+  });
+
+  it('is unknown without a distance', () => {
+    expect(vehicleTripMinutes(null, 'auto_standard')).toBeNull();
+    expect(vehicleTripMinutes(Number.NaN, 'auto_standard')).toBeNull();
+    expect(vehicleTripMinutes(-5, 'auto_standard')).toBeNull();
+  });
+
+  it('gives each vehicle its own minutes for the same distance', () => {
+    const triciclo = vehicleTripMinutes(5000, 'triciclo_basico')!;
+    const moto = vehicleTripMinutes(5000, 'moto_standard')!;
+    const auto = vehicleTripMinutes(5000, 'auto_standard')!;
+    expect(triciclo).toBeGreaterThan(moto);
+    expect(moto).toBeGreaterThan(auto);
   });
 });
 
@@ -148,19 +350,19 @@ describe('adjustETAForVehicle', () => {
     expect(adjustETAForVehicle(0, 'moto_standard')).toBe(0);
   });
 
-  it('slows down triciclo ETA (25/10 = 2.5x)', () => {
-    // raw 300s × (25 / 10) = 750
-    expect(adjustETAForVehicle(300, 'triciclo_basico')).toBe(750);
+  it('slows down triciclo ETA (25/18 = 1.39x)', () => {
+    // raw 300s × (25 / 18) = 416.7 → 417
+    expect(adjustETAForVehicle(300, 'triciclo_basico')).toBe(417);
   });
 
-  it('keeps moto ETA unchanged (25/25 = 1.0x)', () => {
-    // raw 300s × (25 / 25) = 300
-    expect(adjustETAForVehicle(300, 'moto_standard')).toBe(300);
+  it('slows down moto ETA (25/21 = 1.19x)', () => {
+    // raw 300s × (25 / 21) = 357.1 → 357
+    expect(adjustETAForVehicle(300, 'moto_standard')).toBe(357);
   });
 
-  it('slightly slows auto ETA (25/20 = 1.25x)', () => {
-    // raw 300s × (25 / 20) = 375
-    expect(adjustETAForVehicle(300, 'auto_standard')).toBe(375);
+  it('speeds up auto ETA (25/26 = 0.96x)', () => {
+    // raw 300s × (25 / 26) = 288.5 → 288
+    expect(adjustETAForVehicle(300, 'auto_standard')).toBe(288);
   });
 });
 
@@ -1122,6 +1324,21 @@ describe('search RPC proximity (Bug 1a — never fall back to Havana center)', (
     expect(body.lng).toBeNull();
   });
 
+  it('searchPoisSupabase takes the Plus code and the country out of our own addresses, and keeps every name (TG-105)', async () => {
+    const rows = [
+      { name: '212 Cafe', address: '4JQJ+8WQ, Calle Concordia, esquina, Escobar, La Habana, Cuba', municipality: 'Centro Habana', province: 'La Habana' },
+      { name: '1830', address: '4JQW+48 Havana, Cuba', municipality: 'La Habana Vieja', province: 'La Habana' },
+      { name: '508 San José', address: null, municipality: null, province: null },
+    ];
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(rows.map((r) => ({ ...r, latitude: 20.35, longitude: -74.5 }))), { status: 200 })) as unknown as typeof fetch;
+    const out = await searchPoisSupabase('parqueTg105', null, 6);
+    expect(out.map((r) => [r.place_name, r.address, r.full_address, r.addressNeedsStreet ?? false])).toEqual([
+      ['212 Cafe', 'Calle Concordia, esquina, Escobar, La Habana, Centro Habana, La Habana', 'Calle Concordia, esquina, Escobar, La Habana, Centro Habana, La Habana', false],
+      ['1830', 'Cerca de Havana, La Habana Vieja, La Habana', 'Cerca de Havana, La Habana Vieja, La Habana', true],
+      ['508 San José', '508 San José', '', false],
+    ]);
+  });
+
   it('searchPoisSupabase forwards an explicit non-Havana proximity unchanged', async () => {
     const spy = stubRpc();
     await searchPoisSupabase('parqueHolguin', { latitude: 20.8872, longitude: -76.2631 }, 6);
@@ -1148,13 +1365,50 @@ describe('search RPC proximity (Bug 1a — never fall back to Havana center)', (
 });
 
 describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
+  it('keeps explicit street types distinct (TG-88)', () => {
+    for (const type of ['Avenida', 'Calzada', 'Paseo', 'Carretera', 'Callejón', 'Autopista', 'Boulevard', 'Camino', 'Sendero', 'Pasaje']) {
+      const result = composeStructuredAddress({
+        cross: { mainStreet: 'Calle 1', crossStreets: [`${type} 1`, 'Calle 3'] },
+        metadata: null, nearestStreet: null, poi: null,
+      });
+      expect(result?.street).toBe(`Calle 1 e/ ${type} 1 y Calle 3`);
+    }
+  });
+
+  it.each([
+    ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes'],
+    ['Avenida de los Presidentes', 'Avenida de los Presidentes'],
+  ])('deduplicates %s and %s without claiming an exact pin', (...crossStreets) => {
+    const result = composeStructuredAddress({
+      cross: { mainStreet: 'Línea', crossStreets },
+      metadata: null, nearestStreet: null, poi: null,
+    });
+    expect(result?.street).toBe('Línea y ' + crossStreets[0]);
+    expect(result?.source).toBe('nearest_street');
+    expect(pinConfidence(result?.source)).toBe('near');
+  });
+
+  it.each([
+    ['1', ['Calle 1', 'Calle 3'], '1 y Calle 3'],
+    ['Calle 12', ['12', 'Calle 14'], 'Calle 12 y Calle 14'],
+    ['Avenida de los Presidentes (Calle G)', ['Calle G', 'Línea'], 'Avenida de los Presidentes (Calle G) y Línea'],
+    ['Línea', ['Calle G', 'Avenida de los Presidentes (Calle G)'], 'Línea y Calle G'],
+    ['Línea', ['Línea', 'Calle Línea'], 'Línea'],
+  ] as const)('removes repeated segments of %s', (mainStreet, crossStreets, street) => {
+    const result = composeStructuredAddress({
+      cross: { mainStreet, crossStreets: [...crossStreets] },
+      metadata: null, nearestStreet: null, poi: null,
+    });
+    expect(result?.street).toBe(street);
+    expect(pinConfidence(result?.source)).toBe('near');
+  });
+
   const META = (over: Partial<{ road: string; municipality: string; province: string; poiName: string }> = {}) =>
     ({ road: '', municipality: '', province: '', poiName: '', ...over });
 
   it('layer 1: cross-streets win and prefer the Mapbox municipality over the corrupt Supabase one', () => {
     const s = composeStructuredAddress({
       cross: { mainStreet: 'Belascoaín', crossStreets: ['San Lázaro', 'San Rafael'], municipality: 'Cojimar', province: 'La Habana' },
-      overpass: null,
       metadata: META({ municipality: 'Centro Habana', province: 'La Habana' }),
       nearestStreet: null,
       poi: null,
@@ -1166,16 +1420,16 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
   });
 
   it('includes the POI as poiName only when within the threshold', () => {
-    const base = { cross: { mainStreet: 'Brasil', crossStreets: ['San José', 'Dragones'] }, overpass: null, metadata: META(), nearestStreet: null };
+    const base = { cross: { mainStreet: 'Brasil', crossStreets: ['San José', 'Dragones'] }, metadata: META(), nearestStreet: null };
     const near = composeStructuredAddress({ ...base, poi: { name: 'Capitolio', distance_m: 12 } });
     expect(near!.poiName).toBe('Capitolio');
     const far = composeStructuredAddress({ ...base, poi: { name: 'Capitolio', distance_m: POI_INCLUSION_THRESHOLD_M + 5 } });
     expect(far!.poiName).toBeUndefined();
   });
 
-  it('layer 4: falls to the nearest single street when no cross-streets / overpass / road', () => {
+  it('layer 3: falls to the nearest single street when no cross-streets / road', () => {
     const s = composeStructuredAddress({
-      cross: null, overpass: null,
+      cross: null,
       metadata: META({ municipality: 'Camajuaní', province: 'Villa Clara' }),
       nearestStreet: { mainStreet: 'Calle Martí', municipality: 'Camajuaní', province: 'Villa Clara' },
       poi: null,
@@ -1184,9 +1438,9 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
     expect(s!.street).toBe('Calle Martí');
   });
 
-  it('layer 5: locality-only when only municipality / province are known', () => {
+  it('layer 4: locality-only when only municipality / province are known', () => {
     const s = composeStructuredAddress({
-      cross: null, overpass: null,
+      cross: null,
       metadata: META({ municipality: 'Camajuaní', province: 'Villa Clara' }),
       nearestStreet: null, poi: null,
     });
@@ -1195,9 +1449,9 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
     expect(s!.municipality).toBe('Camajuaní');
   });
 
-  it('layer 6: POI-only when nothing else and a close POI exists', () => {
+  it('layer 5: POI-only when nothing else and a close POI exists', () => {
     const s = composeStructuredAddress({
-      cross: null, overpass: null, metadata: META(), nearestStreet: null,
+      cross: null, metadata: META(), nearestStreet: null,
       poi: { name: 'Farmacia 23', distance_m: 6 },
     });
     expect(s!.source).toBe('poi_only');
@@ -1206,7 +1460,7 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
   });
 
   it('returns null when there is no signal at all (screen keeps lat,lng)', () => {
-    expect(composeStructuredAddress({ cross: null, overpass: null, metadata: META(), nearestStreet: null, poi: null })).toBeNull();
+    expect(composeStructuredAddress({ cross: null, metadata: META(), nearestStreet: null, poi: null })).toBeNull();
   });
 });
 
@@ -1240,6 +1494,16 @@ describe('isPlaceholderAddress', () => {
     'Destino',
     'Mi ubicación',
   ];
+
+  // The app in English said "Finding your address..." and this list still had the old words: the text
+  // counted as an address, and went out with the ride (TG-355).
+  it.each(['es', 'en', 'pt'].flatMap((language) => ['rider', 'web'].map((file) => [language, file])))(
+    'knows what the screens say while they look for the address (%s, %s)', (language, file) => {
+      const { home, book } = JSON.parse(readFileSync(join(__dirname, `../../../i18n/src/locales/${language}/${file}.json`), 'utf8'));
+      const words = home?.detecting_address ?? book?.detecting_address;
+      expect(words).toBeTruthy();
+      expect(isPlaceholderAddress(words)).toBe(true);
+    });
 
   it.each(PLACEHOLDERS)('treats %j as a placeholder', (s) => {
     expect(isPlaceholderAddress(s)).toBe(true);
@@ -1383,5 +1647,52 @@ describe('bareStreetName — a street with no corner is an unfinished address', 
     expect(bareStreetName('')).toBeNull();
     expect(bareStreetName('   ')).toBeNull();
     expect(bareStreetName(', Vedado')).toBeNull();
+  });
+});
+
+// TG-106: a road route shorter than the straight line through its points is
+// lifted to that line, never further (zone review of #1462).
+describe('plausibleRoute', () => {
+  const A = { latitude: 23.1401, longitude: -82.3801 };
+  const B = { latitude: 23.1851, longitude: -82.3801 }; // ~5 km north of A
+  const line = haversineDistance(A, B);
+
+  it('keeps a route that is not shorter than the line by more than the tolerance', () => {
+    const route = { distance_m: line - ROUTE_SNAP_TOLERANCE_M + 1, duration_s: 600 };
+    expect(plausibleRoute(route, [A, B])).toEqual({ ...route, lifted: false });
+  });
+
+  it('lifts a ~0 m answer to the straight line, with a duration for that distance', () => {
+    const out = plausibleRoute({ distance_m: 3, duration_s: 1 }, [A, B]);
+    expect(out.lifted).toBe(true);
+    expect(out.distance_m).toBeCloseTo(line, 6);
+    expect(out.duration_s).toBe(estimateDuration(line, 'auto_standard'));
+  });
+
+  it('moves the distance by at most the tolerance when it crosses it', () => {
+    const kept = plausibleRoute({ distance_m: line - ROUTE_SNAP_TOLERANCE_M, duration_s: 600 }, [A, B]);
+    const lifted = plausibleRoute({ distance_m: line - ROUTE_SNAP_TOLERANCE_M - 1, duration_s: 600 }, [A, B]);
+    expect(kept.lifted).toBe(false);
+    expect(lifted.lifted).toBe(true);
+    expect(lifted.distance_m - kept.distance_m).toBeLessThanOrEqual(ROUTE_SNAP_TOLERANCE_M);
+  });
+
+  it('never shortens the duration the router gave', () => {
+    const out = plausibleRoute({ distance_m: 3, duration_s: 99_999 }, [A, B]);
+    expect(out.duration_s).toBe(99_999);
+  });
+
+  it('measures the line through every stop', () => {
+    const stop = { latitude: 23.1626, longitude: -82.3501 };
+    const legs = haversineDistance(A, stop) + haversineDistance(stop, B);
+    const out = plausibleRoute({ distance_m: line, duration_s: 600 }, [A, stop, B]);
+    expect(out.lifted).toBe(true);
+    expect(out.distance_m).toBeCloseTo(legs, 6);
+  });
+
+  it('leaves the route alone when a point is not a usable position', () => {
+    const route = { distance_m: 3, duration_s: 1 };
+    expect(plausibleRoute(route, [{ latitude: 0, longitude: 0 }, B])).toEqual({ ...route, lifted: false });
+    expect(plausibleRoute(route, [A, { latitude: Number.NaN, longitude: -82.38 }])).toEqual({ ...route, lifted: false });
   });
 });

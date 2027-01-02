@@ -4,7 +4,12 @@ import {
   applySurge,
   calculateDiscount,
   matchPricingRule,
+  orderPricingRules,
   calculateFareRange,
+  pricingClock,
+  discountBaseCup,
+  estimateForRideMode,
+  deviceOnCubaTime,
 } from '../fareCalculator';
 import type { FareParams, PricingRuleMatch } from '../fareCalculator';
 
@@ -174,9 +179,62 @@ describe('calculateDiscount', () => {
 });
 
 // ============================================================
+// orderPricingRules
+// ============================================================
+describe('orderPricingRules', () => {
+  const band = (id: string, over: Partial<PricingRuleMatch> = {}): PricingRuleMatch => ({
+    id, time_window_start: '06:00', time_window_end: '12:00', day_of_week: null,
+    base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0, min_fare_cup: 0, ...over,
+  });
+
+  // TG-4: each bicycle band is a copy of a moto band (derived_from). With two bands
+  // covering the same hour, both services have to use the same pair, in whatever
+  // order the rows arrive, or the bicycle could lose its 20 % discount.
+  it('picks the same pair of overlapping bands for a service and its copy', () => {
+    const moto = [band('a'), band('b')];
+    const bicycle = [band('z-of-a', { derived_from: 'a' }), band('c-of-b', { derived_from: 'b' })];
+    for (const m of [moto, [...moto].reverse()]) {
+      for (const b of [bicycle, [...bicycle].reverse()]) {
+        expect(matchPricingRule(orderPricingRules(m), '08:30', 1)!.id).toBe('a');
+        expect(matchPricingRule(orderPricingRules(b), '08:30', 1)!.id).toBe('z-of-a');
+      }
+    }
+  });
+
+  it('tries the more specific band first, whatever its id', () => {
+    const always = band('a', { time_window_start: null, time_window_end: null });
+    const window = band('b');
+    const sunday = band('c', { time_window_start: null, time_window_end: null, day_of_week: [0] });
+    const sundayWindow = band('d', { day_of_week: [0] });
+    expect(orderPricingRules([always, window, sunday, sundayWindow]).map((r) => r.id)).toEqual(['d', 'c', 'b', 'a']);
+  });
+
+  it('does not change the list it receives', () => {
+    const rules = [band('b'), band('a')];
+    orderPricingRules(rules);
+    expect(rules.map((r) => r.id)).toEqual(['b', 'a']);
+  });
+});
+
+// ============================================================
 // matchPricingRule
 // ============================================================
 describe('matchPricingRule', () => {
+  // The database returns "HH:MM:SS"; the caller gives "HH:MM" (Codex review of #1551, TG4-R06).
+  it('takes a band from its first minute when the database gives HH:MM:SS', () => {
+    const band = (id: string, start: string, end: string): PricingRuleMatch => ({
+      id, time_window_start: start, time_window_end: end, day_of_week: null,
+      base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 1,
+    });
+    const day = [band('morning', '06:00:00', '12:00:00'), band('afternoon', '12:00:00', '18:00:00'), band('night', '18:00:00', '06:00:00')];
+    expect(matchPricingRule(day, '11:59', 1)!.id).toBe('morning');
+    expect(matchPricingRule(day, '12:00', 1)!.id).toBe('afternoon');
+    expect(matchPricingRule(day, '12:01', 1)!.id).toBe('afternoon');
+    expect(matchPricingRule(day, '18:00', 1)!.id).toBe('night');
+    expect(matchPricingRule(day, '00:00', 1)!.id).toBe('night');
+    expect(matchPricingRule(day, '06:00', 1)!.id).toBe('morning');
+  });
+
   const rules: PricingRuleMatch[] = [
     {
       id: 'rule-peak',
@@ -338,5 +396,85 @@ describe('calculateFareRange', () => {
     });
     expect(result.minFareCup).toBe(0);
     expect(result.maxFareCup).toBe(0);
+  });
+});
+
+describe('pricingClock — the clock matchPricingRule reads', () => {
+  it('reads Havana time in October (UTC-4, daylight saving)', () => {
+    // 03:30 UTC on Wednesday 7 Oct 2026 is 23:30 on Tuesday 6 Oct in Havana.
+    expect(pricingClock(new Date('2026-10-07T03:30:00Z'), 'America/Havana')).toEqual({ hhmm: '23:30', day: 2 });
+  });
+
+  it('reads Havana time in December (UTC-5)', () => {
+    // 15:05 UTC on Monday 7 Dec 2026 is 10:05 in Havana.
+    expect(pricingClock(new Date('2026-12-07T15:05:00Z'), 'America/Havana')).toEqual({ hhmm: '10:05', day: 1 });
+  });
+
+  it('pads single digits and never says 24:00 at midnight', () => {
+    expect(pricingClock(new Date('2026-10-07T04:05:00Z'), 'America/Havana')).toEqual({ hhmm: '00:05', day: 3 });
+  });
+
+  it('reads the device clock without a zone, as the rider app always has', () => {
+    const d = new Date('2026-10-07T15:04:00Z');
+    expect(pricingClock(d)).toEqual({
+      hhmm: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+      day: d.getDay(),
+    });
+  });
+});
+
+describe('discountBaseCup (00633)', () => {
+  it('is the fare without the stops surcharge: the base the server discounts', () => {
+    expect(discountBaseCup({ estimated_fare_cup: 9000, stops_surcharge_cup: 1516 })).toBe(7484);
+  });
+  it('is the whole fare when there are no stops', () => {
+    expect(discountBaseCup({ estimated_fare_cup: 9000 })).toBe(9000);
+    expect(discountBaseCup({ estimated_fare_cup: 9000, stops_surcharge_cup: 0 })).toBe(9000);
+  });
+  it('is 0 without an estimate and never negative', () => {
+    expect(discountBaseCup(null)).toBe(0);
+    expect(discountBaseCup(undefined)).toBe(0);
+    expect(discountBaseCup({ estimated_fare_cup: 100, stops_surcharge_cup: 500 })).toBe(0);
+  });
+});
+
+describe('estimateForRideMode (00725)', () => {
+  interface Quote { estimated_fare_cup: number; delivery_estimate?: Quote }
+  const delivery: Quote = { estimated_fare_cup: 3500 };
+  const passenger: Quote = { estimated_fare_cup: 24500, delivery_estimate: delivery };
+
+  it('gives a delivery the copy without the zone minimum', () => {
+    expect(estimateForRideMode(passenger, true)).toBe(delivery);
+  });
+
+  it('gives a passenger ride the quote as it is', () => {
+    expect(estimateForRideMode(passenger, false)).toBe(passenger);
+  });
+
+  it('gives a delivery the quote as it is when no zone minimum applied', () => {
+    const plain: Quote = { estimated_fare_cup: 3500 };
+    expect(estimateForRideMode(plain, true)).toBe(plain);
+  });
+
+  it('passes a missing quote through', () => {
+    expect(estimateForRideMode(null, true)).toBeNull();
+    expect(estimateForRideMode(undefined, false)).toBeUndefined();
+  });
+});
+
+describe('deviceOnCubaTime (TG-36)', () => {
+  // A device whose clock reads `hhmm` at an instant that is 11:00 in Havana.
+  const reading = (h: number, m = 0) => {
+    const d = new Date('2026-12-23T15:00:00Z');
+    d.getHours = () => h;
+    d.getMinutes = () => m;
+    return d;
+  };
+  it('is true when the device shows the hour of Havana', () => {
+    expect(deviceOnCubaTime(reading(11))).toBe(true);
+  });
+  it('is false an hour away, as on a phone with the old Cuban rule', () => {
+    expect(deviceOnCubaTime(reading(10))).toBe(false);
+    expect(deviceOnCubaTime(reading(12))).toBe(false);
   });
 });

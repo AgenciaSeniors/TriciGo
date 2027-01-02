@@ -108,12 +108,15 @@ export interface SearchWaitView {
   /** The "this is taking longer than usual" panel, with what dispatch is doing. */
   longNotice: boolean;
   /**
-   * Which progress bar to draw.
-   *   offer    a live offer window draining — the only REAL deadline on screen
+   * Which progress bar to draw. The bar measures the search, as the "Buscando" step above it
+   * and the "Buscando hace 1:02" under it do.
    *   typical  filling over the typical wait
    *   sweep    indeterminate, because the wait has no end to fill toward
+   * A live offer is not drawn here (TG-107): the bar used to switch to the offer window, measured
+   * it over 30 s when an offer lasts 60 (offer_ttl_seconds) and stayed full for half of it, so it
+   * read as a finished search. The offer keeps its own clock in words ("· 49 s para responder").
    */
-  progress: 'offer' | 'typical' | 'sweep';
+  progress: 'typical' | 'sweep';
 }
 
 export function searchWaitView(input: SearchWaitInput): SearchWaitView {
@@ -128,14 +131,144 @@ export function searchWaitView(input: SearchWaitInput): SearchWaitView {
     : stage === 'extended' ? 'still_searching' as const
     : null;
 
-  // `offerSecondsLeft` ticks to 0 a moment before the poll clears it; 0 is not
-  // a live window, and a 0 %-wide bar reads as a frozen screen.
-  const offerLive = input.offerSecondsLeft !== null && input.offerSecondsLeft > 0;
-  const progress = offerLive
-    ? 'offer' as const
-    : Number.isFinite(input.elapsedSeconds) && input.elapsedSeconds >= SEARCH_TYPICAL_WAIT_S
-      ? 'sweep' as const
-      : 'typical' as const;
+  const progress = Number.isFinite(input.elapsedSeconds) && input.elapsedSeconds >= SEARCH_TYPICAL_WAIT_S
+    ? 'sweep' as const
+    : 'typical' as const;
 
   return { stage, hint, longNotice: !quiet && stage === 'long', progress };
+}
+
+/**
+ * Whether the searching screen offers "Pedir ayuda" (support helps the rider find a driver).
+ * From 45 s, the stage where the screen starts reassuring: before that most rides are still
+ * being accepted, and a help button would only add work for support. Not while a driver has the
+ * offer open on screen (`reviewingDriverCount`, the ride-search presence): "Pide ayuda" next to
+ * "1 conductor revisando tu solicitud" asked the rider to call support while a driver was
+ * deciding (TG-107). It comes back when the driver closes the offer.
+ */
+export function searchHelpAvailable(elapsedSeconds: number, reviewingDriverCount = 0): boolean {
+  if (Number.isFinite(reviewingDriverCount) && reviewingDriverCount > 0) return false;
+  const stage = searchWaitStage(elapsedSeconds);
+  return stage === 'extended' || stage === 'long';
+}
+
+/** The ride times the searching screen counts from. */
+export interface SearchStartRide {
+  created_at?: string | null;
+  scheduled_at?: string | null;
+  /** 00739: when the server opened the search of a scheduled ride. */
+  search_started_at?: string | null;
+}
+
+/**
+ * When the search started, in ms: the moment the server opened it for a scheduled ride
+ * (before its time), else the later of `created_at` and `scheduled_at`. Null without a
+ * readable `created_at`.
+ */
+export function searchStartedAtMs(ride: SearchStartRide): number | null {
+  const created = Date.parse(ride.created_at ?? '');
+  if (!Number.isFinite(created)) return null;
+  const opened = Date.parse(ride.search_started_at ?? '');
+  if (Number.isFinite(opened)) return opened;
+  const scheduled = Date.parse(ride.scheduled_at ?? '');
+  return Number.isFinite(scheduled) ? Math.max(created, scheduled) : created;
+}
+
+/**
+ * Seconds the search has been running, counted from its start (searchStartedAtMs), never negative. Null when the ride carries no readable time, so the
+ * caller can fall back to when its screen mounted.
+ *
+ * Counted from the ride and not from the screen (TG-70): the rider who taps "Pide ayuda",
+ * goes to WhatsApp and comes back to an app Android had killed has been waiting 5 minutes,
+ * and the screen must say so, keep "Pide ayuda" and the long-wait notice up, and not start
+ * the messages over. The web tracking page counts the same way. `nowMs` should be the
+ * server's clock (serverNowMs), the one `created_at` was written with.
+ */
+export function searchElapsedSeconds(ride: SearchStartRide, nowMs: number): number | null {
+  const startedAt = searchStartedAtMs(ride);
+  if (startedAt === null || !Number.isFinite(nowMs)) return null;
+  return Math.max(0, Math.floor((nowMs - startedAt) / 1000));
+}
+
+/**
+ * Which rotating line the searching screen shows while no offer is live:
+ *   0 from the start   "Buscando el mejor conductor para ti..."
+ *   1 from 15 s         "Revisando conductores cercanos..."
+ *   2 from 45 s         "Ampliando la búsqueda, un momento..." (dispatch opens the radius from
+ *                       the first round after 45 s of ride age, dispatch_stage1_seconds)
+ *   3 from 90 s         "Ningún conductor aceptó todavía. Seguimos buscando..."
+ * None of them names a number of drivers (TG-70: one said "2 conductores evaluando" with no
+ * offer at all). A number only comes from live offers, through searchingDriverCount.
+ */
+export function searchMessagePhase(elapsedSeconds: number): 0 | 1 | 2 | 3 {
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 15) return 0;
+  if (elapsedSeconds < 45) return 1;
+  if (elapsedSeconds < 90) return 2;
+  return 3;
+}
+
+/** The two places the searching screen learns about drivers. */
+export interface SearchingDriverCountInput {
+  /** Drivers whose phone holds a live offer (`get_ride_offer_stats.pending_count`, polled every 3 s). */
+  pendingOfferCount: number;
+  /** Drivers with the offer open on screen right now (the `ride-search:<rideId>` presence channel). */
+  reviewingDriverCount: number;
+}
+
+/**
+ * How many drivers the searching screen says are looking at the ride. The card header, its
+ * badge and the status line under it all show this one number.
+ *
+ * They used to disagree. On 2026-11-17 (ride c4d2110e) the server held live offers for César
+ * and Jasmany, but only César had the offer open, so the card said "1 conductor revisando tu
+ * solicitud" while the line under it said "2 conductores evaluando". A driver joins presence
+ * only while the offer card is on screen, so presence misses everyone who got the push and has
+ * not opened it yet. The offer count is the truth about who can still accept; presence only
+ * counts first because it arrives over realtime, before the first 3 s poll.
+ */
+export function searchingDriverCount(input: SearchingDriverCountInput): number {
+  const whole = (n: number) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  return Math.max(whole(input.pendingOfferCount), whole(input.reviewingDriverCount));
+}
+
+/**
+ * The ride code the rider and support talk about: the first 8 characters of the id, upper
+ * case. The same as the server's _ride_short_code (00628), so the app can write it on
+ * WhatsApp even when request_ride_help did not answer.
+ */
+export function rideShortCode(rideId: string): string {
+  return rideId.slice(0, 8).toUpperCase();
+}
+
+/** A line of the "Pide ayuda" text: support_help_whatsapp_text, _pickup or _dropoff. */
+export type SupportHelpLine = 'text' | 'pickup' | 'dropoff';
+
+export interface SupportHelpRide {
+  id: string;
+  pickup_address?: string | null;
+  dropoff_address?: string | null;
+}
+
+/** An address on one line, or null when there is none. */
+function oneLineAddress(address: string | null | undefined): string | null {
+  const text = (address ?? '').replace(/\s+/g, ' ').trim();
+  return text === '' ? null : text;
+}
+
+/**
+ * What "Pide ayuda" types into WhatsApp: the ride code, then the pickup and the destination
+ * on their own lines, so support knows where the rider is and where they go before opening
+ * the panel. `translate` turns a line key into the screen's text (code or address in `vars`);
+ * an address the ride does not have leaves its line out.
+ */
+export function supportHelpWhatsAppText(
+  translate: (line: SupportHelpLine, vars: Record<string, string>) => string,
+  ride: SupportHelpRide,
+): string {
+  const lines = [translate('text', { code: rideShortCode(ride.id) })];
+  const pickup = oneLineAddress(ride.pickup_address);
+  if (pickup) lines.push(translate('pickup', { address: pickup }));
+  const dropoff = oneLineAddress(ride.dropoff_address);
+  if (dropoff) lines.push(translate('dropoff', { address: dropoff }));
+  return lines.join('\n');
 }

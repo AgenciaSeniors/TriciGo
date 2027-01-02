@@ -24,6 +24,60 @@ describe('referralService', () => {
     vi.clearAllMocks();
   });
 
+  it('selects both people by their own referral foreign key', async () => {
+    const range = vi.fn().mockResolvedValue({ data: [], error: null, count: 0 });
+    mockSelect.mockReturnValueOnce({ eq: mockEq, ilike: mockIlike, order: vi.fn(() => ({ data: [], error: null, range })) });
+    await referralService.getAllReferrals();
+    expect(mockSelect).toHaveBeenCalledWith(
+      '*, referrer:users!referrals_referrer_id_fkey(full_name, phone, email), referee:users!referrals_referee_id_fkey(full_name, phone, email)',
+      { count: 'exact' },
+    );
+  });
+
+  describe('getReferralReview (00799)', () => {
+    const row = (id: string) => ({
+      referral_id: id, crossed_referral_id: null, crossed_status: null, pending_days: 3, referrer_cup: 1000, invitee_cup: 0,
+      phone_rewarded: false, invitee_rides: 0,
+    });
+
+    it('answers by referral, and asks nothing for an empty page', async () => {
+      mockRpc.mockResolvedValueOnce({ data: [row('r-2'), row('r-1')], error: null });
+      await expect(referralService.getReferralReview(['r-1', 'r-2'])).resolves.toEqual({ 'r-1': row('r-1'), 'r-2': row('r-2') });
+      expect(mockRpc).toHaveBeenCalledWith('admin_referral_review', { p_referral_ids: ['r-1', 'r-2'] });
+      mockRpc.mockClear();
+      await expect(referralService.getReferralReview([])).resolves.toEqual({});
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('an error is an error, not a page without amounts', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'missing' } });
+      await expect(referralService.getReferralReview(['r-1'])).rejects.toMatchObject({ code: 'PGRST202' });
+    });
+  });
+
+  describe('getInvitedNames', () => {
+    it('asks for each person once, 50 ids per call', async () => {
+      const ids = Array.from({ length: 51 }, (_, i) => `u-${i}`);
+      mockRpc
+        .mockResolvedValueOnce({ data: [{ user_id: 'u-0', full_name: 'Ana Pérez' }, { user_id: 'u-1', full_name: null }], error: null })
+        .mockResolvedValueOnce({ data: [{ user_id: 'u-50', full_name: 'Luis' }], error: null });
+
+      await expect(referralService.getInvitedNames([...ids, 'u-0'])).resolves.toEqual({ 'u-0': 'Ana Pérez', 'u-50': 'Luis' });
+      expect(mockRpc).toHaveBeenNthCalledWith(1, 'get_public_display_names', { p_user_ids: ids.slice(0, 50) });
+      expect(mockRpc).toHaveBeenNthCalledWith(2, 'get_public_display_names', { p_user_ids: ['u-50'] });
+    });
+
+    it('answers without names instead of failing, and asks nothing for an empty list', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'missing' } });
+      await expect(referralService.getInvitedNames(['u-0'])).resolves.toEqual({});
+      mockRpc.mockRejectedValueOnce(new Error('offline'));
+      await expect(referralService.getInvitedNames(['u-0'])).resolves.toEqual({});
+      mockRpc.mockClear();
+      await expect(referralService.getInvitedNames([])).resolves.toEqual({});
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getOrCreateReferralCode (RPC path)', () => {
     it('returns RPC code when get_or_create_referral_code RPC succeeds', async () => {
       mockRpc.mockResolvedValueOnce({ data: 'ABCDEF1234', error: null });
@@ -133,7 +187,7 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'NOTREAL'),
-      ).rejects.toThrow('Código de referido inválido');
+      ).rejects.toMatchObject({ code: 'REFERRAL_CODE_INVALID', message: 'Código de referido inválido' });
     });
 
     it('maps P0002 → "No puedes usar tu propio código"', async () => {
@@ -144,7 +198,7 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'OWN12345'),
-      ).rejects.toThrow('No puedes usar tu propio código');
+      ).rejects.toMatchObject({ code: 'REFERRAL_OWN_CODE', message: 'No puedes usar tu propio código' });
     });
 
     it('maps P0003 → "Ya usaste un código de referido"', async () => {
@@ -155,7 +209,21 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'AAAA1111'),
-      ).rejects.toThrow('Ya usaste un código de referido');
+      ).rejects.toMatchObject({ code: 'REFERRAL_ALREADY_USED', message: 'Ya usaste un código de referido' });
+    });
+
+    it('maps P0004 → asks to confirm the phone (00658)', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'P0004', message: 'no confirmed phone' },
+      });
+
+      await expect(
+        referralService.applyReferralCode('referee-id', 'AAAA1111'),
+      ).rejects.toMatchObject({
+        code: 'REFERRAL_PHONE_REQUIRED',
+        message: 'Confirma tu teléfono para usar un código de referido.',
+      });
     });
 
     it('falls back to legacy path when RPC missing (PGRST202)', async () => {
@@ -176,7 +244,7 @@ describe('referralService', () => {
 
       await expect(
         referralService.applyReferralCode('referee-id', 'NOMATCH1'),
-      ).rejects.toThrow('Código de referido inválido');
+      ).rejects.toMatchObject({ code: 'REFERRAL_CODE_INVALID', message: 'Código de referido inválido' });
     });
 
     it('rethrows non-mapped errors', async () => {
@@ -188,6 +256,79 @@ describe('referralService', () => {
       await expect(
         referralService.applyReferralCode('referee-id', 'SOMECODE'),
       ).rejects.toMatchObject({ code: '42501' });
+    });
+  });
+
+  describe('applyInviteCode', () => {
+    function mockReferralFetch(referral: Record<string, unknown>) {
+      mockFrom.mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            single: vi.fn().mockResolvedValue({ data: referral, error: null }),
+          }),
+        }),
+        insert: mockInsert,
+      });
+    }
+
+    it('records an acquisition code and does not touch referrals', async () => {
+      mockRpc.mockResolvedValueOnce({ data: 'applied', error: null });
+
+      const result = await referralService.applyInviteCode('user-1', '  motorenko ');
+
+      expect(result).toEqual({ kind: 'source', code: 'MOTORENKO', alreadySet: false });
+      expect(mockRpc).toHaveBeenCalledTimes(1);
+      expect(mockRpc).toHaveBeenCalledWith('apply_signup_code', { p_code: 'MOTORENKO' });
+    });
+
+    it('reports an acquisition code that was already set', async () => {
+      mockRpc.mockResolvedValueOnce({ data: 'already_set', error: null });
+
+      await expect(referralService.applyInviteCode('user-1', 'BOLSAS-VEDADO')).resolves.toEqual({
+        kind: 'source',
+        code: 'BOLSAS-VEDADO',
+        alreadySet: true,
+      });
+    });
+
+    it("falls back to a friend's referral code when it is not an acquisition code", async () => {
+      const referral = { id: 'ref-1', referrer_id: 'friend', referee_id: 'user-1', code: 'CAFE1234', status: 'pending' };
+      mockRpc
+        .mockResolvedValueOnce({ data: 'not_found', error: null })
+        .mockResolvedValueOnce({ data: 'ref-1', error: null });
+      mockReferralFetch(referral);
+
+      const result = await referralService.applyInviteCode('user-1', 'cafe1234');
+
+      expect(mockRpc).toHaveBeenNthCalledWith(1, 'apply_signup_code', { p_code: 'CAFE1234' });
+      expect(mockRpc).toHaveBeenNthCalledWith(2, 'apply_referral_code', { p_code: 'CAFE1234' });
+      expect(result).toEqual({ kind: 'referral', referral });
+    });
+
+    it('keeps the referral error messages when the code is neither', async () => {
+      mockRpc
+        .mockResolvedValueOnce({ data: 'not_found', error: null })
+        .mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'Codigo de referido invalido' } });
+
+      await expect(referralService.applyInviteCode('user-1', 'NOPE')).rejects.toThrow('Código de referido inválido');
+    });
+
+    it('treats the code as a referral while apply_signup_code does not exist yet (00619 not applied)', async () => {
+      const referral = { id: 'ref-2', referrer_id: 'friend', referee_id: 'user-1', code: 'CAFE1234', status: 'pending' };
+      mockRpc
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.apply_signup_code(p_code)' } })
+        .mockResolvedValueOnce({ data: 'ref-2', error: null });
+      mockReferralFetch(referral);
+
+      await expect(referralService.applyInviteCode('user-1', 'CAFE1234')).resolves.toEqual({ kind: 'referral', referral });
+    });
+
+    it('throws any other error from apply_signup_code', async () => {
+      const err = { code: '28000', message: 'Authentication required' };
+      mockRpc.mockResolvedValueOnce({ data: null, error: err });
+
+      await expect(referralService.applyInviteCode('user-1', 'MOTORENKO')).rejects.toEqual(err);
+      expect(mockRpc).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -214,6 +355,19 @@ describe('referralService', () => {
   });
 
   describe('hasBeenReferred', () => {
+    it('propagates a failed status query instead of reporting no referral', async () => {
+      const error = { message: 'Unavailable', code: '503' };
+      mockFrom.mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue({ data: null, error }),
+          }),
+        }),
+        insert: mockInsert,
+      });
+      await expect(referralService.hasBeenReferred('user-1')).rejects.toBe(error);
+    });
+
     it('returns true if user has a referral as referee', async () => {
       mockFrom.mockReturnValueOnce({
         select: vi.fn().mockReturnValue({

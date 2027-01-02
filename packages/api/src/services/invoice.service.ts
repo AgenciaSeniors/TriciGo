@@ -4,8 +4,7 @@
 // PDF rendering is done client-side with jsPDF.
 // ============================================================
 
-import { getSupabaseClient } from '../client';
-import { corporateService } from './corporate.service';
+import { corporateService, NO_NAME, readEmployeeNames, readMonthRides } from './corporate.service';
 
 export interface InvoiceLineItem {
   date: string;
@@ -36,42 +35,15 @@ export const invoiceService = {
     year: number,
     month: number,
   ): Promise<InvoiceData> {
-    const supabase = getSupabaseClient();
-
     // Get account info
     const account = await corporateService.getAccount(accountId);
     if (!account) throw new Error('ACCOUNT_NOT_FOUND');
 
-    // Get rides for the period
-    const start = new Date(year, month - 1, 1).toISOString();
-    const end = new Date(year, month, 0, 23, 59, 59).toISOString();
+    const rides = await readMonthRides(accountId, year, month);
+    const empMap = await readEmployeeNames(accountId);
 
-    const { data: rides, error } = await supabase
-      .from('corporate_rides')
-      .select('ride_id, employee_user_id, fare_trc, created_at')
-      .eq('corporate_account_id', accountId)
-      .gte('created_at', start)
-      .lte('created_at', end)
-      .order('created_at', { ascending: true });
-    if (error) throw error;
-
-    // Get employee names
-    const { data: employees } = await supabase
-      .from('corporate_employees')
-      .select('user_id, users(full_name, phone)')
-      .eq('corporate_account_id', accountId);
-
-    const empMap = new Map<string, { name: string; phone: string }>();
-    for (const emp of employees ?? []) {
-      const u = emp.users as unknown as { full_name: string; phone: string } | null;
-      empMap.set(emp.user_id, {
-        name: u?.full_name || 'Sin nombre',
-        phone: u?.phone || '',
-      });
-    }
-
-    const items: InvoiceLineItem[] = (rides ?? []).map((r) => {
-      const info = empMap.get(r.employee_user_id) ?? { name: r.employee_user_id, phone: '' };
+    const items: InvoiceLineItem[] = rides.map((r) => {
+      const info = empMap.get(r.employee_user_id) ?? { name: NO_NAME, phone: '' };
       return {
         date: r.created_at,
         employee_name: info.name,

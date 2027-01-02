@@ -8,7 +8,10 @@
 //
 // Business email is read from platform_config.business_notification_email
 // (set via admin /settings/platform-config). If not configured, no-op.
-// Uses Resend (same as send-email function).
+// Uses Resend (same as send-email function). The setting holds several
+// addresses separated by commas, and Resend takes several recipients only
+// as an array: each address gets its own e-mail, as in the team's other
+// alerts (_shared/recipient-list.ts).
 //
 // BUG-181 fix: this EF previously had NO authentication. Any
 // authenticated user could spam the business email by calling
@@ -17,6 +20,12 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { recipientList } from '../_shared/recipient-list.ts';
+import { BRAND_HEX } from '../_shared/brand.ts';
+
+/** Longest wait for one e-mail, its answer included. The list has a handful of addresses. */
+const SEND_TIMEOUT_MS = 10_000;
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -59,10 +68,10 @@ Deno.serve(async (req) => {
 
   try {
     // ── Auth gate: service_role OR authenticated admin ──
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const serviceRoleKey = getServiceKey();
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const apiKey = req.headers.get('apikey') ?? '';
-    const isInternalCall = apiKey === serviceRoleKey;
+    const isInternalCall = isServiceKeyToken(apiKey);
 
     if (!isInternalCall) {
       const authHeader = req.headers.get('Authorization');
@@ -106,12 +115,9 @@ Deno.serve(async (req) => {
       .eq('key', 'business_notification_email')
       .single();
 
-    const rawValue = cfg?.value;
-    const businessEmail = typeof rawValue === 'string'
-      ? (rawValue.startsWith('"') ? JSON.parse(rawValue) : rawValue)
-      : rawValue;
+    const recipients = recipientList(cfg?.value);
 
-    if (!businessEmail || typeof businessEmail !== 'string' || !businessEmail.includes('@')) {
+    if (recipients.length === 0) {
       console.log('[notify-business-movement] No business email configured — skipping');
       return new Response(JSON.stringify({ ok: true, skipped: 'no_email_configured' }), {
         status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -165,17 +171,18 @@ Deno.serve(async (req) => {
     // 5. Compose email
     const isCredit = amount >= 0;
     const symbol = isCredit ? '+' : '';
-    // All spendable wallets hold TriciCoin (TC, 1:1 with CUP). Label the
-    // amount by the moved account so a tricicoin/customer_cash adjustment
-    // isn't mislabeled "CUP". platform_revenue (or unknown) stays CUP.
+    // All spendable wallets hold TriciCoin (1:1 with CUP), and that is the only
+    // name of the unit in a text (TG-469). Label the amount by the moved account
+    // so a tricicoin/customer_cash adjustment isn't mislabeled "CUP".
+    // platform_revenue (or unknown) stays CUP.
     const TC_ACCOUNTS = ['tricicoin', 'customer_cash', 'corporate_cash', 'driver_cash', 'driver_quota'];
-    const unit = accountType && TC_ACCOUNTS.includes(accountType) ? 'TC' : 'CUP';
+    const unit = accountType && TC_ACCOUNTS.includes(accountType) ? 'TriciCoin' : 'CUP';
     const subject = `[TriciGo] ${eventLabel(event_type)}: ${symbol}${formatCup(amount)} ${unit} — ${targetName.split(' (')[0]}`;
     const html = `
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"/><title>${escapeHtml(subject)}</title></head>
 <body style="font-family: system-ui, -apple-system, sans-serif; color: #111; max-width: 600px; margin: 0 auto; padding: 24px;">
-  <h2 style="color: #FF4D00; border-bottom: 2px solid #FF4D00; padding-bottom: 8px;">
+  <h2 style="color: ${BRAND_HEX.primary}; border-bottom: 2px solid ${BRAND_HEX.primary}; padding-bottom: 8px;">
     ${escapeHtml(eventLabel(event_type))}
   </h2>
   <table style="width: 100%; border-collapse: collapse; margin: 16px 0;">
@@ -210,27 +217,58 @@ Deno.serve(async (req) => {
       });
     }
 
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${resendApiKey}` },
-      body: JSON.stringify({
-        from: 'TriciGo <noreply@tricigo.com>',
-        reply_to: 'soporte@tricigo.com', // replies reach the support inbox
-        to: businessEmail,
-        subject,
-        html,
-      }),
-    });
+    // One e-mail per address, one after the other: a refused address, or a request that hangs, does
+    // not stop the rest. The logs carry the recipient's position and the kind of failure, never what
+    // Resend or fetch say about it: that text can name the address.
+    const emailIds: string[] = [];
+    const errors: unknown[] = [];
+    for (const [index, to] of recipients.entries()) {
+      try {
+        const r = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${resendApiKey}`,
+            // The panel asks for this alert again when it sends a movement again (00864), because the first
+            // answer, and its alert with it, may have been lost. For 24 hours Resend answers a key it already
+            // sent with that same e-mail, and sends nothing. One that failed is not kept, so it goes out.
+            'Idempotency-Key': `${event_type}/${transaction_id}/${to}`,
+          },
+          body: JSON.stringify({
+            from: 'TriciGo <noreply@tricigo.com>',
+            reply_to: 'soporte@tricigo.com', // replies reach the support inbox
+            to: [to],
+            subject,
+            html,
+          }),
+          signal: AbortSignal.timeout(SEND_TIMEOUT_MS), // covers reading the answer too
+        });
+        const result = await r.json().catch((err: unknown) => {
+          if ((err as Error)?.name === 'TimeoutError') throw err;
+          return null;
+        });
+        if (r.ok && result?.id) {
+          emailIds.push(result.id);
+        } else {
+          console.error(`[notify-business-movement] Resend refused recipient #${index + 1}: HTTP ${r.status}`);
+          errors.push(result ?? { status: r.status });
+        }
+      } catch (err) {
+        const kind = (err as Error)?.name === 'TimeoutError' ? 'timeout' : 'network';
+        console.error(`[notify-business-movement] Resend call for recipient #${index + 1} failed: ${kind}`);
+        errors.push({ error: kind });
+      }
+    }
 
-    const result = await r.json();
-    if (!r.ok) {
-      console.error('[notify-business-movement] Resend error:', result);
-      return new Response(JSON.stringify({ ok: false, error: 'send_failed', detail: result }), {
+    const sent = emailIds.length;
+    const failed = errors.length;
+    if (sent === 0) {
+      return new Response(JSON.stringify({ ok: false, error: 'send_failed', sent, failed, detail: errors }), {
         status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    return new Response(JSON.stringify({ ok: true, email_id: result.id }), {
+    return new Response(JSON.stringify({ ok: true, sent, failed, email_ids: emailIds }), {
       status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (err) {

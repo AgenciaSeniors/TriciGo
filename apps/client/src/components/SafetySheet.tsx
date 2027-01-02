@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Pressable, Linking, Share, ActivityIndicator, Animated, Easing } from 'react-native';
+import { View, Pressable, Linking, ActivityIndicator, Animated, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
@@ -7,18 +7,24 @@ import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import Toast from 'react-native-toast-message';
 import { incidentService, rideService, trustedContactService } from '@tricigo/api';
-import { logger, triggerHaptic, buildShareUrl } from '@tricigo/utils';
+import { logger, triggerHaptic, buildShareUrl, usablePosition } from '@tricigo/utils';
+import { shareRideLink } from '@/lib/sharedTrip';
+import { rideShareDeps } from '@/lib/rideShareDeps';
+import { rememberRideShareToken } from '@/lib/rideShareToken';
 
 interface SafetySheetProps {
   visible: boolean;
   onClose: () => void;
   rideId: string;
+  guestRide?: boolean;
   driverId: string | null;
   userId: string;
   driverPhone?: string | null;
   riderName?: string | null;
   driverName?: string | null;
   vehiclePlate?: string | null;
+  /** Called when the trip link was shared, to update the ride screen (R2-06). */
+  onTripShared?: () => void;
   latitude?: number;
   longitude?: number;
 }
@@ -27,12 +33,14 @@ export function SafetySheet({
   visible,
   onClose,
   rideId,
+  guestRide = false,
   driverId,
   userId,
   driverPhone,
   riderName,
   driverName,
   vehiclePlate,
+  onTripShared,
   latitude,
   longitude,
 }: SafetySheetProps) {
@@ -53,10 +61,12 @@ export function SafetySheet({
     // (service-role sender with exact GPS + driver info). The DB
     // safety-net trigger on incident_reports also notifies them with
     // the tracking link — deliberate redundancy for emergencies.
-    trustedContactService.broadcastEmergency({
+    // Without a position none is sent (never 0,0): the SMS says it is not known.
+    const at = usablePosition(latitude, longitude);
+    if (!guestRide) void trustedContactService.broadcastEmergency({
       rideId,
-      latitude: latitude ?? 0,
-      longitude: longitude ?? 0,
+      latitude: at?.latitude ?? null,
+      longitude: at?.longitude ?? null,
       driverName: driverName ?? null,
       vehiclePlate: vehiclePlate ?? null,
       riderName: riderName ?? null,
@@ -76,9 +86,9 @@ export function SafetySheet({
     // Show confirmation toast
     Toast.show({
       type: 'success',
-      text1: tr('ride.sos_activated'),
+      text1: tr(guestRide ? 'guest_ride.sos_started' : 'ride.sos_activated'),
     });
-  }, [onClose, rideId, userId, driverId, latitude, longitude, driverName, vehiclePlate, riderName, tr]);
+  }, [onClose, rideId, userId, driverId, latitude, longitude, driverName, vehiclePlate, riderName, guestRide, tr]);
 
   // ── SOS long-press state (2s hold to activate) ──
   const [sosHolding, setSosHolding] = useState(false);
@@ -123,15 +133,16 @@ export function SafetySheet({
       if (!token) {
         token = await rideService.generateShareToken(rideId);
       }
+      // The ride screen shows "Dejar de compartir" only with the token in the store.
+      rememberRideShareToken(rideId, token);
       const url = buildShareUrl(token);
-      await Share.share({
-        message: t('safety.share_trip_message', { url }),
-      });
+      // Marks the ride as shared, like "Compartir viaje" (R2-06).
+      await shareRideLink(rideId, { message: t('safety.share_trip_message', { url }) }, rideShareDeps(onTripShared));
     } catch (err: unknown) {
       // Share.share rejects on iOS if user cancels — ignore that
       const message = err instanceof Error ? err.message : '';
       if (message !== 'User did not share') {
-        Toast.show({ type: 'error', text1: tr('ride.share_failed', { defaultValue: 'Error al compartir' }) });
+        Toast.show({ type: 'error', text1: tr('ride.share_failed', { defaultValue: 'No se pudo compartir el viaje' }) });
       }
     } finally {
       setSharing(false);
@@ -178,7 +189,7 @@ export function SafetySheet({
           />
           <Text variant="h3" className="text-white text-center font-bold" style={{ zIndex: 1 }}>
             {sosHolding
-              ? tr('ride.sos_holding', { defaultValue: 'Mantenga...' })
+              ? tr('ride.sos_holding', { defaultValue: 'Mantén…' })
               : tr('ride.sos_full')}
           </Text>
         </Pressable>
@@ -188,13 +199,13 @@ export function SafetySheet({
       </View>
 
       {/* ═══ TIER 2 — PRECAUTION ═══ */}
-      <Text variant="bodySmall" className="text-neutral-500 dark:text-neutral-400 mb-2">
+      <Text variant="bodySmall" className="text-neutral-600 dark:text-neutral-400 mb-2">
         {tr('ride.other_options')}
       </Text>
 
       {/* Share Trip */}
       <Pressable
-        className="flex-row items-center py-3 border-b border-neutral-100 dark:border-neutral-700"
+        className="flex-row items-center py-3 border-b border-neutral-100 dark:border-cuban-dark-border"
         onPress={handleShareTrip}
         disabled={sharing}
         accessibilityRole="button"

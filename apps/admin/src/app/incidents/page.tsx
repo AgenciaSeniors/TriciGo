@@ -3,26 +3,33 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
+import { caseOpsService, panelReadService } from '@tricigo/api';
+import type { IncidentDecision } from '@tricigo/api';
+import type { IncidentStatus } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
-import { useAdminUser } from '@/lib/useAdminUser';
+import { opsErrorMessage } from '@/lib/opsErrors';
+import { usePanelCan } from '@/lib/usePanelCan';
 import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
+import { INCIDENT_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 
 const PAGE_SIZE = 20;
 
-type StatusFilter = 'all' | 'open' | 'investigating' | 'resolved';
+const STATUS_IDS = ['open', 'investigating', 'resolved'] as const;
+type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
 
 type Severity = 'critical' | 'high' | 'medium' | 'low';
 
 const SEVERITY_CLASS: Record<Severity, string> = {
   critical: 'bg-red-600 text-white',
-  high: 'bg-red-500/10 text-red-600 dark:text-red-400',
-  medium: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  high: 'bg-red-500/10 text-red-700 dark:text-red-400',
+  medium: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
   low: 'bg-surface-sunken text-ink-muted',
 };
 
@@ -38,21 +45,21 @@ type Incident = {
   created_at: string;
 };
 
-function typeLabel(raw: string, t: (k: string, opts?: { defaultValue?: string }) => string) {
-  const key = `incidents.type_${raw}`;
-  return t(key, { defaultValue: raw.replace(/_/g, ' ') });
-}
-
 export default function IncidentsPage() {
-  const { userId: adminUserId } = useAdminUser();
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
+  const { can, ready } = usePanelCan();
+  // The operator reads the full incidents (00668) and works them (00673).
+  const fullData = can('detail.full');
+  const canAct = can('cases.act');
 
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(0);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  useUrlFilter('status', STATUS_IDS, setStatusFilter);
 
   const STATUS_TABS: StatusTab<StatusFilter>[] = useMemo(() => [
     { id: 'all', label: t('incidents.filter_label_all', { defaultValue: 'Todos' }) },
@@ -73,43 +80,52 @@ export default function IncidentsPage() {
   const beginRequest = useRequestGuard();
 
   const fetchIncidents = useCallback(async () => {
+    // Wait for the role: marketing reads the panel view, which leaves out evidence and notes.
+    if (!ready) return;
     const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      const data = await adminService.getIncidents(
-        statusFilter === 'all' ? undefined : statusFilter,
-        page,
-        PAGE_SIZE,
-      );
+      const status = statusFilter === 'all' ? undefined : statusFilter;
+      const { rows, hasMore: more } = fullData
+        ? await adminService.getIncidentPage(status, page, PAGE_SIZE)
+        : await panelReadService.getIncidentPage(status, page, PAGE_SIZE);
       if (!isLatest()) return;
-      setIncidents(data as unknown as Incident[]);
+      if (!rows.length && page > 0) {
+        // A report may have moved out of this filter while the page was open.
+        setPage(page - 1);
+        return;
+      }
+      setIncidents(rows as unknown as Incident[]);
+      setHasMore(more);
     } catch (err) {
       if (!isLatest()) return;
       setIncidents([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
       if (isLatest()) setLoading(false);
     }
-  }, [page, statusFilter, beginRequest]);
+  }, [page, statusFilter, beginRequest, fullData, ready]);
 
   useEffect(() => {
     void fetchIncidents();
   }, [fetchIncidents]);
 
   const advanceStatus = useCallback(
-    async (id: string, next: string, successMsg: string) => {
+    async (incident: Incident, next: IncidentDecision, successMsg: string) => {
       try {
-        await adminService.updateIncidentStatus(id, next, adminUserId);
-        // Refetch instead of patching in place so the incident drops out of
-        // the active tab (e.g. "Abiertos") when its status no longer matches.
-        await fetchIncidents();
+        // Bound to the status on screen: the server refuses with incident_changed if it moved.
+        await caseOpsService.updateIncident(incident.id, next, incident.status as IncidentStatus);
         showToast('success', successMsg);
       } catch (err) {
-        showToast('error', getErrorMessage(err));
+        showToast('error', opsErrorMessage(err, t));
       }
+      // Refetch instead of patching in place so the incident drops out of
+      // the active tab (e.g. "Abiertos") when its status no longer matches.
+      await fetchIncidents();
     },
-    [adminUserId, showToast, fetchIncidents],
+    [showToast, fetchIncidents, t],
   );
 
   const columns: DataColumn<Incident>[] = useMemo(
@@ -117,7 +133,7 @@ export default function IncidentsPage() {
       {
         id: 'type',
         header: t('incidents.col_type', { defaultValue: 'Tipo' }),
-        cell: (i) => <span className="font-medium text-ink">{typeLabel(i.type, t)}</span>,
+        cell: (i) => <span className="font-medium text-ink">{labelFor(t, INCIDENT_TYPE_LABEL, i.type)}</span>,
         primary: true,
       },
       {
@@ -128,7 +144,7 @@ export default function IncidentsPage() {
           const className = SEVERITY_CLASS[sev] ?? SEVERITY_CLASS.low;
           return (
             <span
-              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${className}`}
+              className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${className}`}
             >
               {severityLabel(sev)}
             </span>
@@ -174,13 +190,13 @@ export default function IncidentsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('incidents.page_eyebrow', { defaultValue: 'Operación · incidentes' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('incidents.title', { defaultValue: 'Incidentes' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('incidents.page_description', { defaultValue: 'Reportes de seguridad, conflictos y situaciones que requieren intervención.' })}
           </p>
         </div>
@@ -219,25 +235,21 @@ export default function IncidentsPage() {
                 body: t('incidents.empty_calm_body', { defaultValue: 'No hay incidentes abiertos en este momento. Buena señal.' }),
               }
         }
-        rowActions={[
+        rowActions={canAct ? [
           {
             label: t('incidents.action_investigate', { defaultValue: 'Investigar' }),
-            onClick: (i) => {
-              if (i.status === 'open') {
-                void advanceStatus(i.id, 'investigating', t('incidents.toast_now_investigating', { defaultValue: 'Incidente pasado a investigación' }));
-              }
-            },
+            visible: (i) => i.status === 'open',
+            onClick: (i) =>
+              void advanceStatus(i, 'investigating', t('incidents.toast_now_investigating', { defaultValue: 'Incidente pasado a investigación' })),
           },
           {
             label: t('incidents.action_resolve', { defaultValue: 'Resolver' }),
-            onClick: (i) => {
-              if (i.status === 'investigating') {
-                void advanceStatus(i.id, 'resolved', t('incidents.toast_resolved', { defaultValue: 'Incidente resuelto' }));
-              }
-            },
+            visible: (i) => i.status === 'investigating',
+            onClick: (i) =>
+              void advanceStatus(i, 'resolved', t('incidents.toast_resolved', { defaultValue: 'Incidente resuelto' })),
           },
-        ]}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: incidents.length === PAGE_SIZE }}
+        ] : undefined}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
         onPaginationChange={(next) => setPage(next.page)}
       />
     </div>

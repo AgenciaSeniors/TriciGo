@@ -4,7 +4,7 @@ export type { ButtonProps } from './Button';
 export { Card } from './Card';
 export type { CardProps } from './Card';
 
-export { Screen } from './Screen';
+export { Screen, SCREEN_EDGES_NO_BOTTOM } from './Screen';
 export type { ScreenProps } from './Screen';
 
 export { BalanceBadge } from './BalanceBadge';
@@ -39,6 +39,12 @@ export type { ErrorStateProps } from './ErrorState';
 
 export { ScreenHeader } from './ScreenHeader';
 export type { ScreenHeaderProps } from './ScreenHeader';
+export { ScreenTitle } from './ScreenTitle';
+export type { ScreenTitleProps } from './ScreenTitle';
+export { SectionLabel } from './SectionLabel';
+export { IconTile, ICON_TILE_TINT } from './IconTile';
+export type { IconTileProps } from './IconTile';
+export type { SectionLabelProps } from './SectionLabel';
 
 export { ProfileScreenHeader } from './ProfileScreenHeader';
 export type { ProfileScreenHeaderProps } from './ProfileScreenHeader';
@@ -48,6 +54,8 @@ export type { IconButtonProps } from './IconButton';
 
 export { Avatar } from './Avatar';
 export type { AvatarProps } from './Avatar';
+export { Switch } from './Switch';
+export type { SwitchProps } from './Switch';
 
 export { ServiceTypeCard } from './ServiceTypeCard';
 export type { ServiceTypeCardProps } from './ServiceTypeCard';
@@ -58,7 +66,7 @@ export type { HistoryFiltersProps, HistoryFilterState } from './HistoryFilters';
 export { useResponsive } from './hooks/useResponsive';
 
 export { Skeleton, SkeletonCard, SkeletonListItem, SkeletonBalance } from './Skeleton';
-export { AnimatedCard, AnimatedPressable, StaggeredList } from './AnimatedCard';
+export { AnimatedCard, StaggeredList } from './AnimatedCard';
 export { FareBreakdownCard } from './FareBreakdownCard';
 export type { FareBreakdownCardProps } from './FareBreakdownCard';
 
@@ -83,9 +91,10 @@ export type { DraggableSheetProps } from './DraggableSheet';
 // ── Cuban Modern home (client) ──
 export { DisplayHeading } from './DisplayHeading';
 export type { DisplayHeadingProps } from './DisplayHeading';
+export { isLargeText, LARGE_TEXT_SCALE } from './largeText';
 export { BalanceHeroCard } from './BalanceHeroCard';
 export type { BalanceHeroCardProps } from './BalanceHeroCard';
-export { ServiceIconButton } from './ServiceIconButton';
+export { ServiceIconButton, servicesPerRow } from './ServiceIconButton';
 export type { ServiceIconButtonProps } from './ServiceIconButton';
 export { RecentPlacesList } from './RecentPlacesList';
 export type { RecentPlacesListProps, RecentPlace } from './RecentPlacesList';

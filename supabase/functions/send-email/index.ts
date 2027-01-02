@@ -28,6 +28,9 @@ import {
   renderTemplate as renderRegistryTemplate,
   type TemplateKey,
 } from '../_shared/email-templates/index.ts';
+import { isServiceKeyToken } from '../_shared/service-key.ts';
+import { isHeaderSafeUrl, listUnsubscribeHeaders } from '../_shared/marketing-unsubscribe.ts';
+import { withRideCharge } from '../_shared/ride-receipt-charge.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -61,6 +64,11 @@ interface EmailRequest {
   locale?: 'en' | 'es';
   /** Optional attachments (PDF, image, etc) forwarded to Resend. */
   attachments?: EmailAttachment[];
+  /**
+   * Marketing e-mails only: the signed address that turns them off with one POST. It goes in the
+   * List-Unsubscribe headers. Anything but one https address is left out, and the e-mail goes.
+   */
+  list_unsubscribe?: string;
 }
 
 /**
@@ -146,20 +154,25 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
-    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
-    const rl = await rateLimit(`send-email:${clientIP}`, 10, 60 * 1000);
-    if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
-
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    // Rate limit: 10 requests per IP per minute, only for callers the 401 below
+    // rejects (no service key). Every legitimate caller presents the key: database
+    // triggers and crons all come through pg_net from one address, and Edge
+    // Functions share egress addresses. Counted before the auth check, they shared
+    // one bucket and lost e-mails to a 429 past 10 in a minute (the daily
+    // behavioral-emails batch already did). send-push exempts its internal calls too.
     const callerKey = extractCallerKey(req);
-    if (callerKey !== serviceRoleKey) {
+    if (!isServiceKeyToken(callerKey)) {
+      const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+      const rl = await rateLimit(`send-email:${clientIP}`, 10, 60 * 1000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
+
       return new Response(
         JSON.stringify({ error: 'Forbidden: send-email is internal-only' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
     }
 
-    const { template, data, recipient_email, subject, attachments } = (await req.json()) as EmailRequest;
+    const { template, data, recipient_email, subject, attachments, list_unsubscribe } = (await req.json()) as EmailRequest;
 
     if (!recipient_email || !template) {
       return new Response(
@@ -186,7 +199,9 @@ Deno.serve(async (req) => {
 
     let rendered: { subject: string; html: string };
     try {
-      rendered = resolveTemplate(template, data ?? {}, subject);
+      // The automatic ride receipt brings what its price is made of (00817).
+      const content = template === 'ride_receipt' ? withRideCharge(data ?? {}) : data ?? {};
+      rendered = resolveTemplate(template, content, subject);
     } catch (err) {
       if (err instanceof UnregisteredTemplateError) {
         console.error(`[send-email] BLOCKED unregistered template "${err.template}" — not sending. Register it in _shared/email-templates/index.ts (isTemplateKey + renderTemplate switch).`);
@@ -222,6 +237,10 @@ Deno.serve(async (req) => {
         filename: a.filename,
         content: a.content_base64,
       }));
+    }
+
+    if (isHeaderSafeUrl(list_unsubscribe)) {
+      resendBody.headers = listUnsubscribeHeaders(list_unsubscribe);
     }
 
     const r = await fetch('https://api.resend.com/emails', {

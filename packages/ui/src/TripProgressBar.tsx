@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Easing, StyleSheet } from 'react-native';
 import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
+import { Motion, useMotionLevel } from './motion';
 
 export interface TripProgressBarProps {
   /** Progress percentage (0-100) */
@@ -20,10 +22,13 @@ export interface TripProgressBarProps {
   etaLabel?: string;
   /** Label for arrival time, e.g. "Llegas ~3:45pm" */
   arrivalLabel?: string;
+  /** Says that the figures count the stops still pending, e.g. "Con la parada incluida" */
+  stopsLabel?: string;
 }
 
-const FILL_COLOR = '#0EA5E9';
-const TRACK_COLOR = '#E5E7EB';
+// The neutral tracks keep the Go Orange fill at 3:1 or more in both themes.
+const FILL_COLOR = colors.brand.orange;
+const TRACK_COLOR = colors.neutral[50];
 const TEXT_PRIMARY = '#1F2937';
 const TEXT_SECONDARY = '#6B7280';
 
@@ -40,10 +45,11 @@ export function TripProgressBar({
   distanceLabel: distanceLabelProp,
   etaLabel: etaLabelProp,
   arrivalLabel: arrivalLabelProp,
+  stopsLabel,
 }: TripProgressBarProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const trackColor = isDark ? '#374151' : TRACK_COLOR;
+  const trackColor = isDark ? colors.neutral[700] : TRACK_COLOR;
   const textPrimary = isDark ? '#F9FAFB' : TEXT_PRIMARY;
   const textSecondary = isDark ? '#9CA3AF' : TEXT_SECONDARY;
 
@@ -54,10 +60,11 @@ export function TripProgressBar({
   const progressAnim = useRef(new Animated.Value(clampedProgress)).current;
   // Animated value for calculating pulse opacity
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const still = useMotionLevel() === 'basic';
 
   // Animate progress bar width with spring physics
   useEffect(() => {
-    Animated.spring(progressAnim, {
+    Motion.spring(progressAnim, {
       toValue: clampedProgress,
       tension: 40,
       friction: 12,
@@ -67,16 +74,16 @@ export function TripProgressBar({
 
   // Pulse animation when calculating
   useEffect(() => {
-    if (isCalculating) {
-      const animation = Animated.loop(
+    if (isCalculating && !still) {
+      const animation = Motion.loop(
         Animated.sequence([
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 0.4,
             duration: 800,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: false,
           }),
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1,
             duration: 800,
             easing: Easing.inOut(Easing.ease),
@@ -89,7 +96,7 @@ export function TripProgressBar({
     } else {
       pulseAnim.setValue(1);
     }
-  }, [isCalculating, pulseAnim]);
+  }, [isCalculating, still, pulseAnim]);
 
   // Interpolate progress 0-100 into "0%" - "100%" string
   const widthInterpolation = progressAnim.interpolate({
@@ -139,10 +146,15 @@ export function TripProgressBar({
         )}
       </View>
 
-      {/* Row 3: arrival time, right-aligned */}
-      {arrivalLabel != null && (
+      {/* Row 3: the stops counted, and the arrival time, right-aligned */}
+      {(stopsLabel != null || arrivalLabel != null) && (
         <View style={styles.arrivalRow}>
-          <Text style={[styles.arrivalText, { color: textSecondary }]}>{arrivalLabel}</Text>
+          {stopsLabel != null && (
+            <Text style={[styles.arrivalText, styles.stopsText, { color: textSecondary }]}>{stopsLabel}</Text>
+          )}
+          {arrivalLabel != null && (
+            <Text style={[styles.arrivalText, { color: textSecondary }]}>{arrivalLabel}</Text>
+          )}
         </View>
       )}
     </View>
@@ -179,6 +191,8 @@ const styles = StyleSheet.create({
   },
   infoRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 12,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 6,
@@ -194,8 +208,14 @@ const styles = StyleSheet.create({
     color: TEXT_PRIMARY,
   },
   arrivalRow: {
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    columnGap: 12,
     marginTop: 2,
+  },
+  stopsText: {
+    marginRight: 'auto',
   },
   arrivalText: {
     fontSize: 12,

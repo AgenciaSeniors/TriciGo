@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeCubanCityLabel } from '@tricigo/utils';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export type WeatherData = {
   tempC: number;
@@ -45,9 +46,12 @@ async function fetchWeatherFromWttr(lat: number, lon: number): Promise<{ tempC: 
     const data = await res.json();
     const current = data.current_condition?.[0];
     if (!current) return null;
+    const raw = current.temp_C;
+    const tempC = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+    if (typeof tempC !== 'number' || !Number.isFinite(tempC)) return null;
     const wwoCode = parseInt(current.weatherCode, 10);
     return {
-      tempC: parseFloat(current.temp_C) || 0,
+      tempC,
       description: current.weatherDesc?.[0]?.value ?? '',
       conditionCode: mapWwoToOwm(wwoCode),
     };
@@ -77,71 +81,72 @@ async function fetchCityFromMapbox(lat: number, lon: number): Promise<string | n
   }
 }
 
+function nearby(entry: CacheEntry, latitude: number, longitude: number): boolean {
+  return Number.isFinite(entry.lat) && Number.isFinite(entry.lon)
+    && Math.abs(entry.lat - latitude) < COORD_TOLERANCE
+    && Math.abs(entry.lon - longitude) < COORD_TOLERANCE;
+}
+
 export function useWeather(coords: { latitude: number; longitude: number } | null): { data: WeatherData | null; loading: boolean } {
-  const [data, setData] = useState<WeatherData | null>(null);
+  const [reading, setReading] = useState<CacheEntry | null>(null);
   const [loading, setLoading] = useState(false);
+  const [visit, refresh] = useReducer(count => count + 1, 0);
+  useRefreshOnFocus(refresh);
+  const latitude = coords?.latitude;
+  const longitude = coords?.longitude;
 
   useEffect(() => {
-    if (!coords) return;
+    // Focus starts the first check and revalidates the cache on return.
+    if (!visit) return;
+    if (latitude == null || longitude == null) {
+      setReading(null);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
-
     (async () => {
       try {
-        const cachedRaw = await AsyncStorage.getItem(CACHE_KEY);
-        if (cachedRaw) {
-          const cached = JSON.parse(cachedRaw) as CacheEntry;
-          const ageMs = Date.now() - cached.cachedAt;
-          const sameSpot =
-            Math.abs(cached.lat - coords.latitude) < COORD_TOLERANCE &&
-            Math.abs(cached.lon - coords.longitude) < COORD_TOLERANCE;
-          if (ageMs < CACHE_TTL_MS && sameSpot) {
-            if (!cancelled) {
-              setData({
-                tempC: cached.tempC,
-                description: cached.description,
-                conditionCode: cached.conditionCode,
-                // Re-normalize on read so users who already have
-                // "Provincia de ..." cached from a previous app version
-                // see the cleaned label instantly, not after the 30-min
-                // TTL flips.
-                city: normalizeCubanCityLabel(cached.city),
-              });
-            }
+        const raw = await AsyncStorage.getItem(CACHE_KEY);
+        if (cancelled) return;
+        if (raw) {
+          const cached = JSON.parse(raw) as CacheEntry;
+          const age = Date.now() - cached.cachedAt;
+          if (age >= 0 && age < CACHE_TTL_MS && nearby(cached, latitude, longitude)
+              && Number.isFinite(cached.tempC) && Number.isFinite(cached.conditionCode)) {
+            // Older caches may still contain a province or municipality prefix.
+            setReading({ ...cached, city: normalizeCubanCityLabel(cached.city) });
+            setLoading(false);
             return;
           }
         }
       } catch {
-        // ignore malformed cache
+        // Ignore malformed or unavailable storage and try a live observation.
       }
 
       if (cancelled) return;
+      setReading(null);
       setLoading(true);
       try {
         const [weather, city] = await Promise.all([
-          fetchWeatherFromWttr(coords.latitude, coords.longitude),
-          fetchCityFromMapbox(coords.latitude, coords.longitude),
+          fetchWeatherFromWttr(latitude, longitude),
+          fetchCityFromMapbox(latitude, longitude),
         ]);
         if (cancelled || !weather) return;
-        const result: WeatherData = { ...weather, city };
-        setData(result);
-        const entry: CacheEntry = {
-          ...result,
-          lat: coords.latitude,
-          lon: coords.longitude,
-          cachedAt: Date.now(),
-        };
+        const entry: CacheEntry = { ...weather, city, lat: latitude, lon: longitude, cachedAt: Date.now() };
+        setReading(entry);
         AsyncStorage.setItem(CACHE_KEY, JSON.stringify(entry)).catch(() => {});
-      } catch {
-        // fail silently — chip stays hidden
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [coords?.latitude, coords?.longitude]);
+    return () => { cancelled = true; };
+  }, [latitude, longitude, visit]);
 
-  return { data, loading };
+  // Never expose the previous city's reading while storage is still pending.
+  if (!coords || !reading || !nearby(reading, coords.latitude, coords.longitude)) {
+    return { data: null, loading: !!coords && loading };
+  }
+  const { tempC, conditionCode, description, city } = reading;
+  return { data: { tempC, conditionCode, description, city }, loading };
 }

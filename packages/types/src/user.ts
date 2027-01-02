@@ -5,6 +5,14 @@
 import type { Language, PaymentMethod, UserLevel, UserRole } from './enums';
 import type { RidePreferences } from './ride';
 
+/** Contact fields selected by panel lists. The parent row supplies the record id. */
+export interface PanelPerson {
+  full_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  role?: UserRole;
+}
+
 export interface User {
   id: string;
   /**
@@ -27,9 +35,23 @@ export interface User {
   last_cancellation_at: string | null;
   is_active: boolean;
   sms_notifications_enabled: boolean;
+  /**
+   * 00618: consent to marketing. `null` = never asked (users who registered
+   * before the question existed). Up to 1.8.1 the question named WhatsApp, SMS
+   * and email; since TG-93 only email, the one channel that reads it, so a yes
+   * given after that does not cover WhatsApp or SMS. Optional because a cached
+   * user, or a database without 00618, has no such field.
+   */
+  marketing_opt_in?: boolean | null;
+  /** Server time of the current choice; the database stamps it. */
+  marketing_opt_in_at?: string | null;
+  marketing_opt_in_source?: MarketingOptInSource | null;
   created_at: string;
   updated_at: string;
 }
+
+/** Where the marketing consent was given or withdrawn. */
+export type MarketingOptInSource = 'signup' | 'prompt' | 'settings' | 'email_link';
 
 export interface SavedLocation {
   label: string;
@@ -44,18 +66,11 @@ export interface SavedLocation {
   details?: string | null;
 }
 
-export interface EmergencyContact {
-  name: string;
-  phone: string;
-  relationship: string;
-}
-
 export interface CustomerProfile {
   id: string;
   user_id: string;
   default_payment_method: PaymentMethod;
   saved_locations: SavedLocation[];
-  emergency_contact: EmergencyContact | null;
   /** Average rating from drivers (1-5), default 5.00 */
   rating_avg: number;
   /** Rider default trip preferences */
@@ -83,4 +98,15 @@ export interface UserDevice {
   push_token: string | null;
   platform: 'ios' | 'android' | 'web';
   created_at: string;
+}
+
+/** What get_my_email_status (00643) says about the caller's users.email. */
+export type EmailConfirmationState = 'none' | 'unconfirmed' | 'proven';
+
+export interface EmailConfirmationStatus {
+  /** users.email trimmed, or null when empty or the phone-OTP placeholder. */
+  email: string | null;
+  status: EmailConfirmationState;
+  /** When the newest still-valid confirmation link was sent, or null. */
+  linkSentAt: string | null;
 }

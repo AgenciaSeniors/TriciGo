@@ -4,12 +4,19 @@
 // ============================================================
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { haversineDistance } from '@tricigo/utils';
+import { isSamePlace } from '@tricigo/utils';
 
 const STORAGE_KEY = '@tricigo/recent_addresses';
 const MAX_ENTRIES = 10;
-/** Two addresses within 50 m are considered the same place */
-const DEDUP_THRESHOLD_M = 50;
+
+// Both endpoints are saved without waiting for each other. Keep each full
+// read/modify/write together, including repairs triggered by a plain read.
+let pending = Promise.resolve();
+function inOrder<T>(operation: () => Promise<T>): Promise<T> {
+  const result = pending.then(operation);
+  pending = result.then(() => undefined, () => undefined);
+  return result;
+}
 
 export interface RecentAddress {
   address: string;
@@ -22,9 +29,10 @@ export interface RecentAddress {
 }
 
 /** A row is usable only if its coordinate is real: not null, not NaN, not ±Infinity. */
-function hasFiniteCoords(r: unknown): r is RecentAddress {
+function isUsable(r: unknown): r is RecentAddress {
   return (
     typeof r === 'object' && r !== null &&
+    typeof (r as RecentAddress).address === 'string' &&
     Number.isFinite((r as RecentAddress).latitude) &&
     Number.isFinite((r as RecentAddress).longitude)
   );
@@ -36,16 +44,22 @@ function hasFiniteCoords(r: unknown): r is RecentAddress {
  * either crash the map on render or freeze it at (0, 0). This also self-heals
  * storage: the sanitised list is written back so the bad row does not persist.
  */
-async function getAll(): Promise<RecentAddress[]> {
+async function readStored(): Promise<RecentAddress[] | null> {
+  // A failed read gives us no safe starting point for an overwrite.
+  let raw: string | null;
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    raw = await AsyncStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+  try {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const clean = parsed.filter(hasFiniteCoords);
+    const clean = parsed.filter(isUsable);
     if (clean.length !== parsed.length) {
       // Self-heal: rewrite storage without the poisoned rows.
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(clean)).catch(() => {});
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(clean)).catch(() => {});
     }
     return clean;
   } catch {
@@ -55,7 +69,7 @@ async function getAll(): Promise<RecentAddress[]> {
 
 /**
  * Add an address to the recent list.
- * - Deduplicates by proximity (50 m threshold)
+ * - Deduplicates by cleaned address and distance (TG-105)
  * - Prepends (most recent first)
  * - Trims to MAX_ENTRIES
  * Returns the updated list.
@@ -66,25 +80,11 @@ async function add(
   longitude: number,
   notes?: string | null,
 ): Promise<RecentAddress[]> {
-  // Reject non-finite coordinates at the door. Cross-street SUGGESTIONS carry
-  // { latitude: NaN, longitude: NaN, needsResolution: true } on purpose (see
-  // AddressSearchInput), and if one of those slipped into a callsite it would
-  // poison the recents list forever — haversineDistance(_, NaN) = NaN, and
-  // `NaN > 50` is false, so the dedupe would never remove it.
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-    return getAll();
-  }
+  const current = await readStored();
+  if (!current) return [];
 
-  const current = await getAll();
-
-  // Remove any existing entry within DEDUP_THRESHOLD_M
-  const filtered = current.filter(
-    (entry) =>
-      haversineDistance(
-        { latitude: entry.latitude, longitude: entry.longitude },
-        { latitude, longitude },
-      ) > DEDUP_THRESHOLD_M,
-  );
+  // Unresolved cross-street suggestions can carry NaN coordinates.
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return current;
 
   const entry: RecentAddress = {
     address,
@@ -94,6 +94,7 @@ async function add(
     ...(notes ? { notes } : {}),
   };
 
+  const filtered = current.filter(previous => !isSamePlace(previous, entry));
   const updated = [entry, ...filtered].slice(0, MAX_ENTRIES);
 
   try {
@@ -116,4 +117,8 @@ async function clear(): Promise<void> {
   }
 }
 
-export const recentAddressService = { getAll, add, clear };
+export const recentAddressService = {
+  getAll: () => inOrder(async () => (await readStored()) ?? []),
+  add: (...args: Parameters<typeof add>) => inOrder(() => add(...args)),
+  clear: () => inOrder(clear),
+};

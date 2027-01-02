@@ -2,14 +2,18 @@ import React, { useState, useCallback } from 'react';
 import { View, Platform } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { useRideStore } from '@/stores/ride.store';
+import { useShownAddress } from '@/lib/useShownAddress';
+import { rememberRideShareToken } from '@/lib/rideShareToken';
 import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
-import { useRoutePolyline } from '@/hooks/useRoutePolyline';
-import { useDriverToPickupRoute } from '@/hooks/useDriverToPickupRoute';
+import { useRideActiveStops } from '@/hooks/useRideActiveStops';
+import { useRideLines } from '@/hooks/useRideLines';
 import { useETA } from '@/hooks/useETA';
+import { useTripProgress } from '@/hooks/useTripProgress';
 import { rideService } from '@tricigo/api/services/ride';
-import { WebMapView } from './WebMapView';
-import { getInitials, buildShareUrl } from '@tricigo/utils';
-import { colors } from '@tricigo/theme';
+import { RideMapView } from './RideMapView';
+import { buildShareUrl, serviceMarkerType } from '@tricigo/utils';
+import { Avatar } from '@tricigo/ui/Avatar';
+import { colors, subtleText } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 
 /* ── CSS keyframes for active ride animations ── */
@@ -30,6 +34,7 @@ interface WebActiveRideViewProps {
 
 export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const activeRide = useRideStore((s) => s.activeRide);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
   const activeRideId = activeRide?.id ?? null;
@@ -60,28 +65,12 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
   const driverPosState = useDriverPositionWithCache(activeRideId);
   const driverPosition = driverPosState.position;
 
-  // Route polylines
-  const routeData = useRoutePolyline(
-    pickupLocation,
-    dropoffLocation,
-  );
-  const routeGeoPoints = routeData.coordinates;
-
-  // Convert GeoPoint[] to [lat, lng][] tuples for WebMapView
-  const routeCoords = routeGeoPoints?.map(
-    (p) => [p.latitude, p.longitude] as [number, number],
-  );
-
-  const driverToPickupGeoPoints = useDriverToPickupRoute(
-    driverPosition,
-    pickupLocation,
-    activeRide?.status ?? null,
-  );
-
-  // Convert GeoPoint[] to [lat, lng][] tuples for WebMapView driverRoute prop
-  const driverRoute = driverToPickupGeoPoints?.map(
-    (p) => [p.latitude, p.longitude] as [number, number],
-  );
+  // The same stops and lines as on the phone.
+  const { all: stops, pending: pendingStops, onMap: stopsOnMap } = useRideActiveStops(activeRideId);
+  const { trip, approach, plannedDistanceM } = useRideLines({
+    pickup: pickupLocation, dropoff: dropoffLocation, status: activeRide?.status ?? null, driver: driverPosition, stops, pendingStops,
+    service: activeRide?.service_type,
+  });
 
   // ETA
   const { etaMinutes } = useETA({
@@ -89,6 +78,22 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
     pickupLocation: pickupLocation,
     dropoffLocation: dropoffLocation,
     rideStatus: activeRide?.status ?? null,
+    pendingStops,
+    // TG-107: the vehicle's minutes, as at booking.
+    serviceType: activeRide?.service_type ?? null,
+  });
+
+  // The share of the line behind the driver: it knows the stops, so on a street driven out and back
+  // the map draws the way that is left.
+  const progress = useTripProgress({
+    driverLocation: driverPosition,
+    routeCoordinates: trip?.coordinates ?? null,
+    routeStops: trip?.stops ?? null,
+    totalDistanceM: plannedDistanceM ?? activeRide?.estimated_distance_m ?? null,
+    etaMinutes,
+    rideStatus: activeRide?.status ?? null,
+    dropoffLocation,
+    pendingStops,
   });
 
   // Share handler
@@ -101,7 +106,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
       let token = activeRide.share_token;
       if (!token) {
         token = await rideService.generateShareToken(activeRide.id);
-        useRideStore.getState().setActiveRide({ ...activeRide, share_token: token });
+        rememberRideShareToken(activeRide.id, token);
       }
       const url = buildShareUrl(token);
       if (typeof navigator !== 'undefined' && navigator.share) {
@@ -140,7 +145,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
         elevated: '#18203A',
         text: '#F4F0EA',
         textMuted: '#B7C4CF',
-        textSubtle: '#6B7F8F',
+        textSubtle: subtleText.dark,
         border: 'rgba(244,240,234,0.10)',
       }
     : {
@@ -148,8 +153,8 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
         surface: '#fff',
         elevated: '#f9fafb',
         text: '#1a1a1a',
-        textMuted: '#6b7280',
-        textSubtle: '#9ca3af',
+        textMuted: colors.text.secondary,
+        textSubtle: subtleText.light,
         border: '#e5e5e5',
       };
 
@@ -162,13 +167,22 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
 
         {/* ═══ LEFT: Map ═══ */}
         <div style={{ flex: 1, position: 'relative', background: c.bg }}>
-          <WebMapView
-            pickup={pickupLocation}
-            dropoff={dropoffLocation}
-            routeCoords={routeCoords}
-            driverRoute={driverRoute}
-            style={{ width: '100%', height: '100%' }}
-          />
+          <View style={{ width: '100%', height: '100%' }}>
+            <RideMapView
+              fullscreen
+              pickupLocation={pickupLocation}
+              dropoffLocation={dropoffLocation}
+              driverLocation={driverPosition}
+              driverHeading={driverPosition?.heading ?? null}
+              driverMarkerOpacity={driverPosState.isCached ? 0.6 : 1}
+              routeCoordinates={trip?.coordinates ?? null}
+              driverToPickupRoute={approach}
+              routeProgress={progress.routeTravelledFraction}
+              {...stopsOnMap}
+              rideStatus={activeRide?.status ?? null}
+              vehicleType={serviceMarkerType(activeRide?.service_type)}
+            />
+          </View>
 
           {/* ETA floating badge on map */}
           {etaMinutes !== null && etaMinutes > 0 && (
@@ -205,7 +219,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
           {/* Status header */}
           <div style={{ marginBottom: 20, animation: 'war-fadeIn 0.3s ease both' }}>
             <div style={{ fontSize: 11, fontWeight: 600, color: c.textSubtle, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 4 }}>
-              {t('ride.eta', { defaultValue: 'Estimated time' })}
+              {t('ride.eta', { defaultValue: 'Tiempo estimado' })}
             </div>
             <h2 style={{ fontSize: 20, fontWeight: 800, color: c.text, margin: 0, letterSpacing: '-0.02em' }}>
               {statusHeader}
@@ -246,7 +260,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
                   <span style={{
                     fontSize: 13,
                     fontWeight: isCurrent ? 700 : 400,
-                    color: isActive ? c.text : c.textSubtle,
+                    color: isActive ? c.text : c.textMuted,
                     lineHeight: '24px',
                     transition: 'all 0.3s ease',
                   }}>
@@ -275,8 +289,8 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
                 {etaMinutes === 0
                   ? t('ride.arriving', { defaultValue: 'Llegando' })
                   : activeRide?.status === 'in_progress'
-                    ? t('ride.eta_destination', { minutes: etaMinutes, defaultValue: `Arriving in ~${etaMinutes} min` })
-                    : t('ride.eta_driver_arriving', { minutes: etaMinutes, defaultValue: `Arrives in ~${etaMinutes} min` })}
+                    ? t('ride.eta_destination', { minutes: etaMinutes })
+                    : t('ride.eta_driver_arriving', { minutes: etaMinutes })}
               </span>
             </div>
           )}
@@ -293,26 +307,12 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 {/* Avatar */}
-                {rideWithDriver.driver_avatar_url ? (
-                  <img
-                    src={rideWithDriver.driver_avatar_url}
-                    alt=""
-                    style={{
-                      width: 48, height: 48, borderRadius: 24,
-                      objectFit: 'cover' as const,
-                      border: `2px solid ${colors.brand.orange}`,
-                    }}
-                  />
-                ) : (
-                  <div style={{
-                    width: 48, height: 48, borderRadius: 24,
-                    backgroundColor: colors.brand.orange,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: '#fff', fontWeight: 700, fontSize: 16,
-                  }}>
-                    {getInitials(rideWithDriver.driver_name ?? '')}
-                  </div>
-                )}
+                <Avatar
+                  uri={rideWithDriver.driver_avatar_url}
+                  name={rideWithDriver.driver_name ?? undefined}
+                  size={48}
+                  decorative
+                />
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 700, fontSize: 15, color: c.text }}>
                     {rideWithDriver.driver_name}
@@ -322,7 +322,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
                     <span>{rideWithDriver.driver_rating?.toFixed(1) ?? '—'}</span>
                     {rideWithDriver.driver_total_rides != null && (
                       <span style={{ marginLeft: 4, fontSize: 11, color: c.textSubtle }}>
-                        ({rideWithDriver.driver_total_rides} trips)
+                        ({t('ride.driver_rides_count', { count: rideWithDriver.driver_total_rides })})
                       </span>
                     )}
                   </div>
@@ -367,10 +367,10 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: c.text, marginBottom: 6, lineHeight: '14px' }}>
-                  {activeRide?.pickup_address ?? t('ride.pickup')}
+                  {shownAddress(activeRide?.pickup_address) || t('ride.pickup')}
                 </div>
                 <div style={{ fontSize: 12, fontWeight: 600, color: c.text, lineHeight: '14px' }}>
-                  {activeRide?.dropoff_address ?? t('ride.dropoff')}
+                  {shownAddress(activeRide?.dropoff_address) || t('ride.dropoff')}
                 </div>
               </div>
             </div>
@@ -410,7 +410,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
               }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-              Chat
+              {t('chat.title', { defaultValue: 'Chat' })}
             </button>
           </div>
 
@@ -430,7 +430,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
               }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
-              {t('ride.call_driver_full', { defaultValue: 'Call driver' })}
+              {t('ride.call_driver_full', { defaultValue: 'Llamar al conductor' })}
             </a>
           )}
 
@@ -450,8 +450,8 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
               animation: 'war-pulse 2s ease-in-out infinite',
             }} />
             {driverPosState.isCached
-              ? t('ride.eta_calculating', { defaultValue: 'Calculating...' })
-              : t('ride.realtime_tracking', { defaultValue: 'Real-time tracking' })}
+              ? t('ride.eta_calculating', { defaultValue: 'Calculando...' })
+              : t('ride.realtime_tracking', { defaultValue: 'Seguimiento en tiempo real' })}
           </div>
         </div>
       </div>

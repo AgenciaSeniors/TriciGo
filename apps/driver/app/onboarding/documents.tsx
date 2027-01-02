@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Pressable, ActivityIndicator, Alert, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import Toast from 'react-native-toast-message';
@@ -11,19 +12,18 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
+import { documentUploadErrorMessage, uploadFailedText } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
-import { useOnboardingStore } from '@/stores/onboarding.store';
+import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
+import { DOC_LABELS } from '@/utils/onboardingProgress';
+import { describeError } from '@/utils/rideActionOutcome';
 import type { DocumentType } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'onboarding-doc';
@@ -31,32 +31,22 @@ const RECOVERY_FLOW = 'onboarding-doc';
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
   ];
 }
 
-// Label keys for every document tile. Which docs actually render (and whether
-// they're required) is driven by the onboarding store's INITIAL_DOCUMENTS.
-// selfie is captured with the front camera (see pickImage); it's a manual-review
-// photo, NOT biometric — the onboarding flow never calls `verify-selfie`.
-const DOC_LABELS: Record<DocumentType, string> = {
-  national_id: 'onboarding.national_id',
-  drivers_license: 'onboarding.drivers_license',
-  vehicle_registration: 'onboarding.vehicle_registration',
-  selfie: 'onboarding.selfie',
-  vehicle_photo: 'onboarding.vehicle_photo',
-  operating_license: 'onboarding.operating_license',
-};
-
 export default function DocumentsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
+  const { t: tc } = useTranslation('common');
   const STEPS = useSteps();
   const user = useAuthStore((s) => s.user);
   const {
-    documents,
+    documents: allDocuments,
+    vehicle,
     driverProfileId,
     setDocumentUri,
     setDocumentUploaded,
@@ -64,6 +54,12 @@ export default function DocumentsScreen() {
     setDocumentError,
     hydrateUploadedDocuments,
   } = useOnboardingStore();
+  const documents = documentsForVehicle(allDocuments, vehicle.type);
+
+  // Why the last pick of a tile failed, before any upload. Kept out of the draft on purpose:
+  // hydration skips a draft that holds an error, so a failed pick while the documents on the
+  // server were still loading left one that was already uploaded as missing.
+  const [pickErrors, setPickErrors] = useState<Partial<Record<DocumentType, string>>>({});
 
   // Tracks the eager profile-creation so the UI can show progress / retry
   // instead of a dead-end generic error when the driver taps a document tile
@@ -124,7 +120,7 @@ export default function DocumentsScreen() {
         // surfaced as an error — nothing the driver can act on, and a failed
         // hydration only costs a redundant re-upload.
         if (!cancelled) hydratedProfileRef.current = null;
-        console.warn('[Documents] Hydration failed:', getErrorMessage(err));
+        console.warn('[Documents] Hydration failed:', describeError(err));
       })
       .finally(() => {
         if (!cancelled) setHydrating(false);
@@ -142,6 +138,7 @@ export default function DocumentsScreen() {
     // that just triggered ensureProfile() sets it via setState, but this closure
     // would still see the stale null. Fall back to ensureProfile() as a last resort.
     const profileId = useOnboardingStore.getState().driverProfileId ?? (await ensureProfile());
+    setPickErrors((prev) => ({ ...prev, [docType]: undefined })); // this pick worked
     if (!profileId) {
       setDocumentError(docType, t('onboarding.error_upload_failed'));
       return;
@@ -149,7 +146,7 @@ export default function DocumentsScreen() {
     setDocumentUri(docType, uri, fileName, mimeType);
     setDocumentUploading(docType, true);
     try {
-      console.log('[Documents] Uploading:', docType, 'profileId:', profileId, 'mime:', mimeType);
+      if (__DEV__) console.log('[Documents] Uploading:', docType, 'profileId:', profileId, 'mime:', mimeType);
       // Outer budget must OUTLAST uploadFileFromUri's own bound (45s/attempt ×2
       // + 2s backoff ≈ 92s worst case) or it fires mid-retry: the UI would show
       // an error while the background retry still succeeds. 100s also bounds
@@ -160,31 +157,23 @@ export default function DocumentsScreen() {
       );
       await Promise.race([uploadPromise, timeoutPromise]);
       setDocumentUploaded(docType);
-      console.log('[Documents] Upload success:', docType);
+      if (__DEV__) console.log('[Documents] Upload success:', docType);
     } catch (err) {
-      const msg = getErrorMessage(err);
+      const msg = documentUploadErrorMessage(err, tc);
       console.error('[Documents] Upload failed:', docType, msg);
-      setDocumentError(docType, `${t('onboarding.error_upload_failed')} (${msg})`);
+      // The tile takes taps during an upload: a pick that failed meanwhile must not hide this.
+      setPickErrors((prev) => ({ ...prev, [docType]: undefined }));
+      // TG-357: an upload the server refused already says what to do; the generic "try again"
+      // in front of "the file is too large" would contradict it.
+      setDocumentError(docType, uploadFailedText(err, tc) ?? `${t('onboarding.error_upload_failed')} (${msg})`);
       setDocumentUploading(docType, false);
     }
   };
 
-  const pickImage = async (docType: DocumentType, source?: 'camera' | 'gallery') => {
-    // An explicit `source` always wins; otherwise the selfie defaults to the
-    // front camera and every other doc to the gallery.
-    //
-    // The selfie used to be camera-ONLY. That made it a dead-end: Android stops
-    // showing the permission dialog after two denials, so a driver who denied
-    // the camera hit "Necesitamos acceso a la cámara" forever on the one
-    // REQUIRED doc with no alternative — Submit could never enable (2026-07-17).
-    // The gallery escape hatch mirrors vehicle_photo (#803), which needs it for
-    // a different reason: Google Photos' picker fails to load on Cuba's flaky
-    // link and shows its own "Se produjo un error, vuelve a intentarlo más
-    // tarde" dialog (a Google error, external to the app). Between the two,
-    // every required photo now has both routes.
+  const pickImage = async (docType: DocumentType, source: 'camera' | 'gallery') => {
     const isSelfie = docType === 'selfie';
     const isWeb = Platform.OS === 'web';
-    const useCamera = !isWeb && (source ? source === 'camera' : isSelfie);
+    const useCamera = !isWeb && source === 'camera';
 
     if (!isWeb) {
       if (useCamera) {
@@ -202,29 +191,44 @@ export default function DocumentsScreen() {
       }
     }
 
-    // Mark the launch: on low-RAM Android the OS may kill our process while
-    // the camera (or Google Photos) is foregrounded. The marker lets the
-    // relaunched app recover the photo and resume the upload (cameraRecovery.ts).
-    await markPickerLaunch(RECOVERY_FLOW, { docType });
-    const result = useCamera
-      ? await ImagePicker.launchCameraAsync(
-          isSelfie
-            ? { quality: 0.7, allowsEditing: true, cameraType: ImagePicker.CameraType.front }
-            // Vehicle photo is rectangular — back camera, no forced square crop.
-            : { mediaTypes: ['images'], quality: 0.7, allowsEditing: false },
-        )
-      : await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          quality: 0.7,
-          // Documents (ID, license, registration, vehicle photo) are rectangular.
-          // The forced OS square-crop window was far too cramped to frame a whole
-          // document, so skip editing and upload the full photo for human review.
-          allowsEditing: false,
-        });
-    await clearPickerMarker(); // returned alive — no recovery needed
+    try {
+      // Mark the launch: on low-RAM Android the OS may kill our process while
+      // the camera (or Google Photos) is foregrounded. The marker lets the
+      // relaunched app recover the photo and resume the upload (cameraRecovery.ts).
+      const result = await launchPickerWithRecovery(RECOVERY_FLOW, { docType }, () =>
+        useCamera
+          ? ImagePicker.launchCameraAsync(
+              isSelfie
+                ? { quality: 0.7, allowsEditing: true, cameraType: ImagePicker.CameraType.front }
+                : { mediaTypes: ['images'], quality: 0.7, allowsEditing: false, cameraType: ImagePicker.CameraType.back },
+            )
+          : ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.7,
+              // Documents (ID, license, registration, vehicle photo) are rectangular.
+              // The forced OS square-crop window was far too cramped to frame a whole
+              // document, so skip editing and upload the full photo for human review.
+              allowsEditing: false,
+            }),
+      );
 
-    if (result.canceled || !result.assets[0]) return;
-    await processPickedAsset(docType, result.assets[0]);
+      if (result.canceled || !result.assets[0]) return;
+      await processPickedAsset(docType, result.assets[0]);
+    } catch (err) {
+      showPickFailure(docType, err);
+    }
+  };
+
+  // The picker or the compression failed before the upload started. pickImage runs from a
+  // tap with nobody awaiting it, so before this the rejection went nowhere: the picker closed
+  // and the tile stayed as it was. One driver tried 19 times with a photo in iCloud (Sentry
+  // TRICIGO-MOBILE-14). uploadFile shows its own errors and never throws.
+  const showPickFailure = (docType: DocumentType, err: unknown) => {
+    console.error('[Documents] Photo pick failed:', docType, pickErrorCode(err));
+    setPickErrors((prev) => ({
+      ...prev,
+      [docType]: isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.photo_picker_failed'),
+    }));
   };
 
   // Shared tail of pickImage (compress + upload) — also the re-entry point for
@@ -262,7 +266,7 @@ export default function DocumentsScreen() {
       if (cancelled || !rec) return;
       const docType = rec.meta.docType as DocumentType | undefined;
       if (!docType || !(docType in DOC_LABELS)) return;
-      void processPickedAsset(docType, rec.asset);
+      processPickedAsset(docType, rec.asset).catch((err) => showPickFailure(docType, err));
     });
     return () => { cancelled = true; };
     // processPickedAsset is a plain per-render function; the consume is
@@ -296,8 +300,8 @@ export default function DocumentsScreen() {
       await uploadFile(docType, compressed.uri, fileName, uploadMime);
     } catch (err) {
       const msg = getErrorMessage(err);
-      console.error('[Documents] Document pick failed:', docType, msg);
-      setDocumentError(docType, msg);
+      console.error('[Documents] Document pick failed:', docType, pickErrorCode(err));
+      setPickErrors((prev) => ({ ...prev, [docType]: msg }));
     }
   };
 
@@ -322,20 +326,7 @@ export default function DocumentsScreen() {
       }
     }
 
-    if (PDF_ELIGIBLE_TYPES.includes(docType)) {
-      Alert.alert(
-        t('onboarding.upload_method', { defaultValue: 'Método de subida' }),
-        t('onboarding.choose_upload', { defaultValue: '¿Cómo quieres subir este documento?' }),
-        [
-          { text: t('onboarding.from_gallery', { defaultValue: 'Foto / Galería' }), onPress: () => pickImage(docType) },
-          { text: t('onboarding.upload_pdf', { defaultValue: 'Documento (PDF)' }), onPress: () => pickDocument(docType) },
-          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
-        ],
-      );
-    } else if (docType === 'vehicle_photo' || docType === 'selfie') {
-      // Camera first (the natural action for both), gallery as the escape hatch
-      // — vehicle_photo to bypass Google Photos, selfie so a denied camera
-      // permission can't dead-end the whole registration. See pickImage.
+    const choosePhotoSource = () => {
       Alert.alert(
         t(DOC_LABELS[docType]),
         t('onboarding.choose_photo_source', { defaultValue: '¿Cómo quieres agregar la foto?' }),
@@ -345,22 +336,50 @@ export default function DocumentsScreen() {
           { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         ],
       );
+    };
+
+    if (PDF_ELIGIBLE_TYPES.includes(docType)) {
+      Alert.alert(
+        t('onboarding.upload_method', { defaultValue: 'Método de subida' }),
+        t('onboarding.choose_upload', { defaultValue: '¿Cómo quieres subir este documento?' }),
+        [
+          {
+            text: t('onboarding.upload_photo'),
+            onPress: () => {
+              if (Platform.OS === 'web') void pickImage(docType, 'gallery');
+              else choosePhotoSource();
+            },
+          },
+          { text: t('onboarding.upload_pdf', { defaultValue: 'Documento (PDF)' }), onPress: () => pickDocument(docType) },
+          { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        ],
+      );
     } else {
-      pickImage(docType);
+      choosePhotoSource();
     }
   };
 
-  // Optional docs (e.g. drivers_license) don't gate progression: Next enables
-  // once every REQUIRED doc is uploaded. The subtitle counts required only so
-  // "3/3" reads as complete even when the optional license is skipped.
   const requiredDocs = documents.filter((d) => !d.optional);
   const allUploaded = requiredDocs.every((d) => d.uploaded);
   const requiredUploadedCount = requiredDocs.filter((d) => d.uploaded).length;
+  // Said under the disabled Next button. A document being uploaded is not "missing"; while
+  // the server copy is still being checked, a document may already be there.
+  const missingDocs = requiredDocs.filter((d) => !d.uploaded && !d.uploading);
+  const nextDisabledReason = allUploaded
+    ? ''
+    : hydrating
+      ? t('onboarding.checking_uploaded')
+      : missingDocs.length > 0
+        ? t('onboarding.docs_missing', {
+            docs: missingDocs.map((d) => t(DOC_LABELS[d.document_type])).join(', '),
+          })
+        : t('onboarding.docs_still_uploading');
 
+  // TG-99: the scroll runs to the bottom edge, and its content ends with the inset.
   return (
-    <Screen scroll bg="dark" statusBarStyle="light-content" padded>
+    <Screen edges={['left', 'right']} scroll bg="dark" statusBarStyle="light-content" padded style={{ paddingBottom: insets.bottom }}>
       <View className="pt-4">
-        <StatusStepper steps={STEPS} currentStep="documents" className="mb-6" />
+        <StatusStepper steps={STEPS} currentStep="documents" variant="dark" className="mb-6" />
 
         <Text variant="h3" color="inverse" className="mb-1">
           {t('onboarding.step_documents')}
@@ -395,7 +414,7 @@ export default function DocumentsScreen() {
             className="flex-row items-center mb-4"
           >
             <Ionicons name="refresh" size={16} color={midnightEmber.state.danger} />
-            <Text variant="caption" color="error" className="ml-2">
+            <Text variant="caption" color="error" style={{ color: colors.error.onDark }} className="ml-2">
               {t('onboarding.profile_setup_retry', { defaultValue: 'No pudimos preparar tu perfil. Toca para reintentar.' })}
             </Text>
           </Pressable>
@@ -434,13 +453,13 @@ export default function DocumentsScreen() {
                     </View>
                   )}
                 </View>
-                {doc.error ? (
-                  <Text variant="caption" color="error">{doc.error}</Text>
+                {pickErrors[doc.document_type] || doc.error ? (
+                  <Text variant="caption" color="error" style={{ color: colors.error.onDark }}>{pickErrors[doc.document_type] || doc.error}</Text>
                 ) : doc.uploaded && doc.mimeType === 'application/pdf' ? (
                   <Text variant="caption" color="accent" numberOfLines={1}>{doc.fileName}</Text>
                 ) : (
                   <Text variant="caption" color={doc.uploaded ? 'accent' : 'secondary'} style={doc.uploaded ? undefined : { color: midnightEmber.map.text.secondary }}>
-                    {doc.uploaded ? t('onboarding.uploaded', { defaultValue: 'Subido' }) : doc.document_type === 'selfie' ? t('onboarding.take_photo') : t('onboarding.pick_from_gallery')}
+                    {doc.uploaded ? t('onboarding.uploaded', { defaultValue: 'Subido' }) : doc.document_type === 'selfie' ? t('onboarding.take_photo') : t('onboarding.upload_photo')}
                   </Text>
                 )}
               </View>
@@ -456,6 +475,8 @@ export default function DocumentsScreen() {
           className="mt-4"
           onPress={() => router.push('/onboarding/review')}
           disabled={!allUploaded}
+          disabledReason={nextDisabledReason}
+          forceDark
         />
 
         {/* BUG-299: escape hatch — driver can switch accounts at any

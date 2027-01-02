@@ -1,0 +1,650 @@
+diff --git a/docs/features/panel-audit.md b/docs/features/panel-audit.md
+new file mode 100644
+index 00000000..7df7df35
+--- /dev/null
++++ b/docs/features/panel-audit.md
+@@ -0,0 +1,26 @@
++# Panel audit history
++
++Admins and super admins open [the audit page](../../apps/admin/src/app/audit/page.tsx)
++from the system menu. Both the route and the `audit.read` capability in
++[panel access](../../packages/utils/src/adminPanelAccess.ts) exclude operators
++and marketing. A person recorded in an event need not be the person performing
++the action. Preserve the attribution captions and the automatic event marker.
++
++## Finding an event
++
++The page queries `admin_actions` through `adminService.getAdminActionsPage`.
++Name search helps select one account. A full UUID can be entered directly.
++The selected account, action, target type and target ID are exact filters.
++Dates use Cuba time. The lower bound starts at midnight and the upper bound
++excludes midnight on the following day. The form rejects reversed dates.
++The total comes from a separate request. Missing totals or failed lookups
++cannot establish an empty history.
++
++[Change details](../../apps/admin/src/app/audit/AuditChanges.tsx) limit the
++fields displayed from each snapshot. Migration 00603 also redacts sensitive
++platform settings in the audit record. Preserve the protected-field marker.
++The page resolves related ledger entries separately. Matching time, actor and
++amount alone cannot identify a transaction. A failed lookup can be retried
++independently. The [screen tests](../../apps/admin/src/screens/__tests__/panelAudit.screen.test.tsx)
++cover attribution, Cuba dates, protected fields, stale responses and evidence
++links.
+diff --git a/docs/features/panel-cancellations.md b/docs/features/panel-cancellations.md
+new file mode 100644
+index 00000000..1982569f
+--- /dev/null
++++ b/docs/features/panel-cancellations.md
+@@ -0,0 +1,27 @@
++# Review repeated cancellations
++
++The [queue](../../apps/admin/src/app/cancellations/page.tsx) groups cases by
++driver and rider. It starts with pending cases, ordered by descending risk
++score and then creation time. It is separate from the driver cancellation
++rate report. `adminService.getCancellationReviews` reads `cancellation_reviews`.
++An explicit scan runs `detect_collusion_reviews` and reloads the results.
++
++Admins, super admins and operators can open the queue and use
++`moderation.act`. Marketing has no access. The [detail page](../../apps/admin/src/app/cancellations/%5Bid%5D/page.tsx)
++shows both people, signals and ride reasons. Risk is a prompt for human
++review. A GPS warning or a high count alone does not establish intent.
++
++## Confirmed decisions
++
++- For pending or reviewed cases, `apply_collusion_sanction` accepts a dismissal,
++  warning or reputation penalty and optional notes. Dismissal closes the
++  case as dismissed. The other two actions mark it sanctioned and can notify
++  the driver.
++- Only a sanctioned case can be reversed. `reverse_collusion_sanction`
++  removes the case-specific reputation event if present and marks the case
++  reviewed. Use the all-cases filter to find it again. Reversing the case
++  cannot retract a notification already delivered.
++- Migration 00488 defines the workflow and the `admin_actions` records.
++  Migration 00673 extends moderation to operators. These actions move no
++  money. Audit access remains separate. See the
++  [moderation capabilities](../../packages/utils/src/adminPanelAccess.ts).
+diff --git a/docs/features/panel-earnings.md b/docs/features/panel-earnings.md
+new file mode 100644
+index 00000000..fb14e418
+--- /dev/null
++++ b/docs/features/panel-earnings.md
+@@ -0,0 +1,24 @@
++# Platform earnings in the panel
++
++The [earnings page](../../apps/admin/src/app/earnings/page.tsx) is available
++to admins and super admins. Wait for the panel role before starting financial
++reads. The page presents CUP amounts from three independent requests.
++
++| Figure | Source | Meaning |
++| --- | --- | --- |
++| Current balance | `adminService.getPlatformEarnings` | Current balance of the platform revenue account |
++| Today's commission | `getDashboardMetricsShared().commission_today` | Same completed-ride commission as Home (00737) |
++| Commission since the displayed date | `getPlatformEarnings().earnings_this_week` | From midnight seven Havana dates ago through today, spanning eight calendar dates |
++| Commission this month | `getPlatformEarnings().earnings_this_month` | From the start of the Havana calendar month |
++| Top drivers | `adminService.getTopDrivers(10)` | Up to ten currently approved drivers by lifetime gross fares on completed rides |
++
++Migration 00479 uses Havana day boundaries and final pricing snapshots from
++completed rides for commissions. The displayed rate is a configuration value.
++Multiplying it by the lifetime ranking cannot reconstruct those commissions.
++Migration 00352 orders the ranking by summed final fares in CUP and then by
++completed rides. The ranking has no date filter.
++
++A failed ranking can coexist with valid commission cards. A missing daily
++commission remains unavailable. Retry refreshes the view and late responses
++from a previous role, day or refresh are ignored. See the
++[screen checks](../../apps/admin/src/screens/__tests__/earningsMetrics.screen.test.tsx).
+diff --git a/docs/features/panel-weather.md b/docs/features/panel-weather.md
+new file mode 100644
+index 00000000..654d6252
+--- /dev/null
++++ b/docs/features/panel-weather.md
+@@ -0,0 +1,35 @@
++# Weather surcharge in the panel
++
++The **Operations** menu links to `/settings/weather`. The page is available even
++when weather pricing is disabled. Admins, super admins and operators can open
++it and use `weather.rain`. Marketing cannot. Only a super admin can change
++`weather_surge_enabled` on this page. Operators reach the page directly from
++the menu because they do not have access to the settings hub.
++
++## Two clocks and one multiplier
++
++The page refreshes its readings every 30 seconds by default. This does not
++trigger a new weather check. The `sync-weather` job runs every 15 minutes
++(00056). It samples five locations in Havana and uses the worst available
++reading for a single nationwide multiplier (00375). It writes
++`weather_last_check` and `weather_surge_multiplier`. A recent panel refresh
++alone cannot establish that the automatic reading is fresh.
++
++Migration 00775 adds `set_manual_rain_surge`, guarded by `is_ops_staff()`.
++After confirmation, `adminService.setManualRainSurge` sends two hours for rain
++or zero to clear it. The RPC accepts whole hours from zero to six and writes
++`weather_manual_surge_until`. The page shows the end time in Cuba. The
++configured `weather_manual_surge_multiplier` defaults to 1.7. A missing key for
++the end time or a missing RPC hides the manual action. An expired declaration
++counts as off.
++
++With pricing enabled, `get_weather_surge()` takes the higher of the automatic
++multiplier and an unexpired manual multiplier, bounded to 1–3. Clearing manual
++rain leaves the automatic reading in force. Disabling weather pricing returns
++1 and disables the manual action. It does not erase the manual end time, so
++check for an outstanding declaration before enabling pricing again. Existing
++requests keep their price.
++
++See [the page](../../apps/admin/src/app/settings/weather/page.tsx),
++[panel roles](../../packages/utils/src/adminPanelAccess.ts) and the
++[synthetic confirmation and expiry tests](../../apps/admin/src/screens/__tests__/weatherRain.screen.test.tsx).
+diff --git a/docs/features/pending.json b/docs/features/pending.json
+index ee404c20..96dadbcd 100644
+--- a/docs/features/pending.json
++++ b/docs/features/pending.json
+@@ -7,15 +7,12 @@
+   "international-top-up",
+   "legal",
+   "panel-assist",
+-  "panel-audit",
+   "panel-businesses",
+   "panel-campaigns",
+-  "panel-cancellations",
+   "panel-competitors",
+   "panel-customers",
+   "panel-dashboard",
+   "panel-drivers",
+-  "panel-earnings",
+   "panel-fraud",
+   "panel-gifts",
+   "panel-marketing",
+@@ -33,7 +30,6 @@
+   "panel-sport",
+   "panel-team",
+   "panel-wallet",
+-  "panel-weather",
+   "panel-zones",
+   "sign-in",
+   "top-up",
+diff --git a/docs/help/panel/admin/ajustes/clima.en.md b/docs/help/panel/admin/ajustes/clima.en.md
+new file mode 100644
+index 00000000..731bc267
+--- /dev/null
++++ b/docs/help/panel/admin/ajustes/clima.en.md
+@@ -0,0 +1,22 @@
++---
++{
++  "title": "Check weather pricing and declare rain",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-weather"
++  ],
++  "screens": [
++    "apps/admin/src/app/settings/weather/page.tsx"
++  ]
++}
++---
++
++Open **Operations** → **Weather and rain**. Check the multiplier and the time of the last weather check. The system samples five locations in Havana every 15 minutes and applies one surcharge nationwide. Refreshing the page reloads the available readings.
++
++1. If it is raining and the automatic surcharge does not reflect it, find **Rain by hand** and select **It is raining**.
++2. Review the multiplier and the end time in Cuba. The change affects new rides nationwide for two hours. Rides already requested keep their price. If the automatic surcharge is higher, the higher of the two applies.
++3. Confirm with **It is raining**. Wait for **Saved successfully** and check the end time. If saving fails, refresh the page and check the status before trying again.
++4. If the rain stops early, select **Turn off** and confirm. The automatic surcharge may still apply. The manual declaration expires after two hours.
++
++Only a super admin can enable or disable weather pricing. If you have that role, first check for an active rain declaration. Use the weather pricing control and confirm the change. Disabling it suspends the surcharge nationwide. If you enable it again before the declaration expires, the manual surcharge can apply again.
+diff --git a/docs/help/panel/admin/ajustes/clima.es.md b/docs/help/panel/admin/ajustes/clima.es.md
+new file mode 100644
+index 00000000..c135f61b
+--- /dev/null
++++ b/docs/help/panel/admin/ajustes/clima.es.md
+@@ -0,0 +1,22 @@
++---
++{
++  "title": "Comprobar el recargo por mal tiempo y declarar lluvia",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-weather"
++  ],
++  "screens": [
++    "apps/admin/src/app/settings/weather/page.tsx"
++  ]
++}
++---
++
++Abre **Operación** → **Clima y lluvia**. Revisa el multiplicador y la hora del último chequeo del clima. El sistema consulta cinco puntos de La Habana cada 15 minutos y aplica un solo recargo en todo el país. Actualizar la página vuelve a mostrar los datos disponibles.
++
++1. Si está lloviendo y el recargo automático no lo refleja, busca **Lluvia a mano** y pulsa **Está lloviendo**.
++2. Revisa el multiplicador y la hora de fin en Cuba. El cambio afecta a los viajes nuevos de todo el país durante dos horas. Los viajes ya pedidos conservan su precio. Si el recargo automático es mayor, se aplica el mayor de los dos.
++3. Para continuar, confirma con **Está lloviendo**. Espera **Guardado correctamente** y comprueba la hora de fin. Si falla el guardado, actualiza la página y revisa el estado antes de repetir la operación.
++4. Si deja de llover antes, pulsa **Apagar** y confirma. El recargo automático puede seguir activo. Al cumplirse las dos horas, la declaración manual termina sola.
++
++Solo un superadministrador puede activar o desactivar el recargo general. Si tienes ese rol, revisa primero si hay una declaración de lluvia vigente. Usa el control del recargo por mal tiempo y confirma el cambio. Al desactivarlo se suspende el recargo en todo el país. Si lo vuelves a activar antes de que venza la declaración, esta puede volver a aplicarse.
+diff --git a/docs/help/panel/admin/ajustes/clima.pt.md b/docs/help/panel/admin/ajustes/clima.pt.md
+new file mode 100644
+index 00000000..7adbee86
+--- /dev/null
++++ b/docs/help/panel/admin/ajustes/clima.pt.md
+@@ -0,0 +1,22 @@
++---
++{
++  "title": "Conferir o adicional por mau tempo e informar chuva",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-weather"
++  ],
++  "screens": [
++    "apps/admin/src/app/settings/weather/page.tsx"
++  ]
++}
++---
++
++Abra **Operação** → **Clima e chuva**. Confira o multiplicador e o horário da última consulta do clima. O sistema consulta cinco pontos de Havana a cada 15 minutos e aplica um único adicional em todo o país. Atualizar a página recarrega os dados disponíveis.
++
++1. Se estiver chovendo e o adicional automático ainda não refletir a chuva, procure **Chuva manual** e selecione **Está chovendo**.
++2. Confira o multiplicador e o horário de término em Cuba. A mudança vale por duas horas para novas viagens em todo o país. As viagens já pedidas mantêm o preço. Se o adicional automático for maior, vale o maior dos dois.
++3. Confirme com **Está chovendo**. Aguarde **Salvo com sucesso** e confira o horário de término. Se ocorrer um erro ao salvar, atualize a página e confira o estado antes de tentar novamente.
++4. Se parar de chover antes, selecione **Desligar** e confirme. O adicional automático pode continuar valendo. A declaração manual termina sozinha após duas horas.
++
++Somente um superadministrador pode ativar ou desativar o adicional por mau tempo. Se você tiver essa permissão, verifique primeiro se há uma declaração de chuva em vigor. Use o controle do adicional por mau tempo e confirme a mudança. Desativar o adicional suspende a cobrança em todo o país. Se você o reativar antes do fim da declaração, o adicional manual pode voltar a valer.
+diff --git a/docs/help/panel/admin/cuenta/auditoria.en.md b/docs/help/panel/admin/cuenta/auditoria.en.md
+new file mode 100644
+index 00000000..2c4223a2
+--- /dev/null
++++ b/docs/help/panel/admin/cuenta/auditoria.en.md
+@@ -0,0 +1,20 @@
++---
++{
++  "title": "Find a change in the audit history",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-audit"
++  ],
++  "screens": [
++    "apps/admin/src/app/audit/page.tsx"
++  ]
++}
++---
++
++1. In **System**, open **Audit**. Choose dates in Cuba time. The search includes both the first and last day.
++2. To search by account, enter a name under **Recorded person**. If names match, compare the role and the first part of the ID before selecting a result. You can also paste the full account ID.
++3. To find a ride or another item, enter the exact value under **Object ID or key**. Select **Apply filters**. If the change is missing, use **Clear filters** and try fewer criteria.
++4. Check **Action**, **Target**, **Reason** and **Details**. If you see **Automatic**, check how the recorded person relates to the event before attributing it to them.
++
++Some values are protected. If a transaction lookup fails, retry it from the details. A missing result does not establish whether money moved.
+diff --git a/docs/help/panel/admin/cuenta/auditoria.es.md b/docs/help/panel/admin/cuenta/auditoria.es.md
+new file mode 100644
+index 00000000..839bf388
+--- /dev/null
++++ b/docs/help/panel/admin/cuenta/auditoria.es.md
+@@ -0,0 +1,20 @@
++---
++{
++  "title": "Localizar un cambio en la auditoría",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-audit"
++  ],
++  "screens": [
++    "apps/admin/src/app/audit/page.tsx"
++  ]
++}
++---
++
++1. En **Sistema**, abre **Auditoría**. Elige las fechas según la hora de Cuba. La búsqueda incluye el primer día y el último.
++2. Para buscar por cuenta, escribe un nombre en **Persona registrada**. Si hay nombres iguales, compara el rol y el inicio del identificador antes de elegir. También puedes pegar el identificador completo de la cuenta.
++3. Para localizar un viaje u otro elemento, pega el valor exacto en **ID o clave del objeto**. Pulsa **Aplicar filtros**. Si no encuentras el cambio, usa **Limpiar filtros** y prueba con menos datos.
++4. Revisa **Acción**, **Sobre**, **Motivo** y **Detalles**. Si aparece **Automático**, lee qué relación tiene la persona registrada con el cambio antes de atribuírselo.
++
++Algunos datos están protegidos. Si falla la consulta de un movimiento, vuelve a intentarlo desde sus detalles. Que falte ese dato no significa que no hubo movimiento.
+diff --git a/docs/help/panel/admin/cuenta/auditoria.pt.md b/docs/help/panel/admin/cuenta/auditoria.pt.md
+new file mode 100644
+index 00000000..d8b94077
+--- /dev/null
++++ b/docs/help/panel/admin/cuenta/auditoria.pt.md
+@@ -0,0 +1,20 @@
++---
++{
++  "title": "Encontrar uma alteração na auditoria",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-audit"
++  ],
++  "screens": [
++    "apps/admin/src/app/audit/page.tsx"
++  ]
++}
++---
++
++1. Em **Sistema**, abra **Auditoria**. Escolha as datas pelo horário de Cuba. A busca inclui o primeiro e o último dia.
++2. Para buscar por conta, digite um nome em **Pessoa registrada**. Se houver nomes iguais, compare a função e o início do identificador antes de escolher. Também é possível colar o identificador completo da conta.
++3. Para encontrar uma viagem ou outro item, digite o valor exato em **ID ou chave do objeto**. Selecione **Aplicar filtros**. Se não encontrar a alteração, use **Limpar filtros** e tente com menos critérios.
++4. Confira **Ação**, **Sobre**, **Motivo** e **Detalhes**. Se aparecer **Automático**, veja qual é a relação da pessoa registrada com a alteração antes de atribuí-la a ela.
++
++Alguns dados são protegidos. Se a consulta de uma movimentação falhar, tente novamente nos detalhes. A ausência dessa informação não indica se houve movimentação.
+diff --git a/docs/help/panel/admin/operacion/cancelaciones.en.md b/docs/help/panel/admin/operacion/cancelaciones.en.md
+new file mode 100644
+index 00000000..cf94fd62
+--- /dev/null
++++ b/docs/help/panel/admin/operacion/cancelaciones.en.md
+@@ -0,0 +1,21 @@
++---
++{
++  "title": "Review repeated cancellations by the same driver and rider",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-cancellations"
++  ],
++  "screens": [
++    "apps/admin/src/app/cancellations/page.tsx",
++    "apps/admin/src/app/cancellations/[id]/page.tsx"
++  ]
++}
++---
++
++1. Under **Operations**, open **Anti-collusion**. In **Pending**, select the row for the driver and rider you want to review. The highest-risk cases appear first.
++2. Under **Signals**, compare unexplained cancellations with those that have a valid reason. Under **The pair's cancellations**, check dates, reasons and GPS alerts. The risk level alone cannot show whether the two people acted together.
++3. Once you have enough evidence, select **Dismiss**, **Warn** or **Lower rating**. The last two actions affect the driver. You can add a note before confirming. The decision is recorded and moves no money.
++4. To correct a sanction, open **Sanctioned**, select the case, choose **Reverse** and confirm. Find the reviewed case under **All**. A warning already delivered to the driver cannot be recalled.
++
++To check the decision in **Audit**, search for the case ID. An individual ride ID belongs to a different record.
+diff --git a/docs/help/panel/admin/operacion/cancelaciones.es.md b/docs/help/panel/admin/operacion/cancelaciones.es.md
+new file mode 100644
+index 00000000..cacd2fd0
+--- /dev/null
++++ b/docs/help/panel/admin/operacion/cancelaciones.es.md
+@@ -0,0 +1,21 @@
++---
++{
++  "title": "Revisar cancelaciones repetidas de una misma pareja",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-cancellations"
++  ],
++  "screens": [
++    "apps/admin/src/app/cancellations/page.tsx",
++    "apps/admin/src/app/cancellations/[id]/page.tsx"
++  ]
++}
++---
++
++1. En **Operación**, abre **Anticolusión**. En **Pendientes**, elige la fila del conductor y el pasajero que quieres revisar. Los casos de mayor riesgo aparecen primero.
++2. En **Señales**, compara las cancelaciones sin justificar y las que tienen un motivo válido. En **Cancelaciones del par**, revisa las fechas, los motivos y los avisos del GPS. El nivel de riesgo por sí solo no demuestra que haya un acuerdo entre ambos.
++3. Si ya tienes elementos para decidir, elige **Descartar**, **Aviso** o **Bajar reputación**. Las dos últimas medidas afectan al conductor. Puedes añadir una nota antes de confirmar. La decisión queda registrada y no mueve dinero.
++4. Si necesitas corregir una sanción, abre **Sancionados**, elige el caso, pulsa **Revertir** y confirma. Para volver a encontrarlo, selecciona **Todos**. Un aviso que ya llegó al conductor no se puede retirar.
++
++Para revisar la decisión en **Auditoría**, busca por el identificador del caso. El identificador de un viaje individual corresponde a otro registro.
+diff --git a/docs/help/panel/admin/operacion/cancelaciones.pt.md b/docs/help/panel/admin/operacion/cancelaciones.pt.md
+new file mode 100644
+index 00000000..1c94f6fb
+--- /dev/null
++++ b/docs/help/panel/admin/operacion/cancelaciones.pt.md
+@@ -0,0 +1,21 @@
++---
++{
++  "title": "Revisar cancelamentos repetidos do mesmo motorista e passageiro",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-cancellations"
++  ],
++  "screens": [
++    "apps/admin/src/app/cancellations/page.tsx",
++    "apps/admin/src/app/cancellations/[id]/page.tsx"
++  ]
++}
++---
++
++1. Em **Operação**, abra **Anticonluio**. Em **Pendentes**, selecione a linha do motorista e do passageiro que deseja analisar. Os casos de maior risco aparecem primeiro.
++2. Em **Sinais**, compare os cancelamentos sem justificativa com os que têm motivo válido. Em **Cancelamentos do par**, confira as datas, os motivos e os alertas do GPS. O nível de risco por si só não comprova um acordo entre as duas pessoas.
++3. Quando tiver elementos para decidir, escolha **Descartar**, **Aviso** ou **Baixar avaliação**. As duas últimas medidas afetam o motorista. Você pode incluir uma nota antes de confirmar. A decisão fica registrada e não movimenta dinheiro.
++4. Para corrigir uma sanção, abra **Sancionados**, selecione o caso, escolha **Reverter** e confirme. Encontre o caso revisado em **Todos**. Não é possível retirar um aviso já recebido pelo motorista.
++
++Para conferir a decisão em **Auditoria**, busque pelo identificador do caso. O identificador de uma viagem individual pertence a outro registro.
+diff --git a/docs/help/panel/admin/saldo/ganancias.en.md b/docs/help/panel/admin/saldo/ganancias.en.md
+new file mode 100644
+index 00000000..3b94e4d4
+--- /dev/null
++++ b/docs/help/panel/admin/saldo/ganancias.en.md
+@@ -0,0 +1,20 @@
++---
++{
++  "title": "Read platform earnings in the panel",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-earnings"
++  ],
++  "screens": [
++    "apps/admin/src/app/earnings/page.tsx"
++  ]
++}
++---
++
++1. Open **People** → **Earnings**. **Platform balance** shows the amount currently held in the platform revenue account. All amounts are in CUP.
++2. Check **Commission today** for what TriciGo earned on rides completed today. This matches the figure on the panel home page. **Commission this month** starts on the first day of the month in Havana time.
++3. Check both dates on the card showing the recent period. On December 15, for example, it includes December 8 through 15. The periods overlap. Adding the cards would count some rides more than once.
++4. Under **Drivers with the highest gross fares**, check **Lifetime gross fares in CUP**. This ranks up to ten approved drivers by gross fares from all their completed rides. For monthly commission, use the monthly card.
++
++The commission figures can remain visible if the driver list fails to load. Select **Retry** to refresh. Leave an unavailable amount unreported until you can verify it.
+diff --git a/docs/help/panel/admin/saldo/ganancias.es.md b/docs/help/panel/admin/saldo/ganancias.es.md
+new file mode 100644
+index 00000000..e08ce55d
+--- /dev/null
++++ b/docs/help/panel/admin/saldo/ganancias.es.md
+@@ -0,0 +1,20 @@
++---
++{
++  "title": "Leer los ingresos de TriciGo en el panel",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-earnings"
++  ],
++  "screens": [
++    "apps/admin/src/app/earnings/page.tsx"
++  ]
++}
++---
++
++1. Abre **Gente** → **Ingresos**. **Saldo de la plataforma** muestra el dinero que hay en la cuenta de ingresos en ese momento. Las cifras están en CUP.
++2. Consulta **Comisión de hoy** para ver lo que ganó TriciGo por los viajes completados hoy. Es la misma cifra que aparece en el inicio del panel. **Comisión de este mes** empieza el primer día del mes, en hora de La Habana.
++3. Mira las dos fechas de la tarjeta que empieza con «Desde». Por ejemplo, el 15 de diciembre incluye del 8 al 15, ambos días incluidos. Los períodos se superponen. Si sumas las tarjetas, contarás viajes más de una vez.
++4. En **Conductores con más facturación**, revisa **Facturación histórica en CUP**. La tabla muestra hasta diez conductores aprobados por el importe bruto de sus viajes completados desde que empezaron. Para conocer la comisión del mes, usa la tarjeta mensual.
++
++Si falla la lista de conductores, las comisiones pueden seguir visibles. Usa **Reintentar** para actualizar los datos. Si un importe no está disponible, evita anotarlo como cero.
+diff --git a/docs/help/panel/admin/saldo/ganancias.pt.md b/docs/help/panel/admin/saldo/ganancias.pt.md
+new file mode 100644
+index 00000000..724653ed
+--- /dev/null
++++ b/docs/help/panel/admin/saldo/ganancias.pt.md
+@@ -0,0 +1,20 @@
++---
++{
++  "title": "Consultar as receitas da plataforma no painel",
++  "date": "2026-12-18",
++  "audience": "panel/admin",
++  "features": [
++    "panel-earnings"
++  ],
++  "screens": [
++    "apps/admin/src/app/earnings/page.tsx"
++  ]
++}
++---
++
++1. Abra **Pessoas** → **Receitas**. O **Saldo da plataforma** mostra quanto há na conta de receitas naquele momento. Os valores estão em CUP.
++2. Consulte **Comissão de hoje** para saber quanto a TriciGo ganhou nas viagens concluídas hoje. É o mesmo valor da página inicial do painel. A **Comissão deste mês** começa no primeiro dia do mês, no horário de Havana.
++3. Confira as duas datas do cartão do período recente. Em 15 de dezembro, por exemplo, ele inclui os dias 8 a 15. Os períodos se sobrepõem. Se somar os cartões, você contará algumas viagens mais de uma vez.
++4. Em **Motoristas com maior faturamento**, confira **Faturamento histórico em CUP**. A lista mostra até dez motoristas aprovados pelo valor bruto de todas as viagens que concluíram. Para consultar a comissão do mês, use o cartão mensal.
++
++Se a lista de motoristas falhar, as comissões podem continuar visíveis. Selecione **Tentar novamente** para atualizar os dados. Se um valor estiver indisponível, evite registrá-lo como zero.
+diff --git a/docs/help/panel/operador/ajustes/clima.en.md b/docs/help/panel/operador/ajustes/clima.en.md
+new file mode 100644
+index 00000000..de119c9c
+--- /dev/null
++++ b/docs/help/panel/operador/ajustes/clima.en.md
+@@ -0,0 +1,22 @@
++---
++{
++  "title": "Declare rain from the operations menu",
++  "date": "2026-12-18",
++  "audience": "panel/operador",
++  "features": [
++    "panel-weather"
++  ],
++  "screens": [
++    "apps/admin/src/app/settings/weather/page.tsx"
++  ]
++}
++---
++
++Open **Operations** → **Weather and rain**. Check the multiplier and the time of the last weather check. The system samples five locations in Havana every 15 minutes and applies one surcharge nationwide. Refreshing the page reloads the available readings.
++
++1. If it is raining and the automatic surcharge does not reflect it, find **Rain by hand** and select **It is raining**.
++2. Review the multiplier and the end time in Cuba. The change affects new rides nationwide for two hours. Rides already requested keep their price. If the automatic surcharge is higher, the higher of the two applies.
++3. Confirm with **It is raining**. Wait for **Saved successfully** and check the end time. If saving fails, refresh the page and check the status before trying again.
++4. If the rain stops early, select **Turn off** and confirm. The automatic surcharge may still apply. The manual declaration expires after two hours.
++
++When weather pricing is disabled, the rain button is disabled too. Ask a super admin to review the setting. If the manual option is missing, refresh the page and notify the team if it is still missing.
+diff --git a/docs/help/panel/operador/ajustes/clima.es.md b/docs/help/panel/operador/ajustes/clima.es.md
+new file mode 100644
+index 00000000..a660a944
+--- /dev/null
++++ b/docs/help/panel/operador/ajustes/clima.es.md
+@@ -0,0 +1,22 @@
++---
++{
++  "title": "Declarar lluvia desde el panel de operaciones",
++  "date": "2026-12-18",
++  "audience": "panel/operador",
++  "features": [
++    "panel-weather"
++  ],
++  "screens": [
++    "apps/admin/src/app/settings/weather/page.tsx"
++  ]
++}
++---
++
++Abre **Operación** → **Clima y lluvia**. Revisa el multiplicador y la hora del último chequeo del clima. El sistema consulta cinco puntos de La Habana cada 15 minutos y aplica un solo recargo en todo el país. Actualizar la página vuelve a mostrar los datos disponibles.
++
++1. Si está lloviendo y el recargo automático no lo refleja, busca **Lluvia a mano** y pulsa **Está lloviendo**.
++2. Revisa el multiplicador y la hora de fin en Cuba. El cambio afecta a los viajes nuevos de todo el país durante dos horas. Los viajes ya pedidos conservan su precio. Si el recargo automático es mayor, se aplica el mayor de los dos.
++3. Para continuar, confirma con **Está lloviendo**. Espera **Guardado correctamente** y comprueba la hora de fin. Si falla el guardado, actualiza la página y revisa el estado antes de repetir la operación.
++4. Si deja de llover antes, pulsa **Apagar** y confirma. El recargo automático puede seguir activo. Al cumplirse las dos horas, la declaración manual termina sola.
++
++Si el recargo general está desactivado, el botón de lluvia queda deshabilitado. Pide a un superadministrador que revise el ajuste. Si no aparece la opción manual, actualiza la página y avisa al equipo si sigue sin aparecer.
+diff --git a/docs/help/panel/operador/ajustes/clima.pt.md b/docs/help/panel/operador/ajustes/clima.pt.md
+new file mode 100644
+index 00000000..1c3bd00d
+--- /dev/null
++++ b/docs/help/panel/operador/ajustes/clima.pt.md
+@@ -0,0 +1,22 @@
++---
++{
++  "title": "Informar chuva pelo menu de operação",
++  "date": "2026-12-18",
++  "audience": "panel/operador",
++  "features": [
++    "panel-weather"
++  ],
++  "screens": [
++    "apps/admin/src/app/settings/weather/page.tsx"
++  ]
++}
++---
++
++Abra **Operação** → **Clima e chuva**. Confira o multiplicador e o horário da última consulta do clima. O sistema consulta cinco pontos de Havana a cada 15 minutos e aplica um único adicional em todo o país. Atualizar a página recarrega os dados disponíveis.
++
++1. Se estiver chovendo e o adicional automático ainda não refletir a chuva, procure **Chuva manual** e selecione **Está chovendo**.
++2. Confira o multiplicador e o horário de término em Cuba. A mudança vale por duas horas para novas viagens em todo o país. As viagens já pedidas mantêm o preço. Se o adicional automático for maior, vale o maior dos dois.
++3. Confirme com **Está chovendo**. Aguarde **Salvo com sucesso** e confira o horário de término. Se ocorrer um erro ao salvar, atualize a página e confira o estado antes de tentar novamente.
++4. Se parar de chover antes, selecione **Desligar** e confirme. O adicional automático pode continuar valendo. A declaração manual termina sozinha após duas horas.
++
++Se o adicional por mau tempo estiver desativado, o botão de chuva também fica desativado. Peça a um superadministrador que confira a configuração. Se a opção manual não aparecer, atualize a página e avise a equipe se ela continuar ausente.
+diff --git a/docs/help/panel/operador/operacion/cancelaciones.en.md b/docs/help/panel/operador/operacion/cancelaciones.en.md
+new file mode 100644
+index 00000000..05aba699
+--- /dev/null
++++ b/docs/help/panel/operador/operacion/cancelaciones.en.md
+@@ -0,0 +1,21 @@
++---
++{
++  "title": "Review repeated cancellations by the same driver and rider",
++  "date": "2026-12-18",
++  "audience": "panel/operador",
++  "features": [
++    "panel-cancellations"
++  ],
++  "screens": [
++    "apps/admin/src/app/cancellations/page.tsx",
++    "apps/admin/src/app/cancellations/[id]/page.tsx"
++  ]
++}
++---
++
++1. Under **Operations**, open **Anti-collusion**. In **Pending**, select the row for the driver and rider you want to review. The highest-risk cases appear first.
++2. Under **Signals**, compare unexplained cancellations with those that have a valid reason. Under **The pair's cancellations**, check dates, reasons and GPS alerts. The risk level alone cannot show whether the two people acted together.
++3. Once you have enough evidence, select **Dismiss**, **Warn** or **Lower rating**. The last two actions affect the driver. You can add a note before confirming. The decision is recorded and moves no money.
++4. To correct a sanction, open **Sanctioned**, select the case, choose **Reverse** and confirm. Find the reviewed case under **All**. A warning already delivered to the driver cannot be recalled.
++
++If you need the audit history, ask an admin to check the case. Operators can decide cases but cannot access the audit history.
+diff --git a/docs/help/panel/operador/operacion/cancelaciones.es.md b/docs/help/panel/operador/operacion/cancelaciones.es.md
+new file mode 100644
+index 00000000..8795aecd
+--- /dev/null
++++ b/docs/help/panel/operador/operacion/cancelaciones.es.md
+@@ -0,0 +1,21 @@
++---
++{
++  "title": "Revisar cancelaciones repetidas de una misma pareja",
++  "date": "2026-12-18",
++  "audience": "panel/operador",
++  "features": [
++    "panel-cancellations"
++  ],
++  "screens": [
++    "apps/admin/src/app/cancellations/page.tsx",
++    "apps/admin/src/app/cancellations/[id]/page.tsx"
++  ]
++}
++---
++
++1. En **Operación**, abre **Anticolusión**. En **Pendientes**, elige la fila del conductor y el pasajero que quieres revisar. Los casos de mayor riesgo aparecen primero.
++2. En **Señales**, compara las cancelaciones sin justificar y las que tienen un motivo válido. En **Cancelaciones del par**, revisa las fechas, los motivos y los avisos del GPS. El nivel de riesgo por sí solo no demuestra que haya un acuerdo entre ambos.
++3. Si ya tienes elementos para decidir, elige **Descartar**, **Aviso** o **Bajar reputación**. Las dos últimas medidas afectan al conductor. Puedes añadir una nota antes de confirmar. La decisión queda registrada y no mueve dinero.
++4. Si necesitas corregir una sanción, abre **Sancionados**, elige el caso, pulsa **Revertir** y confirma. Para volver a encontrarlo, selecciona **Todos**. Un aviso que ya llegó al conductor no se puede retirar.
++
++Si necesitas consultar la auditoría, pide a un administrador que revise el caso. El rol de operador permite decidir sobre el caso y no incluye acceso a la auditoría.
+diff --git a/docs/help/panel/operador/operacion/cancelaciones.pt.md b/docs/help/panel/operador/operacion/cancelaciones.pt.md
+new file mode 100644
+index 00000000..831dad5f
+--- /dev/null
++++ b/docs/help/panel/operador/operacion/cancelaciones.pt.md
+@@ -0,0 +1,21 @@
++---
++{
++  "title": "Revisar cancelamentos repetidos do mesmo motorista e passageiro",
++  "date": "2026-12-18",
++  "audience": "panel/operador",
++  "features": [
++    "panel-cancellations"
++  ],
++  "screens": [
++    "apps/admin/src/app/cancellations/page.tsx",
++    "apps/admin/src/app/cancellations/[id]/page.tsx"
++  ]
++}
++---
++
++1. Em **Operação**, abra **Anticonluio**. Em **Pendentes**, selecione a linha do motorista e do passageiro que deseja analisar. Os casos de maior risco aparecem primeiro.
++2. Em **Sinais**, compare os cancelamentos sem justificativa com os que têm motivo válido. Em **Cancelamentos do par**, confira as datas, os motivos e os alertas do GPS. O nível de risco por si só não comprova um acordo entre as duas pessoas.
++3. Quando tiver elementos para decidir, escolha **Descartar**, **Aviso** ou **Baixar avaliação**. As duas últimas medidas afetam o motorista. Você pode incluir uma nota antes de confirmar. A decisão fica registrada e não movimenta dinheiro.
++4. Para corrigir uma sanção, abra **Sancionados**, selecione o caso, escolha **Reverter** e confirme. Encontre o caso revisado em **Todos**. Não é possível retirar um aviso já recebido pelo motorista.
++
++Se precisar do histórico de auditoria, peça a um administrador que verifique o caso. Operadores podem decidir sobre os casos, mas não têm acesso à auditoria.

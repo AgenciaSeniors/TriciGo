@@ -1,5 +1,6 @@
 import type { RecurringRide, PaymentMethod, ServiceTypeSlug } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
+import { cubaTimeZone } from '@tricigo/utils';
 
 const MAX_RECURRING = 10;
 
@@ -50,7 +51,7 @@ export const recurringRideService = {
       {
         p_days: params.days_of_week,
         p_time: params.time_of_day,
-        p_tz: 'America/Havana',
+        p_tz: cubaTimeZone(),
       },
     );
     if (rpcError) throw rpcError;
@@ -83,6 +84,7 @@ export const recurringRideService = {
     return data as RecurringRide;
   },
 
+  // The three below fail on a deleted ride: pausing one from an old list brought it back.
   async updateRecurringRide(
     id: string,
     updates: Partial<Pick<CreateRecurringRideParams, 'days_of_week' | 'time_of_day' | 'service_type' | 'payment_method'>>,
@@ -105,7 +107,7 @@ export const recurringRideService = {
 
       const { data: rpcResult, error: rpcError } = await supabase.rpc(
         'compute_next_occurrence',
-        { p_days: days, p_time: time, p_tz: 'America/Havana' },
+        { p_days: days, p_time: time, p_tz: cubaTimeZone() },
       );
       if (rpcError) throw rpcError;
       nextOccurrence = rpcResult;
@@ -120,6 +122,7 @@ export const recurringRideService = {
       .from('recurring_rides')
       .update(updatePayload)
       .eq('id', id)
+      .neq('status', 'deleted')
       .select()
       .single();
     if (error) throw error;
@@ -132,6 +135,7 @@ export const recurringRideService = {
       .from('recurring_rides')
       .update({ status: 'paused', next_occurrence_at: null })
       .eq('id', id)
+      .neq('status', 'deleted')
       .select()
       .single();
     if (error) throw error;
@@ -154,7 +158,7 @@ export const recurringRideService = {
       {
         p_days: current.days_of_week,
         p_time: current.time_of_day,
-        p_tz: 'America/Havana',
+        p_tz: cubaTimeZone(),
       },
     );
     if (rpcError) throw rpcError;
@@ -163,6 +167,7 @@ export const recurringRideService = {
       .from('recurring_rides')
       .update({ status: 'active', next_occurrence_at: nextOccurrence })
       .eq('id', id)
+      .neq('status', 'deleted')
       .select()
       .single();
     if (error) throw error;

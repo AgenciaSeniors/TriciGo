@@ -12,8 +12,9 @@ import type { Ride } from '@tricigo/types';
  * of `.pickup_location.latitude` reading `undefined`, which fails silently.
  */
 export function transformRideCoordinates(ride: Record<string, unknown>): Ride {
+  const { passenger_name: _guestName, passenger_phone: _guestPhone, ...visible } = ride;
   return {
-    ...(ride as unknown as Ride),
+    ...(visible as unknown as Ride),
     pickup_location: { latitude: (ride.pickup_lat as number) ?? 0, longitude: (ride.pickup_lng as number) ?? 0 },
     dropoff_location: { latitude: (ride.dropoff_lat as number) ?? 0, longitude: (ride.dropoff_lng as number) ?? 0 },
   };

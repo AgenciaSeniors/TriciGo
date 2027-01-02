@@ -1,6 +1,19 @@
 import type { IncidentReport, IncidentType } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 
+/** Where the rider reported the driver from. */
+export type DriverReportOrigin = 'chat' | 'ride_detail';
+
+/**
+ * The description the safety team reads in the admin's incident list. Stored
+ * data, in Spanish like the rest of the team's queue; the chat text is the one
+ * the app has sent since the report existed.
+ */
+export const DRIVER_REPORT_DESCRIPTIONS: Record<DriverReportOrigin, string> = {
+  chat: 'Reportado por el pasajero desde el chat del viaje.',
+  ride_detail: 'Reportado por el pasajero desde el detalle del viaje.',
+};
+
 export const incidentService = {
   async createSOSReport(params: {
     ride_id: string;
@@ -52,6 +65,29 @@ export const incidentService = {
       .single();
     if (error) throw error;
     return data as IncidentReport;
+  },
+
+  /**
+   * The rider reports the driver of one of their rides (Apple Guideline 1.2).
+   * The app's chat and the web's chat and ride detail all report through here,
+   * so the safety team gets the same type and description from every surface.
+   *
+   * The server (00653) accepts it only when the caller is the ride's rider and
+   * `driverUserId` (a users.id, not a driver_profiles.id) is its driver.
+   */
+  async reportRideDriver(params: {
+    rideId: string;
+    reporterId: string;
+    driverUserId: string;
+    origin: DriverReportOrigin;
+  }): Promise<IncidentReport> {
+    return incidentService.createSafetyReport({
+      ride_id: params.rideId,
+      reported_by: params.reporterId,
+      against_user_id: params.driverUserId,
+      type: 'driver_behavior',
+      description: DRIVER_REPORT_DESCRIPTIONS[params.origin],
+    });
   },
 
   async getIncidentsForRide(rideId: string): Promise<IncidentReport[]> {

@@ -17,6 +17,10 @@
 // client half: it preserves the *moment* of the tap, so the replay carries the
 // coordinates the driver actually had when they pressed the button instead of
 // wherever they happen to be minutes later.
+//
+// Since TG-96 (2026-12) the app no longer queues a step here: a failed step keeps the screen where
+// the server is and reads the ride back (useDriverRide's advanceStatus). Only flushTransitions
+// still runs, to send what an older build left on the phone.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 

@@ -131,7 +131,6 @@ export function EarningsByZoneChart({ data, loading }: Props) {
                 >
                   {t('earnings.by_zone_trips', {
                     count: row.trip_count,
-                    defaultValue: `${row.trip_count} viaje${row.trip_count === 1 ? '' : 's'}`,
                   })}
                 </Text>
               </View>

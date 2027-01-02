@@ -1,17 +1,22 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import * as Speech from 'expo-speech';
+import { fetchVehicleNavigationRoute } from '@tricigo/api';
 import {
-  fetchNavigationRoute,
   haversineDistance,
-  projectPointOnPolyline,
+  projectPointOnPolylineWithin,
   computeManeuverAlongDistances,
   buildSpokenInstruction,
   buildSpokenInstructionWithDistance,
+  measureLegAlongRoute,
   TRIP_INTRO_ES,
   type NavigationStep,
   type NavigationRouteResult,
   type GeoPoint,
+  type RouteLegMeasure,
+  type RouteWindow,
+  type TripLeg,
 } from '@tricigo/utils';
+import type { VehicleRouteNotice } from '@tricigo/types';
 
 /**
  * BUG-278: voice-timing constants for two-tier turn-by-turn announcements.
@@ -35,6 +40,22 @@ import {
 const PRE_ANNOUNCE_DISTANCE_M = 200;
 const IMMINENT_ANNOUNCE_DISTANCE_M = 50;
 const STEP_ADVANCE_THRESHOLD_M = 20;
+
+/**
+ * TG-78: how far past the end of the next step the driver is still looked for on the
+ * route. Covers passing two short steps between two GPS fixes; a later pass over the same
+ * place (a loop that crosses itself) is further on than that.
+ */
+const WINDOW_PAST_NEXT_STEP_M = 50;
+
+/**
+ * TG-78: how far behind the furthest the driver got on the route a GPS fix is still
+ * looked for (GPS noise along the street, a driver who reverses a few metres). Further
+ * back, the route behind is out of reach: on a street the route goes up and back within
+ * one step (a turnaround with no maneuver), the way out is as close as the way back.
+ */
+const ROUTE_BACKTRACK_M = 30;
+
 /**
  * Re-route when driver deviates more than this distance from route.
  * BUG-298: lowered from 50 to 35m. Cuban urban driving has many parallel
@@ -50,11 +71,53 @@ const REROUTE_THRESHOLD_M = 35;
  * ~8s worst case, aligned with the client `MIN_INTERVAL_MS`.
  */
 const REROUTE_COOLDOWN_MS = 4_000;
+/**
+ * TG-89: how long until the way round is asked for again when it did not come. One lost request must
+ * not leave a tricycle guided into the tunnel, and a route that does not exist is not asked for
+ * at every fix.
+ */
+const WAY_ROUND_RETRY_MS = 30_000;
+const NO_STEPS: NavigationStep[] = [];
+const mayGuide = (route: NavigationRouteResult | null) => route?.vehicle_route?.status !== 'unavoidable';
+
+/** What the route is for. Another leg, another stop or another vehicle is another key, and another route. */
+interface NavGoal {
+  destination: GeoPoint;
+  leg: TripLeg | null;
+  stops: GeoPoint[];
+  service: string | null | undefined;
+  key: string;
+  /** Its route has to be asked for as soon as there is a position to ask from. */
+  due: boolean;
+}
+
+/**
+ * The navigation, in one record (Codex on #2076, sixth round). "Loading", "recalculating" and "stale"
+ * were marks of their own that each path kept in step by hand, and every round found one left behind.
+ * Now they are read from here: a request on its way, or a route, counts only while it is of the goal.
+ */
+interface NavRecord {
+  goal: NavGoal | null;
+  /** The only request on its way. Its answer counts while this is still the record it left. */
+  flight: { id: number; key: string } | null;
+  /** The last route that came, and the goal it was asked for; null once that goal changed. */
+  guide: { route: NavigationRouteResult; key: string | null } | null;
+}
+const NOWHERE: NavRecord = { goal: null, flight: null, guide: null };
+
+const pointKey = (p: GeoPoint) => `${p.latitude},${p.longitude}`;
+const newGoal = (g: Omit<NavGoal, 'key' | 'due'>): NavGoal => ({
+  ...g,
+  key: JSON.stringify([g.leg, pointKey(g.destination), g.stops.map(pointKey), g.service ?? null]),
+  due: true,
+});
+/** The route that may be followed now: none while the one on screen is of another goal. */
+const routeInForce = ({ goal, guide }: NavRecord) => (goal && guide?.key === goal.key ? guide.route : null);
 
 export interface InAppNavState {
   /** Whether navigation is active */
   isNavigating: boolean;
-  /** All navigation steps */
+  /** All navigation steps; empty while the vehicle may not follow them (vehicleRoute 'unavoidable'). */
   steps: NavigationStep[];
   /** Index of the current step */
   currentStepIndex: number;
@@ -62,14 +125,37 @@ export interface InAppNavState {
   currentStep: NavigationStep | null;
   /** Next step object */
   nextStep: NavigationStep | null;
-  /** Remaining distance to destination in meters */
+  /** The point this navigation goes to; null when not navigating. */
+  destination: GeoPoint | null;
+  /** Which leg of the ride that point ends (pickup or destination), when the caller said so. */
+  leg: TripLeg | null;
+  /**
+   * What is left along the route from the driver's projection onto it, up to the point it
+   * goes to, live with every GPS fix (TG-78). Null without a route or a position.
+   */
+  progress: RouteLegMeasure | null;
+  /** Remaining distance to destination in meters (progress, or 0 without one) */
   remainingDistance_m: number;
-  /** Remaining duration in seconds */
+  /** Remaining duration in seconds (progress, or 0 without one) */
   remainingDuration_s: number;
+  /**
+   * Along the route to the next maneuver, meters; on the last step, to the end. Null
+   * without progress.
+   */
+  nextManeuverDistance_m: number | null;
   /** Full route coordinates for map rendering */
   routeCoordinates: [number, number][];
+  /** The route is still the one of the stops, or the vehicle, of before: it guides nothing until the new one comes. */
+  isStale: boolean;
+  /** Set when the ride's vehicle may not use all of the car's route (TG-89). */
+  vehicleRoute: VehicleRouteNotice | null;
   /** Whether route is loading */
   isLoading: boolean;
+  /**
+   * Where the route being loaded goes and the leg it guides; null when none is. The trip
+   * screen drops it when the ride moves on to another leg before it answers (TG-78).
+   */
+  requested: { destination: GeoPoint; leg: TripLeg | null } | null;
   /** Whether re-routing is in progress */
   isRerouting: boolean;
 }
@@ -77,12 +163,13 @@ export interface InAppNavState {
 export interface UseInAppNavigationReturn extends InAppNavState {
   /**
    * Start navigating to a destination, optionally through pending stops.
-   * Pass `{ intro: true }` (trip start) to play the welcome message first.
+   * Pass `{ intro: true }` (trip start) to play the welcome message first, and
+   * `leg` so the arrival is spoken and labeled by the point it ends at.
    */
   startNavigation: (
     destination: GeoPoint,
     waypoints?: GeoPoint[],
-    options?: { intro?: boolean },
+    options?: { intro?: boolean; leg?: TripLeg | null },
   ) => Promise<void>;
   /** Re-thread the active route through a new set of pending stops (no restart) */
   updateNavWaypoints: (waypoints: GeoPoint[]) => Promise<void>;
@@ -96,22 +183,35 @@ export interface UseInAppNavigationReturn extends InAppNavState {
  *
  * @param driverLocation Current driver GPS location.
  * @param voiceEnabled Whether to speak each step transition (defaults to true).
+ * @param service The ride's service: its vehicle may not use all of the car's route (TG-89).
  */
 export function useInAppNavigation(
   driverLocation: GeoPoint | null,
   voiceEnabled: boolean = true,
+  service?: string | null,
 ): UseInAppNavigationReturn {
-  const [isNavigating, setIsNavigating] = useState(false);
-  const [route, setRoute] = useState<NavigationRouteResult | null>(null);
+  const [nav, setNav] = useState<NavRecord>(NOWHERE);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isRerouting, setIsRerouting] = useState(false);
-
-  const destinationRef = useRef<GeoPoint | null>(null);
-  // Pending passenger stops the active route threads through (driver → stops →
-  // destination). navWpKeyRef dedupes re-fetches when the list is unchanged.
-  const waypointsRef = useRef<GeoPoint[]>([]);
-  const navWpKeyRef = useRef<string>('');
+  const { goal, guide } = nav;
+  const route = guide?.route ?? null;
+  const isNavigating = guide !== null;
+  const isStale = isNavigating && routeInForce(nav) === null;
+  // The point and the leg of the RUNNING navigation, so the trip screen can tell which leg
+  // the banner is guiding (TG-78). Before its first route they are in `requested`.
+  const destination = isNavigating ? goal?.destination ?? null : null;
+  const leg = isNavigating ? goal?.leg ?? null : null;
+  /**
+   * The furthest the driver got along this route. The furthest, not the last: measured from
+   * the last one, the backtrack went back down the way out fix by fix after a turnaround
+   * (TG-78 dispatch review). A ref: it only says where to look for the next fix, and as
+   * state it drew the trip screen three times per fix.
+   */
+  const reachedRef = useRef<{ route: NavigationRouteResult; alongM: number } | null>(null);
+  /** The record as it is now, for what answers later. `change` keeps both the same. */
+  const navRef = useRef(nav);
+  const requestIdRef = useRef(0);
+  const positionRef = useRef(driverLocation);
+  positionRef.current = driverLocation;
   const lastRerouteRef = useRef(0);
   /**
    * Play the trip-start welcome (TRIP_INTRO_ES) once, before the depart
@@ -145,6 +245,51 @@ export function useInAppNavigation(
   }, []);
   /** Keep voiceEnabled fresh without re-running the step-advance effect. */
   const voiceEnabledRef = useRef(voiceEnabled);
+  /**
+   * Bumped when the navigation stops and when the route to follow changes. Speech waits behind
+   * Speech.stop(); what was queued for a navigation that has ended since is dropped.
+   * A pickup route that answered late and was stopped at once (the ride had moved
+   * on) used to say its first instruction during the ride (TG-78 dispatch review).
+   */
+  const speechEpochRef = useRef(0);
+  /**
+   * The only way the record changes. When the route to follow is another one, or there is none any
+   * more, what was queued for the one before is dropped, so no maneuver of it is said over the new one,
+   * and with nothing this vehicle may follow the voice goes quiet at once (Codex on #2076). The end of
+   * the navigation (no goal) leaves what it is saying alone: see `clearNavigation`.
+   */
+  const change = useCallback((next: NavRecord) => {
+    const before = navRef.current;
+    navRef.current = next;
+    setNav(next);
+    const follow = routeInForce(next);
+    if (!next.goal || follow === routeInForce(before)) return;
+    speechEpochRef.current += 1;
+    if (!follow || !mayGuide(follow)) Speech.stop().catch(() => {});
+    if (follow) {
+      setCurrentStepIndex(0);
+      resetAnnouncements();
+    }
+  }, [resetAnnouncements]);
+  /**
+   * The one rule before a route is said, advanced or ended: it is still the one to follow. An effect
+   * works with the route of its render, and the vehicle or a stop can change in that same render: the
+   * record already knows (Codex on #2076, seventh round).
+   */
+  const isInForce = useCallback(
+    (candidate: NavigationRouteResult | null) => candidate !== null && routeInForce(navRef.current) === candidate,
+    [],
+  );
+  /** Says `text` once the current utterance stops, if its navigation is still the current one. */
+  const speakAfterStop = useCallback((text: string) => {
+    const epoch = speechEpochRef.current;
+    Speech.stop()
+      .catch(() => {})
+      .finally(() => {
+        if (epoch !== speechEpochRef.current || !voiceEnabledRef.current) return;
+        Speech.speak(text, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
+      });
+  }, []);
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled;
     // If the driver toggles voice off mid-route, stop any in-flight utterance.
@@ -153,26 +298,13 @@ export function useInAppNavigation(
     }
   }, [voiceEnabled]);
 
+  // TG-89: a route through a stretch this vehicle may not use is followed for what is left of the
+  // trip, but none of its maneuvers is said or shown: they lead there. One of the stops, or the
+  // vehicle, of before does not guide either, nor measures, nor ends the navigation.
+  const guides = isNavigating && mayGuide(route) && !isStale;
   const steps = route?.steps ?? [];
   const currentStep = steps[currentStepIndex] ?? null;
   const nextStep = steps[currentStepIndex + 1] ?? null;
-
-  // Calculate remaining distance/duration from current step onward
-  const { remainingDistance_m, remainingDuration_s } = useMemo(() => {
-    if (!route || steps.length === 0) {
-      return { remainingDistance_m: 0, remainingDuration_s: 0 };
-    }
-    let dist = 0;
-    let dur = 0;
-    for (let i = currentStepIndex; i < steps.length; i++) {
-      const step = steps[i];
-      if (step) {
-        dist += step.distance_m;
-        dur += step.duration_s;
-      }
-    }
-    return { remainingDistance_m: Math.round(dist), remainingDuration_s: Math.round(dur) };
-  }, [route, steps, currentStepIndex]);
 
   const routeCoordinates = route?.coordinates ?? [];
 
@@ -188,78 +320,193 @@ export function useInAppNavigation(
     [route],
   );
 
-  // Fetch route from current driver position to destination
-  const fetchRoute = useCallback(async (from: GeoPoint, to: GeoPoint): Promise<NavigationRouteResult | null> => {
-    return fetchNavigationRoute(
-      { lat: from.latitude, lng: from.longitude },
-      { lat: to.latitude, lng: to.longitude },
-      // Thread the current pending stops so both the initial fetch AND the
-      // deviation re-route keep driver → stops → destination.
-      waypointsRef.current.map((w) => ({ lat: w.latitude, lng: w.longitude })),
-    );
-  }, []);
+  /**
+   * Where on the route the driver can be: from the current step's maneuver (less the
+   * advance threshold, which lets a step start up to that much before its maneuver), and
+   * not more than a little behind the furthest they got, to a little past the end of the
+   * next step; first of all around the furthest they got. The projection looks only there, so a route that passes a place
+   * twice (out to a stop and back the same way, a loop that crosses itself, a turnaround
+   * within one step) is followed on the pass the driver is on (TG-78 cross-review). A fix
+   * that is not near the window (the app was in the background) is looked for further on
+   * before it counts as off the route. Step tracking and what is left both use it.
+   */
+  // A new route starts at the driver.
+  const reachedM = reachedRef.current && reachedRef.current.route === route ? reachedRef.current.alongM : 0;
+  const fromAlongM = Math.max(
+    0,
+    (maneuverAlongM[currentStepIndex] ?? 0) - STEP_ADVANCE_THRESHOLD_M,
+    reachedM - ROUTE_BACKTRACK_M,
+  );
+  const nextStepEndM = maneuverAlongM[currentStepIndex + 2];
+  const routeWindow = useMemo<RouteWindow>(
+    () => ({
+      fromM: fromAlongM,
+      toM: nextStepEndM != null ? nextStepEndM + WINDOW_PAST_NEXT_STEP_M : undefined,
+      nearM: REROUTE_THRESHOLD_M,
+      lastM: reachedM,
+    }),
+    [fromAlongM, nextStepEndM, reachedM],
+  );
 
-  const startNavigation = useCallback(async (
-    destination: GeoPoint,
-    waypoints: GeoPoint[] = [],
-    options?: { intro?: boolean },
-  ) => {
-    if (!driverLocation || isNavigating || isLoading) return;
-    setIsLoading(true);
-    // Queue the trip-start welcome for the depart announce (in_progress only).
-    introPendingRef.current = options?.intro ?? false;
-    destinationRef.current = destination;
-    waypointsRef.current = waypoints;
-    navWpKeyRef.current = waypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
-    try {
-      const result = await fetchRoute(driverLocation, destination);
-      if (result && result.steps.length > 0) {
-        setRoute(result);
-        setCurrentStepIndex(0);
-        setIsNavigating(true);
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [driverLocation, isNavigating, isLoading, fetchRoute]);
+  // TG-78: what is left is measured from the driver's projection on the route, with
+  // every GPS fix. It used to be the sum of the steps from the current one on, which
+  // did not move while driving a step and kept the whole first step («24 m · 0 min»).
+  const driverLat = driverLocation?.latitude;
+  const driverLng = driverLocation?.longitude;
+  const progress = useMemo<RouteLegMeasure | null>(() => {
+    if (!route || isStale || driverLat == null || driverLng == null) return null;
+    return measureLegAlongRoute(
+      { latitude: driverLat, longitude: driverLng },
+      route.coordinates,
+      route.duration_s,
+      routeWindow,
+      // The pin, not only the end of the road (TG-403); its stops come first.
+      destination,
+      !goal?.stops.length,
+    );
+  }, [route, isStale, driverLat, driverLng, routeWindow, destination, goal]);
+  const remainingDistance_m = progress?.distanceM ?? 0;
+  const remainingDuration_s = progress?.durationS ?? 0;
+
+  // To the next maneuver along the same projection; on the last step, to the end.
+  const nextManeuverDistance_m = useMemo<number | null>(() => {
+    if (!progress) return null;
+    const targetIdx = currentStepIndex + 1;
+    if (targetIdx >= steps.length) return progress.distanceM;
+    const targetAlongM = maneuverAlongM[targetIdx];
+    if (targetAlongM == null) return null;
+    return Math.max(0, Math.round(targetAlongM - progress.alongM));
+  }, [progress, currentStepIndex, steps.length, maneuverAlongM]);
 
   /**
-   * Re-thread the ACTIVE navigation through a new set of pending stops (the
-   * passenger added one, or the driver departed one) WITHOUT restarting nav.
-   * Re-fetches driver → stops → destination from the current position. No-op
-   * if the list is unchanged or navigation isn't running.
+   * Asks for the route of the goal: driver, pending stops, destination. One at a time; without a
+   * position it stays due and goes out with the next one. `deviated`: the driver left the route.
+   */
+  const askRoute = useCallback(async (deviated = false): Promise<void> => {
+    const { goal: aim, flight } = navRef.current;
+    const from = positionRef.current;
+    if (!aim || flight || !from) return;
+    const mine = { id: ++requestIdRef.current, key: aim.key };
+    change({ ...navRef.current, goal: { ...aim, due: false }, flight: mine });
+    const found = await fetchVehicleNavigationRoute(
+      [from, ...aim.stops, aim.destination].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+      aim.service,
+    ).catch(() => null);
+    const now = navRef.current;
+    // Stopped, or for another leg, stop or vehicle since: nobody waits for this answer.
+    if (now.flight?.id !== mine.id) return;
+    const landed = { ...now, flight: null };
+    const shown = routeInForce(now);
+    if (!found?.steps.length) {
+      // A navigation that never got its first route did not start.
+      change(now.guide ? landed : NOWHERE);
+      return;
+    }
+    if (shown && !mayGuide(found)) {
+      // The way round is on screen and only the car's route came: the one the vehicle may
+      // take stays, and it is asked again in a while.
+      if (shown.vehicle_route?.status === 'avoided') {
+        lastRerouteRef.current = Date.now() + WAY_ROUND_RETRY_MS - REROUTE_COOLDOWN_MS;
+        change(landed);
+        return;
+      }
+      // Asked for the way round, and it did not come: the same stretch, from here on.
+      if (!deviated && !mayGuide(shown)) {
+        change(landed);
+        return;
+      }
+    }
+    change({ ...landed, guide: { route: found, key: mine.key } });
+  }, [change]);
+
+  /** Another leg, stop or vehicle: the route and the request of before are of nobody now. */
+  const aimAt = useCallback((next: Omit<NavGoal, 'key' | 'due'>): Promise<void> => {
+    const { goal: before, guide: shown } = navRef.current;
+    const aim = newGoal(next);
+    if (before?.key === aim.key) return Promise.resolve();
+    change({ goal: aim, flight: null, guide: shown && { ...shown, key: null } });
+    return askRoute();
+  }, [change, askRoute]);
+
+  const startNavigation = useCallback(async (
+    target: GeoPoint,
+    waypoints: GeoPoint[] = [],
+    options?: { intro?: boolean; leg?: TripLeg | null },
+  ) => {
+    if (!driverLocation || navRef.current.goal) return;
+    // Queue the trip-start welcome for the depart announce (in_progress only).
+    introPendingRef.current = options?.intro ?? false;
+    await aimAt({ destination: target, leg: options?.leg ?? null, stops: waypoints, service });
+  }, [driverLocation, service, aimAt]);
+
+  /**
+   * Re-thread the navigation through a new set of pending stops (the passenger added one, or
+   * the driver departed one) WITHOUT restarting it, also while its first route is on its way.
+   * No-op if the list is unchanged or nothing was started.
    */
   const updateNavWaypoints = useCallback(async (waypoints: GeoPoint[]) => {
-    if (!isNavigating || !destinationRef.current || !driverLocation) return;
-    const key = waypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
-    if (key === navWpKeyRef.current) return;
-    navWpKeyRef.current = key;
-    waypointsRef.current = waypoints;
-    setIsRerouting(true);
-    try {
-      const result = await fetchRoute(driverLocation, destinationRef.current);
-      if (result && result.steps.length > 0) {
-        setRoute(result);
-        setCurrentStepIndex(0);
-        resetAnnouncements();
-      }
-    } finally {
-      setIsRerouting(false);
-    }
-  }, [isNavigating, driverLocation, fetchRoute, resetAnnouncements]);
+    const now = navRef.current.goal;
+    if (now) await aimAt({ ...now, stops: waypoints, service });
+  }, [service, aimAt]);
 
-  const stopNavigation = useCallback(() => {
-    setIsNavigating(false);
-    setRoute(null);
+  // Another vehicle, like another stop (TG-89). In the layout phase, so the record is the one of this
+  // render before any effect that speaks, advances or ends: see `isInForce`.
+  useLayoutEffect(() => {
+    const now = navRef.current.goal;
+    if (now) void aimAt({ ...now, service });
+  }, [service, aimAt]);
+
+  // Asked for without a position: as soon as there is one.
+  const isDue = goal?.due === true && nav.flight === null && driverLocation !== null;
+  useEffect(() => {
+    if (isDue) void askRoute();
+  }, [isDue, askRoute]);
+
+  /**
+   * Guiding along a stretch this vehicle may not use, because the way round did not come (TG-89):
+   * ask again, each time after twice as long, until it does. A driver who follows the line never
+   * leaves it, so nothing else would ask. The same for the route of new stops, or of another vehicle.
+   */
+  const goalKey = goal?.key;
+  const lacksRoute = isNavigating && (isStale || !mayGuide(route));
+  useEffect(() => {
+    if (!lacksRoute) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const askIn = (ms: number) => {
+      timer = setTimeout(() => {
+        const now = navRef.current;
+        if (now.goal && !now.flight) {
+          change({ ...now, goal: { ...now.goal, due: true } });
+          void askRoute();
+        }
+        askIn(ms * 2);
+      }, ms);
+    };
+    askIn(WAY_ROUND_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [lacksRoute, route, goalKey, change, askRoute]);
+
+  /**
+   * Ends the navigation; what it is saying is left alone. The end of the route uses it
+   * directly: the phrase about the arrival may still be queued behind a Speech.stop(),
+   * and a stop dropped it when the arrival announce and the end came with the same GPS
+   * fix (TG-78 cross-review).
+   */
+  const clearNavigation = useCallback(() => {
+    // Any route still on its way belongs to the navigation that ended.
+    change(NOWHERE);
     setCurrentStepIndex(0);
-    destinationRef.current = null;
-    waypointsRef.current = [];
-    navWpKeyRef.current = '';
     introPendingRef.current = false;
     resetAnnouncements();
-    // Cancel any pending utterance when navigation ends.
+  }, [change, resetAnnouncements]);
+
+  const stopNavigation = useCallback(() => {
+    // Any speech still queued belongs to the navigation being stopped, and what it is
+    // saying is cut.
+    speechEpochRef.current += 1;
+    clearNavigation();
     Speech.stop().catch(() => {});
-  }, [resetAnnouncements]);
+  }, [clearNavigation]);
 
   /**
    * BUG-278: Depart announcement on navigation start.
@@ -272,20 +519,23 @@ export function useInAppNavigation(
       resetAnnouncements();
       return;
     }
-    if (!voiceEnabledRef.current) return;
+    // Nothing is said while the vehicle may not follow the route, the welcome neither: it comes with the guide.
+    if (!voiceEnabledRef.current || !guides || !isInForce(route)) return;
     if (departAnnouncedRef.current) return;
     const step = steps[0];
     if (!step) return;
 
     departAnnouncedRef.current = true;
-    const departText = buildSpokenInstruction(step);
+    const departText = buildSpokenInstruction(step, leg);
     // Trip start (in_progress) plays a welcome BEFORE the first instruction;
     // pickup nav and reroutes don't. Fires once — clear the flag now.
     const playIntro = introPendingRef.current;
     introPendingRef.current = false;
     if (!playIntro && !departText) return;
 
+    const epoch = speechEpochRef.current;
     const speakDepart = () => {
+      if (epoch !== speechEpochRef.current) return;
       if (departText && voiceEnabledRef.current) {
         Speech.speak(departText, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
       }
@@ -294,6 +544,7 @@ export function useInAppNavigation(
     Speech.stop()
       .catch(() => {})
       .finally(() => {
+        if (epoch !== speechEpochRef.current) return;
         if (playIntro) {
           // Welcome first; the depart instruction follows when it finishes.
           Speech.speak(TRIP_INTRO_ES, {
@@ -306,7 +557,7 @@ export function useInAppNavigation(
           speakDepart();
         }
       });
-  }, [isNavigating, steps, resetAnnouncements]);
+  }, [isNavigating, route, steps, guides, leg, resetAnnouncements, isInForce]);
 
   // Cleanup: stop TTS if the hook unmounts mid-utterance.
   useEffect(() => {
@@ -317,7 +568,8 @@ export function useInAppNavigation(
 
   /**
    * BUG-278: distance-aware voice + step advance. Distances are measured
-   * ALONG the route (arc-length via `projectPointOnPolyline`), not straight-
+   * ALONG the route (arc-length via `projectPointOnPolylineWithin`, around the current
+   * step: a place passed twice is followed on the right pass), not straight-
    * line to a maneuver point — the latter mis-fires on Cuba's dense parallel
    * streets (a driver one block over is <50 m straight from a turn they're
    * not approaching).
@@ -348,13 +600,20 @@ export function useInAppNavigation(
     const routePolyline: GeoPoint[] = routeCoords.map(
       (pair: [number, number]) => ({ latitude: pair[0], longitude: pair[1] }),
     );
-    const proj = projectPointOnPolyline(driverLocation, routePolyline);
+    const proj = projectPointOnPolylineWithin(driverLocation, routePolyline, routeWindow);
     const driverAlongM = proj.distanceAlongRouteM;
     const driftM = haversineDistance(driverLocation, proj.projectedPoint);
     const onRoute = driftM <= REROUTE_THRESHOLD_M;
+    // The next fix is looked for from here on (less the backtrack). A fix off the route
+    // does not move it.
+    const reached = reachedRef.current;
+    if (onRoute && (!reached || reached.route !== route || driverAlongM > reached.alongM)) {
+      reachedRef.current = { route, alongM: driverAlongM };
+    }
 
+    const inForce = isInForce(route);
     // Mid-route: pre-announce + imminent + advance to next step.
-    if (currentStepIndex < steps.length - 1) {
+    if (inForce && currentStepIndex < steps.length - 1) {
       const targetIdx = currentStepIndex + 1;
       const nextStep = steps[targetIdx];
       const targetAlongM = maneuverAlongM[targetIdx];
@@ -366,6 +625,7 @@ export function useInAppNavigation(
         // Pre-announce — only while on-route, and only if there's room before the turn
         if (
           voiceEnabledRef.current &&
+          guides &&
           onRoute &&
           preAnnouncedStepRef.current !== targetIdx &&
           distToNext <= PRE_ANNOUNCE_DISTANCE_M &&
@@ -373,28 +633,19 @@ export function useInAppNavigation(
           currentStepLen >= PRE_ANNOUNCE_DISTANCE_M
         ) {
           preAnnouncedStepRef.current = targetIdx;
-          const text = buildSpokenInstructionWithDistance(nextStep, Math.round(distToNext));
-          Speech.stop()
-            .catch(() => {})
-            .finally(() => {
-              Speech.speak(text, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
-            });
+          speakAfterStop(buildSpokenInstructionWithDistance(nextStep, Math.round(distToNext), leg));
         }
 
         // Imminent — fires at 50 m along the route
         if (
           voiceEnabledRef.current &&
+          guides &&
           onRoute &&
           imminentAnnouncedStepRef.current !== targetIdx &&
           distToNext <= IMMINENT_ANNOUNCE_DISTANCE_M
         ) {
           imminentAnnouncedStepRef.current = targetIdx;
-          const text = buildSpokenInstruction(nextStep);
-          Speech.stop()
-            .catch(() => {})
-            .finally(() => {
-              Speech.speak(text, { language: 'es-ES', rate: 1.0, pitch: 1.0 });
-            });
+          speakAfterStop(buildSpokenInstruction(nextStep, leg));
         }
 
         // Advance once the driver has reached/passed the maneuver along the
@@ -409,7 +660,8 @@ export function useInAppNavigation(
 
     // Last step → arrival. Prefer along-route distance; fall back to straight-
     // line so arrival still fires if GPS drifts off-route near the destination.
-    if (currentStepIndex === steps.length - 1) {
+    // Never on a route of before: its end is not the end while a stop is pending.
+    if (inForce && currentStepIndex === steps.length - 1) {
       const lastStep = steps[steps.length - 1]!;
       const lastAlongM = maneuverAlongM[steps.length - 1] ?? 0;
       const alongToEnd = Math.max(0, lastAlongM - driverAlongM);
@@ -421,15 +673,17 @@ export function useInAppNavigation(
         ? alongToEnd < STEP_ADVANCE_THRESHOLD_M
         : straightToEnd < STEP_ADVANCE_THRESHOLD_M;
       if (reachedEnd) {
-        if (voiceEnabledRef.current && imminentAnnouncedStepRef.current !== currentStepIndex) {
-          imminentAnnouncedStepRef.current = currentStepIndex;
-          Speech.stop()
-            .catch(() => {})
-            .finally(() => {
-              Speech.speak('Llegaste a tu destino', { language: 'es-ES', rate: 1.0, pitch: 1.0 });
-            });
-        }
-        stopNavigation();
+        // TG-78: the driver has not tapped «Llegué» yet, so the end of the route says
+        // the arrival is coming and names the leg's point («Llegaste a tu destino» also
+        // played at the pickup). Built before the end clears the leg. If it was already
+        // announced, that phrase is let finish (a stop would cut it, or drop it if it was
+        // still queued); if not, it is the last thing this navigation says.
+        const arrivalText =
+          voiceEnabledRef.current && guides && imminentAnnouncedStepRef.current !== currentStepIndex
+            ? buildSpokenInstruction(lastStep, leg)
+            : '';
+        clearNavigation();
+        if (arrivalText) speakAfterStop(arrivalText);
         return;
       }
     }
@@ -442,39 +696,35 @@ export function useInAppNavigation(
     if (
       driftM > REROUTE_THRESHOLD_M &&
       now - lastRerouteRef.current > REROUTE_COOLDOWN_MS &&
-      destinationRef.current &&
-      !isRerouting
+      !navRef.current.flight
     ) {
       lastRerouteRef.current = now;
-      setIsRerouting(true);
-      // eslint-disable-next-line no-console
-      console.log('[useInAppNavigation] reroute', {
+      if (__DEV__) console.log('[useInAppNavigation] reroute', {
         off_m: Math.round(driftM),
         threshold_m: REROUTE_THRESHOLD_M,
       });
-      fetchRoute(driverLocation, destinationRef.current)
-        .then((newRoute) => {
-          if (newRoute && newRoute.steps.length > 0) {
-            setRoute(newRoute);
-            setCurrentStepIndex(0);
-            resetAnnouncements();
-          }
-        })
-        .finally(() => setIsRerouting(false));
+      void askRoute(true);
     }
-  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, fetchRoute, stopNavigation, isRerouting, resetAnnouncements]);
+  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, guides, leg, clearNavigation, nav.flight, isInForce, askRoute, speakAfterStop]);
 
   return {
     isNavigating,
-    steps,
+    steps: guides ? steps : NO_STEPS,
     currentStepIndex,
-    currentStep,
-    nextStep,
+    currentStep: guides ? currentStep : null,
+    nextStep: guides ? nextStep : null,
+    destination,
+    leg,
+    progress,
     remainingDistance_m,
     remainingDuration_s,
+    nextManeuverDistance_m: guides ? nextManeuverDistance_m : null,
     routeCoordinates,
-    isLoading,
-    isRerouting,
+    isStale,
+    vehicleRoute: isStale ? null : route?.vehicle_route ?? null,
+    isLoading: goal !== null && !isNavigating,
+    requested: goal && !isNavigating ? { destination: goal.destination, leg: goal.leg } : null,
+    isRerouting: isNavigating && nav.flight !== null,
     startNavigation,
     updateNavWaypoints,
     stopNavigation,
@@ -510,6 +760,11 @@ export function getManeuverIcon(type: string, modifier: string): string {
  * (`buildSpokenInstruction`) so the on-screen turn strip matches the voice:
  * branches on `type` (roundabout/fork/merge/ramp/end-of-road) before the
  * modifier switch, and never asserts "recto" on an unknown modifier.
+ *
+ * An `arrive` is shown while driving toward it (current step) or as «Luego:»,
+ * before the driver taps «Llegué», so it names where the leg ends instead of
+ * saying «Llegaste a tu destino» (TG-78): `arrival.leg` for the route's end,
+ * `arrival.waypointIndex` for a passenger stop on the way.
  */
 export function getManeuverLabel(
   type: string,
@@ -517,49 +772,55 @@ export function getManeuverLabel(
   streetName: string,
   t: (key: string, opts?: Record<string, unknown>) => string,
   exit?: number,
+  arrival?: { leg?: TripLeg | null; waypointIndex?: number | null },
 ): string {
   const street = streetName?.trim() ?? '';
-  const onto = street ? ` ${t('nav.onto', { defaultValue: 'por' })} ${street}` : '';
+  const onto = street ? ` ${t('driver:nav.onto', { defaultValue: 'por' })} ${street}` : '';
   const side = modifier.includes('left')
-    ? t('nav.left', { defaultValue: 'izquierda' })
+    ? t('driver:nav.left', { defaultValue: 'izquierda' })
     : modifier.includes('right')
-      ? t('nav.right', { defaultValue: 'derecha' })
+      ? t('driver:nav.right', { defaultValue: 'derecha' })
       : '';
-  const keepGoing = t('nav.continue_plain', { defaultValue: 'Continúa' });
+  const keepGoing = t('driver:nav.continue_plain', { defaultValue: 'Continúa' });
 
   if (type === 'arrive') {
-    return t('nav.arrive', { defaultValue: 'Llegaste a tu destino' });
+    if (arrival?.waypointIndex != null) {
+      return t('driver:nav.arrive_stop', { n: arrival.waypointIndex + 1 });
+    }
+    return arrival?.leg === 'pickup'
+      ? t('driver:nav.arrive_pickup', { defaultValue: 'Llegada al punto de recogida' })
+      : t('driver:nav.arrive_dropoff', { defaultValue: 'Llegada al destino' });
   }
   if (type === 'depart') {
     return street
-      ? t('nav.depart_on', { street, defaultValue: `Dirígete por ${street}` })
-      : t('nav.depart', { defaultValue: 'Inicia el recorrido' });
+      ? t('driver:nav.depart_on', { street })
+      : t('driver:nav.depart', { defaultValue: 'Inicia el recorrido' });
   }
   if (type === 'roundabout' || type === 'rotary') {
     if (exit != null && exit > 0) {
       return street
-        ? t('nav.roundabout_exit_onto', { exit, street, defaultValue: `En la rotonda, toma la salida ${exit} hacia ${street}` })
-        : t('nav.roundabout_exit', { exit, defaultValue: `En la rotonda, toma la salida ${exit}` });
+        ? t('driver:nav.roundabout_exit_onto', { exit, street })
+        : t('driver:nav.roundabout_exit', { exit });
     }
     return side
-      ? `${t('nav.roundabout_side', { side, defaultValue: `En la rotonda, gira a la ${side}` })}${onto}`
-      : `${t('nav.roundabout', { defaultValue: 'En la rotonda, continúa' })}${onto}`;
+      ? `${t('driver:nav.roundabout_side', { side })}${onto}`
+      : `${t('driver:nav.roundabout', { defaultValue: 'En la rotonda, continúa' })}${onto}`;
   }
   if (type === 'fork') {
-    return side ? `${t('nav.fork_side', { side, defaultValue: `Mantente a la ${side}` })}${onto}` : `${keepGoing}${onto}`;
+    return side ? `${t('driver:nav.fork_side', { side })}${onto}` : `${keepGoing}${onto}`;
   }
   if (type === 'merge') {
     return side
-      ? `${t('nav.merge_side', { side, defaultValue: `Incorpórate a la ${side}` })}${onto}`
-      : `${t('nav.merge', { defaultValue: 'Incorpórate' })}${onto}`;
+      ? `${t('driver:nav.merge_side', { side })}${onto}`
+      : `${t('driver:nav.merge', { defaultValue: 'Incorpórate' })}${onto}`;
   }
   if (type === 'end of road') {
-    return side ? `${t('nav.end_of_road_side', { side, defaultValue: `Al final de la calle, gira a la ${side}` })}${onto}` : `${keepGoing}${onto}`;
+    return side ? `${t('driver:nav.end_of_road_side', { side })}${onto}` : `${keepGoing}${onto}`;
   }
   if (type === 'on ramp' || type === 'off ramp') {
     return side
-      ? `${t('nav.ramp_side', { side, defaultValue: `Toma la salida a la ${side}` })}${onto}`
-      : `${t('nav.ramp', { defaultValue: 'Toma la salida' })}${onto}`;
+      ? `${t('driver:nav.ramp_side', { side })}${onto}`
+      : `${t('driver:nav.ramp', { defaultValue: 'Toma la salida' })}${onto}`;
   }
   if (type === 'new name' || type === 'notification') {
     return `${keepGoing}${onto}`;
@@ -567,14 +828,14 @@ export function getManeuverLabel(
 
   const direction = (() => {
     switch (modifier) {
-      case 'left': return t('nav.turn_left', { defaultValue: 'Gira a la izquierda' });
-      case 'sharp left': return t('nav.sharp_left', { defaultValue: 'Gira cerrado a la izquierda' });
-      case 'slight left': return t('nav.slight_left', { defaultValue: 'Gira ligeramente a la izquierda' });
-      case 'right': return t('nav.turn_right', { defaultValue: 'Gira a la derecha' });
-      case 'sharp right': return t('nav.sharp_right', { defaultValue: 'Gira cerrado a la derecha' });
-      case 'slight right': return t('nav.slight_right', { defaultValue: 'Gira ligeramente a la derecha' });
-      case 'uturn': return t('nav.uturn', { defaultValue: 'Haz un giro en U' });
-      case 'straight': return t('nav.continue', { defaultValue: 'Continúa recto' });
+      case 'left': return t('driver:nav.turn_left', { defaultValue: 'Gira a la izquierda' });
+      case 'sharp left': return t('driver:nav.sharp_left', { defaultValue: 'Gira cerrado a la izquierda' });
+      case 'slight left': return t('driver:nav.slight_left', { defaultValue: 'Gira ligeramente a la izquierda' });
+      case 'right': return t('driver:nav.turn_right', { defaultValue: 'Gira a la derecha' });
+      case 'sharp right': return t('driver:nav.sharp_right', { defaultValue: 'Gira cerrado a la derecha' });
+      case 'slight right': return t('driver:nav.slight_right', { defaultValue: 'Gira ligeramente a la derecha' });
+      case 'uturn': return t('driver:nav.uturn', { defaultValue: 'Haz un giro en U' });
+      case 'straight': return t('driver:nav.continue', { defaultValue: 'Continúa recto' });
       default: return null;
     }
   })();

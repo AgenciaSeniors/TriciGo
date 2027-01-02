@@ -1,11 +1,23 @@
 'use client';
 
-import { useEffect, useRef, useCallback } from 'react';
+// The saved places on a map (TG-8). In select mode, a tap (or Enter, from the
+// keyboard) chooses the point of the place that is being edited.
+
+import { useEffect, useMemo, useRef } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { HAVANA_CENTER, reverseGeocode } from '@tricigo/utils';
-import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import { escapeHtml, HAVANA_CENTER, heldFixedSlot, usablePosition, type GeoPoint } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n/web';
+import { MapStatus } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import { boundsOf, framePadding } from '@/lib/map/camera';
+import { dropoffMarker, placeMarker } from '@/lib/map/markers';
+import { usePickPoint } from '@/lib/map/usePickPoint';
+import { useWebMap } from '@/lib/map/useWebMap';
+import { useShownAddress } from '@/lib/useShownAddress';
+import '@/lib/map/map.css';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -14,222 +26,117 @@ interface SavedLocation {
   address: string;
   latitude: number;
   longitude: number;
+  kind?: string | null;
 }
 
 interface SavedLocationsMapProps {
   locations: SavedLocation[];
-  onMapClick?: (lat: number, lng: number, address: string) => void;
+  /**
+   * A click in select mode, reported at once. Review round 2 (B11): the page
+   * looks the address up under the generation of the click, so an answer that
+   * comes after a newer choice is dropped.
+   */
+  onMapClick?: (lat: number, lng: number) => void;
   selectedIndex?: number | null;
   selectMode?: boolean;
+  /** The point that was tapped, while its address is on its way and once the form has it: its pin. */
+  chosenPoint?: GeoPoint | null;
+  /** What the map is of, for a reader. The saved places of the person, unless somebody else says. */
+  name?: string;
 }
 
-function getMarkerColor(label: string): string {
-  const lower = label.toLowerCase();
-  if (lower === 'casa' || lower === 'home') return '#38a169';
-  if (lower === 'trabajo' || lower === 'work') return '#3182ce';
-  return '#FF4D00';
-}
+const MOVE_MS = 800;
+/** The zoom buttons (44 px and their margin) are over the map at the right, and half a pin beside them. */
+const ZOOM_BUTTONS_ROOM = 86;
+/** What is left for the places in a very narrow map: Mapbox does not move a camera without room. */
+const PLACES_ROOM = 20;
 
-function createMarkerEl(label: string, isSelected: boolean): HTMLDivElement {
-  const color = getMarkerColor(label);
-  const el = document.createElement('div');
-  el.style.cursor = 'pointer';
-  el.innerHTML = `
-    <div style="position:relative;display:flex;flex-direction:column;align-items:center;">
-      <div style="
-        width:${isSelected ? 36 : 30}px;
-        height:${isSelected ? 36 : 30}px;
-        border-radius:50%;
-        background:${color};
-        border:3px solid white;
-        box-shadow:0 2px 8px rgba(0,0,0,0.3);
-        display:flex;
-        align-items:center;
-        justify-content:center;
-        color:white;
-        font-weight:700;
-        font-size:${isSelected ? '14px' : '12px'};
-        transition:all 0.2s ease;
-      ">${label[0]?.toUpperCase() || '?'}</div>
-      <div style="
-        width:0;height:0;
-        border-left:6px solid transparent;
-        border-right:6px solid transparent;
-        border-top:8px solid ${color};
-        margin-top:-1px;
-      "></div>
-    </div>
-  `;
-  return el;
-}
+export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode, chosenPoint, name }: SavedLocationsMapProps) {
+  const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
 
-function createClickMarkerEl(): HTMLDivElement {
-  const el = document.createElement('div');
-  el.innerHTML = `
-    <div style="position:relative;display:flex;flex-direction:column;align-items:center;">
-      <div style="
-        position:absolute;
-        width:40px;height:40px;
-        border-radius:50%;
-        background:rgba(255,77,0,0.2);
-        animation:pulse-click 1.5s ease-out infinite;
-        top:-5px;left:-5px;
-      "></div>
-      <div style="
-        width:30px;height:30px;
-        border-radius:50%;
-        background:var(--primary, #FF4D00);
-        border:3px solid white;
-        box-shadow:0 2px 8px rgba(0,0,0,0.3);
-        display:flex;
-        align-items:center;
-        justify-content:center;
-        color:white;
-        font-size:16px;
-      ">+</div>
-      <div style="
-        width:0;height:0;
-        border-left:6px solid transparent;
-        border-right:6px solid transparent;
-        border-top:8px solid var(--primary, #FF4D00);
-        margin-top:-1px;
-      "></div>
-    </div>
-    <style>
-      @keyframes pulse-click {
-        0% { transform: scale(0.8); opacity: 1; }
-        100% { transform: scale(2); opacity: 0; }
-      }
-    </style>
-  `;
-  return el;
-}
+  const { containerRef, map, state, unavailable, retry } = useWebMap({
+    name: name ?? t('map.saved_places', { defaultValue: 'Mapa de tus lugares guardados' }),
+    camera: () => ({ center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude], zoom: 13 }),
+    sharesScroll: true,
+  });
 
-export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode }: SavedLocationsMapProps) {
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<mapboxgl.Map | null>(null);
-  const markersRef = useRef<mapboxgl.Marker[]>([]);
-  const clickMarkerRef = useRef<mapboxgl.Marker | null>(null);
-  const popupsRef = useRef<mapboxgl.Popup[]>([]);
+  const places = useMemo(
+    () => locations.flatMap((place, index) => {
+      const point = place.latitude && place.longitude ? usablePosition(place.latitude, place.longitude) : null;
+      return point ? [{ ...place, point, index, slot: heldFixedSlot(locations, index) ?? 'other' as const }] : [];
+    }),
+    [locations],
+  );
 
-  // Initialize map
+  /* ── Its pins ── */
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
-
-    const map = new mapboxgl.Map({
-      container: mapContainerRef.current,
-      style: 'mapbox://styles/mapbox/streets-v12',
-      center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
-      zoom: 13,
-      attributionControl: false,
-    });
-
-    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-    mapRef.current = map;
-
-    return () => {
-      map.remove();
-      mapRef.current = null;
-    };
-  }, []);
-
-  // Handle map clicks in select mode
-  const handleMapClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
-    if (!onMapClick || !mapRef.current) return;
-    const { lat, lng } = e.lngLat;
-
-    // Place temporary click marker
-    if (clickMarkerRef.current) clickMarkerRef.current.remove();
-    clickMarkerRef.current = new mapboxgl.Marker({ element: createClickMarkerEl(), anchor: 'bottom' })
-      .setLngLat([lng, lat])
-      .addTo(mapRef.current);
-
-    // Reverse geocode
-    const address = await reverseGeocode(lat, lng) || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    onMapClick(lat, lng, address);
-  }, [onMapClick]);
-
-  useEffect(() => {
-    const map = mapRef.current;
     if (!map) return;
-
-    if (selectMode) {
-      map.getCanvas().style.cursor = 'crosshair';
-      map.on('click', handleMapClick);
-    } else {
-      map.getCanvas().style.cursor = '';
-      map.off('click', handleMapClick);
-      if (clickMarkerRef.current) {
-        clickMarkerRef.current.remove();
-        clickMarkerRef.current = null;
-      }
-    }
-
-    return () => {
-      map.off('click', handleMapClick);
-    };
-  }, [selectMode, handleMapClick]);
-
-  // Update markers when locations change
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    // Remove old markers and popups
-    markersRef.current.forEach(m => m.remove());
-    markersRef.current = [];
-    popupsRef.current.forEach(p => p.remove());
-    popupsRef.current = [];
-
-    if (locations.length === 0) return;
-
-    const bounds = new mapboxgl.LngLatBounds();
-
-    locations.forEach((loc, i) => {
-      if (!loc.latitude || !loc.longitude) return;
-
-      const isSelected = selectedIndex === i;
-      const popup = new mapboxgl.Popup({ offset: 25, closeButton: false })
-        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${loc.label}</div><div style="font-size:0.75rem;color:#666;max-width:200px;">${loc.address}</div>`);
-
-      const marker = new mapboxgl.Marker({
-        element: createMarkerEl(loc.label, isSelected),
-        anchor: 'bottom',
-      })
-        .setLngLat([loc.longitude, loc.latitude])
+    const markers = places.map(({ label, address, point, index, slot }) => {
+      const selected = selectedIndex === index;
+      // The address can carry the name of a place from OSM and other sources: escaped.
+      const popup = new mapboxgl.Popup({ offset: 48, closeButton: false, maxWidth: '240px' })
+        .setHTML(`<p class="map-popup-title">${escapeHtml(label)}</p><p class="map-popup-text">${escapeHtml(shownAddress(address))}</p>`);
+      const marker = new mapboxgl.Marker({ element: placeMarker(slot, label, selected), anchor: 'bottom' })
+        .setLngLat([point.longitude, point.latitude])
         .setPopup(popup)
         .addTo(map);
-
-      if (isSelected) {
-        popup.addTo(map);
-      }
-
-      markersRef.current.push(marker);
-      popupsRef.current.push(popup);
-      bounds.extend([loc.longitude, loc.latitude]);
+      if (selected) popup.addTo(map);
+      return { marker, popup };
     });
+    return () => {
+      for (const { marker, popup } of markers) {
+        popup.remove();
+        marker.remove();
+      }
+    };
+  }, [map, places, selectedIndex, shownAddress]);
 
-    // Fit bounds to show all markers
-    if (locations.length === 1) {
-      map.flyTo({ center: [locations[0].longitude, locations[0].latitude], zoom: 15, duration: 800 });
-    } else {
-      map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
+  /* ── All of them in view, and the chosen one in the middle ── */
+  const chosen = places.find((p) => p.index === selectedIndex)?.point ?? null;
+  const first = useRef(true);
+  useEffect(() => {
+    const box = containerRef.current;
+    if (!map || !box || places.length === 0) return;
+    const duration = first.current ? 0 : MOVE_MS;
+    first.current = false;
+    const padding = framePadding({ width: box.clientWidth, height: box.clientHeight }, { top: 0, bottom: 0 });
+    const bounds = boundsOf(chosen ? [chosen] : places.map((p) => p.point));
+    // Kept, the padding would move the center of the map, the point of Enter, away from its cross.
+    if (padding && bounds) {
+      const right = Math.min(ZOOM_BUTTONS_ROOM, box.clientWidth - padding.left - PLACES_ROOM);
+      map.fitBounds(bounds, { padding: { ...padding, right }, retainPadding: false, maxZoom: 15, duration });
     }
-  }, [locations, selectedIndex]);
+  }, [map, places, chosen, containerRef]);
+
+  /* ── Choosing a point ── */
+  usePickPoint(map, selectMode ? onMapClick : undefined);
+  // The page leaves the focus on what is around the map, which may still be loading. If it
+  // is still there, or nowhere, it goes to the canvas: the arrows and Enter work right away.
+  useEffect(() => {
+    if (!map || !selectMode || !document.activeElement?.contains(map.getContainer())) return;
+    map.getCanvas().focus({ preventScroll: true });
+  }, [map, selectMode]);
+  const pickedName = t('map.picked_point', { defaultValue: 'Punto elegido' });
+  useEffect(() => {
+    if (!map || !chosenPoint) return;
+    const marker = new mapboxgl.Marker({ element: dropoffMarker(pickedName), anchor: 'bottom' })
+      .setLngLat([chosenPoint.longitude, chosenPoint.latitude])
+      .addTo(map);
+    return () => { marker.remove(); };
+  }, [map, chosenPoint, pickedName]);
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
 
   return (
-    <div
-      ref={mapContainerRef}
-      style={{
-        width: '100%',
-        height: 280,
-        borderRadius: '1rem',
-        overflow: 'hidden',
-        border: selectMode ? '2px solid var(--primary)' : '1px solid var(--border-light)',
-        transition: 'border-color 0.2s ease',
-      }}
-    />
+    <div className={`map-frame saved-places-map${selectMode ? ' map-frame--pick' : ''}`}>
+      <MapThemeStyle />
+      {unavailable ? <MapUnavailable message={t('map_unavailable.browser')} /> : (
+        <>
+          <div ref={containerRef} className="map-canvas" />
+          <MapStatus state={state} onRetry={retry} />
+        </>
+      )}
+    </div>
   );
 }

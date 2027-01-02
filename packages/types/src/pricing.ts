@@ -12,11 +12,17 @@ export interface GeoJSONPolygon {
   coordinates: number[][][];
 }
 
+export interface GeoJSONMultiPolygon {
+  type: 'MultiPolygon';
+  coordinates: number[][][][];
+}
+
 export interface Zone {
   id: string;
   name: string;
   type: ZoneType;
-  boundary: GeoJSONPolygon;
+  /** geography(MultiPolygon) since 00725 (the airport is three circles); older rows were Polygons. */
+  boundary: GeoJSONPolygon | GeoJSONMultiPolygon;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -24,6 +30,8 @@ export interface Zone {
 
 export interface PricingRule {
   id: string;
+  /** The moto band a bicycle band is copied from (00780). Null for every other band. */
+  derived_from?: string | null;
   zone_id: string | null;
   service_type: ServiceTypeSlug;
   /** Base fare in CUP/TRC whole units */
@@ -34,6 +42,8 @@ export interface PricingRule {
   per_minute_rate_cup: number;
   /** Minimum fare in CUP/TRC whole units */
   min_fare_cup: number;
+  /** Waiting at the pickup, CUP per minute. Null: the band uses the service's rate. */
+  per_wait_minute_rate_cup?: number | null;
   /**
    * USD anchors (source of truth, migration 00441). The *_cup columns above
    * are derived = ROUND(usd * current_rate) and auto-refresh on every FX rate
@@ -90,8 +100,24 @@ export interface ServiceTypeConfig {
 // Only weather can move fares now (zone + demand surge were removed).
 export type SurgeType = 'none' | 'weather';
 
+/** TG-89: the vehicle may not use a stretch of the car's route (the bay tunnel). */
+export interface VehicleRouteNotice {
+  /** 'avoided': the route goes round it. 'unavoidable': no other route came, this is the car's. */
+  status: 'avoided' | 'unavoidable';
+  /** Proper name of the first stretch, shown as it is in every language ("Túnel de la bahía"). */
+  place: string;
+}
+
 /** Fare estimate returned to the client before ride request */
 export interface FareEstimate {
+  /** TG-90: a scheduled quote remains an estimate until the search opens. */
+  is_forecast?: boolean;
+  forecast_source?: 'forecast' | 'none';
+  forecast_pop?: number;
+  forecast_condition?: string;
+  fare_if_clear_cup?: number;
+  /** Possible-rain advisory at 30% to below 50%; not part of the quoted fare. */
+  fare_if_rain_cup?: number;
   service_type: ServiceTypeSlug;
   /** Fare in CUP/TRC whole units (1 TRC = 1 CUP) */
   estimated_fare_cup: number;
@@ -117,8 +143,13 @@ export interface FareEstimate {
    *  Snapshoteado al crear el ride en `ride_pricing_snapshots.min_fare`
    *  para que `complete_ride_and_pay` use el mismo floor al cobrar. */
   min_fare_cup?: number;
-  /** Exchange rate used: 1 USD = X CUP/TRC (from eltoque) */
-  exchange_rate_usd_cup: number;
+  /** Confirmed display rate, or null when unavailable. CUP/TRC pricing does not depend on FX. */
+  exchange_rate_usd_cup: number | null;
+  /** Part of estimated_fare_cup that prices the stops (00633): the detour
+   *  surcharge the server adds when the stops are inserted. 0 without stops.
+   *  createRide inserts estimated_fare_cup minus this, so the server's
+   *  surcharge is not charged twice. */
+  stops_surcharge_cup?: number;
   /** Minimum expected fare in CUP/TRC (considering traffic variance) */
   fare_range_min_cup: number;
   /** Maximum expected fare in CUP/TRC (considering traffic + surge) */
@@ -141,6 +172,46 @@ export interface FareEstimate {
   insurance_available?: boolean;
   /** Insurance coverage description (localized) */
   insurance_coverage_desc?: string;
+  /** Zone minimum that applied to this route (00725: the airport), CUP/TRC whole units.
+   *  Absent when no zone minimum applies or the server does not have zones yet. */
+  zone_min_fare_cup?: number;
+  /** Name of that zone, for the note under the price ("Aeropuerto José Martí"). */
+  pricing_zone_name?: string;
+  /** TG-89: present only when the vehicle may not use a stretch of the car's route. */
+  vehicle_route?: VehicleRouteNotice;
+  /**
+   * TG-89: the trip this quote is of and the route its distance came from, always: null when there
+   * was none and it is a straight line. The booking's map draws this one, never another it asks for
+   * (routeOfQuote, @tricigo/api).
+   */
+  quoted_route: {
+    trip: string;
+    route: { coordinates: [number, number][]; distance_m: number; duration_s: number; vehicle_route?: VehicleRouteNotice } | null;
+  };
+  /** The time band this fare was priced with, "HH:MM" on Cuba's clock. Only to say it. */
+  pricing_band?: { from: string; to: string };
+  /** What waiting at the pickup costs in this band. Only to say it: the server charges it at the
+   *  end. Absent when waiting is not charged. */
+  wait_terms?: FareWaitTerms;
+  /** The same quote for a delivery, which keeps its vehicle's price (00725). Present only
+   *  when a zone minimum lifted this passenger quote; read it with estimateForRideMode. */
+  delivery_estimate?: FareEstimate;
+}
+
+/** The wait rules of a service in a time band (_wait_charge_for, 00660). */
+export interface FareWaitTerms {
+  free_minutes: number;
+  /** CUP per whole minute after the free ones. */
+  per_minute_cup: number;
+  /** Most minutes charged. Null when the limit could not be read. */
+  max_minutes: number | null;
+}
+
+/** A row of get_zone_fare_minimums (00725): the zone minimum of one service for a route. */
+export interface ZoneFareMinimum {
+  service_type: string;
+  min_fare_cup: number;
+  zone_name: string;
 }
 
 export interface TripInsuranceConfig {

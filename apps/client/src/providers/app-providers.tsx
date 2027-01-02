@@ -3,7 +3,6 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PostHogProvider, usePostHog } from 'posthog-react-native';
-import { initI18n } from '@tricigo/i18n';
 import { initAnalytics } from '@tricigo/utils';
 import * as Localization from 'expo-localization';
 import NetInfo from '@react-native-community/netinfo';
@@ -11,13 +10,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   initOfflineQueue,
   setOnlineStatus,
+  setNetworkFailureListener,
   registerAllOfflineMutations,
+  setOfflineQueueAccount,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useDeepLinkHandler } from '@/hooks/useDeepLinkHandler';
 import { useAuthStore } from '@/stores/auth.store';
 import { OfflineBanner } from '@/components/OfflineBanner';
+import { resumeProfileLanguage } from '@/lib/profilePreferences';
+import { applyStartupLanguage, bootI18n } from '@/lib/i18nStartup';
+import { isOnlineFromNetInfo, netInfoReachabilityConfig } from '@/lib/connectivity';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -33,13 +38,37 @@ const queryClient = new QueryClient({
   },
 });
 
+// "Online" means TriciGo answers, not just that there is a network (QA R2-08).
+const reachability = netInfoReachabilityConfig(
+  process.env.EXPO_PUBLIC_SUPABASE_URL ?? '',
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '',
+);
+if (reachability) NetInfo.configure(reachability);
+
+// TG-91: a request that got no answer re-checks the connection now. NetInfo
+// alone checks every 60 s while online, so on a Wi-Fi without internet the
+// "Sin conexión" banner took about half a minute to show. At most every 5 s.
+let lastConnectivityRecheck = 0;
+setNetworkFailureListener(() => {
+  const now = Date.now();
+  // Math.abs: a phone clock set back an hour must not stop the re-checks.
+  if (Math.abs(now - lastConnectivityRecheck) < 5_000) return;
+  lastConnectivityRecheck = now;
+  NetInfo.refresh().catch(() => { /* the next failure or NetInfo's own check tries again */ });
+});
+
 // Initialize offline queue with AsyncStorage adapter
 initOfflineQueue({
+  getAllKeys: () => AsyncStorage.getAllKeys(),
   getItem: (key) => AsyncStorage.getItem(key),
   setItem: (key, value) => AsyncStorage.setItem(key, value),
   removeItem: (key) => AsyncStorage.removeItem(key),
 });
 registerAllOfflineMutations();
+
+// Before the first render: a useTranslation that renders before i18n exists
+// crashes the app on the next render (lib/i18nStartup.ts).
+bootI18n();
 
 const POSTHOG_API_KEY = process.env.EXPO_PUBLIC_POSTHOG_API_KEY ?? '';
 
@@ -60,8 +89,11 @@ function AnalyticsInit() {
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   useAuthInit();
+  useChatOutbox();
   const user = useAuthStore((s) => s.user);
   useNotificationSetup(user?.id);
+  // Ratings and tickets kept without a connection go out only for the account that wrote them (TG-334).
+  useEffect(() => { setOfflineQueueAccount(user?.id ?? null); }, [user?.id]);
   useDeepLinkHandler();
 
   useEffect(() => {
@@ -70,20 +102,21 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       // toggleLanguage writes `tricigo_language`); fall back to the device locale
       // on first run — a better default than 'es' for our tourist passengers.
       const savedLang = await AsyncStorage.getItem('tricigo_language');
-      if (savedLang && ['es', 'en', 'pt'].includes(savedLang)) {
-        initI18n(savedLang);
-        return;
-      }
-      const locales = Localization.getLocales();
-      const deviceLang = locales[0]?.languageCode ?? 'es';
-      initI18n(deviceLang);
+      const deviceLang = Localization.getLocales()[0]?.languageCode;
+      await applyStartupLanguage(savedLang, deviceLang);
     })();
   }, []);
 
+  useEffect(() => {
+    if (user?.id) void resumeProfileLanguage(user.id);
+  }, [user?.id]);
+
   // Subscribe to network state changes
   useEffect(() => {
+    let online = true;
     const unsubscribe = NetInfo.addEventListener((state) => {
-      setOnlineStatus(state.isConnected ?? true);
+      online = isOnlineFromNetInfo(state, online);
+      setOnlineStatus(online);
     });
     return () => unsubscribe();
   }, []);
@@ -94,7 +127,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <QueryClientProvider client={queryClient}>
         <OfflineBanner />
-        {children}
+        {/* Its own measure: with a notice above, the pages do not start under the clock,
+            and counting that space again left an empty strip below the notice (TG-334). */}
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          {children}
+        </SafeAreaProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

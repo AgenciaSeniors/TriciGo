@@ -1,31 +1,18 @@
 import { useState, useEffect, useMemo } from 'react';
-import { getSupabaseClient } from '@tricigo/api';
-import { isPackageCompatible, type PackageSpecs, type VehicleCargoCapabilities, type CompatibilityResult } from '@tricigo/utils';
-import type { VehicleType, PackageCategory } from '@tricigo/types';
-
-interface VehicleCapsSummary {
-  type: VehicleType;
-  maxWeightKg: number | null;
-  maxLengthCm: number | null;
-  maxWidthCm: number | null;
-  maxHeightCm: number | null;
-  acceptedCategories: PackageCategory[];
-  availableCount: number;
-}
-
-interface DeliveryVehicleOption {
-  type: VehicleType;
-  available: number;
-  compatibility: CompatibilityResult;
-  caps: VehicleCapsSummary;
-}
+import { deliveryService } from '@tricigo/api';
+import { deliveryVehicleOptions, type PackageSpecs, type VehicleCargoCapabilities } from '@tricigo/utils';
 
 /**
  * Fetch aggregated cargo capabilities by vehicle type
  * and check compatibility against the client's package specs.
+ *
+ * Until the capabilities arrive, and if reading them fails, every vehicle
+ * stays selectable (deliveryVehicleOptions with null caps): dispatch still
+ * filters on the server, and before this one failed read greyed out all four
+ * for the rest of the session.
  */
-export function useDeliveryVehicles(packageSpecs: PackageSpecs) {
-  const [vehicleCaps, setVehicleCaps] = useState<VehicleCapsSummary[]>([]);
+export function useDeliveryVehicles(packageSpecs: PackageSpecs, includeBicycle: boolean) {
+  const [vehicleCaps, setVehicleCaps] = useState<VehicleCargoCapabilities[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,55 +21,12 @@ export function useDeliveryVehicles(packageSpecs: PackageSpecs) {
 
     async function fetchCaps() {
       try {
-        const supabase = getSupabaseClient();
-
-        // Get all active vehicles that accept cargo, grouped by type
-        const { data, error: fetchError } = await supabase
-          .from('vehicles')
-          .select('type, max_cargo_weight_kg, max_cargo_length_cm, max_cargo_width_cm, max_cargo_height_cm, accepted_cargo_categories')
-          .eq('accepts_cargo', true)
-          .eq('is_active', true);
-
-        if (fetchError) throw new Error(fetchError.message);
+        // Per-type capabilities from get_cargo_vehicle_caps (00644): riders no
+        // longer read other drivers' vehicles, and the function returns no
+        // plate, photo or driver id.
+        const caps = await deliveryService.getCargoVehicleCaps();
         if (!mounted) return;
-
-        // Aggregate by type
-        const byType = new Map<VehicleType, VehicleCapsSummary>();
-
-        for (const v of data ?? []) {
-          const existing = byType.get(v.type as VehicleType);
-          if (!existing) {
-            byType.set(v.type as VehicleType, {
-              type: v.type as VehicleType,
-              maxWeightKg: v.max_cargo_weight_kg ?? null,
-              maxLengthCm: v.max_cargo_length_cm ?? null,
-              maxWidthCm: v.max_cargo_width_cm ?? null,
-              maxHeightCm: v.max_cargo_height_cm ?? null,
-              acceptedCategories: (v.accepted_cargo_categories as PackageCategory[]) ?? [],
-              availableCount: 1,
-            });
-          } else {
-            existing.availableCount += 1;
-            // Take the max of each dimension across all vehicles of this type
-            if (v.max_cargo_weight_kg != null) {
-              existing.maxWeightKg = Math.max(existing.maxWeightKg ?? 0, v.max_cargo_weight_kg);
-            }
-            if (v.max_cargo_length_cm != null) {
-              existing.maxLengthCm = Math.max(existing.maxLengthCm ?? 0, v.max_cargo_length_cm);
-            }
-            if (v.max_cargo_width_cm != null) {
-              existing.maxWidthCm = Math.max(existing.maxWidthCm ?? 0, v.max_cargo_width_cm);
-            }
-            if (v.max_cargo_height_cm != null) {
-              existing.maxHeightCm = Math.max(existing.maxHeightCm ?? 0, v.max_cargo_height_cm);
-            }
-            // Union of accepted categories
-            const cats = new Set([...existing.acceptedCategories, ...((v.accepted_cargo_categories as PackageCategory[]) ?? [])]);
-            existing.acceptedCategories = Array.from(cats);
-          }
-        }
-
-        setVehicleCaps(Array.from(byType.values()));
+        setVehicleCaps(caps);
         setError(null);
       } catch (err) {
         if (mounted) {
@@ -97,48 +41,10 @@ export function useDeliveryVehicles(packageSpecs: PackageSpecs) {
     return () => { mounted = false; };
   }, []);
 
-  // All 4 vehicle types, with compatibility check
-  const options: DeliveryVehicleOption[] = useMemo(() => {
-    const allTypes: VehicleType[] = ['moto', 'triciclo', 'auto', 'confort'];
-
-    return allTypes.map((type) => {
-      const caps = vehicleCaps.find((c) => c.type === type);
-
-      if (!caps) {
-        return {
-          type,
-          available: 0,
-          compatibility: { compatible: false, reason: 'no_vehicles_available' },
-          caps: {
-            type,
-            maxWeightKg: null,
-            maxLengthCm: null,
-            maxWidthCm: null,
-            maxHeightCm: null,
-            acceptedCategories: [],
-            availableCount: 0,
-          },
-        };
-      }
-
-      const compatibility = isPackageCompatible(packageSpecs, {
-        type: caps.type,
-        maxWeightKg: caps.maxWeightKg,
-        maxLengthCm: caps.maxLengthCm,
-        maxWidthCm: caps.maxWidthCm,
-        maxHeightCm: caps.maxHeightCm,
-        acceptedCategories: caps.acceptedCategories,
-        availableCount: caps.availableCount,
-      });
-
-      return {
-        type,
-        available: caps.availableCount,
-        compatibility,
-        caps,
-      };
-    });
-  }, [vehicleCaps, packageSpecs]);
+  const options = useMemo(
+    () => deliveryVehicleOptions(vehicleCaps, packageSpecs, { includeBicycle }),
+    [vehicleCaps, packageSpecs, includeBicycle],
+  );
 
   return { options, loading, error };
 }

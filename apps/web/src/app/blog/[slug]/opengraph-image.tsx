@@ -1,7 +1,9 @@
 import { ImageResponse } from 'next/og';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { articleTitle } from '@/lib/articleTitle';
 import { getPostBySlugServer } from '@/lib/blog-server';
+import { shareImageFonts } from '@/lib/shareImageFonts';
 
 // Per-post Open Graph / Twitter share card. Mirrors the brand composition of
 // the site-wide app/opengraph-image.tsx (deep navy + warm sunset glow + green
@@ -9,7 +11,7 @@ import { getPostBySlugServer } from '@/lib/blog-server';
 // shares with a branded, title-specific image — even the posts that have no
 // cover_image_url. Generated in code with next/og (no manual PNGs).
 export const runtime = 'nodejs';
-export const alt = 'TriciGo — Blog';
+export const alt = 'Blog de TriciGo';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -34,8 +36,9 @@ export default async function BlogOgImage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const post = await getPostBySlugServer(slug);
-  const title = post?.title_es ?? 'Blog de TriciGo';
+  // The card is drawn even when the read fails, with the generic title.
+  const post = await getPostBySlugServer(slug).catch(() => null);
+  const title = post ? articleTitle(post) : 'Blog de TriciGo';
 
   const logo = readFileSync(join(process.cwd(), 'public', 'logo-wordmark-white.png'));
   const logoSrc = `data:image/png;base64,${logo.toString('base64')}`;
@@ -62,7 +65,6 @@ export default async function BlogOgImage({
 
         {/* Wordmark — top-left. */}
         <div style={{ display: 'flex', padding: '60px 72px 0' }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={logoSrc} width={300} height={71} alt="TriciGo" />
         </div>
 
@@ -97,6 +99,6 @@ export default async function BlogOgImage({
         </div>
       </div>
     ),
-    { ...size },
+    { ...size, fonts: shareImageFonts() },
   );
 }

@@ -14,6 +14,11 @@ on:
       - 'packages/**'
       - '.github/workflows/deploy-admin.yml'
 
+# One deploy at a time: two runs restarting PM2 together clobber each other.
+concurrency:
+  group: deploy-admin-vps
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build admin (GitHub-hosted)
@@ -24,7 +29,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -42,6 +47,13 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          # The ground of the panel's maps, with the same public token as
+          # deploy-web.yml. Without it the maps say they are not configured.
+          NEXT_PUBLIC_MAPBOX_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_TOKEN }}
+          # The brand's two styles in Mapbox Studio (repository variables, not
+          # secrets). Empty, the panel draws Mapbox's light-v11 and dark-v11.
+          NEXT_PUBLIC_MAPBOX_PANEL_STYLE_LIGHT: ${{ vars.NEXT_PUBLIC_MAPBOX_PANEL_STYLE_LIGHT }}
+          NEXT_PUBLIC_MAPBOX_PANEL_STYLE_DARK: ${{ vars.NEXT_PUBLIC_MAPBOX_PANEL_STYLE_DARK }}
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
@@ -60,6 +72,10 @@ jobs:
   deploy:
     name: Deploy to VPS (self-hosted)
     needs: build
+    # Only master deploys. The runner's job-started hook refuses anything else
+    # anyway (ops/actions-runner/job-gate.sh); this keeps a dispatch from another
+    # branch from reaching it at all.
+    if: github.ref == 'refs/heads/master'
     runs-on: self-hosted
     timeout-minutes: 10
     steps:
@@ -72,6 +88,11 @@ jobs:
       - name: Deploy locally + restart PM2
         run: |
           set -e
+          # At the end of a job the runner kills every process that carries its
+          # RUNNER_TRACKING_ID, and PM2 hands this environment to the app it
+          # starts: each deploy saw "Terminate orphan process: ... next-server"
+          # and PM2 restarting the server a second after it came up.
+          export RUNNER_TRACKING_ID=""
           APP_DIR=/var/www/tricigo-admin
           SRC="$(pwd)/admin-build"
 
@@ -82,6 +103,16 @@ jobs:
             BASE="$SRC/apps/admin"
           else
             echo "standalone build not found under $SRC"; find "$SRC" -maxdepth 4 -type d -name standalone; exit 1
+          fi
+
+          # sharp (the image optimizer's native decoder) needs Node >= 20.9 since
+          # 0.35. Load it with this server's node before touching the live dir:
+          # if it cannot load, the deploy stops here and the running site stays.
+          SHARP_PKG="$(find "$BASE/.next/standalone" -path '*/node_modules/sharp/package.json' -print -quit)"
+          if [ -n "$SHARP_PKG" ]; then
+            node -e 'const d = process.argv[1]; require(d); console.log("sharp", require(d + "/package.json").version, "loads on node", process.version)' "$(dirname "$SHARP_PKG")"
+          else
+            echo "sharp is not in the standalone build: every optimized image would fail"; exit 1
           fi
 
           rsync -a --delete "$BASE/.next/standalone/" "$APP_DIR/"
