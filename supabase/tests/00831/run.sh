@@ -162,9 +162,9 @@ crossing "a link closed just before the end stays closed" "SELECT rehearsal.stop
 crossing "a link closed just after the end stays closed"  "SELECT rehearsal.complete('01')" "SELECT rehearsal.stop_sharing('01')"
 
 # ── supabase/money-health-check.sql, 10 and 10b, over the rides charged above ──
-# A split ride is several transactions, and none nets to zero alone. Each statement is undone.
+# A ride that is split, or paid part in cash, is several transactions, and none nets to zero alone. Each statement is undone.
 sed -n '/^-- 10) /,/^-- 11) /p' "$DIR/../../money-health-check.sql" > "$TMP"
-grep -q UNBALANCED_SPLIT_RIDE "$TMP" && grep -q GLOBAL_LEDGER_IMBALANCE "$TMP" || stop "could not read the money check"
+grep -q UNBALANCED_RIDE "$TMP" && grep -q GLOBAL_LEDGER_IMBALANCE "$TMP" || stop "could not read the money check"
 money() {  # what, the statement that breaks the ledger, the checks that have to speak
   local rc=0 out
   out=$(on "$DB" -c BEGIN -c "$2" -f "$TMP" -c ROLLBACK 2>"$ERR") || rc=$?
@@ -176,13 +176,15 @@ money() {  # what, the statement that breaks the ledger, the checks that have to
 ENTRIES="FROM public.ledger_entries WHERE transaction_id IN (SELECT id FROM public.ledger_transactions WHERE idempotency_key ="
 PAYER="'ride_split_payment:' || rehearsal.id('16') || ':a0000000-0000-4000-8000-000000000002'"
 CREDIT="'ride_driver_credit:' || rehearsal.id('16')"
-money "says nothing of the rides as they are charged, two of them split" "DO \$d\$ BEGIN
-  IF (SELECT count(*) FROM public.ledger_transactions WHERE idempotency_key LIKE 'ride_driver_credit:%') <> 2 THEN RAISE EXCEPTION 'not two split rides'; END IF; END \$d\$" ""
-money "a payer without the entry"        "DELETE $ENTRIES $PAYER)" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_SPLIT_RIDE UNBALANCED_TXN"
-money "a payer missing whole"            "DELETE $ENTRIES $PAYER); DELETE FROM public.ledger_transactions WHERE idempotency_key = $PAYER" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_SPLIT_RIDE"
-money "the driver's credit missing"      "DELETE $ENTRIES $CREDIT); DELETE FROM public.ledger_transactions WHERE idempotency_key = $CREDIT" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_SPLIT_RIDE"
+money "says nothing of the rides as they are charged" "DO \$d\$ BEGIN
+  IF (SELECT string_agg(k || n, ' ' ORDER BY k) FROM (SELECT split_part(idempotency_key, ':', 1) AS k, count(*) AS n FROM public.ledger_transactions GROUP BY 1) q
+      WHERE k IN ('ride_driver_credit', 'mixed_wallet_debit')) IS DISTINCT FROM 'mixed_wallet_debit3 ride_driver_credit2' THEN RAISE EXCEPTION 'not the rides it needs'; END IF; END \$d\$" ""
+money "a payer without the entry"        "DELETE $ENTRIES $PAYER)" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_RIDE UNBALANCED_TXN"
+money "a payer missing whole"            "DELETE $ENTRIES $PAYER); DELETE FROM public.ledger_transactions WHERE idempotency_key = $PAYER" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_RIDE"
+money "the driver's credit missing"      "DELETE $ENTRIES $CREDIT); DELETE FROM public.ledger_transactions WHERE idempotency_key = $CREDIT" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_RIDE"
+money "a mixed ride without the wallet" "DELETE $ENTRIES 'mixed_wallet_debit:' || rehearsal.id('15'))" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_RIDE UNBALANCED_TXN"
 money "two split rides that cancel out"  "UPDATE public.ledger_entries e SET amount = amount + CASE WHEN t.reference_id = rehearsal.id('16') THEN 1 ELSE -1 END
-  FROM public.ledger_transactions t WHERE t.id = e.transaction_id AND t.idempotency_key LIKE 'ride_split_payment:%:a0000000-0000-4000-8000-000000000002'" "UNBALANCED_SPLIT_RIDE UNBALANCED_SPLIT_RIDE"
+  FROM public.ledger_transactions t WHERE t.id = e.transaction_id AND t.idempotency_key LIKE 'ride_split_payment:%:a0000000-0000-4000-8000-000000000002'" "UNBALANCED_RIDE UNBALANCED_RIDE"
 money "a ride that is not split, with one leg" "DELETE $ENTRIES 'ride_payment:' || rehearsal.id('12')) AND amount > 0" "UNBALANCED_TXN"
 
 [ "$bad" = 0 ] && echo PASS
