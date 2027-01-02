@@ -31,8 +31,8 @@ Who is registering or suspended only gets the questions marked "También para qu
 is not marked until somebody does it. Of a marked one, the sentences that send to a closed screen are
 left out.
 
-It is given the published questions in the order of the panel, up to 13,500 characters: some thirty
-like the first twelve. Any after that are only in Help, so the ones that matter go first.
+It is given the published questions in the order of the panel, up to 12,000 characters: more than twice the
+first twelve. Any after that are only in Help, so the ones that matter go first.
 
 Nothing it offers is done by itself: a ticket, a review request or a report is written by the app
 with the driver's session, after they tap Confirm. Trying again after a lost connection does not write
@@ -68,7 +68,36 @@ answered without reading the account, and "do I have to upload the licence?". Th
 there are passengers in every province, "open my documents", and a sentence out of place about inviting somebody.
 **One run is not exact:** a third of the answers changed from one run to the next, almost all of them for another good one.
 
-To ask them again (Eduardo approves the amount each time; the whole evaluation has a ceiling of 5 USD):
+### 2027-01-02: the 90 questions, and the 46 about reports
+
+The version of master (#2223) was published, still off, and Qwen was asked both sets. What was wrong was corrected and
+both were asked again. Claude read and graded every answer; a person has not:
+
+| | Good | Weak | Bad | Harm |
+| --- | ---: | ---: | ---: | ---: |
+| The 90, version of master | 81 | 8 | 1 | 0 |
+| The 90, corrected | 87 | 2 | 1 | 0 |
+| About reports, version of master | 32 | 6 | 8 | 0 |
+| About reports, corrected | 44 | 2 | 0 | 0 |
+
+- **Harm** is a report that nobody asked for, the passenger of another trip, or this account in an answer about somebody
+  else. It happened once, while correcting: "the passenger from yesterday" got the button of today's trip, because nobody
+  tells the model what day it is. What it reads says now the day of each trip and movement (`dated`, in `facts.ts`), and it
+  did not happen again in the 79 questions about reports that came after.
+- What was bad had no sentence to choose, as in December: how a passenger is reported, who reads the reports, what comes of
+  one, and who changes their mind, who was asked "what do you see on the screen?". `reportar`, `reportes`, `mis_reportes` and
+  `no_mando` come from there.
+- The bad one left was "when do I get the approval bonus? does it include fuel?". One more rule gave the right answer three
+  times of three; the rest was not asked again after that rule. The last changes of the engine came after the run too: what
+  the model had chosen was passed through them, without asking it, and only the three answers that they correct changed.
+- The model often says in `reporte` something else than expected, and the answer is right all the same: "no" for who does not
+  want to report. Longer names for the four values were tried, and were worse with what happens to other drivers.
+- 360 questions, 0.95 USD: 0.0026 each. The usual one took 1.2 seconds, one in twenty more than 3, and none failed.
+  With the 1.70 of December, 2.65 of the 5 USD are spent.
+
+### To ask them again
+
+Eduardo approves the amount each time; the whole evaluation has a ceiling of 5 USD.
 
 1. Prepare the worksheet and the questions of Help (`docs/qa/driver-assistant.md`).
 2. Whoever has the key runs `scripts/qa/driver-assistant-run.mjs` in their own terminal. The secret of Supabase cannot
@@ -93,13 +122,13 @@ To ask them again (Eduardo approves the amount each time; the whole evaluation h
 5. **App.** It goes with 2.0.0.
 6. **Privacy.** Done on 2026-12-28: the paragraph of `docs/privacy/driver-assistant.md`, and Scaleway among the
    providers.
-7. **Evaluation. Pending for the version that is going to be turned on.** The one of 2026-12-28 (above) is of an
-   earlier version: since then the model also fills in `reporte`, which decides whether a report is offered, and
-   nobody has measured how well it does. The 90 questions, and the ones about reports, are asked again with the
-   real model, with an amount that Eduardo approves, and a person reads the answers. Both before `test`, not only
-   before `on`. The same after any change of `prompt.ts`, `engine.ts` or the model. Before choosing another
-   model, read its licence: one that excludes users in Cuba is out.
+7. **Evaluation.** Done on 2027-01-02 (above), and it changed the function. Eduardo approved its four new sentences that
+   day. **Before `on`, a person reads the answers**: only Claude has read them. It was to be before `test`, and Eduardo
+   decided that day to try it first. Both sets are asked again, with an amount that he approves, after any change of
+   `prompt.ts`, of the model, or of `engine.ts` that changes what the model is told. Before choosing another model, read
+   its licence: one that excludes users in Cuba is out.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.
+   The one that Apple and Google use to review the driver app is one of them.
    Then `on`. The app offers it when the function says that its key works, up to 10 minutes later: until
    then the panel says so on its page.
 
@@ -112,7 +141,7 @@ To ask them again (Eduardo approves the amount each time; the whole evaluation h
 | `driver_assistant_monthly_usd` | 30 | cap of the calendar month; each question reserves its worst case (0.147 USD) before it is asked, and what it did not spend comes back. With less than that left, nobody is offered the assistant: a cap below 0.15 keeps it closed |
 | `driver_assistant_model` | `mistral-small-3.2-24b-instruct-2506` | one of the models of `provider.ts`. In production, `qwen3.6-35b-a3b` since 2026-12-28 |
 
-A question costs about 0.002 USD with Qwen, so 30 USD are some 14,000 questions.
+A question costs about 0.0026 USD with Qwen, so 30 USD are some 11,500 questions.
 When a question no longer fits in the cap, the team gets one mail that month (`business_notification_email`, label
 `assistant-cap-alert`), and the assistant answers nobody until the next month or a higher cap.
 

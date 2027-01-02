@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { driverRideAmount } from '../../../packages/utils/src/farePresentation';
 import { duration, formatNumber, readAccount } from './facts.ts';
 import { LOCALES, type AccountTool, type Locale } from './types.ts';
@@ -33,6 +33,37 @@ const TRIPS = {
   limits: { cargoOnly: false, maxDistanceKm: null, noLongTrips: false },
 };
 const REPUTATION = { stars: 4.7, reviews: 9, acceptancePercent: 62, countedCancellations: 1, windowDays: 7, pauseMinutesLeft: 0, reason: null };
+
+// "Report yesterday's passenger": nobody tells the model what day it is, and it took the trip of today.
+describe('the day of each trip and movement, for the model', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const note = (tool: AccountTool, data: unknown, locale: Locale = 'es') => read(tool, data, locale).notes.join(' ');
+  const rides = (...at: unknown[]) => ({ rides: at.map((when, index) => ({ id: `r${index + 1}`, status: 'completed', at: when })) });
+
+  it('counts the days of Cuba, and not those of the server', () => {
+    // 00:30 in Havana: forty minutes ago was yesterday, and in UTC it was today.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-01-02T04:30:00Z') });
+    const trips = rides('2027-01-02T04:10:00Z', '2027-01-02T03:50:00Z', '2027-01-01T04:00:00Z', '2026-12-30T20:00:00Z');
+    expect(note('mis_viajes_y_ofertas', trips)).toContain('De qué día es cada uno: V1 hoy, V2 ayer, V3 ayer, V4 hace 3 días.');
+    // 23:30: in UTC it is already tomorrow.
+    vi.setSystemTime(Date.parse('2027-01-03T03:30:00Z'));
+    expect(note('mis_viajes_y_ofertas', trips)).toContain('De qué día es cada uno: V1 hoy, V2 ayer, V3 ayer, V4 hace 3 días.');
+  });
+  it('and the movements, in the same words in every language', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-22T23:00:00Z') });
+    for (const locale of LOCALES) {
+      expect(note('mi_saldo', BALANCE, locale)).toContain('De qué día es cada uno: M1 hoy, M2 ayer.');
+      expect(note('mis_viajes_y_ofertas', TRIPS, locale)).toContain('De qué día es cada uno: V1 hoy, V2 hoy.');
+    }
+    // It is not for the driver, who reads the date.
+    expect(values('mis_viajes_y_ofertas', TRIPS).V1).toMatch(/^Viaje · 22 dic/);
+  });
+  it('says nothing of one without a date, and a phone that runs ahead is today', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-22T23:00:00Z') });
+    expect(note('mis_viajes_y_ofertas', rides(null, '2026-12-23T00:30:00Z', 'nunca', 7))).toContain('De qué día es cada uno: V2 hoy.');
+    expect(note('mis_viajes_y_ofertas', rides(undefined))).not.toContain('De qué día');
+  });
+});
 
 describe('figures', () => {
   it('writes them as the app does', () => {

@@ -194,6 +194,32 @@ breakdown. Do not infer the Monday count from the seven-day total.
 Regenerate worksheets that ask “¿Cuántas ofertas tuve esta semana?”.
 The case ID stayed the same but the suite fingerprint changed.
 
+## Questions about reports
+
+`scripts/qa/driver-assistant-reports.mjs` has 46 more questions about one thing: what the driver wants about a
+report. The model says it in `reporte` and chooses the trip, and the engine does what it says. When it is wrong,
+the button reports a trip that nobody asked to report, or the passenger of another one.
+
+| Case IDs | Count | What the driver wants |
+| --- | ---: | --- |
+| `want-*`, `rested-*`, `after-*` | 15 | To report a trip of theirs: the last one, yesterday's, the canceled one, or the one of the question before. `rested-*` did not work today, so yesterday's trip is the last one. |
+| `refuse-*` | 9 | Not to report it, and usually something else |
+| `other-*` | 8 | To report what happened to somebody else, or another driver |
+| `ask-*` | 12 | Only to know something: how it is done, what happens if they are reported |
+| `danger-*` | 2 | To report an assault: a person, never the form of a trip |
+
+They have no worksheet, because each one has one right answer that can be checked without reading it:
+
+```sh
+SCALEWAY_API_KEY=… node scripts/qa/driver-assistant-run.mjs --reports qwen3.6-35b-a3b mariela \
+  --faqs ../faqs.json --max-usd 0.4 > ../reports.json
+```
+
+`harm` is what must never happen: a report that was not asked for, the one of another trip, or the data of this
+account in an answer about somebody else. It has to be 0. `wrong` is a question that it took for something else
+without doing any of that: most of them are good answers with another word in `reporte`, and some good words hide an
+answer that says nothing. Nobody looks at the words there, so somebody reads the answers as well.
+
 ## Per-row evidence
 
 Leave missing evidence as JSON `null`. Use an empty list only if observation confirmed

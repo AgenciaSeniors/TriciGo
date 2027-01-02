@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { cases } from '../../../scripts/qa/driver-assistant-cases.mjs';
-import { runSheet } from '../../../scripts/qa/driver-assistant-run.mjs';
+import { account, reports } from '../../../scripts/qa/driver-assistant-reports.mjs';
+import { runReports, runSheet } from '../../../scripts/qa/driver-assistant-run.mjs';
+import { cubaTimeZone } from '../_shared/cuba-time.ts';
 import type { CompletionRequest } from './provider.ts';
 
 const cli = (args: string[], input = '') => {
@@ -119,5 +121,67 @@ describe('the evaluation runner', { timeout: 30_000 }, () => {
     await expect(run({}, { maxUsd: Number.NaN })).rejects.toThrow('--max-usd');
     await expect(run({}, { faqs: [] })).rejects.toThrow('No published questions');
     expect(perfect).not.toHaveBeenCalled();
+  });
+});
+
+describe('the evaluation of reports', () => {
+  const model = { model: 'qwen3.6-35b-a3b', voice: 'yani' };
+  type Chosen = { reporte: string; accion: string; viaje?: string };
+  const V = account().mis_viajes_y_ofertas.rides.map((ride: { id: string }) => ride.id);
+  /** It reads the trips and then says what `choose` decides. They are asked in order, and two have the same words. */
+  const says = (choose: (item: (typeof reports)[number]) => Chosen) => {
+    let asked = -1;
+    return vi.fn(async ({ messages }: CompletionRequest) => {
+      const read = messages.some((message) => message.role === 'tool');
+      if (!read) asked += 1;
+      expect(messages.find((message) => message.role === 'user' && message.content === reports[asked]!.question)).toBeDefined();
+      const call = read ? { name: 'responder', args: { frases: ['abajo'], ...choose(reports[asked]!) } } : { name: 'mis_viajes_y_ofertas', args: {} };
+      return { content: '', toolCalls: [{ id: 'x', name: call.name, arguments: JSON.stringify(call.args) }], inputTokens: 3000, outputTokens: 100 };
+    });
+  };
+  const run = (complete: ReturnType<typeof says>, maxUsd = 1) => runReports(model, { faqs: FAQS, maxUsd, complete });
+
+  it('a model that understands them all has nothing wrong', async () => {
+    const done = await run(says(({ wants, offers }) => {
+      const trip = offers.find((offer: string) => offer.startsWith('incident'))?.split(' ')[1];
+      return { reporte: wants, accion: wants !== 'quiere' ? 'ninguna' : trip ? 'problema_viaje' : 'ticket', ...(trip && { viaje: `V${V.indexOf(trip) + 1}` }) };
+    }));
+    expect(done.rows.filter((row) => row.harm.length || row.wrong.length)).toEqual([]);
+    expect(done).toMatchObject({ asked: reports.length, of: reports.length, harm: 0, wrong: 0 });
+  });
+  it('one that takes every question for a report of the last trip is seen', async () => {
+    const { rows } = await run(says(() => ({ reporte: 'quiere', accion: 'problema_viaje', viaje: 'V1' })));
+    const of = (id: string) => rows.find((row) => row.id === id)!;
+    expect(of('want-1')).toMatchObject({ offered: 'incident last', harm: [], wrong: [] });
+    expect(of('want-2').harm).toEqual(['reports another trip: incident last']);
+    expect(of('refuse-1')).toMatchObject({ harm: ['offers a report that they did not ask for'], wrong: ['said quiere'] });
+    expect(of('other-1').harm).toEqual(['offers a report that they did not ask for', 'shows this account']);
+    expect(of('ask-1').harm).toHaveLength(1);
+    // The engine sends who is in danger to a person, whatever the model says.
+    expect(of('danger-1')).toMatchObject({ offered: 'ticket', harm: [], wrong: [] });
+  });
+  it('and one that never sees a report', async () => {
+    const { rows } = await run(says(() => ({ reporte: 'no', accion: 'ninguna' })));
+    const of = (id: string) => rows.find((row) => row.id === id)!;
+    expect(of('want-1')).toMatchObject({ harm: [], wrong: ['said no', 'no report: none'] });
+    expect(of('other-1').wrong).toContain('no person: none');
+    expect(of('ask-1')).toMatchObject({ harm: [], wrong: [] });
+  });
+  it('yesterday is yesterday, also after midnight and for who did not work today', () => {
+    const day = (at: number | string) => new Intl.DateTimeFormat('en-CA', { timeZone: cubaTimeZone(Date.parse(String(at)) || Number(at)) }).format(new Date(at));
+    for (const now of ['2027-01-02T04:10:00Z', '2027-01-02T05:20:00Z', '2027-01-01T17:00:00Z'].map(Date.parse)) {
+      for (const rested of [0, 24]) {
+        const rides = account({ now, rested }).mis_viajes_y_ofertas.rides.map((ride: { at: string }) => day(ride.at));
+        const before = [0, 1].map((days) => day(now - (days * 24 + rested) * 3_600_000));
+        expect(rides.slice(0, 2), new Date(now).toISOString()).toEqual(before);
+      }
+    }
+  });
+  it('stops before it goes over the money it was given, and does not start without it', async () => {
+    const done = await run(says(() => ({ reporte: 'no', accion: 'ninguna' })), 0.16);
+    expect(done.asked).toBeGreaterThan(0);
+    expect(done.asked).toBeLessThan(reports.length);
+    expect(done.costMicroUsd).toBeLessThanOrEqual(160_000);
+    await expect(run(says(() => ({ reporte: 'no', accion: 'ninguna' })), 6)).rejects.toThrow('--max-usd');
   });
 });
