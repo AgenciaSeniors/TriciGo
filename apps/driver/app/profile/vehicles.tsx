@@ -342,7 +342,8 @@ function VehicleCard({
         </View>
       )}
 
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 10, gap: 18 }}>
+      {/* They take another line when they do not fit: "Editar" went out of the card on a small phone with large text. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', marginTop: 10, columnGap: 18, rowGap: 12 }}>
         <CardAction icon="create-outline" label={t('vehicles.edit', { defaultValue: 'Editar' })} onPress={onEdit} disabled={locked} palette={palette} />
         <CardAction icon="cube-outline" label={t('vehicles.cargo', { defaultValue: 'Carga' })} onPress={onCargo} disabled={locked} palette={palette} />
         <CardAction

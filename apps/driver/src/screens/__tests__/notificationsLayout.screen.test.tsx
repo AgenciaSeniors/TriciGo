@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { act } from 'react';
 import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { contrastRatio, headerTop, readSharedHeader, sideMargin } from '@tricigo/screen-test/brand-layout';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
@@ -20,6 +20,7 @@ import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
+import { painted, textElement } from './renderedContrast';
 import { isUnreadCount, unreadCountResponse } from './unreadCountFake';
 import NotificationsScreen from '../../../app/notifications';
 
@@ -67,6 +68,17 @@ it('at 320 points and large text puts the time below the title so whole words fi
   } finally { dimensions.mockRestore(); }
 });
 
+it('the chosen filter, its count and "Marcar todo leído" can be read on their colours', async () => {
+  // White on the orange gave 3.3:1, and the orange as text on the page 3.2:1. Small text asks for 4.5:1.
+  const PAGE = '#F8FAFC';
+  const ratio = (text: string) => painted(textElement(text), PAGE).ratio;
+  await renderScreen(NotificationsScreen);
+  await waitFor(() => getByText('Aviso nuevo'));
+  for (const text of ['Todas', '3', 'Marcar todo leído']) expect(ratio(text), text).toBeGreaterThanOrEqual(4.5);
+  await press(getByText('No leídas'));
+  for (const text of ['Todas', 'No leídas', '3']) expect(ratio(text), text).toBeGreaterThanOrEqual(4.5);
+});
+
 describe.each([0, 47, 59])('driver inbox layout with a %i pt top inset (TG-104)', (top) => {
   it('puts the header, the filters, the labels and the cards on the 20 pt gutter, at the common height', async () => {
     setSafeAreaInsets({ top, bottom: 34 });
@@ -93,7 +105,7 @@ describe.each([0, 47, 59])('driver inbox layout with a %i pt top inset (TG-104)'
     expect([row.style.flexWrap, row.style.justifyContent, row.style.paddingRight]).toEqual(['wrap', 'space-between', `${SCREEN_GUTTER}px`]);
     expect([action.style.minHeight, action.style.flexShrink]).toEqual(['44px', '']);
     const more = Array.from(document.querySelectorAll<HTMLElement>('[dir="auto"]'))
-      .find((el) => el.textContent?.startsWith('Hay 2 notificaciones sin leer'));
+      .find((el) => el.textContent?.startsWith('Hay 2 notificaciones más sin leer'));
     expect(more, screenText()).toBeTruthy();
     // The line is a padded text of its own: its side space is margin plus its own padding.
     expect(sideMargin(more!) + parseFloat(getComputedStyle(more!).paddingLeft || '0')).toBe(SCREEN_GUTTER);
