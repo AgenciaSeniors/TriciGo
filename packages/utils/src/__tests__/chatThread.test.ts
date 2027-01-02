@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addChatMessage, pendingChatBubble, settlePendingBubble, withPendingBubbles } from '../rideChat';
+import { addChatMessage, chatMessageKey, pendingChatBubble, settlePendingBubble, withPendingBubbles } from '../rideChat';
 
 type Row = { id: string; sender_id: string; client_key?: string | null; body?: string };
 const bubble: Row = { id: 'local-1', sender_id: 'me' };
@@ -28,6 +28,15 @@ describe('addChatMessage (TG-461)', () => {
   it('appends messages without a key', () => {
     const second: Row = { id: 'row-3', sender_id: 'them', client_key: null };
     expect(addChatMessage([other], second)).toEqual([other, second]);
+  });
+});
+
+describe('chatMessageKey', () => {
+  it('is the same for a bubble and for its saved row, and another one for every other message', () => {
+    const waits = pendingChatBubble({ localId: 'local-1', rideId: 'ride', senderId: 'me', body: 'Ya llego', queuedAt: 0 });
+    expect(chatMessageKey(row)).toBe(chatMessageKey(waits));
+    const keys = [row, other, { ...row, id: 'row-2', client_key: 'local-2' }, { ...row, id: 'row-3', sender_id: 'them' }, { ...other, id: 'row-4', client_key: null }].map(chatMessageKey);
+    expect(new Set(keys).size).toBe(5);
   });
 });
 

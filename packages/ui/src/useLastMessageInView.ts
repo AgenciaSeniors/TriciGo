@@ -7,6 +7,8 @@ const NEAR_END = 60;
 const SETTLED_MS = 350;
 /** A glide whose end is never told does not stop the chat from following the keyboard. */
 const GLIDE_MS = 3000;
+/** What a new message has to change the size of the list. Later than that, its row is not one that the list draws yet. */
+const ROWS_MS = 100;
 
 /**
  * Keeps the last message of a chat on screen: when one arrives, and when the keyboard
@@ -16,8 +18,9 @@ const GLIDE_MS = 3000;
  * it: the last messages stayed behind the input bar. Somebody who went up to read older
  * ones is not moved by the keyboard, only by a new message, as before.
  *
- * `lastId` is the id of the last message. The content also changes its size when the rows
- * above are drawn: in a long chat, going up drew them and took the person back to the end.
+ * `lastId` names the last message, and stays the same while that message is saved
+ * (`chatMessageKey`). The content also changes its size when the rows above are drawn:
+ * in a long chat, going up drew them and took the person back to the end.
  */
 export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>, lastId: string | undefined) {
   const readingOlder = useRef(false);
@@ -72,13 +75,22 @@ export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>, l
     else if (!readingOlder.current) toEnd(animated);
   };
 
+  const newMessage = () => {
+    shown.current = lastId;
+    readingOlder.current = false;
+    toEnd(true);
+  };
+  // Far above the end of a long chat, the list does not draw the new row and keeps its size: nothing happened until the
+  // next drag, which drew some rows and threw the person to the end (iPhone, 150 messages). A list that has not shown its
+  // first messages yet tells of its size when it does.
+  useEffect(() => {
+    const late = setTimeout(() => { if (shown.current !== undefined && lastId !== shown.current) newMessage(); }, ROWS_MS);
+    return () => clearTimeout(late);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new last message; the rest are refs.
+  }, [lastId]);
+
   return {
-    onContentSizeChange: () => {
-      if (lastId === shown.current) { follow(true); return; }
-      shown.current = lastId;
-      readingOlder.current = false;
-      toEnd(true);
-    },
+    onContentSizeChange: () => { if (lastId === shown.current) follow(true); else newMessage(); },
     onLayout: () => follow(false),
     // A finger on the list wins over the second scroll, and over a change of its height.
     onScrollBeginDrag: () => { finger.current = true; byHand.current = true; gliding.current = false; stop(); },
