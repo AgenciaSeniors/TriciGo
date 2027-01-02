@@ -140,7 +140,7 @@ export function FleetMembersList({
       case 'reviewed':
         return t('fleet.error_reviewed', {
           defaultValue:
-            'TriciGo ya revisó a este conductor y la licencia no se puede cambiar. Quítalo e invítalo de nuevo si hace falta.',
+            'TriciGo ya revisó a este conductor y ya no se puede cambiar. Quítalo e invítalo de nuevo si hace falta.',
         });
       case 'not_removed':
         return t('fleet.error_not_removed', {
