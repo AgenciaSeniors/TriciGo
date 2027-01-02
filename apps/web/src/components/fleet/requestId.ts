@@ -5,30 +5,32 @@
 // it is never thrown away: one that TriciGo already rejected gets a new id when
 // the next one is sent. Nothing of what was typed is kept.
 
-import { isCorporateRequestId, newCorporateRequestId, type FleetRequestId } from '@tricigo/api';
+import { newRequestId } from '@tricigo/utils';
 
-/** For a browser that keeps nothing: it lasts as long as the site is open. */
+/** The server takes only a uuid, and anything can be in a browser. */
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** The ids a browser did not keep (blocked, full): they last as long as the site is open. */
 const here = new Map<string, string>();
 
-export function fleetRequestId(userId: string): FleetRequestId {
+export function fleetRequestId(userId: string) {
   const at = `tricigo:fleet-request:${userId}`;
   const kept = () => {
-    try {
-      return window.localStorage.getItem(at) ?? here.get(at);
-    } catch {
-      return here.get(at);
-    }
+    const unkept = here.get(at);
+    if (unkept) return unkept;
+    try { return window.localStorage.getItem(at); } catch { return null; }
   };
   const keep = (id: string) => {
-    here.set(at, id);
-    try { window.localStorage.setItem(at, id); } catch { /* `here` has it */ }
+    here.delete(at);
+    try { window.localStorage.setItem(at, id); } catch { here.set(at, id); }
     return id;
   };
   return {
     current: () => {
       const id = kept();
-      return isCorporateRequestId(id) ? id : keep(newCorporateRequestId());
+      return id && UUID.test(id) ? id : keep(newRequestId());
     },
-    renew: () => keep(newCorporateRequestId()),
+    /** The request of the id of now was already decided: the next one is another. */
+    renew: () => keep(newRequestId()),
   };
 }

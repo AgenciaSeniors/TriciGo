@@ -43,6 +43,15 @@ describe('fleetRequestId', () => {
     expect(fleetRequestId(ANA).current()).toBe(next);
   });
 
+  it('a new id that the browser could not keep is not undone by the one before', async () => {
+    const fleetRequestId = await load();
+    const before = fleetRequestId(ANA).current();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    const next = fleetRequestId(ANA).renew();
+    expect(next).not.toBe(before);
+    expect(fleetRequestId(ANA).current()).toBe(next);
+  });
+
   it('something that is not an id is not sent as one', async () => {
     window.localStorage.setItem(`tricigo:fleet-request:${ANA}`, 'nonsense');
     expect((await load())(ANA).current()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
