@@ -6,7 +6,7 @@ const NOW = Date.parse('2026-12-24T20:00:00Z'); // 16:00 in Cuba
 describe('when a quote is for', () => {
   it.each([
     [null, null], ['', null], ['cuando sea', null], ['2026-02-30T10:00', null],
-    ['2026-12-24T10:00', null], // past
+    ['2026-12-24T15:58', null], // two minutes ago
     ['2026-12-24T16:10', null], // in ten minutes: now
     ['2026-12-24T17:00', '2026-12-24T21:00:00.000Z'],
     ['2026-12-29T05:00', '2026-12-29T09:00:00.000Z'],

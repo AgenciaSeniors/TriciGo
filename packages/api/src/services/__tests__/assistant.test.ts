@@ -202,7 +202,11 @@ describe('supportFaqService', () => {
     const rows = [{ audience: 'driver', topic: 'cancel' }, { audience: 'rider', topic: 'cancel' }];
     rpc.mockResolvedValue(ok(rows));
     expect(await supportFaqService.list()).toEqual([rows[0]]);
+    expect(rpc).toHaveBeenLastCalledWith('admin_support_faqs', undefined);
     expect(await supportFaqService.list('rider')).toEqual([rows[1]]);
+    expect(rpc).toHaveBeenLastCalledWith('admin_support_faqs_of', { p_audience: 'rider' });
+    rpc.mockResolvedValueOnce(MISSING);
+    expect((await refusal(supportFaqService.list('rider')))?.code).toBe(SUPPORT_FAQS_UNAVAILABLE);
     rpc.mockResolvedValue(ok([]));
     await supportFaqService.history('cancel', 'rider');
     expect(rpc).toHaveBeenLastCalledWith('admin_support_faq_history', { p_audience: 'rider', p_topic: 'cancel' });

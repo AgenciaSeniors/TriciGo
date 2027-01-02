@@ -164,9 +164,14 @@ describe('the trips', () => {
     expect(shown.text.replace(/\u202f/g, ' ')).toBe(text);
     expect(shown.facts.map((fact) => fact.replace(/\u202f/g, ' '))).toEqual([trip, reason]);
   });
-  it('canceled by them, by the team and by nobody', async () => {
+  it('canceled by them, by the team, by the business that sent it and by nobody', async () => {
     expect((await told('mis_viajes', by('you', 'changed_plans'), 'lo cancelaste tú')).facts).toEqual(['Viaje · 23 dic, 18:40: Triciclo · Cancelado por ti', 'Motivo: Cambio de planes']);
     expect(await told('mis_viajes', by('team'), 'lo canceló el equipo')).toMatchObject({ facts: ['Viaje · 23 dic, 18:40: Triciclo · Cancelado por el equipo de TriciGo'] });
+    expect(await told('mis_viajes', by('business', null, { delivery: true }), 'lo canceló el negocio')).toMatchObject({
+      text: 'El viaje del 23 dic, 18:40 lo canceló el negocio, y no se cobró nada.', facts: ['Envío · 23 dic, 18:40: Triciclo · Cancelado por el negocio'] });
+    for (const [locale, words, fact] of [['en', 'the business canceled it', 'Canceled by the business'], ['pt', 'foi cancelada pelo negócio', 'Cancelada pelo negócio']] as const) {
+      expect((await told('mis_viajes', by('business'), words, locale)).facts[0]).toContain(fact);
+    }
     const nobody = await told('mis_viajes', by(null, 'searching_abandoned'), 'se canceló');
     expect(nobody.text).toBe('El viaje del 23 dic, 18:40 se canceló, y no se cobró nada.');
     expect(nobody.facts[1]).toContain('Motivo: La búsqueda se canceló porque la app');
@@ -385,6 +390,29 @@ describe('a quote', () => {
     ['2026-12-27T10:00', 'no domingo às 10', '2026-12-27T10:00', false],
     ['2026-12-25T01:00', 'esta noche a la 1', '2026-12-25T01:00', false],
     [1, 'a la 1', null, true],
+    // It has passed: at 20:40 "las 5 de la mañana" is not now, and which day it is has to be asked. What was minutes ago is now.
+    ['2026-12-24T05:00', '¿cuánto cuesta al aeropuerto a las 5 de la mañana?', null, true],
+    ['2026-12-24T20:29', 'hoy a las 8:29 de la noche', null, true],
+    ['2026-12-24T20:31', 'hoy a las 8:31 de la noche', '2026-12-24T20:31', false],
+    ['2026-12-24T23:00', 'hoy a las 11 de la noche', '2026-12-24T23:00', false],
+    // The day by its number.
+    ['2026-12-29T05:00', 'el 29 a las 5', '2026-12-29T05:00', false],
+    ['2026-12-30T05:00', 'el 29 a las 5', null, true],
+    ['2027-01-03T05:00', 'el 3 a las 5', '2027-01-03T05:00', false],
+    ['2027-02-03T05:00', 'el 3 a las 5', null, true],
+    ['2027-01-29T05:00', 'el 29 de diciembre a las 5', null, true],
+    ['2027-01-01T05:00', 'el 1ro de enero a las 5', '2027-01-01T05:00', false],
+    ['2026-12-29T17:00', 'on the 29th at 5pm', '2026-12-29T17:00', false],
+    ['2026-12-30T17:00', 'on the 29th at 5pm', null, true],
+    ['2026-12-30T17:00', 'December 29 at 5pm', null, true],
+    ['2026-12-30T17:00', '29 Dec at 5pm', null, true],
+    ['2026-12-29T17:00', 'dia 29 de dezembro às 5 da tarde', '2026-12-29T17:00', false],
+    ['2026-12-30T17:00', 'no dia 29 às 5 da tarde', null, true],
+    // And these numbers are streets and places.
+    ['2026-12-25T05:00', 'a 10 de Octubre a las 5 de la mañana', '2026-12-25T05:00', false],
+    ['2026-12-25T05:00', 'desde el 23 y 12 a las 5 de la mañana', '2026-12-25T05:00', false],
+    ['2026-12-25T05:00', 'del 42 a las 5 de la mañana, a el 29 de la calle 12', '2026-12-25T05:00', false],
+    ['2026-12-25T17:00', 'to the 5th avenue at 5pm', '2026-12-25T17:00', false],
   ])('the hour %s of "%s"', async (cuando, question, when, unclear) => {
     expect((await quote({ cuando }, question)).action).toMatchObject({ when, unclear: unclear ? ['when'] : [] });
   });

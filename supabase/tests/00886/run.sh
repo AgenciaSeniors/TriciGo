@@ -80,7 +80,14 @@ db -c "CREATE OR REPLACE FUNCTION public._assistant_mode() RETURNS text LANGUAGE
 apply "$MIG" 2> "$TMP/body" && bad "N4 it was applied over a body it does not know"
 grep -q '_assistant_mode()' "$TMP/body" || bad "N4 it does not say which one: $(head -1 "$TMP/body")"
 fresh
+apply "$MIG" || bad "N5 over the bodies of 00800 and 00801"
+db -c "CREATE OR REPLACE FUNCTION public._assistant_mode() RETURNS text LANGUAGE sql STABLE SET search_path TO 'public', 'pg_catalog' AS '
+  -- 00886, and a change of later
+  SELECT ''on''::text'" >/dev/null
+apply "$MIG" 2> "$TMP/later" && bad "N5 it was applied over a later change that keeps its mark"
+grep -q '_assistant_mode()' "$TMP/later" || bad "N5 it does not say which one: $(head -1 "$TMP/later")"
+fresh
 sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
-apply "$TMP/crlf.sql" && apply "$MIG" || bad "N5 a copy with Windows line endings, and then the good one"
+apply "$TMP/crlf.sql" && apply "$MIG" || bad "N6 a copy with Windows line endings, and then the good one"
 [ "$fails" -eq 0 ] && echo PASS
 exit "$fails"

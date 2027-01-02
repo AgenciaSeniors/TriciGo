@@ -59,7 +59,10 @@ beforeEach(() => {
   versions = () => json([]);
   panel.role = 'marketing';
   backend = installFakeSupabase();
-  backend.onPath('/rest/v1/rpc/admin_support_faqs', () => json(rows));
+  // 00886: without an app, the ones of the drivers.
+  const listed = (audience: unknown) => json(rows.filter((row) => row.audience === audience));
+  backend.onPath('/rest/v1/rpc/admin_support_faqs', () => listed('driver'));
+  backend.onPath('/rest/v1/rpc/admin_support_faqs_of', (request) => listed((request.body as { p_audience: string }).p_audience));
   backend.onPath('/rest/v1/rpc/admin_save_support_faq', () => json(answer));
   backend.onPath('/rest/v1/rpc/admin_support_faq_history', () => versions());
 });

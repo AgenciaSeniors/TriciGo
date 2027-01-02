@@ -138,6 +138,15 @@ SELECT rehearsal.fail('D4 the panel saves one of them', p = '{"success": true, "
   '{"question_es": "a", "answer_es": "b", "question_en": "a", "answer_en": "b", "question_pt": "a", "answer_pt": "b", "alternates": [], "sort_order": 100, "is_active": true, "before_approval": false}')$q$) p;
 SELECT rehearsal.fail('D5 and of no other app', rehearsal.as_app(4, $q$public.admin_save_support_faq('web', 'language', 1, '{}')$q$) = '{"error": "invalid_topic"}');
 SELECT rehearsal.fail('D6 a passenger reads them', rehearsal.as_app(121, $q$(SELECT count(*) FROM public.support_faqs WHERE audience = 'rider')$q$) = '10');
+-- A panel that is open from before this migration saves whatever it lists as a question of the drivers.
+SELECT rehearsal.fail('D7 without an app the panel lists the ones of the drivers, all of them', l = to_jsonb(ARRAY(SELECT f.topic FROM public.support_faqs f WHERE f.audience = 'driver' ORDER BY f.sort_order, f.topic)), l::text)
+  FROM rehearsal.as_app(4, $q$(SELECT jsonb_agg(o.topic ORDER BY o.ordinality) FROM public.admin_support_faqs() WITH ORDINALITY o)$q$) l;
+SELECT rehearsal.fail('D8 with the app, its own, and who changed each one', l = '{"apps": "rider", "topics": "request pricing cancel payment late_driver lost_item support safety promo language", "changed": "language Marta Marketing"}', l::text)
+  FROM rehearsal.as_app(5, $q$(SELECT jsonb_build_object('apps', string_agg(DISTINCT o.audience, ' '), 'topics', string_agg(o.topic, ' ' ORDER BY o.ordinality), 'changed', string_agg(o.topic || ' ' || o.editor, ' '))
+    FROM public.admin_support_faqs_of('rider') WITH ORDINALITY o)$q$) l;
+SELECT rehearsal.fail('D9 not for ' || c.who, r ->> 'sqlstate' = '42501', r::text) FROM (VALUES ('a passenger', 121), ('a driver', 102)) c(who, id), unnest(ARRAY['admin_support_faqs()', 'admin_support_faqs_of(''driver'')']) f(call),
+  LATERAL rehearsal.as_app(c.id, format('(SELECT count(*) FROM public.%s)', f.call)) r;
+SELECT rehearsal.fail('D9 an app that nobody knows has none', rehearsal.as_app(4, $q$(SELECT count(*) FROM public.admin_support_faqs_of('web'))$q$) = '0');
 
 -- 5. The trips of who asks ---------------------------------------------------------------------------
 CREATE FUNCTION rehearsal.trip(p_id integer, p_customer integer, p_ago interval, p_changes jsonb DEFAULT '{}') RETURNS void LANGUAGE sql AS $f$
@@ -182,6 +191,13 @@ SELECT rehearsal.fail('F8 without a session', rehearsal.as_app(NULL, 'public.ass
 SELECT rehearsal.trip(814, 126, '1 hour', '{"final_fare_cup": 900}'), rehearsal.trip(815, 126, '2 hours', '{"final_fare_cup": 800}');
 INSERT INTO public.business_holds (ride_id) VALUES (rehearsal.id(814));
 SELECT rehearsal.fail('F9 a shipment of a business that they left is not theirs', (SELECT jsonb_agg(right(x ->> 'id', 3)) FROM jsonb_array_elements(p -> 'finished') x) = '["815"]', p::text) FROM rehearsal.as_app(126, 'public.assistant_my_rides()') p;
+-- Somebody else of the business canceled it: it was not the team of TriciGo. 122 does not work there any more.
+SELECT rehearsal.trip(t.id, 126, '3 hours', jsonb_build_object('status', 'canceled', 'canceled_by', rehearsal.id(t.who), 'cancellation_reason_code', 'changed_plans'))
+  FROM (VALUES (816, 122), (817, 5), (818, 122), (819, 122), (820, 126)) t(id, who);
+INSERT INTO public.corporate_employees (corporate_account_id, user_id, is_active) VALUES (rehearsal.id(951), rehearsal.id(122), false), (rehearsal.id(951), rehearsal.id(126), true);
+INSERT INTO public.business_holds (ride_id, corporate_account_id) VALUES (rehearsal.id(816), rehearsal.id(951)), (rehearsal.id(817), rehearsal.id(951)), (rehearsal.id(818), rehearsal.id(952)), (rehearsal.id(820), rehearsal.id(951));
+SELECT rehearsal.fail('F10 ' || c.what, public._assistant_ride(r) ->> 'canceledBy' = c.want, public._assistant_ride(r)::text) FROM (VALUES ('by the business that sent it', 816, 'business'), ('by the team', 817, 'team'),
+  ('by somebody of another business', 818, 'team'), ('the same person, and a trip that no business sent', 819, 'team'), ('by them', 820, 'you')) c(what, id, want) JOIN public.rides r ON r.id = rehearsal.id(c.id);
 
 -- 6. The balance of the passenger app ----------------------------------------------------------------
 INSERT INTO public.wallet_accounts (id, user_id, account_type, balance, is_frozen) VALUES (rehearsal.id(901), rehearsal.id(125), 'customer_cash', 1500, true), (rehearsal.id(902), rehearsal.id(125), 'tricicoin', 99999, false);

@@ -10,6 +10,12 @@ published mark and another one, "También para quien no está aprobado". Publish
 published rows, and the [assistant](driver-assistant.md) answers with them, so a
 save reaches every driver at once, without a new version of the app.
 
+Since 00886 the questions of the passenger app are in their own tab.
+`admin_support_faqs()` lists the ones of the drivers and
+`admin_support_faqs_of('rider')` the ones of the passengers. A panel that was
+open before 00886 only calls the first one, and saves whatever it lists as a
+question of the drivers.
+
 Who is registering or suspended cannot open Help, but does ask the assistant.
 It only uses with them the questions that carry the second mark
 (`before_approval`). It is next to the text because only who writes it knows

@@ -41,8 +41,11 @@ const TIME = new RegExp(`\\b(?:${[
   '(?:a|para|sobre|desde|tipo) las? \\d{1,2}|(?:at|by|around|as) \\d{1,2}|\\d{1,2} ?(?:am|pm|a m|p m|hs?|hrs|horas?|hours?|dias?|days?|minutos?|minutes?|o clock)|\\d{1,2}:\\d{2}',
   '(?:dentro de|en|in|em|daqui a) \\w+ (?:horas?|hours?|dias?|days?|minutos?|minutes?)',
 ].join('|')})\\b`);
+const ENGLISH_MONTHS = ['january|jan', 'february|feb', 'march', 'april|apr', 'may', 'june|jun', 'july|jul', 'august|aug', 'september|sept|sep', 'october|oct', 'november|nov', 'december|dec'];
+const MONTHS = ['enero|janeiro', 'febrero|fevereiro', 'marzo|marco', 'abril', 'mayo|maio', 'junio|junho', 'julio|julho', 'agosto', 'septiembre|setiembre|setembro', 'octubre|outubro', 'noviembre|novembro', 'diciembre|dezembro']
+  .map((names, index) => `${names}|${ENGLISH_MONTHS[index]}`.split('|'));
 /** It could be one: with an hour from the model, the app asks. */
-const MAYBE = /\d|\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|january|february|march|april|may|june|july|august|september|october|november|december|janeiro|fevereiro|marco|maio|junho|julho|setembro|outubro|novembro|dezembro)\b/;
+const MAYBE = new RegExp(`\\d|\\b(?:${MONTHS.flat().join('|')})\\b`);
 /** The same words, with the colon of an hour kept. */
 const withHours = (message: string): string => message.split(/(\d{1,2}:\d{2})/).map((piece, index) => (index % 2 ? piece : plain(piece))).join(' ');
 
@@ -59,12 +62,24 @@ const WEEKDAYS = [
   'domingos?|sundays?', 'lunes|mondays?|segunda feira|na segunda(?! avenida)', 'martes|tuesdays?|terca feira|na terca(?! avenida)', 'miercoles|wednesdays?|quarta feira|na quarta(?! avenida)',
   'jueves|thursdays?|quinta feira|na quinta(?! avenida)', 'viernes|fridays?|sexta feira|na sexta(?! avenida)', 'sabados?|saturdays?',
 ].map((names) => new RegExp(`\\b(?:${names})\\b`));
+/** "El 29", "el 29 de diciembre", "dia 29", "the 29th", "December 29". Not "el 23 y 12", "the 5th avenue" or "10 de Octubre": those are places. */
+const TH = '(?:ro|st|nd|rd|th)?';
+const NOT_A_DAY = '(?! ?(?:y|e|entre|and|esq|esquina|de|street|st|avenue|ave|am|pm|a m|p m|horas?|minutos?)\\b)';
+const DATES = [
+  new RegExp(`\\b(?:el|dia|the) (?<number>\\d{1,2})${TH}(?: (?:de |of )?(?<month>${MONTHS.flat().join('|')}))?\\b${NOT_A_DAY}`, 'g'),
+  new RegExp(`\\b(?<month>${ENGLISH_MONTHS.join('|')}) (?<number>\\d{1,2})${TH}\\b${NOT_A_DAY}`, 'g'),
+  new RegExp(`\\b(?<number>\\d{1,2})${TH} (?:of )?(?<month>${ENGLISH_MONTHS.join('|')})\\b`, 'g'),
+];
+const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
+/** What the clock says in Cuba, as the model writes an hour. */
+const inCuba = (at: number): string => new Intl.DateTimeFormat('sv-SE', { timeZone: cubaTimeZone(at), dateStyle: 'short', timeStyle: 'short' }).format(at).replace(' ', 'T');
+/** "A las 5 de la mañana", said at night, is not now: it is asked which day. What was minutes ago is now: the answer also takes its time. */
+const isPast = (when: string): boolean => when < inCuba(Date.now() - 10 * MINUTE_MS);
 
 /** Whether it is one of the days that were named. An hour with no day, or with one that is not in here, is not judged. */
 function isTheDay(when: string, messages: readonly string[]): boolean {
-  const now = Date.now();
-  const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: cubaTimeZone(now) }).format(now));
+  const today = Date.parse(inCuba(Date.now()).slice(0, 10));
   const day = Date.parse(when.slice(0, 10));
   const named: boolean[] = [];
   for (const message of messages) {
@@ -76,6 +91,10 @@ function isTheDay(when: string, messages: readonly string[]): boolean {
     if (/\b(?:pasado manana|day after tomorrow|depois de amanha)\b/.test(message)) after(2);
     else if (/(?<!\b(?:la|esta|de) )\bmanana\b|\b(?:tomorrow|amanha)\b/.test(message)) after(1);
     WEEKDAYS.forEach((names, index) => { if (names.test(message)) named.push(new Date(day).getUTCDay() === index); });
+    for (const { groups } of DATES.flatMap((dates) => [...message.matchAll(dates)])) {
+      const date = new Date(day);
+      named.push(date.getUTCDate() === Number(groups!.number) && (groups!.month ? MONTHS[date.getUTCMonth()]!.includes(groups!.month) : Math.abs(day - today) < 32 * DAY_MS));
+    }
   }
   return !named.length || named.includes(true);
 }
@@ -93,7 +112,7 @@ export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, s
   const from = typeof desde === 'string' && HERE.test(plain(desde)) ? null : read(desde, 'from');
   const to = read(hasta, 'to');
   const timed = said.map((message) => TIME.test(withHours(message)));
-  const when = isMoment(cuando) && timed.includes(true) && isTheDay(cuando, messages) ? cuando : null;
+  const when = isMoment(cuando) && timed.includes(true) && !isPast(cuando) && isTheDay(cuando, messages) ? cuando : null;
   if (!when && (cuando ? timed.includes(true) || messages.some((message) => MAYBE.test(message)) : timed.at(-1))) unclear.push('when');
   return { type: 'quote', from, to, when, unclear };
 }

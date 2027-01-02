@@ -44,8 +44,12 @@ export const supportFaqService = {
   getDriverFaqs: (locale: AssistantLocale) => published('driver', locale),
   getRiderFaqs: (locale: AssistantLocale) => published('rider', locale),
 
-  /** Every topic of one app, published or not, with who changed it last (the team of the panel). */
-  list: async (audience: AssistantAudience = 'driver') => (await listFrom<PanelSupportFaq>('admin_support_faqs')).filter((faq) => faq.audience === audience),
+  /**
+   * Every topic of one app, published or not, with who changed it last (the team of the panel). The drivers' come
+   * from the function that was there before the passengers had any (00800), so this works before and after 00886.
+   */
+  list: async (audience: AssistantAudience = 'driver') => (await (audience === 'driver' ? listFrom<PanelSupportFaq>('admin_support_faqs')
+    : listFrom<PanelSupportFaq>('admin_support_faqs_of', { p_audience: audience }))).filter((faq) => faq.audience === audience),
 
   /** Every text the question has had, the newest first, with who wrote it. */
   history: (topic: string, audience: AssistantAudience = 'driver') =>

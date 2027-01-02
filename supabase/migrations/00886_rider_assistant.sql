@@ -7,16 +7,23 @@
 --   assistant_spend                            a row per month and app: neither spends the money of the other
 --   rider_assistant_mode / _daily_limit / _monthly_usd   its own switch and limits; it is born off
 --   support_faqs                               the audience 'rider', with the ten questions of Help
+--   admin_support_faqs()                       only the ones of the drivers: a panel that is open from before
+--                                              saves whatever it lists as one of theirs, and the two apps have
+--                                              questions with the same name ('pricing', 'payment')
 --
 --   The passenger (auth.uid(), never a user as a parameter): get_my_rider_assistant, assistant_my_rides,
 --   assistant_my_wallet, send_rider_assistant_ticket. None returns an address, a place, or who the driver was.
 --
 -- A reason that somebody of the team typed when they canceled a trip does not leave the database here: only
 -- what has the shape of a code (words_like_this) does, and the function drops the ones it does not know.
+--
+-- It can run again over itself. Over a body of 00800 or 00801 that somebody changed later it stops, even if the
+-- change kept the mark '-- 00886': its own bodies are known by their fingerprint, next to the ones it replaces.
 
 SET LOCAL lock_timeout = '2s';
 
--- It replaces bodies of 00800 and 00801: over any other body it changes nothing.
+-- It replaces bodies of 00800 and 00801: over any other body it changes nothing. Each one with its
+-- fingerprint before this migration and after it.
 DO $needs$
 DECLARE
   v_bad text;
@@ -27,30 +34,31 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.rides'::regclass AND attname = 'requester_rides_along' AND NOT attisdropped) THEN
     RAISE EXCEPTION '00886 needs 00769';
   END IF;
-  IF to_regprocedure('public._business_requester_left(uuid)') IS NULL THEN
+  IF to_regprocedure('public._business_requester_left(uuid)') IS NULL OR to_regclass('public.corporate_employees') IS NULL THEN
     RAISE EXCEPTION '00886 needs 00872';
   END IF;
   SELECT string_agg(k.sig, ', ') INTO v_bad FROM (VALUES
-    ('44483e7b6d8f26801fea8688b8edf2cd', '_assistant_access(uuid)'),
-    ('bf55e8093d862b714dfe72abe2f67815', '_assistant_cap_mail(date)'),
-    ('fc458d54ce7b40b8c424e31fa375c7ca', '_assistant_cap_micro_usd()'),
-    ('4bd5517231d3fad207981bfd89438e23', '_assistant_daily_limit()'),
-    ('d73065807a09101b1a60e9ddd7024aae', '_assistant_fits(bigint)'),
-    ('95843c582552ab56f6476e5e71284a1d', '_assistant_left(uuid)'),
-    ('1866cfa2d54f56a39d5fd6063b3967f5', '_assistant_mode()'),
-    ('4b7ef72a8a16a9b497954a98fd274b5d', '_assistant_open()'),
-    ('b2ec0f505629a7084468475dd17637ea', 'admin_assistant_conversations(text,text,integer,integer)'),
-    ('bbab97c7bc92a2a5098d56386503b423', 'admin_assistant_stats(integer)'),
-    ('d794599e4cac6ffae76a05fc1b335301', 'admin_save_support_faq(text,text,integer,jsonb)'),
-    ('0d3f7b7a50119715bcfe10aa677d5edf', 'assistant_begin_turn(uuid,uuid,text,text,text,uuid,bigint)'),
-    ('4d79c8c3ff44c3214be667d6668b9c64', 'assistant_finish_turn(uuid,text,jsonb,text[],text,integer,integer,bigint)'),
-    ('0d9e9f8445b5cefdc5fe802a5da55083', 'assistant_reserve(bigint)'),
-    ('57b4d19e0a4f6826207e5013322a19bb', 'check_assistant_provider()'),
-    ('c8d7233b7aafba24cb095a46354d5617', 'get_my_assistant(boolean)')
-    ) AS k(md5, sig)
+    ('44483e7b6d8f26801fea8688b8edf2cd', '6716e005f1108b4a2181ed9a25f1d9f6', '_assistant_access(uuid)'),
+    ('bf55e8093d862b714dfe72abe2f67815', '5a5a37a7949300e8d02334b529874db6', '_assistant_cap_mail(date)'),
+    ('fc458d54ce7b40b8c424e31fa375c7ca', '728fc3a05807c9f93903787d4e764ff1', '_assistant_cap_micro_usd()'),
+    ('4bd5517231d3fad207981bfd89438e23', 'f89bb2b07fb75ba657fbf54c5cb9f65d', '_assistant_daily_limit()'),
+    ('d73065807a09101b1a60e9ddd7024aae', 'add7d22cccead8a88a2cfa01b3baf36b', '_assistant_fits(bigint)'),
+    ('95843c582552ab56f6476e5e71284a1d', '3e9a4a83739015f48e973016c4c422d0', '_assistant_left(uuid)'),
+    ('1866cfa2d54f56a39d5fd6063b3967f5', '89afee7a23c035010f26c9a441847e98', '_assistant_mode()'),
+    ('4b7ef72a8a16a9b497954a98fd274b5d', 'f5e94c46d6cea1205eadfaccce63d87d', '_assistant_open()'),
+    ('b2ec0f505629a7084468475dd17637ea', 'dc9eb1a0267e443c8cd60448d581ab50', 'admin_assistant_conversations(text,text,integer,integer)'),
+    ('bbab97c7bc92a2a5098d56386503b423', 'fc5c3447daa874dcaf07fff425b0b1b3', 'admin_assistant_stats(integer)'),
+    ('d794599e4cac6ffae76a05fc1b335301', 'd64c3ce4e2e1d97ad8cb12caa837c06d', 'admin_save_support_faq(text,text,integer,jsonb)'),
+    ('568dad2efe822bd0b532f7bf5a0f72d9', '631d50534abc04ea51512a5ebb39f6f5', 'admin_support_faqs()'),
+    ('0d3f7b7a50119715bcfe10aa677d5edf', 'a4d1d0e1b720da1c67899f1aae0e88e7', 'assistant_begin_turn(uuid,uuid,text,text,text,uuid,bigint)'),
+    ('4d79c8c3ff44c3214be667d6668b9c64', '2a824eee67184e706bf1e5455928a7bb', 'assistant_finish_turn(uuid,text,jsonb,text[],text,integer,integer,bigint)'),
+    ('0d9e9f8445b5cefdc5fe802a5da55083', '0f2f8c5425dc9c7f6e144a73831c412f', 'assistant_reserve(bigint)'),
+    ('57b4d19e0a4f6826207e5013322a19bb', '36938acd9ce6eb6893c785b3b0be312d', 'check_assistant_provider()'),
+    ('c8d7233b7aafba24cb095a46354d5617', 'e25082b7c013bcd57cb6384dee02b672', 'get_my_assistant(boolean)')
+    ) AS k(old_md5, new_md5, sig)
    WHERE to_regprocedure('public.' || k.sig) IS NULL
       OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.' || k.sig)
-                      AND (md5(replace(p.prosrc, chr(13), '')) = k.md5 OR position('-- 00886' IN p.prosrc) > 0));
+                      AND md5(replace(p.prosrc, chr(13), '')) IN (k.old_md5, k.new_md5));
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00886: these are not the bodies it knows: %', v_bad;
   END IF;
@@ -271,6 +279,9 @@ AS $function$
     'canceledBy', CASE WHEN p_ride.status <> 'canceled' OR p_ride.canceled_by IS NULL THEN NULL
                        WHEN p_ride.canceled_by = p_ride.customer_id THEN 'you'
                        WHEN p_ride.canceled_by = (SELECT dp.user_id FROM public.driver_profiles dp WHERE dp.id = p_ride.driver_id) THEN 'driver'
+                       -- Somebody else of the business that sent it (00872), also if they do not work there any more.
+                       WHEN EXISTS (SELECT 1 FROM public.business_holds h JOIN public.corporate_employees e ON e.corporate_account_id = h.corporate_account_id
+                                     WHERE h.ride_id = p_ride.id AND e.user_id = p_ride.canceled_by) THEN 'business'
                        ELSE 'team' END,
     'reason', CASE WHEN p_ride.status <> 'canceled' THEN NULL
                    WHEN p_ride.cancellation_reason_code IS NOT NULL THEN p_ride.cancellation_reason_code
@@ -697,6 +708,42 @@ AS $function$
   SELECT public.admin_assistant_stats('driver', p_days)
 $function$;
 
+-- What the panel lists, by app. Without an app, the ones of the drivers.
+CREATE OR REPLACE FUNCTION public.admin_support_faqs_of(p_audience text)
+RETURNS TABLE (audience text, topic text, sort_order integer, is_active boolean,
+               question_es text, answer_es text, question_en text, answer_en text,
+               question_pt text, answer_pt text, alternates text[], before_approval boolean,
+               revision integer, updated_at timestamptz, editor text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+#variable_conflict use_column
+BEGIN
+  IF NOT (public.is_ops_staff() OR public.is_marketing()) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT f.audience, f.topic, f.sort_order, f.is_active, f.question_es, f.answer_es, f.question_en,
+         f.answer_en, f.question_pt, f.answer_pt, f.alternates, f.before_approval, f.revision, f.updated_at,
+         NULLIF(btrim(u.full_name), '')
+    FROM public.support_faqs f
+    LEFT JOIN public.users u ON u.id = f.updated_by
+   WHERE f.audience = p_audience
+   ORDER BY f.sort_order, f.topic;
+END
+$function$;
+CREATE OR REPLACE FUNCTION public.admin_support_faqs()
+RETURNS TABLE (audience text, topic text, sort_order integer, is_active boolean,
+               question_es text, answer_es text, question_en text, answer_en text,
+               question_pt text, answer_pt text, alternates text[], before_approval boolean,
+               revision integer, updated_at timestamptz, editor text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  -- 00886
+  SELECT o.audience, o.topic, o.sort_order, o.is_active, o.question_es, o.answer_es, o.question_en, o.answer_en, o.question_pt,
+         o.answer_pt, o.alternates, o.before_approval, o.revision, o.updated_at, o.editor
+    FROM public.admin_support_faqs_of('driver') WITH ORDINALITY o ORDER BY o.ordinality
+$function$;
+
 -- The only writer of the questions takes the ones of the passengers too: one word of its body changes.
 DO $save$
 DECLARE
@@ -811,12 +858,12 @@ BEGIN
   FOR f IN SELECT p.oid::regprocedure AS sig, p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
       AND (p.proname ~ '^_assistant_' OR p.proname IN ('get_my_assistant', 'get_my_rider_assistant', 'assistant_my_rides', 'assistant_my_wallet',
         'send_rider_assistant_ticket', 'assistant_reserve', 'assistant_begin_turn', 'assistant_finish_turn', 'check_assistant_provider',
-        'admin_assistant_conversations', 'admin_assistant_conversations_of', 'admin_assistant_stats')) LOOP
+        'admin_assistant_conversations', 'admin_assistant_conversations_of', 'admin_assistant_stats', 'admin_support_faqs', 'admin_support_faqs_of')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.sig);
     IF f.proname NOT LIKE '\_%' THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f.sig);
     END IF;
-    IF f.proname ~ '^(get_my_|assistant_my_|send_rider_|admin_assistant_)' THEN
+    IF f.proname ~ '^(get_my_|assistant_my_|send_rider_|admin_)' THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', f.sig);
     END IF;
   END LOOP;
@@ -830,10 +877,10 @@ DECLARE
 BEGIN
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname ~ '^_?(get_my_assistant|get_my_rider_assistant|assistant_|send_assistant_|send_rider_assistant_|admin_assistant_|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
+     AND p.proname ~ '^_?(get_my_assistant|get_my_rider_assistant|assistant_|send_assistant_|send_rider_assistant_|admin_assistant_|admin_support_faqs|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
      AND (has_function_privilege('anon', p.oid, 'EXECUTE')
           OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
-             <> (p.proname ~ '^(get_my_|assistant_my_|send_assistant_|send_rider_|request_driver_review|rate_assistant_turn|admin_assistant_)'));
+             <> (p.proname ~ '^(get_my_|assistant_my_|send_assistant_|send_rider_|request_driver_review|rate_assistant_turn|admin_)'));
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00886: wrong EXECUTE on %', v_bad;
   END IF;

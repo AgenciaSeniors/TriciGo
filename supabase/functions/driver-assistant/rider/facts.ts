@@ -30,6 +30,7 @@ const STATUS: Record<string, Text> = {
 const CANCELED_BY: Record<string, Text> = {
   you: text('por ti', 'by you', 'por você'),
   driver: text('por el conductor', 'by the driver', 'pelo motorista'),
+  business: text('por el negocio', 'by the business', 'pelo negócio'),
   team: text('por el equipo de TriciGo', 'by the TriciGo team', 'pela equipe do TriciGo'),
 };
 const PAID: Record<string, Text> = {
@@ -139,6 +140,7 @@ function rides(data: Data, locale: Locale): Reading {
     const who = {
       you: text('lo cancelaste tú', 'you canceled it', 'foi cancelada por você'),
       driver: text('lo canceló el conductor', 'the driver canceled it', 'foi cancelada pelo motorista'),
+      business: text('lo canceló el negocio', 'the business canceled it', 'foi cancelada pelo negócio'),
       team: text('lo canceló el equipo de TriciGo', 'the TriciGo team canceled it', 'foi cancelada pela equipe do TriciGo'),
     }[String(ride.canceledBy)] ?? text('se canceló', 'it was canceled', 'foi cancelada');
     const paid = ride.charge === 'cancellation_fee'
