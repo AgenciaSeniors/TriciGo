@@ -39,6 +39,7 @@ PostgREST y Postgres contestan en inglés técnico («Could not query the databa
 
 - **Una lectura que falla** guarda la clave de `readErrorKey(err, 'app/qué-se-leía')` y la pantalla muestra `t(clave)`, así cambia con el idioma.
 - **Una acción que falla** muestra `getErrorMessage(err, t)`. El motivo que escribe nuestro servidor (un `RAISE` en español) pasa tal cual; lo de PostgREST y Postgres sale como «Error del servidor». Sin `t`, el texto es siempre español: unos 35 lugares de las apps todavía lo llaman así.
+- **Lo que contesta el gateway y no PostgREST** (un 502 a 504, un 520 a 527, o un 5xx sin `code`) llegaba en inglés: supabase-js entrega su texto sin el número. `makeTimeoutFetch` le pone `server_unavailable` delante en todo `/rest/v1/`, y `getErrorMessage` lo reconoce, también cuando un servicio relanza solo el texto. El número, el `code` y las palabras del gateway siguen ahí: de eso dependen `isServerUnavailable`, la cola sin conexión y los pasos del viaje. No agregar frases en inglés a una lista.
 - **Un log no usa `getErrorMessage`,** que ya no trae la causa técnica: en el conductor, `describeError(err)`.
 - **Si falla la página siguiente de una lista, la lista queda.** El motivo y «Reintentar» van debajo, y el botón pide esa misma página. Con `onEndReached`, el desplazamiento no la pide solo después de un fallo (`apps/driver/app/profile/reviews.tsx`).
 
