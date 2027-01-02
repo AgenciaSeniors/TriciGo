@@ -51,6 +51,8 @@ export interface DigitsMessage {
   body: string;
   /** Our login code. With it the message goes to /api/Otp/Send; without it, to /api/Message/Send. */
   code?: string;
+  /** Which otp_codes row `code` is, kept in raw_dlr.code: claim_login_code_rescue (00887) reads it. */
+  codeRef?: { id: string; expires_at: string };
   eventType?: string;
 }
 
@@ -152,6 +154,7 @@ export async function sendSmsViaDigits(
             price: json?.data?.price ?? null,
           },
           event_type: message.eventType ?? null,
+          ...(message.codeRef ? { code: message.codeRef } : {}),
         },
       });
       const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;

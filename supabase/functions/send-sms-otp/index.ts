@@ -3,9 +3,11 @@ import { rateLimit, rateLimitResponse, refundRateLimit, type RateLimitSource } f
 import { resolveDemoOtp } from '../_shared/demo-otp.ts';
 import { ROUTES_READ_TIMEOUT_MS, sendSms, smsChainFor } from '../_shared/sms.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
-import { configFlag } from '../_shared/fx-sync-outcome.ts';
+import { loginCodesPaused } from '../_shared/login-codes-paused.ts';
 import {
   OTP_DAY_MS,
+  OTP_FOREIGN_DAILY_MAX,
+  OTP_FOREIGN_KEY,
   OTP_REPEAT_ATTEMPTS_BELOW,
   OTP_RESEND_COOLDOWN_MS,
   OTP_SEND_DAILY_MAX,
@@ -14,6 +16,7 @@ import {
   canRepeatCode,
   generateOtpCode,
   isWithinResendCooldown,
+  loginCodeText,
   otpSendDayKey,
   otpSendLockKey,
 } from '../_shared/otp-budget.ts';
@@ -41,45 +44,7 @@ const IP_WINDOW_MS = 10 * 60 * 1000;
 const PHONE_MAX = 3;
 const PHONE_WINDOW_MS = 10 * 60 * 1000;
 
-// Codes to numbers outside Cuba share ONE daily budget across all callers.
-// The per-phone limit doesn't bound cost there (an attacker rotates numbers)
-// and the per-IP limit only slows one address, so without this the endpoint
-// would send unlimited paid international SMS (premium-number "SMS pumping").
-// Measured 2026-10-06: 1,390 SMS to +53 and 1 abroad in 90 days, so 20 a day
-// leaves room for every real foreign login. Raise it here if that changes.
-const FOREIGN_DAILY_MAX = 20;
-const FOREIGN_WINDOW_MS = 24 * 60 * 60 * 1000;
-const FOREIGN_KEY = 'send-sms-otp:foreign:global';
-
-// ── Pause switch ──────────────────────────────────────────────────────
-// platform_config.sms_otp_paused = true stops every login-code SMS without a
-// deploy (2026-11-26: after a D7 top-up, codes were marked delivered but most
-// did not arrive, so each one was money spent on nothing). While paused this
-// function sends nothing, writes no code and answers 503 with reason
-// 'sms_paused'. The store-review demo numbers keep working (they send no SMS).
-// A read error counts as "not paused": a broken switch must not stop logins.
-// Only this function reads it: SOS, trusted-contact and bulk SMS keep sending.
-const SMS_OTP_PAUSED_KEY = 'sms_otp_paused';
-
 type ServiceClient = SupabaseClient;
-
-async function smsOtpPaused(supabase: ServiceClient): Promise<boolean> {
-  try {
-    const { data, error } = await supabase
-      .from('platform_config')
-      .select('value')
-      .eq('key', SMS_OTP_PAUSED_KEY)
-      .maybeSingle();
-    if (error) {
-      console.warn('[send-sms-otp] could not read sms_otp_paused, sending:', error.message);
-      return false;
-    }
-    return configFlag((data as { value?: unknown } | null)?.value, false);
-  } catch (e) {
-    console.warn('[send-sms-otp] could not read sms_otp_paused, sending:', e instanceof Error ? e.message : String(e));
-    return false;
-  }
-}
 
 interface ActiveCode {
   id: string;
@@ -89,6 +54,8 @@ interface ActiveCode {
   expires_at: string;
   /** The provider that accepted the last SMS with this code (00881). Null or missing: not known. */
   sent_through?: string | null;
+  /** The provider that said it could not deliver this code, which then went out through another one (00887). */
+  rescued_from?: string | null;
 }
 
 // The code verify_cuba_otp would check now: newest unverified, unexpired row.
@@ -295,12 +262,12 @@ Deno.serve(async (req) => {
       );
     }
 
-    // ── Pause switch (see SMS_OTP_PAUSED_KEY). Below the demo branch so store
+    // ── Pause switch (_shared/login-codes-paused.ts). Below the demo branch so store
     // review keeps working, and above every per-number budget so a paused
     // request takes none: the per-IP token is the only one taken, and it goes
     // back. No send-sms-otp:phone: row is written, so the SMS watchdog (00556)
     // sees no failed sends while paused and does not report an outage.
-    if (await smsOtpPaused(supabase)) {
+    if (await loginCodesPaused(supabase)) {
       await giveBack(`send-sms-otp:${clientIP}`, IP_WINDOW_MS);
       console.warn('[send-sms-otp] paused by platform_config.sms_otp_paused: no SMS sent');
       return new Response(
@@ -343,7 +310,7 @@ Deno.serve(async (req) => {
       await giveBack(`send-sms-otp:phone:${normalizedPhone}`, PHONE_WINDOW_MS);
       await giveBack(otpSendDayKey(normalizedPhone), OTP_DAY_MS);
       await giveBack(`send-sms-otp:${clientIP}`, IP_WINDOW_MS);
-      if (foreignCapped) await giveBack(FOREIGN_KEY, FOREIGN_WINDOW_MS);
+      if (foreignCapped) await giveBack(OTP_FOREIGN_KEY, OTP_DAY_MS);
       await releaseLock();
     };
 
@@ -386,7 +353,7 @@ Deno.serve(async (req) => {
       }
     }
     if (foreignCapped) {
-      const rlForeign = await take(FOREIGN_KEY, FOREIGN_DAILY_MAX, FOREIGN_WINDOW_MS);
+      const rlForeign = await take(OTP_FOREIGN_KEY, OTP_FOREIGN_DAILY_MAX, OTP_DAY_MS);
       if (!rlForeign.allowed) {
         console.warn('[send-sms-otp] daily budget for foreign numbers used up');
         // This send went out on no SMS, so give back the per-phone tokens it took.
@@ -413,8 +380,9 @@ Deno.serve(async (req) => {
 
     // ── The providers for this number (_shared/sms.ts, platform_config.sms_routes) ──
     // A live code means that this is a resend: whoever asks again probably did not get the SMS, so
-    // the provider that accepted it is tried after the others.
-    const lastProvider = current?.sent_through ?? undefined;
+    // the provider that accepted it is tried after the others. After a rescue (00887) it is the one
+    // that said that it could not deliver.
+    const lastProvider = current?.rescued_from ?? current?.sent_through ?? undefined;
     const smsChain = await smsChainFor(normalizedPhone, { db: supabase, lastProvider });
     if (lastProvider) {
       console.log(`[send-sms-otp] resend: the code went out through ${lastProvider}, now ${smsChain[0]?.name} goes first`);
@@ -503,8 +471,9 @@ Deno.serve(async (req) => {
     const result = await sendSms(
       {
         phone: normalizedPhone,
-        body: `Tu código TriciGo es ${code}. Vence en 10 min. No lo compartas.`,
+        body: loginCodeText(code),
         code,
+        ...(codeId ? { codeRef: { id: codeId, expires_at: newExpiry } } : {}),
         eventType: 'otp',
       },
       { db: supabase, chain: smsChain },

@@ -826,6 +826,27 @@ describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
       expect(smsText()).toContain(code);
     });
 
+    // 00887 finds the code of an SMS by this, and knows by its expiry that no later send has started.
+    it('each SMS of Digits says which code it carries and until when', async () => {
+      routes(DIGITS_FIRST);
+      await send();
+      const row = db.tables.otp_codes[0];
+      const code = () => (db.tables.sms_deliveries.at(-1)?.raw_dlr as Row).code;
+      expect(code()).toEqual({ id: row.id, expires_at: row.expires_at });
+      aMinuteLater();
+      row.sent_through = 'd7';
+      await send();
+      expect(throughDigits()).toBe(2);
+      expect(code()).toEqual({ id: row.id, expires_at: row.expires_at });
+    });
+
+    it('goes through D7 again when it was D7 that rescued the code: Digits said that it could not', async () => {
+      routes(DIGITS_FIRST);
+      Object.assign(textedCode('d7'), { rescued_from: 'digits' });
+      await send();
+      expect([throughD7(), throughDigits()]).toEqual([1, 0]);
+    });
+
     it('goes through Digits when D7 is the first of the table and accepted it', async () => {
       routes({ default: ['d7', 'digits'] });
       textedCode('d7');

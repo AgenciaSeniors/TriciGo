@@ -85,6 +85,19 @@ export const CODE_REPEAT_MAX_AGE_MS = 20 * 60 * 1000;
 export const OTP_SEND_LOCK_WINDOW_MS = 60 * 1000;
 export const otpSendLockKey = (phone: string) => `otp-send-lock:${phone}`;
 
+// Codes to numbers outside Cuba share ONE daily budget across all callers.
+// The per-phone limit doesn't bound cost there (an attacker rotates numbers)
+// and the per-IP limit only slows one address, so without this the endpoint
+// would send unlimited paid international SMS (premium-number "SMS pumping").
+// Measured 2026-10-06: 1,390 SMS to +53 and 1 abroad in 90 days, so 20 a day
+// leaves room for every real foreign login. Raise it here if that changes.
+export const OTP_FOREIGN_DAILY_MAX = 20;
+export const OTP_FOREIGN_KEY = 'send-sms-otp:foreign:global';
+
+/** The SMS of a login code. One part: with "ó" it is UCS-2, and 70 characters fit. */
+export const loginCodeText = (code: string, minutes = OTP_TTL_MS / 60_000) =>
+  `Tu código TriciGo es ${code}. Vence en ${minutes} min. No lo compartas.`;
+
 const ms = (v: unknown): number => (typeof v === 'string' ? Date.parse(v) : NaN);
 
 /** True when the code row says the number was texted less than 60 s ago. Unreadable → false (send). */
