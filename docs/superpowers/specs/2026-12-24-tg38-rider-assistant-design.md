@@ -120,7 +120,8 @@ under the answer.
 
 - **Where:** first thing in Perfil → Ayuda, above the questions. A row "Pregúntale al asistente", shown
   only when it can answer; if not, Help stays as it is today. The questions of Help come from the table,
-  and from the bundle when the table cannot be read. The Help for who has no session (`app/support.tsx`)
+  and from the bundle when the table cannot be read or never had any. When the team withdrew them all
+  there are none (`get_rider_support_faqs`). The Help for who has no session (`app/support.tsx`)
   and the web keep the bundle.
 - **The screen**, with the look of the passenger app (its tokens, light and dark):
 
@@ -175,7 +176,7 @@ under the answer.
   anything else is left empty. "Mi casa" and "mi trabajo" use their saved places. No origin: their
   current position, if they allowed it. Any other place opens the usual address search with the words
   typed in, and the passenger picks the row: a place is never chosen for them. The model is told the day
-  and the hour in Cuba; a date that is not real, is not the day that was named or is past is not
+  and the hour in Cuba; a date that is not real, is not the day or the hour that was named or is past is not
   used, and the card asks for it: "a las 5 de la mañana", said at night, is not now. No date, or one less than 30
   minutes away, means now. Everything can be changed in the card, and the price follows.
 - **The price** comes from `rideService.getLocalFareEstimate`, for the four vehicles of the booking

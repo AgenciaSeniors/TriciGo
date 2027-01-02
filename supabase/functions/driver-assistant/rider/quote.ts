@@ -4,6 +4,7 @@
 // The price is worked out by the app (getLocalFareEstimate), which also decides if that hour is possible.
 import { cubaTimeZone } from '../../_shared/cuba-time.ts';
 import type { Action } from '../types.ts';
+import { inFigures, isTheHour } from './hour.ts';
 
 type Quote = Extract<Action, { type: 'quote' }>;
 
@@ -39,7 +40,7 @@ const TIME = new RegExp(`\\b(?:${[
   'today|tomorrow|tonight|(?<!good )(?:morning|afternoon|evening|night)|noon|midnight|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday',
   'hoje|amanha|manha|cedo|(?<!boa )noite|(?:segunda|terca|quarta|quinta|sexta) feira|na (?:segunda|terca|quarta|quinta|sexta)(?! avenida)',
   '(?:a|para|sobre|desde|tipo) las? \\d{1,2}|(?:at|by|around|as) \\d{1,2}|\\d{1,2} ?(?:am|pm|a m|p m|hs?|hrs|horas?|hours?|dias?|days?|minutos?|minutes?|o clock)|\\d{1,2}:\\d{2}',
-  '(?:dentro de|en|in|em|daqui a) \\w+ (?:horas?|hours?|dias?|days?|minutos?|minutes?)',
+  '(?:dentro de|en|in|em|daqui a) \\w+ (?:horas?|hours?|dias?|days?|minutos?|minutes?)|(?:in|within) half an? hour',
 ].join('|')})\\b`);
 const ENGLISH_MONTHS = ['january|jan', 'february|feb', 'march', 'april|apr', 'may', 'june|jun', 'july|jul', 'august|aug', 'september|sept|sep', 'october|oct', 'november|nov', 'december|dec'];
 const MONTHS = ['enero|janeiro', 'febrero|fevereiro', 'marzo|marco', 'abril', 'mayo|maio', 'junio|junho', 'julio|julho', 'agosto', 'septiembre|setiembre|setembro', 'octubre|outubro', 'noviembre|novembro', 'diciembre|dezembro']
@@ -111,8 +112,11 @@ export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, s
   };
   const from = typeof desde === 'string' && HERE.test(plain(desde)) ? null : read(desde, 'from');
   const to = read(hasta, 'to');
-  const timed = said.map((message) => TIME.test(withHours(message)));
-  const when = isMoment(cuando) && timed.includes(true) && !isPast(cuando) && isTheDay(cuando, messages) ? cuando : null;
-  if (!when && (cuando ? timed.includes(true) || messages.some((message) => MAYBE.test(message)) : timed.at(-1))) unclear.push('when');
+  const written = said.map(withHours);
+  // With an hour from the model, one in words is also one: "a las ocho". Without it, "las dos" can be two women.
+  const figures = written.map(inFigures);
+  const timed = written.map((message, index) => TIME.test(message) || (!!cuando && TIME.test(figures[index]!)));
+  const when = isMoment(cuando) && timed.includes(true) && !isPast(cuando) && isTheDay(cuando, messages) && isTheHour(cuando, written, inCuba) ? cuando : null;
+  if (!when && (cuando ? timed.includes(true) || figures.some((message) => MAYBE.test(message)) : timed.at(-1))) unclear.push('when');
   return { type: 'quote', from, to, when, unclear };
 }

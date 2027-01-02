@@ -26,7 +26,9 @@ the price of a trip.
 ## The price of a trip
 
 The model says from where, to where and when. A place is kept only if its words are in what the passenger
-wrote in that conversation, and an hour only if they named one and it exists (`rider/quote.ts`). What they
+wrote in that conversation, and an hour only if they named one, it exists and it is the one that they wrote
+(`rider/quote.ts`, `rider/hour.ts`): with "mañana a las 8 de la noche", five in the morning is asked again. "A las 8"
+can be two hours, and the model chooses; "antes de las 8", "sobre las 8" and "de 5 a 8" are as wide as they say. What they
 said and cannot be used goes in `unclear`, and the card asks for it: empty means that nothing was said, and only
 then it takes where they are and now. The card
 (`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched and
