@@ -144,7 +144,10 @@ it('uses different moments for the home cards and opens the matching delivery an
   const home = renderToStaticMarkup(<HomeClient />);
   expect(home).toContain('/paseo/parada-lite.webp');
   expect(home).toContain('/escenas/recepcion.webp');
-  expect(home).toContain('/escenas/turno.webp');
+  const sections = document.createElement('main');
+  sections.innerHTML = home;
+  const crew = sections.querySelector('#conductores img');
+  expect(crew?.getAttribute('src')).toBe('/images/blog/bienvenidos-tricigo-cuba.webp');
   expect(home).not.toContain('/escenas/piquera.webp');
   expect(home).toContain('/paseo/casa-lite.webp');
   expect(home).toContain('/escenas/familia.webp');
