@@ -15,7 +15,9 @@ import { Fields, SelectField } from '@/components/ui/Field';
 import { Card } from '@/components/ui/Group';
 import { StateMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
+import { activeRideChanged } from '@/lib/activeRideSignal';
 import { useRead } from '@/lib/useRead';
+import { MyInvitations } from './MyInvitations';
 import { NewShipment, type ShipmentDraft } from './NewShipment';
 import { repeatedParcel } from './parcelDetails';
 import { ShipmentDebt } from './ShipmentDebt';
@@ -59,6 +61,8 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const [followed, setFollowed] = useState<string | null>(null);
   /** The last one on the page that is known to be over. */
   const [ended, setEnded] = useState<string | null>(null);
+  /** Nobody of a business, and one is waiting for their answer. */
+  const [invited, setInvited] = useState(false);
   /** Something was written in the form that is open. */
   const written = useRef(false);
   /** The one that is asked for again. Another number is another form. */
@@ -114,7 +118,11 @@ export function ShipmentDesk({ userId }: { userId: string }) {
     }
   }, [userId]);
   useEffect(() => { void settleParked(); }, [settleParked]);
-  const over = (id: string) => { if (id === rideId) setEnded(id); };
+  const over = (id: string) => {
+    if (id !== rideId) return;
+    setEnded(id);
+    activeRideChanged();
+  };
   // Who may not ask for shipments comes to look at them.
   useEffect(() => {
     if (!desk.data) return;
@@ -144,11 +152,16 @@ export function ShipmentDesk({ userId }: { userId: string }) {
   const managed = businesses.filter((one) => one.role === 'admin').map((one) => one.id);
   const status = rideId && <ShipmentStatus key={rideId} rideId={rideId} justBooked={shown !== null} managed={managed} onEnded={over} onOpen={setShown} onAnother={startOver} />;
   if (businesses.length === 0 && !kept && !parked) {
-    // Nobody in the pilot: not a word about it.
+    // Nobody in the pilot: not a word about it. Who was invited to a business of it answers here too.
     return status || (
-      <StateMessage icon="building" title={t('business_shipment.none')} description={t('business_shipment.none_text')}>
-        <ButtonLink look="primary" href="/book">{t('business_shipment.book')}</ButtonLink>
-      </StateMessage>
+      <>
+        <MyInvitations userId={userId} onJoined={stale} onOpen={setInvited} />
+        {!invited && (
+          <StateMessage icon="building" title={t('business_shipment.none')} description={t('business_shipment.none_text')}>
+            <ButtonLink look="primary" href="/book">{t('business_shipment.book')}</ButtonLink>
+          </StateMessage>
+        )}
+      </>
     );
   }
 

@@ -36,7 +36,8 @@ vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxMo
 import BusinessShipmentsPage from '@/app/negocios/page';
 import { keepRequest, keptRequest, parkedRequest } from '@/components/company/shipmentRequest';
 import { I18nProvider } from '@/app/providers';
-import { finishStyle, onMap, resetMapbox } from './support/fakeMapbox';
+import { onActiveRideChanged } from '@/lib/activeRideSignal';
+import { finishStyle, onMap, resetMapbox, theMap } from './support/fakeMapbox';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ANA = { id: uuid(1), phone: '+5355550101' };
@@ -241,9 +242,14 @@ describe('a shipment from the first field to the driver', { timeout: 30_000 }, (
     rides = [{ id: uuid(7_500), customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'searching', estimated_fare_cup: 900, final_fare_cup: null, pickup_address: 'Calle 1', dropoff_address: 'Calle 2', created_at: new Date().toISOString() }];
     await open(tr('active_ride_banner.status_searching', { ns: 'web' }));
     rides[0]!.status = status;
+    // The notice of the site over this page is told, so it does not go on saying that there is one in progress.
+    const told = vi.fn();
+    const stop = onActiveRideChanged(told);
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(screenText()).toContain(t(textKey)), 8_000);
     expect(screenText()).not.toContain(t('step_parcel'));
+    await waitFor(() => expect(told).toHaveBeenCalled());
+    stop();
   });
 });
 
@@ -261,11 +267,38 @@ describe('what the form does not let through', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(t('step_destination'));
   });
 
-  it('asks for the place first, and never picks one by itself', async () => {
+  it('asks for the place first, and never picks one of several by itself', async () => {
     await open();
     await continueTo('to_destination');
     expect(document.activeElement).toBe(select('pickup_place'));
     expect(select('pickup_place').value).toBe('');
+  });
+
+  it('with one place there is nothing to choose, and its address is there to check', async () => {
+    pickups = [place(1, AZUL.id, 'Almacén')];
+    await open();
+    expect(select('pickup_place').value).toBe(pickups[0]!.id);
+    expect(screenText()).toContain('Calle 1 e/ A y B');
+  });
+
+  it('the place that is left is not chosen in the name of the one that is gone', async () => {
+    await open();
+    await selectOption(select('pickup_place'), pickups[0]!.id);
+    pickups = pickups.slice(1);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain(t('error.place_gone')), 8_000);
+    await flush();
+    expect(select('pickup_place').value).toBe('');
+  });
+
+  it('the map of the destination opens around the shop', async () => {
+    pickups = [{ ...place(1, AZUL.id, 'Almacén'), lat: 20.02, lng: -75.83 }];
+    await open();
+    await fillParcel();
+    await continueTo('to_destination');
+    await finishStyle();
+    const { lat, lng } = theMap().getCenter();
+    expect([lat.toFixed(2), lng.toFixed(2)]).toEqual(['20.02', '-75.83']);
   });
 
   it('a destination needs a point in Cuba: a text alone does not go on', async () => {
@@ -1081,6 +1114,18 @@ describe('who can use it', { timeout: 30_000 }, () => {
     await open(t('none'));
     expect(screenText()).not.toMatch(/negocio|piloto/i);
     expect(document.querySelector('form')).toBeNull();
+  });
+
+  it('who was invited to a business answers here, and then the page is the one of that business', async () => {
+    businesses = [];
+    let waiting = [{ id: uuid(5_001), business_name: AZUL.name, invited_by: 'Luis P.', role: 'employee', expires_at: '2027-01-09T15:00:00Z' }];
+    backend.onPath('/rest/v1/rpc/get_my_business_invitations', () => json(waiting));
+    backend.onPath('/rest/v1/rpc/answer_business_invitation', () => { waiting = []; businesses = [{ ...AZUL, can_book: false }]; return json({ status: 'accepted' }); });
+    await open(tr('business_people.mine_from', { ns: 'web', name: 'Luis P.', business: AZUL.name }));
+    expect(screenText()).not.toContain(t('none'));
+    await press(getButton(tr('business_people.accept_label', { ns: 'web', business: AZUL.name })));
+    await waitFor(() => expect(queryAllButtons(tr('business_shipments.list', { ns: 'web' }))).toHaveLength(1), 8_000);
+    expect(screenText()).toContain(AZUL.name);
   });
 
   it.each([

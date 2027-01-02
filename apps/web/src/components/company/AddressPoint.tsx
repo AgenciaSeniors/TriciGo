@@ -94,7 +94,7 @@ export function AddressPointField({ at, label, placeholder, pinName, mapName, ne
   /** What the pin of the map is called. */
   pinName: string;
   mapName: string;
-  /** The search looks around here first. The same object while it is the same place. */
+  /** The search looks around here first, and the map opens here. The same object while it is the same place. */
   near?: GeoPoint;
   /** See AddressAutocomplete. */
   recents?: boolean;
@@ -128,6 +128,7 @@ export function AddressPointField({ at, label, placeholder, pinName, mapName, ne
       <div>
         <PointMap
           name={mapName}
+          center={near}
           locations={pins}
           selectMode={onMap}
           chosenPoint={point && tapped}

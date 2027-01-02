@@ -339,6 +339,16 @@ describe('the file', { timeout: 30_000 }, () => {
     expect(lines[232]).toContain(tr('cancel_reason.business_search_expired', { ns: 'common' }));
   });
 
+  it('one that was canceled by who asked for it was canceled by no passenger, in the file and on the page', async () => {
+    all = [shipment(1, { status: 'canceled', state: 'canceled', canceled_at: '2026-12-30T15:00:00Z', completed_at: null, charged_cup: null, cancellation_reason: 'rider_canceled' })];
+    await openList();
+    await press(getButton(t('save')));
+    expect(await table()).toContain(t('canceled_by_requester'));
+    await openOne('Cliente 1');
+    expect(screenText()).toContain(t('canceled_by_requester'));
+    expect(screenText()).not.toContain(tr('cancel_reason.rider_canceled', { ns: 'common' }));
+  });
+
   it('goes with the filter of the page', async () => {
     all = [shipment(1), onItsWay(2)];
     await openList();
