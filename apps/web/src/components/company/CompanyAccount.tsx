@@ -99,7 +99,7 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, r
 
 function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId: string; userId: string; recharged: boolean; canPay: boolean; recharge: CompanyRecharge }) {
   const { t } = useTranslation('web');
-  const balance = useRead(accountId, async (id) => (await walletService.getCorporateBalance(id)).available, { refresh: true });
+  const balance = useRead(accountId, walletService.getCorporateBalance, { refresh: true });
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
   const [error, setError] = useState<{ field: 'amount' | 'country' | null; text: string } | null>(null);
@@ -161,12 +161,13 @@ function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId
               <dd>
                 {balance.data === undefined
                   ? <><WebSkeleton width="9rem" height="1.75rem" /><span className="sr-only">{t('wallet.loading_balance')}</span></>
-                  : formatTRC(balance.data)}
+                  : formatTRC(balance.data.available)}
               </dd>
             </dl>
             {!open && <Button look="primary" onClick={() => setOpen(true)}>{t('corporate_recharge_btn')}</Button>}
           </div>
         )}
+        {!!balance.data?.held && !balance.failed && <p className={styles.groupNote}>{t('corporate_balance_held', { amount: formatTRC(balance.data.held) })}</p>}
         {balance.stale && <p role="status" className={styles.groupNote}>{t('rider:home.balance_last_known')}</p>}
         {recharged && <FormMessage tone="success">{t('corporate_recharge_success')}</FormMessage>}
         {open && (

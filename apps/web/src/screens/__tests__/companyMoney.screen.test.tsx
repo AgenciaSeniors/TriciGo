@@ -487,6 +487,20 @@ it('leaving the page while a payment is being opened moves nobody', async () => 
   expect(window.location.hash).toBe('');
 });
 
+describe('what is reserved for shipments in progress', () => {
+  it('is said beside a balance that does not have it any more', async () => {
+    balance = () => json([{ available: 0, held: 781 }]);
+    await open();
+    await waitFor(() => expect(screenText()).toContain(web('corporate_balance_held', { amount: '781 TriciCoin' })));
+  });
+
+  it('with nothing reserved there is no word about it', async () => {
+    await open();
+    await waitFor(() => expect(screenText()).toContain('1,000 TriciCoin'));
+    expect(screenText()).not.toContain('reservad');
+  });
+});
+
 describe('who sees and does what', () => {
   it('a plain employee sees the rules, and nothing of the money', async () => {
     role = 'employee';

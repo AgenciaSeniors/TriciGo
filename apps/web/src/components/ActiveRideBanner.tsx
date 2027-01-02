@@ -23,12 +23,13 @@ import type { Ride } from '@tricigo/types';
 import { startActiveRidesPoller, type PollerWakeSignals } from '@tricigo/utils/activeRidePoller';
 import { useAuth } from '@/app/providers';
 import { useRiderLocationSharing } from '@/hooks/useRiderLocationSharing';
+import { onActiveRideChanged } from '@/lib/activeRideSignal';
 import { useShownAddress } from '@/lib/useShownAddress';
 
 /** Sign-in and onboarding: the rider is not in the site yet, the notice would be noise. */
 const HIDDEN_ON = ['/login', '/auth', '/complete-profile', '/verify-phone'];
 
-/** The tab's visibility and the network, as the poller needs them. */
+/** The tab's visibility, the network and a page that says that a ride is over, as the poller needs them. */
 const browserSignals: PollerWakeSignals = {
   isVisible: () => document.visibilityState !== 'hidden',
   subscribe(wake) {
@@ -37,9 +38,11 @@ const browserSignals: PollerWakeSignals = {
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', wake);
+    const stopListening = onActiveRideChanged(wake);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', wake);
+      stopListening();
     };
   },
 };

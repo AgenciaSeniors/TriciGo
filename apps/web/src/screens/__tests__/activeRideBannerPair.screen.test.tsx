@@ -5,6 +5,7 @@ import { i18n } from '@tricigo/i18n';
 import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { ActiveRideBanner } from '@/components/ActiveRideBanner';
+import { activeRideChanged } from '@/lib/activeRideSignal';
 
 const rider = { id: '11111111-1111-4111-8111-111111111111' };
 const own = {
@@ -98,4 +99,13 @@ it('refreshes the guest status on return and drops the finished ride on reconnec
   await act(async () => { window.dispatchEvent(new Event('online')); });
   await waitFor(() => expect(document.querySelectorAll('a')).toHaveLength(1));
   checkBanner(guest, 'Llegando al destino');
+});
+
+it('goes as soon as the page says that the ride is over, and not at the next look', async () => {
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [own]));
+  await renderScreen(ActiveRideBanner);
+  await waitFor(() => expect(document.querySelectorAll('a')).toHaveLength(1));
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, []));
+  await act(async () => { activeRideChanged(); });
+  await waitFor(() => expect(document.querySelectorAll('a')).toHaveLength(0), 3_000);
 });

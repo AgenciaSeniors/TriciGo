@@ -87,6 +87,15 @@ export function NewShipment({ userId, business, kept, draft, onWritten, onHeld, 
   }, [view, ready, takesFocus]);
   const go = useCallback((next: Step) => { setRefusal(null); setStep(next); }, []);
 
+  // With one place there is nothing to choose. Only when the form opens: never the one that is left in the name of another.
+  const offered = useRef(fields.pickupId !== '');
+  useEffect(() => {
+    if (!places.data || offered.current) return;
+    offered.current = true;
+    const [only, ...others] = places.data;
+    if (only && !others.length) setFields((now) => (now.pickupId ? now : { ...now, pickupId: only.id }));
+  }, [places.data]);
+
   const pickup = places.data?.find((place) => place.id === fields.pickupId);
   // Its place is out of use: never another one in its name. What was written of the parcel is still good.
   useEffect(() => {

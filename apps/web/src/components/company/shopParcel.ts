@@ -1,4 +1,5 @@
 import { AppError, businessParcelService, type ParcelStateRow, type ShopParcel, type ShopParcelState } from '@tricigo/api';
+import { cancellationReasonText } from '@tricigo/utils';
 import type { BadgeTone } from '@/components/ui/Badge';
 import { SHIPMENT_STATES } from './shipmentStates';
 
@@ -33,6 +34,10 @@ export function shipmentBadge(status: string, parcel: KnownParcel): { textKey: s
   if (parcel?.kind === 'return' && (status === 'in_progress' || status === 'arrived_at_destination')) return PARCEL_STATES.return_authorized!;
   return SHIPMENT_STATES[status] ?? UNKNOWN;
 }
+
+/** Why a shipment was canceled, for its shop. Who asked for it is nobody's passenger. */
+export const whyCanceled = (reason: string | null, t: (key: string, options?: Record<string, unknown>) => string): string | null =>
+  reason === 'rider_canceled' ? t('web:business_shipments.canceled_by_requester') : cancellationReasonText(reason, t);
 
 /** The parcel of one shipment, for who may read it. Before 00873 there is no such thing. */
 export async function readParcel(rideId: string): Promise<ShopParcel | null> {

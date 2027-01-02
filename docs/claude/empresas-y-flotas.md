@@ -97,6 +97,8 @@ Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
 - **El historial lo filtra y lo pagina el servidor** (00872, `ShipmentList.tsx`). Nunca filtrar en el navegador una página como si fuera todo.
 - **Repetir un envío solo llena el formulario:** la persona ve el destino anterior en el mapa y lo confirma, y el precio y la clave son nuevos.
 - **Un CSV para Excel en español se separa con punto y coma** (`shipmentsCsv.ts`); con comas queda todo en una columna.
+- **Una página que sabe que un viaje terminó llama a `activeRideChanged()`** (`lib/activeRideSignal.ts`): el aviso «Tienes un envío en curso» pregunta solo cada 20 segundos, y seguía puesto después de cancelar.
+- **Con un solo local, el formulario ya lo trae elegido; con varios, nunca elige uno.** Tampoco el que queda cuando el elegido sale de uso.
 
 ### Envíos de un negocio: quién los ve, los sigue y los cancela (00872, TG-446)
 

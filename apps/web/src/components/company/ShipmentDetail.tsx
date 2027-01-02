@@ -6,7 +6,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { businessDeliveryService, businessService, rideService, type BusinessLinkAction, type BusinessShipmentDetail } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { cancellationReasonText, formatPhoneForDisplay, formatTRC, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { formatPhoneForDisplay, formatTRC, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { reasonLang } from '@/components/DeliveryVehiclePicker';
 import { FormMessage } from '@/components/FormField';
@@ -24,7 +24,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { codeOf, shipmentErrorKey } from './shipmentErrors';
 import { shipmentReference } from './shipmentsCsv';
 import { ShipmentParcel, hasNews } from './ShipmentParcel';
-import { isOld, readParcel, shipmentBadge } from './shopParcel';
+import { isOld, readParcel, shipmentBadge, whyCanceled } from './shopParcel';
 
 const READ_MS = 15_000;
 /** From here on there can be something to say of the parcel (00873). */
@@ -202,7 +202,7 @@ export function ShipmentDetail({ rideId, userId, businessId, manages, repeat, on
     [t('business_shipments.extra'), !!shipment.extra_cup && formatTRC(shipment.extra_cup)],
     [t('business_shipments.charged'), shipment.charged_cup !== null && shipment.state !== 'canceled' && formatTRC(shipment.charged_cup)],
     [t('business_shipments.ended_at'), day(shipment.completed_at ?? shipment.canceled_at)],
-    [t('business_shipments.reason'), shipment.state === 'canceled' && cancellationReasonText(shipment.cancellation_reason, t)],
+    [t('business_shipments.reason'), shipment.state === 'canceled' && whyCanceled(shipment.cancellation_reason, t)],
   ];
 
   // There is half an hour to decide: it goes before the details, and the title stays where it was.

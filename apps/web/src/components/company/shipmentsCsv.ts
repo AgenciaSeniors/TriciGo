@@ -1,6 +1,6 @@
 import type { BusinessShipment, ParcelStateRow } from '@tricigo/api';
-import { cancellationReasonText, csvCell, TRICICOIN_NAME, utcIsoToHavanaLocal } from '@tricigo/utils';
-import { inList, shipmentBadge } from './shopParcel';
+import { csvCell, TRICICOIN_NAME, utcIsoToHavanaLocal } from '@tricigo/utils';
+import { inList, shipmentBadge, whyCanceled } from './shopParcel';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -27,7 +27,7 @@ export function shipmentsCsv(rows: readonly BusinessShipment[], { parcels, t, la
       shipmentReference(row.ride_id), cubanTime(row.requested_at), t(`web:${shipmentBadge(row.status, inList(parcels, row.ride_id)).textKey}`),
       row.requested_by_name, row.requester_left ? row.followed_by_name : '', row.pickup_name, shownAddress(row.dropoff_address ?? ''), row.recipient_name, row.state === 'canceled' || row.pickup_id === null ? '' : row.fare_cup,
       ...(charges ? [row.charged_cup, row.extra_cup] : []), cubanTime(row.completed_at ?? row.canceled_at),
-      row.state === 'canceled' ? cancellationReasonText(row.cancellation_reason, t) : '',
+      row.state === 'canceled' ? whyCanceled(row.cancellation_reason, t) : '',
     ]),
   ];
   const separator = language.startsWith('en') ? ',' : ';';
