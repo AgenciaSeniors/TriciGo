@@ -1,5 +1,6 @@
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Pressable } from 'react-native';
+import { PlainText as Text } from './PlainText';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
@@ -37,14 +38,14 @@ function DefaultErrorScreen({ labels, onRetry }: { labels?: ErrorBoundaryLabels;
   const retry = labels?.retry ?? t('retry', { defaultValue: 'Reintentar' });
 
   return (
-    <View className="flex-1 justify-center items-center bg-white dark:bg-neutral-900 p-6">
+    <View className="flex-1 justify-center items-center bg-white dark:bg-cuban-dark-paper p-6">
       <View accessibilityElementsHidden className="w-20 h-20 rounded-full bg-primary-50 dark:bg-primary-500/15 items-center justify-center mb-4">
         <Ionicons name="warning-outline" size={40} color={colors.brand.orange} />
       </View>
       <Text className="text-lg font-semibold text-neutral-900 dark:text-neutral-50 mt-2">
         {title}
       </Text>
-      <Text className="text-sm text-neutral-500 dark:text-neutral-400 mt-2 text-center">
+      <Text className="text-sm text-neutral-600 dark:text-neutral-400 mt-2 text-center">
         {message}
       </Text>
       <Pressable

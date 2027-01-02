@@ -8,12 +8,17 @@
 // get_my_wallet_transactions (00729) returns.
 // ============================================================
 
-import { act } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, press, screenText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, screenText, renderScreen, waitFor, queryAllByText } from '@tricigo/screen-test/dom';
+import { sideMargin } from '@tricigo/screen-test/brand-layout';
+import { SCREEN_GUTTER } from '@tricigo/theme';
+import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { router } from 'expo-router';
 import { i18n } from '@tricigo/i18n';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { tr } from '@tricigo/screen-test/i18n';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -24,6 +29,19 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
+import { contrast, hex, over, parseColor } from './support/nativewindColors';
+
+// The theme and the text size the screen reads.
+const theme = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark', text: 1 }));
+vi.mock('react-native', async (importOriginal) => {
+  const real = await importOriginal<typeof import('react-native')>();
+  return { ...real, useColorScheme: () => theme.scheme, useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: theme.text }) };
+});
+
+vi.mock('expo-linear-gradient', () => ({
+  LinearGradient: ({ children }: { children?: ReactNode }) =>
+    createElement('div', { 'data-gradient': '' }, children),
+}));
 
 const output = vi.hoisted(() => ({ write: vi.fn(), share: vi.fn() }));
 vi.mock('expo-file-system/legacy', () => ({
@@ -66,9 +84,141 @@ function wallet(opts: { anchorUsdCents: string | null; unbackedCup: number | nul
 afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
+  theme.scheme = 'light';
   backend = installFakeSupabase();
   await backend.signIn({ id: DRIVER });
   useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
+});
+
+it.each(['light', 'dark'] as const)('keeps pressed gift and recharge labels at AA contrast in %s', async (scheme) => {
+  theme.scheme = scheme;
+  wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+  await renderScreen(WalletScreen);
+  const gift = await waitFor(() => getButton(tr('wallet.gift', { ns: 'driver' })));
+  const recharge = getButton(tr('wallet.recharge_a11y', { ns: 'driver' }));
+
+  for (const [button, key] of [[gift, 'gift'], [recharge, 'recharge']] as const) {
+    await act(async () => {
+      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1 }));
+      // react-native-web activates the pressed state after 50 ms.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    try {
+      const label = getByText(tr(`wallet.${key}`, { ns: 'driver' }));
+      // What the finger sees: the fill of the touch, over the button's own colour.
+      const resting = parseColor(getComputedStyle(button).backgroundColor)!;
+      const fill = Array.from(button.querySelectorAll('*')).map((el) => getComputedStyle(el)).find((css) => css.position === 'absolute' && /^rgb/.test(css.backgroundColor));
+      const background = fill ? over(parseColor(fill.backgroundColor)!, resting) : resting;
+      if (button === gift) expect.soft(contrast(background, resting), `gift changes its fill in ${scheme}`).toBeGreaterThan(1.15);
+      let opacity = 1;
+      for (let node: HTMLElement | null = label; node && button.contains(node); node = node.parentElement) {
+        opacity *= Number(getComputedStyle(node).opacity || 1);
+      }
+      const color = parseColor(getComputedStyle(label).color)!;
+      const painted = over({ ...color, a: color.a * opacity }, background);
+      expect.soft(contrast(painted, background), `${key} pressed in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+      // iOS has no ripple: the pressed action must still show it was touched. The content
+      // scales, from the children function; the button's box stays put (TG-150).
+      let scaled = '';
+      for (let node: HTMLElement | null = label; node && node !== button; node = node.parentElement) {
+        scaled += ` ${getComputedStyle(node).transform}`;
+      }
+      expect.soft(scaled, `${key} pressed feedback`).toContain('scale(0.96)');
+      expect.soft(getComputedStyle(button).transform, `${key} box`).not.toContain('scale');
+    } finally {
+      await act(async () => {
+        button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      });
+    }
+  }
+});
+
+it('gives recharge and gift equal width with space between them and a stronger recharge fill', async () => {
+  wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+  await renderScreen(WalletScreen);
+  const recharge = await waitFor(() => getButton(tr('wallet.recharge_a11y', { ns: 'driver' })));
+  const gift = getButton(tr('wallet.gift', { ns: 'driver' }));
+  const row = recharge.parentElement!;
+  const rechargeStyle = getComputedStyle(recharge);
+  const giftStyle = getComputedStyle(gift);
+  expect(gift.parentElement).toBe(row);
+  expect(getComputedStyle(row).flexDirection).toBe('row');
+  expect(Number.parseFloat(getComputedStyle(row).gap)).toBeGreaterThan(0);
+  expect(rechargeStyle.flexGrow).toBe('1');
+  expect(giftStyle.flexGrow).toBe(rechargeStyle.flexGrow);
+  expect(giftStyle.flexBasis).toBe(rechargeStyle.flexBasis);
+  expect(row.querySelector('[data-gradient]')).toBeNull();
+
+  const rechargeFill = parseColor(rechargeStyle.backgroundColor)!;
+  const giftFill = parseColor(giftStyle.backgroundColor)!;
+  expect(hex(rechargeFill)).toBe(colors.brand.orange);
+  expect(rechargeFill.a).toBe(1);
+  expect(hex(giftFill)).not.toBe(colors.brand.orange);
+  expect(giftFill.a).toBe(1);
+  const rechargeLabel = getByText(tr('wallet.recharge', { ns: 'driver' }));
+  const giftLabel = getByText(tr('wallet.gift', { ns: 'driver' }));
+  const rechargeContrast = contrast(parseColor(getComputedStyle(rechargeLabel).color)!, rechargeFill);
+  const giftContrast = contrast(parseColor(getComputedStyle(giftLabel).color)!, giftFill);
+  expect(giftContrast).toBeGreaterThanOrEqual(4.5);
+  expect(rechargeContrast).toBeGreaterThan(giftContrast);
+});
+
+const WIDEST = 84.8;
+// jsdom measures nothing: the widths are Inter 700 at 15 with its letter spacing, and the row is what
+// a phone leaves after the two margins of 16. "Recarregar" and "Presentear" are the widest labels.
+it.each([
+  [320, 1, false], [360, 1, false], [360, 1.3, false], [320, 1.3, true], [360, 2, true], [411, 2, true],
+])('on a %i dp phone with text at %f no action breaks its label', async (phone, text, stacked) => {
+  theme.text = text;
+  try {
+    wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+    await renderScreen(WalletScreen);
+    const recharge = await waitFor(() => getButton(tr('wallet.recharge_a11y', { ns: 'driver' })));
+    const gift = getButton(tr('wallet.gift', { ns: 'driver' }));
+    const row = getComputedStyle(recharge.parentElement!);
+    const [a, b] = [recharge, gift].map((el) => getComputedStyle(el)) as [CSSStyleDeclaration, CSSStyleDeclaration];
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const room = phone - 64;
+    const inside = (width: number) => width - px(a.paddingLeft) - px(a.paddingRight);
+    expect(row.flexWrap).toBe('wrap');
+    expect([a.flexGrow, a.flexBasis]).toEqual([b.flexGrow, b.flexBasis]);
+    expect(2 * px(a.flexBasis) + px(row.columnGap || row.gap) > room).toBe(stacked);
+    expect(inside(stacked ? room : (room - px(row.columnGap || row.gap)) / 2)).toBeGreaterThanOrEqual(WIDEST * text);
+  } finally {
+    theme.text = 1;
+  }
+});
+
+it('paints the credit balance card with one solid surface', async () => {
+  wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+  await renderScreen(WalletScreen);
+  const label = await waitFor(() => getByText(tr('wallet.balance_label', { ns: 'driver' })));
+  const card = label.parentElement!.parentElement!;
+  expect(card.querySelector('[data-gradient]')).toBeNull();
+  expect(hex(parseColor(getComputedStyle(card).backgroundColor)!)).toBe(cubanLight.bg.elev1);
+});
+
+// TG-489: elTOQUE's terms ask to be named as the source of its rate. Once, under the dollars it prices.
+describe('driver Credit tab: the rate says it is from elTOQUE', () => {
+  const SOURCE = 'Tasa informal de elTOQUE';
+  beforeEach(() => exchangeRateService.invalidateCache());
+  afterEach(() => exchangeRateService.invalidateCache());
+
+  it('once, right under the dollars', async () => {
+    wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText(SOURCE));
+    expect(queryAllByText(SOURCE)).toHaveLength(1);
+    expect(getByText('≈ 5.48 USD').parentElement!.nextElementSibling).toBe(getByText(SOURCE));
+  });
+
+  it('not for a rate typed by an admin', async () => {
+    wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ id: 'r1', usd_cup_rate: 980, is_current: true, source: 'manual' }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText('≈ 5.48 USD'));
+    expect(screenText()).not.toContain(SOURCE);
+  });
 });
 
 describe('driver Credit tab: commission coverage and ride details', () => {
@@ -210,6 +360,25 @@ describe('driver Credit tab: the dollar line under the balance', () => {
   });
 });
 
+// TG-100 round 2 (R3): the dollar line, measured on what renders: its painted colour over the card, which is
+// one solid surface since #1520.
+describe.each(['light', 'dark'] as const)('driver Credit tab: the dollar line on the card, %s theme', (mode) => {
+  afterEach(() => { theme.scheme = 'light'; });
+
+  it('reads at 4.5:1 or more', async () => {
+    theme.scheme = mode;
+    wallet({ anchorUsdCents: '148.0000', unbackedCup: 3925 });
+    await renderScreen(WalletScreen);
+    const line = await waitFor(() => getByText('≈ 5.48 USD · 1.48 USD con valor protegido'));
+    const card = getByText(tr('wallet.balance_label', { ns: 'driver' })).parentElement!.parentElement!;
+    expect(card.contains(line)).toBe(true);
+    const fill = parseColor(getComputedStyle(card).backgroundColor)!;
+    expect(hex(fill)).toBe((mode === 'dark' ? cubanDark : cubanLight).bg.elev1);
+    const color = parseColor(getComputedStyle(line).color)!;
+    expect(contrast(over(color, fill), fill)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('TG-122 driver credit movements', () => {
   const legacy = (id: string, amounts: number[]) => ({
     id, type: 'adjustment', status: 'posted', created_at: '2026-12-06T18:00:00Z',
@@ -292,6 +461,7 @@ describe('TG-122 driver credit movements', () => {
     const retry = 'No se pudo cargar el historial. Reintentar';
     await waitFor(() => expect(screenText()).toContain(retry));
     expect(screenText()).not.toContain('Sin transacciones');
+    expect(sideMargin(getByText(retry))).toBe(SCREEN_GUTTER);
     expect(backend.requests.some(req => req.path.includes('get_my_wallet_transactions'))).toBe(false);
     backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([]));
     await press(getButton(retry));

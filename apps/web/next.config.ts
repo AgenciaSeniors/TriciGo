@@ -138,14 +138,14 @@ const nextConfig: NextConfig = {
       // never in a search index (TG-16). A page with its own metadata.robots
       // keeps it; this header also covers the 'use client' pages that have none.
       {
-        source: '/(book|rides|wallet|profile|notifications)(.*)',
+        source: '/(book|rides|wallet|profile|notifications|negocios)(.*)',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
       {
         source:
-          '/(account|app|auth|chat|ride|track|driver-profile|gift|refer|promo|resumen-diario|login|complete-profile|verify-phone)/:path*',
+          '/(account|app|auth|chat|ride|track|driver-profile|gift|refer|promo|resumen-diario|correos|login|complete-profile|verify-phone)/:path*',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
@@ -182,6 +182,15 @@ const nextConfig: NextConfig = {
         source: '/wallet/gift/scan',
         headers: [
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(self)' },
+        ],
+      },
+      // The worker of the browser notices (TG-18). A browser looks for a new
+      // version by itself; no copy in between may hand it an old one.
+      {
+        source: '/push-sw.js',
+        headers: [
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
         ],
       },
       // BUG-202: Android Digital Asset Links + iOS Universal Links files

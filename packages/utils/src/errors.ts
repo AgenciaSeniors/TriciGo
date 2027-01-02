@@ -13,15 +13,21 @@ function clip(message: string, max: number): string {
 
 /** PostgREST's own errors, and the SQLSTATE classes of a database that is down, full or out of time. */
 const SERVER_CODE = /^(?:PGRST\d+|(?:08|53|57|58)[0-9A-Z]{3})$/;
-/** The same in words, for a service that rethrows only the message, and Postgres refusing a query. */
-const SERVER_WORDS = /schema cache|JSON object requested|canceling statement|permission denied for |violates (?:row-level security|check constraint|foreign key|not-null|exclusion)/;
+/**
+ * The same in words, for a service that rethrows only the message, and Postgres refusing a query.
+ * `server_unavailable` is ours: the shared fetch (@tricigo/api) puts it before what a gateway says.
+ */
+const SERVER_WORDS = /server_unavailable|schema cache|JSON object requested|canceling statement|permission denied for |violates (?:row-level security|check constraint|foreign key|not-null|exclusion)/;
 
 /**
  * TG-390: technical English a person cannot use ("Could not query the database for the schema
  * cache"). What our own functions RAISE is Spanish and says what to fix: that one is shown.
  */
-function isServerText(code: unknown, message: string): boolean {
-  return (typeof code === 'string' && SERVER_CODE.test(code)) || SERVER_WORDS.test(message);
+function isServerText({ code, context }: Record<string, unknown>, message: string): boolean {
+  // An Edge Function that did not answer: supabase-js keeps the answer there, and no status.
+  const status = (context as { status?: unknown } | null | undefined)?.status;
+  return (typeof status === 'number' && status >= 500)
+    || (typeof code === 'string' && SERVER_CODE.test(code)) || SERVER_WORDS.test(message);
 }
 
 /**
@@ -80,6 +86,30 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
         : `El viaje mide más de ${km} km, el máximo que hacemos. Cambia la recogida o el destino.`;
     }
 
+    // TG-89: the server did not answer what a stop round the bay costs.
+    if (e.code === 'STOPS_PRICE_UNAVAILABLE') {
+      return t ? t('common:errors.stops_price_unavailable') : 'No pudimos calcular cuánto cuesta la parada. Inténtalo de nuevo.';
+    }
+
+    // createRide's SERVICE_TYPE_INACTIVE (00816): the server says it only in Spanish.
+    if (e.code === 'SERVICE_TYPE_INACTIVE') {
+      return t ? t('common:errors.service_type_inactive') : 'Este servicio no está disponible en este momento. Elige otro.';
+    }
+
+    // createRechargeIntent: why a card payment did not start.
+    switch (e.code) {
+      case 'RECHARGE_TIMEOUT':
+        return t ? t('common:errors.recharge_timeout') : 'La conexión tardó demasiado. Verifica tu red e intenta de nuevo.';
+      case 'RECHARGE_LIMIT':
+        return t ? t('common:errors.recharge_limit') : 'Pasaste el límite de recargas. Inténtalo más tarde.';
+      case 'RECHARGE_RATE_UNAVAILABLE':
+        return t ? t('common:errors.recharge_rate_unavailable') : 'Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.';
+      case 'RECHARGE_COMPANY_NOT_ALLOWED':
+        return t ? t('common:errors.recharge_company_not_allowed') : 'No puedes recargar esta empresa. Habla con quien la administra o escribe a soporte.';
+      case 'region_unsupported':
+        return t ? t('common:errors.card_region') : 'No se puede pagar con tarjeta desde tu país. Pídele a alguien fuera de Cuba que haga el pago.';
+    }
+
     // HTTP status-based errors
     const status = e.status ?? e.statusCode ?? (e.code === 'PGRST301' ? 401 : undefined);
     if (status === 401 || status === 403) {
@@ -96,6 +126,10 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
     }
     if (typeof status === 'number' && status >= 500) {
       return t ? t('common:errors.server') : 'Error del servidor. Intenta más tarde.';
+    }
+
+    if (e.code === 'RECHARGE_NOT_STARTED') {
+      return t ? t('common:errors.recharge_not_started') : 'No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.';
     }
 
     // Transport failure. supabase-js/postgrest-js do NOT reject with a
@@ -128,7 +162,7 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
       if (e.message.includes('duplicate key') || e.message.includes('already exists')) {
         return t ? t('common:errors.duplicate_record') : 'Este registro ya existe.';
       }
-      if (isServerText(e.code, e.message)) {
+      if (isServerText(e, e.message)) {
         return t ? t('common:errors.server') : 'Error del servidor. Intenta más tarde.';
       }
       if (e.message.length > 0) return clip(e.message, 200);

@@ -4,14 +4,16 @@ import type { WalletTxnView } from '@tricigo/utils';
 
 export type DriverMovement = WalletMovement & { id: string };
 
-export function movementView(row: WalletMovement): WalletTxnView {
+/** `giftReversal`: a gift that was taken back. It has its own title: "Reembolso" said nothing of it. */
+export function movementView(row: WalletMovement): WalletTxnView & { giftReversal: boolean } {
   const signedAmount = row.net_amount;
   return {
     signedAmount,
     isCredit: signedAmount > 0,
     direction: signedAmount > 0 ? 'in' : 'out',
     isZero: false,
-    kind: row.kind === 'gift_reversal' ? 'refund' : row.kind === 'other' ? 'adjustment' : row.kind,
+    giftReversal: row.kind === 'gift_reversal',
+    kind: row.kind === 'gift_reversal' || row.kind === 'recharge_recovery' ? 'refund' : row.kind === 'other' ? 'adjustment' : row.kind,
   };
 }
 

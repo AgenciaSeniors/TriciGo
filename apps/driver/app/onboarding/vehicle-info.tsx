@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Pressable, Image, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Pressable, Image, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -13,18 +13,20 @@ import { Card } from '@tricigo/ui/Card';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
 import { Switch } from '@tricigo/ui/Switch';
 import { driverService } from '@tricigo/api';
 import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
 import { liveFieldErrors, vehicleExample } from '@/components/vehicle/VehicleFields';
+import { SportMotoField } from '@/components/vehicle/SportMotoField';
 import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
@@ -164,6 +166,7 @@ export default function VehicleInfoScreen() {
   const [plateNumber, setPlateNumber] = useState(() => plateFormState(vehicle).plate);
   const [hasPlate, setHasPlate] = useState(() => plateFormState(vehicle).hasPlate);
   const [capacity, setCapacity] = useState(vehicleType === 'moto' ? '1' : vehicle.capacity);
+  const [sport, setSport] = useState(vehicle.sport === true);
   const isBicycle = vehicleType === 'bicicleta';
   const [cargoSwitch, setAcceptsCargo] = useState(vehicle.accepts_cargo);
   // A bicycle always takes deliveries: there is no switch for it.
@@ -175,6 +178,7 @@ export default function VehicleInfoScreen() {
   const [acceptedCategories, setAcceptedCategories] = useState<PackageCategory[]>(vehicle.accepted_cargo_categories);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
 
   const missingFields = [
     !selectedSlug && t('onboarding.vehicle_type'),
@@ -275,6 +279,7 @@ export default function VehicleInfoScreen() {
       max_cargo_width_cm: acceptsCargo ? maxCargoWidth : '',
       max_cargo_height_cm: acceptsCargo ? maxCargoHeight : '',
       accepted_cargo_categories: acceptsCargo ? acceptedCategories : [],
+      sport: vehicleType === 'moto' && sport,
     });
     const profileId = useOnboardingStore.getState().driverProfileId;
     if (profileId && vehicleType) void driverService.saveSignupVehicleType(profileId, vehicleType).catch(() => {});
@@ -283,24 +288,22 @@ export default function VehicleInfoScreen() {
 
   return (
     <Screen edges={['left', 'right']} bg="dark" statusBarStyle="light-content" padded={false}>
-      {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
-          window coordinates and scrolls the focused field into view. KeyboardAvoidingView
-          measures from its parent and misses the stack header, which left fields under the keyboard. */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? undefined : 'height'}
-        className="flex-1"
-      >
+      {/* The ScrollView below handles the keyboard: on iOS by itself, in window coordinates, and on
+          Android with useAndroidKeyboardRoom. KeyboardAvoidingView measures from its parent and misses
+          the stack header, and with edge to edge it left fields under the keyboard (TG-479). */}
+      <View className="flex-1">
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom + keyboardRoom }}
           automaticallyAdjustKeyboardInsets
+          onFocus={revealField}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           <View ref={contentRef} collapsable={false}>
           {/* Header gradient */}
           <LinearGradient
-            colors={['#1A1A1A', '#111111']}
+            colors={[midnightEmber.map.bg.surface, midnightEmber.map.bg.canvas]}
             style={{ paddingTop: 12, paddingBottom: 20, paddingHorizontal: 20 }}
           >
             <View style={!isPhone ? { maxWidth: 480, width: '100%', alignSelf: 'center' } : undefined}>
@@ -396,7 +399,7 @@ export default function VehicleInfoScreen() {
                 </Text>
               ) : null}
               {shownErrors.type ? (
-                <Text variant="caption" color="error" className="mb-3 -mt-2">{shownErrors.type}</Text>
+                <Text variant="caption" color="error" style={{ color: colors.error.onDark }} className="mb-3 -mt-2">{shownErrors.type}</Text>
               ) : null}
             </AnimatedCard>
 
@@ -488,6 +491,9 @@ export default function VehicleInfoScreen() {
                         <Ionicons name="people" size={24} color={midnightEmber.map.text.tertiary} />
                       </View>
                     </View>
+                    {vehicleType === 'moto' ? (
+                      <SportMotoField checked={sport} onChange={setSport} variant="dark" />
+                    ) : null}
                     </>
                     )}
                   </Card>
@@ -590,7 +596,7 @@ export default function VehicleInfoScreen() {
                           })}
                         </View>
                         {shownErrors.cargo_categories ? (
-                          <Text variant="caption" color="error" className="mt-1">{shownErrors.cargo_categories}</Text>
+                          <Text variant="caption" color="error" style={{ color: colors.error.onDark }} className="mt-1">{shownErrors.cargo_categories}</Text>
                         ) : null}
                       </View>
                     )}
@@ -620,7 +626,7 @@ export default function VehicleInfoScreen() {
           </View>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </Screen>
   );
 }

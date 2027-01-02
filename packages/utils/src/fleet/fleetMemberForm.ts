@@ -7,6 +7,7 @@
 
 import type { FleetMemberInput } from '@tricigo/types';
 import { isValidCubanPhone } from '../validation';
+import { fleetActionFailure } from './fleetMemberActions';
 
 export interface FleetMemberFormValues {
   name: string;
@@ -65,8 +66,9 @@ export function fleetMemberErrorTexts(errors: FleetMemberFormErrors, t: Translat
  * Which message a failed fleetService.addMember gets. The service's own text
  * is Spanish or a technical line, so the screen shows its translated ones.
  */
-export function addDriverFailure(err: unknown): 'exists' | 'failed' {
-  return (err as { code?: unknown } | null)?.code === 'FLEET_MEMBER_EXISTS' ? 'exists' : 'failed';
+export function addDriverFailure(err: unknown): 'exists' | 'reviewed' | 'changed' | 'failed' {
+  const kind = fleetActionFailure(err);
+  return kind === 'exists' || kind === 'reviewed' || kind === 'changed' ? kind : 'failed';
 }
 
 /** What the owner typed as a driver to add, or what to fix first. */

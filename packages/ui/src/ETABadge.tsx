@@ -21,6 +21,12 @@ export interface ETABadgeProps {
   className?: string;
 }
 
+/**
+ * Another animation, not `setValue(1)`: the phone says a moment later where the one that was cut had
+ * got to, and React Native writes it over what was set meanwhile. The badge stayed dim.
+ */
+const goBack = (value: Animated.Value) => { Motion.timing(value, { toValue: 1, duration: 120, useNativeDriver: true }).start(); };
+
 export function ETABadge({
   label,
   isCalculating = false,
@@ -56,7 +62,7 @@ export function ETABadge({
       animation.start();
       return () => animation.stop();
     } else {
-      pulseAnim.setValue(1);
+      goBack(pulseAnim);
     }
   }, [urgent, still, pulseAnim]);
 
@@ -71,7 +77,7 @@ export function ETABadge({
       anim.start();
       return () => anim.stop();
     } else {
-      calcOpacity.setValue(1);
+      goBack(calcOpacity);
     }
   }, [isCalculating, still, calcOpacity]);
 
@@ -85,9 +91,9 @@ export function ETABadge({
   // Light variant uses a solid white pill with an orange hairline border
   // so the orange text + icon read at the WCAG-AA contrast level on any
   // light surface; bg-primary-50 alone was too close to the orange tones.
-  const bgClass = isDark ? 'bg-neutral-700' : 'bg-white border border-primary-200';
+  const bgClass = isDark ? 'bg-cuban-dark-elev1' : 'bg-white border border-primary-200';
   // TG-103: the brand orange in both variants, not Tailwind's orange-500/600.
-  // The icon reads at 3.3:1 on the white pill and 3.1:1 on neutral-700; the
+  // The icon reads at 3.3:1 on the white pill and 5.3:1 on the navy one; the
   // label carries the ETA in text.
   const iconColor = colors.brand.orange;
   const textColorProp = isDark ? 'inverse' : 'primary';
@@ -98,8 +104,10 @@ export function ETABadge({
       accessibilityRole="timer"
       accessibilityLabel={label}
       accessibilityLiveRegion="polite"
-      style={{ transform: [{ scale: pulseAnim }], opacity: calcOpacity }}
-      className={`flex-row items-center rounded-full px-4 py-2.5 ${bgClass} ${className ?? ''}`}
+      // With letters at 200 % the label is wider than the phone: it goes on to a second line
+      // instead of losing both ends (TG-8). The corners are a pill's on one line.
+      style={{ maxWidth: '100%', transform: [{ scale: pulseAnim }], opacity: calcOpacity }}
+      className={`flex-row items-center rounded-3xl px-4 py-2.5 ${bgClass} ${className ?? ''}`}
     >
       <Ionicons
         name={isCalculating ? 'hourglass-outline' : 'time-outline'}
@@ -110,6 +118,7 @@ export function ETABadge({
         variant="body"
         color={textColorProp}
         className="ml-2 font-semibold"
+        style={{ flexShrink: 1 }}
       >
         {label}
       </Text>

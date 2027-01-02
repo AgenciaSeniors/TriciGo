@@ -18,6 +18,8 @@ when setting equal percentages (00613). It rounds down to two decimals
 and only lowers earlier invitees' percentages. The requester covers
 rounding and any freed share. For example, with three people the two
 invitees each get 33.33%. If one declines, the other keeps 33.33%.
+"Tu parte" on the requester's screens counts only accepted invitations,
+as the charge does (`isChargedSplit`).
 
 The invitee reads outstanding requests through `get_my_split_invites`
 (00616). Unanswered requests expire when the ride ends. Declining

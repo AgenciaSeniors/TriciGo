@@ -1,5 +1,6 @@
 import React from 'react';
 import { PixelRatio, Platform, Text as RNText, StyleSheet, type TextProps as RNTextProps } from 'react-native';
+import { useIosTextSize } from './PlainText';
 
 export interface TextProps extends RNTextProps {
   variant?:
@@ -11,7 +12,7 @@ export interface TextProps extends RNTextProps {
     | 'displayXl' | 'displayLg' | 'displayMd'
     | 'accentItalic'
     | 'captionMono' | 'numberMono';
-  color?: 'primary' | 'secondary' | 'tertiary' | 'inverse' | 'accent' | 'error' | 'muted';
+  color?: 'primary' | 'secondary' | 'tertiary' | 'inverse' | 'accent' | 'error' | 'success' | 'muted';
 }
 
 const variantClasses = {
@@ -70,8 +71,17 @@ const colorClasses = {
   tertiary: 'text-[#666666] dark:text-[#8a8a8a]',
   inverse: 'text-white',
   accent: 'text-primary-500',
-  error: 'text-error',
-  muted: 'text-neutral-500 dark:text-neutral-400',
+  // The inks of the shared Input error, so a form shows one red: 8.3:1 on white,
+  // and 4.5:1 or more on the dark surfaces and their error/20 tint (TG-100).
+  // #EF4444 was 3.76:1 on white. A fixed surface (Screen bg="dark", a
+  // bg-red-50 box) takes colors.error.onDark or .dark inline instead.
+  // In dark the ink is #FCA5A5 (error-on-dark), not #FEE2E2, which read as
+  // white (Eduardo, 23/12).
+  error: 'text-error-dark dark:text-error-on-dark',
+  // The same pair in green. A green class next to another `color` loses to it.
+  success: 'text-success-dark dark:text-success-light',
+  // As tertiary in the light theme: neutral-500 was 4.2:1 on a field (TG-100).
+  muted: 'text-[#666666] dark:text-neutral-400',
 } as const;
 
 export function Text({
@@ -82,6 +92,7 @@ export function Text({
   children,
   ...props
 }: TextProps & { className?: string }) {
+  const textSize = useIosTextSize();
   // iOS clips glyphs taller than the line box (Android lets them overflow),
   // so an inline fontSize that outgrows the variant's Tailwind line-height —
   // e.g. style={{ fontSize: 28 }} over the default body's 24px box — renders
@@ -114,6 +125,7 @@ export function Text({
 
   return (
     <RNText
+      key={textSize}
       className={`
         ${variantClasses[variant]}
         ${colorClasses[color]}

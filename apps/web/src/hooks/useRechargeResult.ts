@@ -29,8 +29,8 @@ export interface RechargeStatus {
   foreign: boolean;
   /**
    * With an `ownerId`: whether the server said that the payment is of that account. Until 'yes' it
-   * may be somebody else's: /profile/corporate says nothing of it, not even that it is in process,
-   * and shows no reference, but it does not offer to pay again either. 'unread': it could not be asked.
+   * may be somebody else's: /wallet and /profile/corporate say nothing of it, not even that it is in
+   * process, and show no reference, but they do not offer to pay again either. 'unread': it could not be asked.
    */
   owned: 'yes' | 'asking' | 'unread';
   /** Ask now whose it is, without waiting for the next read. Over when that read is. */

@@ -24,14 +24,14 @@
 --    excluded here so this check only flags REAL drift on post-wipe wallets.
 --    To fully reconcile them (make SUM(entries)==balance), a human can insert a
 --    one-off genesis "Saldo de apertura" entry per wallet equal to the drift, WITHOUT
---    changing balance and restoring anchor_usd_cents/unbacked_cup afterwards so the
+--    changing balance and restoring anchor_usd_cents/unbacked_cup/debt_cup afterwards so the
 --    anchor trigger's recompute doesn't corrupt the anchor:
 --      BEGIN;
 --      -- per drift wallet W with drift D:
---      --   snapshot S := (anchor_usd_cents, unbacked_cup) of W
+--      --   snapshot S := (anchor_usd_cents, unbacked_cup, debt_cup) of W
 --      --   INSERT ledger_transactions(type='adjustment', metadata->>'kind'='genesis_rebaseline', created_at=W.created_at) -> T
 --      --   INSERT ledger_entries(T, W, D, D)             -- balance is NOT updated
---      --   UPDATE wallet_accounts SET anchor_usd_cents=S.anchor, unbacked_cup=S.unbacked WHERE id=W
+--      --   UPDATE wallet_accounts SET anchor_usd_cents=S.anchor, unbacked_cup=S.unbacked, debt_cup=S.debt WHERE id=W
 --      COMMIT;
 SELECT 'DRIFT' AS check, wa.id::text AS account_id, u.full_name AS owner,
        wa.account_type::text AS account_type, wa.balance,
@@ -140,17 +140,35 @@ GROUP BY lt.type ORDER BY total DESC;
 --     transfer_in 1 — zero single-entry among them), so the allow-list costs no real
 --     coverage. Confirmed by simulation in a rolled-back transaction that a single-entry
 --     `commission` is still caught and labelled.
-SELECT 'UNBALANCED_TXN' AS check, lt.id::text AS txn, lt.type::text AS tx_type,
-       lt.idempotency_key, COUNT(le.id) AS entries, COALESCE(SUM(le.amount), 0) AS net,
-       CASE WHEN COUNT(le.id) = 0 THEN 'transaction has no entries at all'
-            WHEN COUNT(le.id) = 1 THEN 'single entry on an internal type: a leg was never written'
+--
+--     SOME RIDES ARE SEVERAL TRANSACTIONS (2027-01-02), and none nets to 0 alone: a split one
+--     (`ride_split_payment:<ride>:<user>`, one entry per payer, and `ride_driver_credit:<ride>`)
+--     and one paid part from the wallet, part in cash (`mixed_wallet_debit`, one entry, and
+--     `mixed_driver_credit`). They are added up by ride: one that does not net to 0 lost a part.
+--     By ride and not all together, or two wrong ones could cancel out. Tested with real charges in
+--     supabase/tests/00831/run.sh: change both.
+WITH txn AS (
+  SELECT lt.id, lt.type::text AS tx_type, lt.idempotency_key,
+         substring(lt.idempotency_key FROM '^(?:ride_split_payment|ride_driver_credit|mixed_wallet_debit|mixed_driver_credit):([0-9a-f-]{36})') AS ride,
+         COUNT(le.transaction_id) AS entries, COALESCE(SUM(le.amount), 0) AS net
+  FROM ledger_transactions lt
+  LEFT JOIN ledger_entries le ON le.transaction_id = lt.id
+  GROUP BY lt.id, lt.type, lt.idempotency_key
+)
+SELECT 'UNBALANCED_TXN' AS check, id::text AS txn, tx_type, idempotency_key, entries, net,
+       CASE WHEN entries = 0 THEN 'transaction has no entries at all'
+            WHEN entries = 1 THEN 'single entry on an internal type: a leg was never written'
             ELSE 'multi-leg transaction does not net to zero' END AS defect
-FROM ledger_transactions lt
-LEFT JOIN ledger_entries le ON le.transaction_id = lt.id
-GROUP BY lt.id, lt.type, lt.idempotency_key
-HAVING COUNT(le.id) = 0
-    OR (COUNT(le.id) = 1 AND lt.type::text NOT IN ('recharge', 'adjustment', 'refund'))
-    OR (COUNT(le.id) >= 2 AND COALESCE(SUM(le.amount), 0) <> 0);
+FROM txn
+WHERE entries = 0
+   OR (entries = 1 AND tx_type NOT IN ('recharge', 'adjustment', 'refund')
+       AND NOT (ride IS NOT NULL AND idempotency_key ~ '^(ride_split_payment|mixed_wallet_debit):'))
+   OR (entries >= 2 AND net <> 0 AND ride IS NULL)
+UNION ALL
+SELECT 'UNBALANCED_RIDE', ride, 'ride_payment', NULL, SUM(entries), SUM(net),
+       'the transactions of this ride do not net to zero: a part is missing or wrong'
+FROM txn WHERE ride IS NOT NULL
+GROUP BY ride HAVING SUM(net) <> 0;
 
 -- 10b) GLOBAL DOUBLE-ENTRY IMBALANCE — entries belonging to MULTI-LEG (internal)
 --      transactions must net to 0 globally. Single-entry txns are external by design
@@ -158,24 +176,31 @@ HAVING COUNT(le.id) = 0
 --      admin adjustments / genesis (platform goodwill / opening balance). The naive
 --      "sum of ALL entries == 0" is WRONG for this ledger because recharges legitimately
 --      inject external value (sum today = 60,040 = 55,040 recharges + 5,000 admin credit).
+--      The single entries of a payer (see 10) count too: their other side is the driver's credit.
 SELECT 'GLOBAL_LEDGER_IMBALANCE' AS check, COALESCE(SUM(le.amount), 0) AS internal_double_entry_sum
 FROM ledger_entries le
 WHERE le.transaction_id IN (
   SELECT transaction_id FROM ledger_entries GROUP BY transaction_id HAVING COUNT(*) >= 2
 )
+OR le.transaction_id IN (
+  SELECT id FROM ledger_transactions WHERE idempotency_key ~ '^(ride_split_payment|mixed_wallet_debit):'
+)
 HAVING COALESCE(SUM(le.amount), 0) <> 0;
 
 -- 11) FX ANCHOR SANITY (informational) — anchored wallets whose CUP balance can't be
 --     explained by the USD anchor + unbacked (gross breakage only: a negative anchor,
---     or a positive balance with ZERO backing — e.g. the refund-residue class). Small
---     intra-day gaps from the daily revaluation lag are expected and NOT flagged.
+--     or a positive balance with ZERO backing — e.g. the refund-residue class; since 00860
+--     also a debt above what the balance shows, or with something behind the wallet, which nobody
+--     has at the same time; read so that it runs before 00860 too). Small intra-day gaps from the daily revaluation lag are expected and NOT flagged.
 SELECT 'FX_ANCHOR_SANITY' AS check, wa.id::text AS account_id, wa.account_type::text AS account_type,
-       wa.balance, wa.anchor_usd_cents, COALESCE(wa.unbacked_cup, 0) AS unbacked_cup
+       wa.balance, wa.anchor_usd_cents, COALESCE(wa.unbacked_cup, 0) AS unbacked_cup, to_jsonb(wa)->>'debt_cup' AS debt_cup
 FROM wallet_accounts wa
 WHERE wa.account_type IN ('customer_cash', 'corporate_cash', 'tricicoin')
   AND (
     wa.anchor_usd_cents < 0
     OR (wa.balance > 50 AND COALESCE(wa.anchor_usd_cents, 0) = 0 AND COALESCE(wa.unbacked_cup, 0) = 0)
+    OR (to_jsonb(wa)->>'debt_cup')::int > GREATEST(0, -wa.balance)
+    OR ((to_jsonb(wa)->>'debt_cup')::int > 0 AND (COALESCE(wa.anchor_usd_cents, 0) > 0 OR COALESCE(wa.unbacked_cup, 0) > 0))
   );
 
 -- 12) PLATFORM FX RESERVE (informational) — the treasury liability the platform mints

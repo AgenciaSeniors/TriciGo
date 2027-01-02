@@ -17,7 +17,8 @@
  * Reference: docs/WAYPOINTS_REDESIGN.md
  */
 import React from 'react';
-import { View, Text as RNText, Pressable, StyleSheet } from 'react-native';
+import { View, Pressable, StyleSheet } from 'react-native';
+import { PlainText as RNText } from './PlainText';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { StopMarker, type StopStatus } from './StopMarker';

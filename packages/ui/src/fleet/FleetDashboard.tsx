@@ -22,8 +22,8 @@ import { formatPhoneForDisplay } from '@tricigo/utils';
 import React, { useRef, useState } from 'react';
 import { Alert, Pressable, View, RefreshControl, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { cubanLight, cubanDark, colors } from '@tricigo/theme';
-import { fleetService } from '@tricigo/api';
+import { cubanLight, cubanDark, colors, SCREEN_GUTTER, stateOpacity } from '@tricigo/theme';
+import { fleetService, type CorporateRequestKeyStore } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
   canAddFleetDrivers,
@@ -54,6 +54,8 @@ export interface FleetDashboardProps {
   userId: string | undefined;
   /** Saved as the contact phone of a new fleet request. */
   ownerPhone: string;
+  /** The app's AsyncStorage: see FleetRequestForm. */
+  requestStore: CorporateRequestKeyStore;
   onBack: () => void;
   onAddDriver: (fleet: DriverFleet) => void;
   /** Opens the screen that edits the fleet's details (FleetEditForm). */
@@ -77,6 +79,7 @@ export function FleetDashboard({
   screen,
   userId,
   ownerPhone,
+  requestStore,
   onBack,
   onAddDriver,
   onEditFleet,
@@ -172,13 +175,13 @@ export function FleetDashboard({
       scroll
       bg={screenBg ?? (isDark ? 'dark' : 'white')}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
-      padded
+      padded={false}
       edges={SCREEN_EDGES_NO_BOTTOM}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.brand.orange} />
       }
     >
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-8">
         <ProfileScreenHeader
           title={t('fleet.screen_title', { defaultValue: 'Corporativo' })}
@@ -228,7 +231,7 @@ export function FleetDashboard({
                 const card = membershipCard(m);
                 const leavingThis = leavingId === m.member_id;
                 return (
-                  <View key={m.member_id} className="border-t border-neutral-100 dark:border-neutral-800 pt-3">
+                  <View key={m.member_id} className="border-t border-neutral-100 dark:border-cuban-dark-border pt-3">
                     {/* The name and the owner are other people's text: drawn as is, never interpreted */}
                     <Text variant="body" className="font-medium">
                       {card.title ?? t('fleet.member_fleet_generic', { defaultValue: 'Flota de conductores' })}
@@ -274,7 +277,7 @@ export function FleetDashboard({
                               minHeight: 44,
                               minWidth: 44,
                               justifyContent: 'center',
-                              opacity: leavingId !== null ? 0.4 : pressed ? 0.6 : 1,
+                              opacity: leavingId !== null ? 0.4 : pressed ? stateOpacity.pressedText : 1,
                             }}
                           >
                             <Text variant="label" color="error">
@@ -331,7 +334,7 @@ export function FleetDashboard({
                 </Text>
               )}
               {ownerFleet.account.status === 'approved' && ownerFleet.account.commission_percent !== null && (
-                <View className="border-t border-neutral-100 dark:border-neutral-800 pt-3 mb-2">
+                <View className="border-t border-neutral-100 dark:border-cuban-dark-border pt-3 mb-2">
                   <Text variant="caption" color="secondary">
                     {t('fleet.commission_assigned', { defaultValue: 'Comisión asignada' })}
                   </Text>
@@ -351,10 +354,11 @@ export function FleetDashboard({
             </Text>
             <Card variant="outlined" padding="lg" className="mb-4">
               <FleetMembersList
+                key={ownerFleet.fleet.id}
                 members={ownerFleet.members}
                 sends={sends}
                 fleetStatus={ownerFleet.account.status}
-                corporateAccountId={ownerFleet.fleet.corporate_account_id}
+                fleet={ownerFleet.fleet}
                 onPickLicense={onPickLicense}
                 onNotify={onNotify}
                 onChanged={reload}
@@ -407,6 +411,7 @@ export function FleetDashboard({
           <FleetRequestForm
             ownerUserId={userId}
             ownerPhone={ownerPhone}
+            requestStore={requestStore}
             onSubmitted={requestSubmitted}
           />
         )}

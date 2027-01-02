@@ -1,0 +1,239 @@
+diff --git a/src/internal/internetReachability.ts b/src/internal/internetReachability.ts
+--- a/src/internal/internetReachability.ts
++++ b/src/internal/internetReachability.ts
+@@ -15,6 +15,14 @@
+   cancel: () => void;
+ }
+ 
++// TriciGo (TG-334): what tells one network from another. The rest of what the
++// phone says changes on the same one: whether Google answers, the signal, 3G or 4G.
++type Network = Pick<
++  PrivateTypes.NetInfoNativeModuleState,
++  'type' | 'isConnected'
++> & {ids: Record<string, unknown>};
++const NETWORK_IDS = ['ssid', 'ipAddress', 'carrier'];
++
+ export default class InternetReachability {
+   private _configuration: Types.NetInfoConfiguration;
+   private _listener: PrivateTypes.NetInfoInternetReachabilityChangeListener;
+@@ -22,6 +30,9 @@
+   private _currentInternetReachabilityCheckHandler: InternetReachabilityCheckHandler | null =
+     null;
+   private _currentTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
++  private _checkStartedAt = 0;
++  private _lastCheckFailed = false;
++  private _network: Network | null = null;
+ 
+   constructor(
+     configuration: Types.NetInfoConfiguration,
+@@ -42,7 +53,20 @@
+     this._listener(this._isInternetReachable);
+   };
+ 
+-  private _setExpectsConnection = (expectsConnection: boolean | null): void => {
++  private _setExpectsConnection = (
++    expectsConnection: boolean | null,
++    sameNetwork: boolean,
++  ): void => {
++    // TriciGo (TG-334): asked again on the same network, the check on its way
++    // answers, or reaches its own timeout. Started over each time, one that is
++    // slow or hangs never got to its end, and the app stayed with the last answer.
++    // After one that failed, the next one is already timed.
++    const isOnItsWay = this._currentInternetReachabilityCheckHandler !== null;
++    const isTimed = this._lastCheckFailed && this._currentTimeoutHandle !== null;
++    if (sameNetwork && expectsConnection && (isOnItsWay || isTimed)) {
++      return;
++    }
++
+     // Cancel any pending check
+     if (this._currentInternetReachabilityCheckHandler !== null) {
+       this._currentInternetReachabilityCheckHandler.cancel();
+@@ -61,16 +85,41 @@
+         this._setIsInternetReachable(null);
+       }
+       // Start a network request to check for internet
+-      this._currentInternetReachabilityCheckHandler =
+-        this._checkInternetReachability();
++      this._startCheck();
+     } else {
+       // If we don't expect a connection or don't run reachability check, just change the state to "false"
+       this._setIsInternetReachable(false);
+     }
+   };
+ 
++  // TriciGo (TG-334): one check at a time. The ones the timer started were not
++  // kept, so nothing could cancel them, and each new one left another going.
++  private _startCheck = (): void => {
++    this._currentTimeoutHandle = null;
++    this._checkStartedAt = Date.now();
++    this._currentInternetReachabilityCheckHandler =
++      this._checkInternetReachability();
++  };
++
+   private _checkInternetReachability = (): InternetReachabilityCheckHandler => {
+     const controller = new AbortController();
++    let isOver = false;
++    const finish = (result: boolean): void => {
++      if (isOver) {
++        return;
++      }
++      isOver = true;
++      this._currentInternetReachabilityCheckHandler = null;
++      this._lastCheckFailed = !result;
++      const waited = Math.abs(Date.now() - this._checkStartedAt);
++      this._currentTimeoutHandle = setTimeout(
++        this._startCheck,
++        result
++          ? this._configuration.reachabilityLongTimeout
++          : Math.max(0, this._configuration.reachabilityShortTimeout - waited),
++      );
++      this._setIsInternetReachable(result);
++    };
+ 
+     const responsePromise = fetch(this._configuration.reachabilityUrl, {
+       headers: this._configuration.reachabilityHeaders,
+@@ -92,41 +141,28 @@
+     // eslint-disable-next-line @typescript-eslint/no-empty-function
+     let cancel: () => void = (): void => {};
+     const cancelPromise = new Promise<Response>((_, reject): void => {
+-      cancel = (): void => reject('canceled');
++      cancel = (): void => {
++        isOver = true;
++        controller.abort();
++        reject('canceled');
++      };
+     });
+ 
++    // The timeout covers the test too: the check on its way always ends.
+     const promise = Promise.race([
+-      responsePromise,
++      responsePromise.then(
++        (response): Promise<boolean> =>
++          this._configuration.reachabilityTest(response),
++      ),
+       timeoutPromise,
+       cancelPromise,
+     ])
+-      .then((response): Promise<boolean> => {
+-        return this._configuration.reachabilityTest(response);
+-      })
+-      .then((result): void => {
+-        this._setIsInternetReachable(result);
+-        const nextTimeoutInterval = this._isInternetReachable
+-          ? this._configuration.reachabilityLongTimeout
+-          : this._configuration.reachabilityShortTimeout;
+-        this._currentTimeoutHandle = setTimeout(
+-          this._checkInternetReachability,
+-          nextTimeoutInterval,
+-        );
+-      })
++      .then((result): void => finish(result as boolean))
+       .catch((error: Error | 'timedout' | 'canceled'): void => {
+-        if ('canceled' === error) {
++        if ('timedout' === error) {
+           controller.abort();
+-        } else {
+-          if ('timedout' === error) {
+-            controller.abort();
+-          }
+-
+-          this._setIsInternetReachable(false);
+-          this._currentTimeoutHandle = setTimeout(
+-            this._checkInternetReachability,
+-            this._configuration.reachabilityShortTimeout,
+-          );
+         }
++        finish(false);
+       })
+       // Clear request timeout and propagate any errors
+       .then(
+@@ -145,14 +181,46 @@
+     };
+   };
+ 
++  /**
++   * Whether the phone is on the network it was on. Decided here, for everything
++   * that asks. An id it does not give this time (the Wi-Fi's name, with the app
++   * in the background) is not a change.
++   */
++  private _isSameNetwork = (
++    state: PrivateTypes.NetInfoNativeModuleState,
++  ): boolean => {
++    const details = (state.details ?? {}) as Record<string, unknown>;
++    const ids: Record<string, unknown> = {};
++    NETWORK_IDS.forEach((id): void => {
++      if (details[id]) {
++        ids[id] = details[id];
++      }
++    });
++    const before = this._network;
++    const same =
++      before !== null &&
++      before.type === state.type &&
++      before.isConnected === state.isConnected &&
++      Object.keys(ids).every(
++        (id): boolean => !before.ids[id] || before.ids[id] === ids[id],
++      );
++    this._network = {
++      type: state.type,
++      isConnected: state.isConnected,
++      ids: same && before ? {...before.ids, ...ids} : ids,
++    };
++    return same;
++  };
++
+   public update = (state: PrivateTypes.NetInfoNativeModuleState): void => {
++    const sameNetwork = this._isSameNetwork(state);
+     if (
+       typeof state.isInternetReachable === 'boolean' &&
+       this._configuration.useNativeReachability
+     ) {
+       this._setIsInternetReachable(state.isInternetReachable);
+     } else {
+-      this._setExpectsConnection(state.isConnected);
++      this._setExpectsConnection(state.isConnected, sameNetwork);
+     }
+   };
+ 
+diff --git a/src/internal/state.ts b/src/internal/state.ts
+--- a/src/internal/state.ts
++++ b/src/internal/state.ts
+@@ -18,8 +18,10 @@
+   private _subscriptions = new Set<Types.NetInfoChangeHandler>();
+   private _latestState: Types.NetInfoState | null = null;
+   private _internetReachability: InternetReachability;
++  private _useNativeReachability: boolean;
+ 
+   constructor(configuration: Types.NetInfoConfiguration) {
++    this._useNativeReachability = configuration.useNativeReachability;
+     // Add the listener to the internet connectivity events
+     this._internetReachability = new InternetReachability(
+       configuration,
+@@ -70,8 +72,11 @@
+   ): Promise<Types.NetInfoState> => {
+     const state = await NativeInterface.getCurrentState(requestedInterface);
+ 
+-    // Update the internet reachability module
+-    this._internetReachability.update(state);
++    // Update the internet reachability module. TriciGo (TG-334): asking about one
++    // interface says nothing of the network in use.
++    if (!requestedInterface) {
++      this._internetReachability.update(state);
++    }
+     // Convert and store the new state
+     const convertedState = this._convertState(state);
+     if (!requestedInterface) {
+@@ -85,7 +90,12 @@
+   private _convertState = (
+     input: PrivateTypes.NetInfoNativeModuleState,
+   ): Types.NetInfoState => {
+-    if (typeof input.isInternetReachable === 'boolean') {
++    // TriciGo (TG-334): without useNativeReachability, what Android says is not
++    // the answer of the check. It was handed to the listeners as if it was.
++    if (
++      this._useNativeReachability &&
++      typeof input.isInternetReachable === 'boolean'
++    ) {
+       return input as Types.NetInfoState;
+     } else {
+       return {

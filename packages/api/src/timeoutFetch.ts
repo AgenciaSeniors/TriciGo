@@ -14,6 +14,7 @@
 // edge functions (which can legitimately be slow over a poor link) get a
 // generous one so we never abort a real-but-slow transfer.
 import { adjustAuthResponse } from './clockSafeAuth';
+import { isGatewayStatus } from './errors';
 import { noteServerDate } from './serverClock';
 import { isRejectedUserToken } from './sessionRecovery';
 
@@ -91,7 +92,8 @@ export function makeTimeoutFetch(options: TimeoutFetchOptions = {}) {
         return adjustAuthResponse(String(url), res)
           .then((adjusted) => keepDeadlineOverBody(adjusted, clear, () => {
             if (timedOut) reportNetworkFailure();
-          }));
+          }))
+          .then((kept) => nameGatewayAnswer(String(url), kept));
       }, (err: unknown) => {
         // Only the fetch itself failing: an answer the code above turns into an
         // error (a 429 on a token renewal) is not a lost connection.
@@ -103,6 +105,25 @@ export function makeTimeoutFetch(options: TimeoutFetchOptions = {}) {
         throw err;
       });
   };
+}
+
+/**
+ * An answer that is the gateway's and not PostgREST's: nobody answered behind it, or a 5xx without the
+ * code that PostgREST always sends. supabase-js hands over its text without the status, so the text says
+ * what it is, and getErrorMessage (@tricigo/utils) shows our words instead (TG-390). Nothing else changes:
+ * the offline queue and the steps of a trip read the status, the code and the gateway's own words.
+ */
+async function nameGatewayAnswer(url: string, res: Response): Promise<Response> {
+  if (!(res.status >= 500) || !url.includes('/rest/v1/')) return res;
+  let body = await res.text();
+  let error: Record<string, unknown> = { message: body };
+  try {
+    error = Object(JSON.parse(body));
+  } catch { /* a page, a line of text or nothing */ }
+  if (isGatewayStatus(res.status) || typeof error.code !== 'string') {
+    body = JSON.stringify({ ...error, message: `server_unavailable ${res.status}: ${error.message ?? body}` });
+  }
+  return new Response(body, { status: res.status, statusText: res.statusText });
 }
 
 const BODY_READERS = ['json', 'text', 'arrayBuffer', 'blob', 'formData'] as const;

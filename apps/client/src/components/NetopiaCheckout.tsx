@@ -14,14 +14,17 @@
  * Usage:
  *   const { present, checkoutElement } = useNetopiaCheckout();
  *   ...
- *   await present({ url: redirectUrl, returnUrlBase: RETURN_URL_BASE, intentId, amountUsd });
+ *   await present({ account: userId, url: redirectUrl, returnUrlBase: RETURN_URL_BASE, intentId, amountUsd });
  *   ...
  *   return (<>{...screen}{checkoutElement}</>);
  *
  * present() resolves when the hosted page redirects back to the return URL
  * (success path) or the user closes the sheet. The caller ALWAYS polls the
  * intent afterwards (the DB is the source of truth) — exactly like the
- * WebBrowser flow it replaces.
+ * WebBrowser flow it replaces. The one exception is 'abandoned': another
+ * account signed in, or the screen that asked for the payment is gone. The page
+ * is closed, or never opens, and the caller says nothing more of that payment.
+ * The server follows it on its own.
  *
  * Fallback (additive, low-risk): when the proxy can't/shouldn't be used —
  * flag `netopia_proxy_enabled` off, iOS < 17 (no WKWebsiteDataStore
@@ -43,22 +46,27 @@ import {
   Alert,
   Modal,
   Platform,
+  ScrollView,
+  StatusBar,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { PlainText as Text } from '@tricigo/ui/PlainText';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import { paymentService } from '@tricigo/api';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
+import { useAuthStore } from '@/stores/auth.store';
 import WebViewProxy from '../../modules/webview-proxy';
 
 type PresentArgs = {
+  /** Who started the payment, read before asking the server for it: somebody else can sign in while it answers. */
+  account: string;
   url: string;
   returnUrlBase: string;
   intentId: string;
@@ -70,27 +78,37 @@ type PresentArgs = {
    *  no flash after. */
   onOpen?: () => void;
 };
-type Outcome = 'returned' | 'closed';
+type Outcome = 'returned' | 'closed' | 'abandoned';
 
 const APP_SCHEMES = ['tricigo://', 'tricigo-driver://'];
 
 // Checkout chrome palette (dark, brand-aligned). Sourced from @tricigo/theme
 // so it tracks the brand tokens (Go Orange #FF4D00, dark surfaces).
 const PALETTE = {
-  bg: '#0d0d1a',
-  header: '#0a0a0a',
+  bg: cubanDark.bg.paper,
+  header: cubanDark.bg.elev1,
   orange: colors.brand.orange,
   orangeSoft: 'rgba(255,77,0,0.14)',
   orangeBorder: 'rgba(255,77,0,0.35)',
-  textPrimary: '#f5f5f5',
-  textSecondary: '#a0a0a0',
-  textMuted: '#6b6b75',
+  textPrimary: cubanDark.ink.primary,
+  textSecondary: cubanDark.ink.secondary,
+  textMuted: cubanDark.ink.subtle,
   borderSubtle: 'rgba(255,255,255,0.07)',
   chipBg: 'rgba(255,255,255,0.06)',
   success: colors.success.DEFAULT,
   error: colors.error.DEFAULT,
   errorSoft: 'rgba(239,68,68,0.14)',
 };
+
+/**
+ * Android gives a window the clock icons the app has the moment it opens, and never asks again (React Native's
+ * ReactModalHostView): over these dark windows they have to be white before. An iPhone changes them at any time.
+ */
+const CLOCK_FIRST_MS = Platform.OS === 'android' ? 50 : 0;
+const WhiteClock = () => <StatusBar barStyle="light-content" />;
+
+/** The header and the footer grow up to 200 %. At the 310 % of an iPhone they left 36 points for the error between them. */
+const BAR_TEXT = { maxFontSizeMultiplier: 2 } as const;
 
 function iosMajorVersion(): number {
   if (Platform.OS !== 'ios') return 0;
@@ -115,6 +133,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     username: string;
     password: string;
     amountUsd?: number;
+    account?: string;
   } | null>(null);
   // Presentational state for the checkout chrome (does not affect payment flow).
   const [loading, setLoading] = useState(false);
@@ -123,6 +142,8 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // service" so the error card gives the user the right next step.
   const [errorKind, setErrorKind] = useState<'offline' | 'connect'>('connect');
   const [progress, setProgress] = useState(0);
+  /** From before the window opens until it closes. */
+  const [whiteClock, setWhiteClock] = useState(false);
   const webRef = useRef<WebView>(null);
   const insets = useSafeAreaInsets();
   const resolverRef = useRef<((o: Outcome) => void) | null>(null);
@@ -134,24 +155,74 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // ephemeral token authenticates to both proxies (same hmac_secret).
   const fallbackRef = useRef<{ host: string; port: number; user: string | null; pass: string | null } | null>(null);
   const triedFallbackRef = useRef(false);
-
-  // Safety net: if the screen unmounts mid-checkout, drop the process-wide
-  // Android proxy override so it can't leak into other WebViews.
-  useEffect(() => {
-    return () => {
-      WebViewProxy.clearProxyOverride().catch(() => {});
-    };
-  }, []);
+  // The page belongs to the account that asked for it, and to the screen (TG-493).
+  const account = useAuthStore((s) => s.user?.id);
+  const mountedRef = useRef(false);
+  const isStill = (id: string) => mountedRef.current && useAuthStore.getState().user?.id === id;
+  /** The attempt whose browser is open. */
+  const browserOpenRef = useRef<number | null>(null);
+  // Each present() is an attempt. What an earlier one was still waiting for (the proxy, the browser) can end after another
+  // account opened its own: it touches nothing of that one.
+  const attemptRef = useRef(0);
 
   const settle = useCallback((o: Outcome) => {
     if (settledRef.current) return;
     settledRef.current = true;
     WebViewProxy.clearProxyOverride().catch(() => {});
     setActive(null);
+    setWhiteClock(false);
     const r = resolverRef.current;
     resolverRef.current = null;
     r?.(o);
   }, []);
+
+  // The page goes away, whether it was open, in the browser or still being
+  // prepared (present() asks again after each wait).
+  const abandon = useCallback(() => {
+    prewarmRef.current = null;
+    if (browserOpenRef.current !== null) {
+      try {
+        WebBrowser.dismissAuthSession();
+      } catch {
+        /* not on every Android: that browser closes when its app comes back */
+      }
+    }
+    if (resolverRef.current) settle('abandoned');
+  }, [settle]);
+
+  // The screen is gone. Without a payment open, the process-wide Android proxy
+  // override is dropped all the same, so it can't leak into other WebViews.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abandon();
+      WebViewProxy.clearProxyOverride().catch(() => {});
+    };
+  }, [abandon]);
+
+  // Another account signed in.
+  const accountRef = useRef(account);
+  useEffect(() => {
+    if (accountRef.current === account) return;
+    accountRef.current = account;
+    abandon();
+  }, [account, abandon]);
+
+  const openBrowser = useCallback(
+    async (attempt: number, { account: owner, url, returnUrlBase, intentId }: PresentArgs): Promise<Outcome> => {
+      const dismissUrl = `${returnUrlBase}?intent=${encodeURIComponent(intentId)}`;
+      browserOpenRef.current = attempt;
+      try {
+        const res = await WebBrowser.openAuthSessionAsync(url, dismissUrl);
+        if (!isStill(owner)) return 'abandoned';
+        return res.type === 'success' ? 'returned' : 'closed';
+      } finally {
+        if (browserOpenRef.current === attempt) browserOpenRef.current = null;
+      }
+    },
+    [],
+  );
 
   // Universal recovery: the proxied page failed to load (a proxy 407 the WebView
   // couldn't answer, squid down, TLS error, or a flagged-IP fallthrough). Don't
@@ -161,32 +232,23 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   const handleLoadFailure = useCallback(async () => {
     if (settledRef.current) return;
     settledRef.current = true;
-    await WebViewProxy.clearProxyOverride().catch(() => {});
-    setActive(null);
     const resolve = resolverRef.current;
     resolverRef.current = null;
+    const attempt = attemptRef.current;
     const args = argsRef.current;
-    let outcome: Outcome = 'closed';
-    if (args) {
+    setActive(null);  // before the wait: after it, the page can be the one of another attempt
+    setWhiteClock(false);
+    await WebViewProxy.clearProxyOverride().catch(() => {});
+    let outcome: Outcome = args && isStill(args.account) && attemptRef.current === attempt ? 'closed' : 'abandoned';
+    if (args && outcome === 'closed') {
       try {
-        const dismissUrl = `${args.returnUrlBase}?intent=${encodeURIComponent(args.intentId)}`;
-        const res = await WebBrowser.openAuthSessionAsync(args.url, dismissUrl);
-        outcome = res.type === 'success' ? 'returned' : 'closed';
+        outcome = await openBrowser(attempt, args);
       } catch {
         /* swallow — the caller polls the intent regardless */
       }
     }
     resolve?.(outcome);
-  }, []);
-
-  const fallbackToBrowser = useCallback(
-    async (url: string, returnUrlBase: string, intentId: string): Promise<Outcome> => {
-      const dismissUrl = `${returnUrlBase}?intent=${encodeURIComponent(intentId)}`;
-      const res = await WebBrowser.openAuthSessionAsync(url, dismissUrl);
-      return res.type === 'success' ? 'returned' : 'closed';
-    },
-    [],
-  );
+  }, [openBrowser]);
 
   // Resolve the proxy config + mint the ephemeral token — the two slow,
   // EF-bound steps. Factored out so prewarm() can run them in parallel with the
@@ -259,23 +321,28 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // can't leak it.
   const prewarmRef = useRef<Awaited<ReturnType<typeof resolveProxyCreds>> | null>(null);
   const prewarm = useCallback(async () => {
-    try {
-      prewarmRef.current = await resolveProxyCreds();
-    } catch {
-      prewarmRef.current = null;
-    }
+    const id = useAuthStore.getState().user?.id;
+    const setup = await resolveProxyCreds().catch(() => null);
+    // Asked for by an account that is gone: the one of now has its own.
+    if (id && isStill(id)) prewarmRef.current = setup;
   }, [resolveProxyCreds]);
 
   const present = useCallback(
-    async ({ url, returnUrlBase, intentId, amountUsd, onOpen }: PresentArgs): Promise<Outcome> => {
+    async (args: PresentArgs): Promise<Outcome> => {
+      const { account: owner, url, returnUrlBase, amountUsd, onOpen } = args;
+      if (!isStill(owner)) return 'abandoned';
+      const attempt = ++attemptRef.current;
+      const isMine = () => isStill(owner) && attemptRef.current === attempt;
       // Use the prewarmed result if a call site kicked it off in parallel with
       // the intent creation; otherwise resolve it inline now.
       const setup = prewarmRef.current ?? (await resolveProxyCreds());
       prewarmRef.current = null;
+      if (!isMine()) return 'abandoned';
 
       if (!setup.ok) {
+        setWhiteClock(false);  // of an attempt that another account left half way
         onOpen?.();
-        return fallbackToBrowser(url, returnUrlBase, intentId);
+        return openBrowser(attempt, args);
       }
 
       // Set the process-wide proxy BEFORE mounting the WebView so the first
@@ -284,17 +351,34 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
       // no creds API, so the WebView answers the proxy 407 via the
       // basicAuthCredential prop below (device-verified to work, 2026-06-27).
       // If the tunnel still fails, onError on the WebView recovers to the browser.
+      setWhiteClock(true);
       try {
         await WebViewProxy.setProxyOverride(setup.host, setup.port, setup.user, setup.pass);
       } catch {
         // Could not set the proxy → don't load un-proxied (a flagged IP would
         // 403); fall back to the system browser instead.
+        if (attemptRef.current === attempt) setWhiteClock(false);
+        if (!isMine()) return 'abandoned';
         onOpen?.();
-        return fallbackToBrowser(url, returnUrlBase, intentId);
+        return openBrowser(attempt, args);
+      }
+      const isGone = () => {
+        if (isMine()) return false;
+        // With another attempt after this one, the proxy is the one of that attempt.
+        if (attemptRef.current === attempt) {
+          WebViewProxy.clearProxyOverride().catch(() => {});
+          setWhiteClock(false);
+        }
+        return true;
+      };
+      if (isGone()) return 'abandoned';
+      if (CLOCK_FIRST_MS) {
+        await new Promise((done) => setTimeout(done, CLOCK_FIRST_MS));
+        if (isGone()) return 'abandoned';
       }
 
       returnBaseRef.current = returnUrlBase;
-      argsRef.current = { url, returnUrlBase, intentId };
+      argsRef.current = args;
       settledRef.current = false;
       // Track 4b: arm the fallback proxy (dormant unless configured). Reused
       // creds — the ephemeral token authenticates to both proxy hosts.
@@ -312,10 +396,10 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
         // signal the caller to drop its "preparing payment" overlay so the two
         // hand off seamlessly (both show the same loader).
         onOpen?.();
-        setActive({ url, username: setup.user ?? '', password: setup.pass ?? '', amountUsd });
+        setActive({ url, username: setup.user ?? '', password: setup.pass ?? '', amountUsd, account: owner });
       });
     },
-    [fallbackToBrowser, resolveProxyCreds],
+    [openBrowser, resolveProxyCreds],
   );
 
   const isReturnUrl = useCallback((u: string): boolean => {
@@ -365,6 +449,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // Closing mid-payment (the page is up, the user may be entering their card)
   // should confirm; during loading/error there's nothing to lose, close directly.
   const requestClose = useCallback(() => {
+    const asked = resolverRef.current;
     if (!loading && !error) {
       Alert.alert(
         t('checkout.cancel_title', { defaultValue: 'Cancelar el pago' }),
@@ -374,7 +459,8 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
           {
             text: t('checkout.cancel_confirm', { defaultValue: 'Cancelar pago' }),
             style: 'destructive',
-            onPress: () => settle('closed'),
+            // The question can outlive its payment: then it closes nothing.
+            onPress: () => { if (resolverRef.current === asked) settle('closed'); },
           },
         ],
       );
@@ -383,7 +469,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     }
   }, [loading, error, settle, t]);
 
-  const checkoutElement = active ? (
+  const payment = active && active.account === account ? (
     <Modal
       visible
       animationType="slide"
@@ -398,10 +484,10 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
               <Ionicons name="shield-checkmark" size={20} color={PALETTE.orange} />
             </View>
             <View style={styles.headerText}>
-              <Text style={styles.title}>{t('checkout.secure_title', { defaultValue: 'Pago seguro' })}</Text>
+              <Text {...BAR_TEXT} style={styles.title}>{t('checkout.secure_title', { defaultValue: 'Pago seguro' })}</Text>
               <View style={styles.subtitleRow}>
                 <Ionicons name="lock-closed" size={11} color={PALETTE.textSecondary} />
-                <Text style={styles.subtitle}>
+                <Text {...BAR_TEXT} style={styles.subtitle}>
                   {t('checkout.protected_by', { defaultValue: 'Protegido por NETOPIA · 3-D Secure' })}
                 </Text>
               </View>
@@ -419,13 +505,16 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
           <View style={styles.trustStrip}>
             <View style={styles.trustItem}>
               <Ionicons name="lock-closed" size={12} color={PALETTE.success} />
-              <Text style={styles.trustText}>{t('checkout.encrypted', { defaultValue: 'Conexión cifrada' })}</Text>
+              <Text {...BAR_TEXT} style={styles.trustText}>{t('checkout.encrypted', { defaultValue: 'Conexión cifrada' })}</Text>
             </View>
             {typeof active.amountUsd === 'number' && active.amountUsd > 0 ? (
               <View style={styles.amountChip}>
                 <Ionicons name="card" size={12} color={PALETTE.orange} />
-                <Text style={styles.amountChipLabel}>{t('checkout.amount_label', { defaultValue: 'Recarga' })}</Text>
-                <Text style={styles.amountChipValue}>{formatAmount(active.amountUsd)}</Text>
+                {/* One text: as two that could wrap, rounding put them on two lines with room to spare. The amount never breaks. */}
+                <Text {...BAR_TEXT} style={styles.amountChipText}>
+                  {`${t('checkout.amount_label', { defaultValue: 'Recarga' })} `}
+                  <Text style={styles.amountChipValue}>{formatAmount(active.amountUsd).replace(/ /g, '\u00A0')}</Text>
+                </Text>
               </View>
             ) : null}
           </View>
@@ -473,9 +562,10 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
                 setError(false);
                 setLoading(true);
                 setProgress(0);
+                const attempt = attemptRef.current;
                 WebViewProxy.setProxyOverride(fb.host, fb.port, fb.user, fb.pass)
-                  .then(() => webRef.current?.reload())
-                  .catch(() => { setLoading(false); setError(true); });
+                  .then(() => { if (attemptRef.current === attempt) webRef.current?.reload(); })
+                  .catch(() => { if (attemptRef.current === attempt) { setLoading(false); setError(true); } });
                 return;
               }
               // Track 2b: classify so the error card gives the right next step.
@@ -495,24 +585,25 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
 
           {/* Branded loading state (first load + 3-D Secure handoff) */}
           {loading && !error ? (
-            <View
-              style={styles.overlay}
-              accessible
-              accessibilityLabel={t('checkout.connecting_a11y', { defaultValue: 'Conectando con el pago seguro' })}
-            >
-              <PaymentLoadingCard
-                title={t('checkout.connecting_title', { defaultValue: 'Conectando con el pago seguro…' })}
-                subtitle={t('checkout.connecting_hint', {
-                  defaultValue: 'Esto puede tardar unos segundos. No cierres esta pantalla.',
-                })}
-              />
-            </View>
+            <Cover>
+              <View
+                accessible
+                accessibilityLabel={t('checkout.connecting_a11y', { defaultValue: 'Conectando con el pago seguro' })}
+              >
+                <PaymentLoadingCard
+                  title={t('checkout.connecting_title', { defaultValue: 'Conectando con el pago seguro…' })}
+                  subtitle={t('checkout.connecting_hint', {
+                    defaultValue: 'Esto puede tardar unos segundos. No cierres esta pantalla.',
+                  })}
+                />
+              </View>
+            </Cover>
           ) : null}
 
           {/* Visible error + recovery (replaces the old silent browser jump) */}
           {error ? (
-            <View style={styles.overlay} accessibilityLiveRegion="polite" accessibilityRole="alert">
-              <View style={styles.overlayCard}>
+            <Cover>
+              <View style={styles.overlayCard} accessibilityLiveRegion="polite" accessibilityRole="alert">
                 <View style={styles.errIcon}>
                   <Ionicons name="cloud-offline-outline" size={30} color={PALETTE.error} />
                 </View>
@@ -545,19 +636,25 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
                   <Text style={styles.secondaryBtnText}>{t('checkout.open_browser', { defaultValue: 'Abrir en el navegador' })}</Text>
                 </TouchableOpacity>
               </View>
-            </View>
+            </Cover>
           ) : null}
         </View>
 
         {/* Footer trust line */}
         <View style={[styles.footer, { paddingBottom: insets.bottom + 10 }]}>
           <Ionicons name="shield-checkmark-outline" size={12} color={PALETTE.textMuted} />
-          <Text style={styles.footerText}>
+          <Text {...BAR_TEXT} style={styles.footerText}>
             {t('checkout.card_data_footer', { defaultValue: 'Tus datos de tarjeta nunca pasan por TriciGo' })}
           </Text>
         </View>
       </View>
     </Modal>
+  ) : null;
+  const checkoutElement = whiteClock || payment ? (
+    <>
+      <WhiteClock />
+      {payment}
+    </>
   ) : null;
 
   return { present, prewarm, checkoutElement };
@@ -578,6 +675,18 @@ function PaymentLoadingCard({ title, subtitle }: { title: string; subtitle: stri
       <Text style={styles.overlayTitle}>{title}</Text>
       <Text style={styles.overlaySub}>{subtitle}</Text>
     </View>
+  );
+}
+
+/**
+ * What covers the page of the payment: waiting for it, or its error. Between the header and the footer it does not fit
+ * on a small phone with large text: it was drawn over both, and "Abrir en el navegador" could not be reached.
+ */
+function Cover({ children }: { children: React.ReactNode }) {
+  return (
+    <ScrollView style={styles.cover} contentContainerStyle={styles.coverContent} alwaysBounceVertical={false}>
+      {children}
+    </ScrollView>
   );
 }
 
@@ -603,12 +712,21 @@ export function PaymentLoadingOverlay({
   const subtitle =
     subtitleProp ??
     t('checkout.connecting_hint', { defaultValue: 'Esto puede tardar unos segundos. No cierres esta pantalla.' });
+  const [clockIsWhite, setClockIsWhite] = useState(!CLOCK_FIRST_MS);
+  useEffect(() => {
+    if (!visible || !CLOCK_FIRST_MS) return;
+    const timer = setTimeout(() => setClockIsWhite(true), CLOCK_FIRST_MS);
+    return () => { clearTimeout(timer); setClockIsWhite(false); };
+  }, [visible]);
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
-      <View style={styles.overlay} accessible accessibilityLabel={title}>
-        <PaymentLoadingCard title={title} subtitle={subtitle} />
-      </View>
-    </Modal>
+    <>
+      {visible ? <WhiteClock /> : null}
+      <Modal visible={visible && clockIsWhite} transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
+        <View style={styles.overlay} accessible accessibilityLabel={title}>
+          <PaymentLoadingCard title={title} subtitle={subtitle} />
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -646,6 +764,8 @@ const styles = StyleSheet.create({
   },
   trustStrip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 14,
@@ -654,6 +774,7 @@ const styles = StyleSheet.create({
   trustText: { color: PALETTE.textSecondary, fontSize: 12, fontWeight: '500' },
   amountChip: {
     flexDirection: 'row',
+    maxWidth: '100%',
     alignItems: 'center',
     gap: 6,
     backgroundColor: PALETTE.orangeSoft,
@@ -663,7 +784,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
   },
-  amountChipLabel: { color: PALETTE.textSecondary, fontSize: 11, fontWeight: '500' },
+  amountChipText: { flexShrink: 1, color: PALETTE.textSecondary, fontSize: 11, fontWeight: '500' },
   amountChipValue: { color: PALETTE.orange, fontSize: 13, fontWeight: '800' },
   progressTrack: { height: 2.5, backgroundColor: PALETTE.borderSubtle },
   progressFill: { height: 2.5, backgroundColor: PALETTE.orange },
@@ -676,6 +797,8 @@ const styles = StyleSheet.create({
     backgroundColor: PALETTE.bg,
     paddingHorizontal: 32,
   },
+  cover: { ...StyleSheet.absoluteFillObject, backgroundColor: PALETTE.bg },
+  coverContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 16 },
   overlayCard: { alignItems: 'center', maxWidth: 320 },
   loaderRing: {
     width: 64,
@@ -719,7 +842,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 52,
   },
-  primaryBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  primaryBtnText: { color: colors.neutral[950], fontSize: 15, fontWeight: '700', textAlign: 'center' },
   secondaryBtn: {
     paddingVertical: 12,
     paddingHorizontal: 20,
@@ -729,7 +852,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 44,
   },
-  secondaryBtnText: { color: PALETTE.textSecondary, fontSize: 14, fontWeight: '600' },
+  secondaryBtnText: { color: PALETTE.textSecondary, fontSize: 14, fontWeight: '600', textAlign: 'center' },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

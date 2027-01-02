@@ -5,6 +5,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from '@tricigo/i18n';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
+import { colors, cubanDark, midnightEmberScreen } from '@tricigo/theme';
+import { usePhoneScheme } from '@/stores/theme.store';
+import { useCoverHome } from '@/stores/homeCover.store';
 
 const LANGUAGES = [
   { code: 'es', label: 'ES' },
@@ -20,7 +23,13 @@ interface LanguageSwitcherProps {
 export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps) {
   const { i18n, t } = useTranslation('driver');
   const [showPicker, setShowPicker] = useState(false);
+  // The app keeps NativeWind light for its fixed white screens (TG-358).
+  // The picker is a separate modal, so change its surface and ink together.
+  const dark = usePhoneScheme() === 'dark';
+  const ink = dark ? cubanDark.ink.primary : midnightEmberScreen.text.primary;
   const currentLang = i18n.language || 'es';
+  // Over the home it hides "Quedarme aquí": the auto-navigation does not count under it (TG-110).
+  useCoverHome('language', showPicker);
 
   const handleChange = useCallback(
     (code: string) => {
@@ -46,11 +55,11 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
         accessibilityLabel={`${t('onboarding.language')}, ${currentLang.toUpperCase()}`}
         accessibilityState={{ expanded: showPicker }}
       >
-        <Ionicons name="globe-outline" size={isPill ? 15 : 14} color="#FF4D00" />
+        <Ionicons name="globe-outline" size={isPill ? 15 : 14} color={colors.brand.orange} />
         <Text
           variant="caption"
           maxFontSizeMultiplier={isRound ? 1.2 : undefined}
-          style={[{ color: '#FF4D00', fontWeight: '700', fontSize: isPill ? 12 : 11 }, isRound && s.roundText]}
+          style={[{ color: colors.link.onDark, fontWeight: '700', fontSize: isPill ? 12 : 11 }, isRound && s.roundText]}
         >
           {currentLang.toUpperCase()}
         </Text>
@@ -59,8 +68,12 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
 
       {/* A window of its own. Hanging from the button it was outside the box of its parent, and
           Android gives TalkBack only the part of a view that is inside. */}
-      <BottomSheet visible={showPicker} onClose={() => setShowPicker(false)}>
-        <Text variant="h4" accessibilityRole="header" className="mb-2">{t('onboarding.language')}</Text>
+      <BottomSheet
+        visible={showPicker}
+        onClose={() => setShowPicker(false)}
+        panelColor={dark ? cubanDark.bg.paper : midnightEmberScreen.bg.surface}
+      >
+        <Text variant="h4" accessibilityRole="header" className="mb-2" style={{ color: ink }}>{t('onboarding.language')}</Text>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('onboarding.language')}>
           {LANGUAGES.map((lang) => {
             const isActive = currentLang === lang.code;
@@ -74,8 +87,10 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
                 aria-checked={isActive}
                 style={s.option}
               >
-                <Text variant="body" style={isActive ? { fontWeight: '700' } : undefined}>{name}</Text>
-                {isActive && <Ionicons name="checkmark" size={22} color="#FF4D00" />}
+                <Text variant="body" style={{ color: ink, flexShrink: 1, fontWeight: isActive ? '700' : '400' }}>
+                  {name}
+                </Text>
+                {isActive && <Ionicons name="checkmark" size={22} color={dark ? colors.link.onDark : colors.link.onLight} />}
               </Pressable>
             );
           })}
@@ -93,7 +108,7 @@ const s = StyleSheet.create({
   },
   triggerPill: {
     // Almost solid: over the light map the orange on a 70 % black was 2.2:1.
-    backgroundColor: 'rgba(13,13,26,0.94)',
+    backgroundColor: 'rgba(10,14,26,0.94)',
     borderRadius: 20,
     paddingHorizontal: 11,
     paddingVertical: 7,
@@ -116,13 +131,14 @@ const s = StyleSheet.create({
     lineHeight: 13,
   },
   triggerCompact: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: cubanDark.bg.elev1,
     borderRadius: 20,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   option: {
     minHeight: 52,
+    gap: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

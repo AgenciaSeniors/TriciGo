@@ -27,7 +27,7 @@ export function useDeepLinkHandler() {
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const setPromoCode = useRideStore((s) => s.setPromoCode);
+  const choosePromoCode = useRideStore((s) => s.choosePromoCode);
   const setDropoff = useRideStore((s) => s.setDropoff);
   const setFlowStep = useRideStore((s) => s.setFlowStep);
   const resetServiceSelection = useRideStore((s) => s.resetServiceSelection);
@@ -73,7 +73,7 @@ export function useDeepLinkHandler() {
         const pendingPromo = await AsyncStorage.getItem(PENDING_PROMO_KEY);
         if (pendingPromo) {
           await AsyncStorage.removeItem(PENDING_PROMO_KEY);
-          setPromoCode(pendingPromo);
+          choosePromoCode(pendingPromo, 'link');
           Toast.show({
             type: 'success',
             text1: t('rider:deeplink.promo_saved_title', { defaultValue: 'Código promocional guardado' }),
@@ -87,7 +87,7 @@ export function useDeepLinkHandler() {
 
     processPendingLinks();
     // `t` only changes with the language; `processed` keeps this one-shot.
-  }, [isAuthenticated, userId, setPromoCode, t]);
+  }, [isAuthenticated, userId, choosePromoCode, t]);
 
   // tricigo://auth/callback — Google/Apple redirect and email sign-in link.
   // handleAuthLink never lets a link replace another account's session, and

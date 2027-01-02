@@ -2,14 +2,11 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { Keyboard, Platform, TextInput, type ScrollView, type View } from 'react-native';
 import { keyboardOverlap, type KeyboardEventLike } from './keyboardInset';
 
-/** Air between the field and the keyboard. */
+/** Air between the keyboard and the field, or what goes with it. */
 const GAP = 12;
 
-/**
- * Android runs the order to scroll before it makes the list longer (MountItemDispatcher). With the
- * animations off the list jumps at once and stops where the shorter one ended, so the order waits (ms).
- */
-const LIST_GROWS_MS = 50;
+/** The ScrollView ref is its host view, and its type leaves out that and the view it moves. */
+type ListRef = ScrollView & Pick<View, 'measureInWindow'> & { getInnerViewRef?: () => View | null };
 
 /** The part of React Native's host elements used here that its types leave out. */
 interface HostNode {
@@ -92,7 +89,8 @@ export function withFocusedField(
  * Scrolls until the field being typed in, and `gap` points under it, are above the keyboard.
  *
  * iOS says where the keyboard starts on the screen. Android does not: there `covered` is how
- * much of the end of the list is under it.
+ * much of the end of the list is under it. `under` is what goes with the field and has to be seen
+ * with it, like its button, however tall the person's text size makes it.
  */
 export function revealFocusedField(
   keyboard: ShownKeyboard,
@@ -100,57 +98,72 @@ export function revealFocusedField(
   content: View | null,
   gap = GAP,
   covered?: number,
+  under?: View | null,
 ): void {
   if (!scroll || !content) return;
+  const list = scroll as ListRef;
+  // What the list moves. `content` can start lower in it, under a paddingTop: read from `content`,
+  // the scroll already done was short by that much and the field stayed cut ("Recargar", TG-479).
+  const moving = list.getInnerViewRef?.() ?? content;
   withFocusedField(keyboard, content, (top, height, isCurrent) => {
     content.measureInWindow((_cx, contentTop) => {
-      // The ScrollView ref is its host view, which its type leaves out.
-      (scroll as unknown as View).measureInWindow((_sx, listTop, _sw, listHeight) => {
-        if (!isCurrent()) return;
-        const bottom = contentTop + top + height + gap;
-        const hidden = covered === undefined
-          ? keyboardOverlap(keyboard.event, bottom)
-          : bottom - (listTop + listHeight - covered);
-        // A field taller than the room left keeps its start in view.
-        const move = Math.min(hidden, contentTop + top - listTop);
-        if (move > 0) scroll.scrollTo({ y: listTop - contentTop + move, animated: true });
+      moving.measureInWindow((_mx, movingTop) => {
+        list.measureInWindow((_sx, listTop, _sw, listHeight) => {
+          const show = (bottom: number) => {
+            if (!isCurrent()) return;
+            const hidden = covered === undefined
+              ? keyboardOverlap(keyboard.event, bottom)
+              : bottom - (listTop + listHeight - covered);
+            // A field taller than the room left keeps its start in view.
+            const move = Math.min(hidden, contentTop + top - listTop);
+            if (move > 0) list.scrollTo({ y: listTop - movingTop + move, animated: true });
+          };
+          const fieldEnd = contentTop + top + height + gap;
+          if (!under) show(fieldEnd);
+          else under.measureInWindow((_ux, underTop, _uw, underHeight) => show(Math.max(fieldEnd, underTop + underHeight + GAP)));
+        });
       });
     });
   });
 }
 
 /**
- * Once the keyboard is up, the whole field being typed in is above it. `contentRef` is
- * the form, inside the ScrollView.
+ * Scrolls until `view` is at the start of the list. `content` is what the list scrolls, and `view` is in it.
+ * Measured when it is asked: what is above it can have come or gone since it was drawn. On Android both
+ * need `collapsable={false}`.
+ */
+export function scrollToView(scroll: ScrollView | null, content: View | null, view: View | null): void {
+  if (!scroll || !content) return;
+  view?.measureLayout(content, (_x, top) => scroll.scrollTo({ y: Math.max(0, top - GAP), animated: true }), () => {});
+}
+
+/**
+ * iOS: once the keyboard is up, the whole field being typed in is above it.
  *
- * iOS: `automaticallyAdjustKeyboardInsets` makes the room, but it brings only the line
- * with the cursor into view, once: the next lines of a longer text were typed behind
- * the keyboard (TG-150).
+ * `automaticallyAdjustKeyboardInsets` makes the room, but it brings only the line
+ * with the cursor into view, once: the next lines of a longer text were typed
+ * behind the keyboard (TG-150). `contentRef` is the form, inside the ScrollView.
  *
- * Android: only with `covered`, how much of the end of the list the keyboard covers (0
- * while it is closed), for a list that ends with that room (TG-479). What this returns
- * goes on the list's `onFocus`: with the keyboard already open, going to another field
- * tells nothing else.
+ * `underRef` is what has to be seen with the field (revealFocusedField). When it appears once
+ * something is typed, the keyboard is already up and tells nothing: what this returns goes on the
+ * `onLayout` of what holds both.
  */
 export function useRevealFocusedField(
   scrollRef: RefObject<ScrollView | null>,
   contentRef: RefObject<View | null>,
-  covered = 0,
+  underRef?: RefObject<View | null>,
 ): () => void {
+  const shown = useRef<ShownKeyboard | null>(null);
+  const reveal = useCallback(() => {
+    if (!shown.current?.isUp()) return;
+    revealFocusedField(shown.current, scrollRef.current, contentRef.current, GAP, undefined, underRef?.current);
+  }, [scrollRef, contentRef, underRef]);
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
-    return onKeyboardShown((keyboard) => revealFocusedField(keyboard, scrollRef.current, contentRef.current));
-  }, [scrollRef, contentRef]);
-
-  const latest = useRef(0);
-  const reveal = useCallback(() => {
-    const mine = ++latest.current;
-    if (covered === 0) return;
-    const isUp = () => mine === latest.current;
-    setTimeout(() => {
-      if (isUp()) revealFocusedField({ event: {}, isUp }, scrollRef.current, contentRef.current, GAP, covered);
-    }, LIST_GROWS_MS);
-  }, [scrollRef, contentRef, covered]);
-  useEffect(() => { reveal(); }, [reveal]);
+    return onKeyboardShown((keyboard) => {
+      shown.current = keyboard;
+      reveal();
+    });
+  }, [reveal]);
   return reveal;
 }

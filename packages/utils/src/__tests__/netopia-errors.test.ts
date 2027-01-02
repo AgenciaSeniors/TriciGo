@@ -1,76 +1,51 @@
-import { describe, it, expect } from 'vitest';
-import { translateNetopiaError } from '../netopia-errors';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { NETOPIA_ERROR_KEYS, translateNetopiaError } from '../netopia-errors';
 
-describe('translateNetopiaError', () => {
-  it('translates the canonical "Invalid CVV" with explicit "NO fue cobrada"', () => {
-    // This is the exact message that triggered the bug investigation
-    // (intent d3fc744f, NETOPIA two-IPN edge case, 2026-05-23). The
-    // user MUST see that the card was not charged.
-    const result = translateNetopiaError('Invalid CVV');
-    expect(result).toContain('CVV');
-    expect(result).toContain('NO fue cobrada');
-    expect(result).not.toContain('Invalid CVV'); // no English leak
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const common = (lng: string) => JSON.parse(readFileSync(join(ROOT, `packages/i18n/src/locales/${lng}/common.json`), 'utf8'));
+/** The `t` of a screen in that language, which fails with a key that is not there. */
+const screenT = (lng: string) => (key: string) => {
+  const text = key.replace('common:', '').split('.').reduce<unknown>((at, part) => (at as Record<string, unknown>)?.[part], common(lng));
+  if (typeof text !== 'string') throw new Error(`${lng}: no ${key}`);
+  return text;
+};
+const MESSAGES = Object.keys(NETOPIA_ERROR_KEYS);
+/** What payment_intents.error_message has in production besides NETOPIA's messages. */
+const NOT_FOR_PEOPLE = [
+  'Error: netopia returned non-JSON response (HTTP 403): <!doctype html><meta charset="utf-8">',
+  'abandoned: no completion within 24h', 'ntpid_not_stored: intent row not updated', 'Some new error from NETOPIA', null, undefined, '', '   ',
+];
+
+describe.each(['es', 'en', 'pt'])('why NETOPIA refused a payment, in %s', (lng) => {
+  const t = screenT(lng);
+
+  it('each message it is known to send has its words, and never its own', () => {
+    for (const raw of MESSAGES) {
+      const said = translateNetopiaError(raw, t);
+      expect(said, raw).not.toBe(t('common:payment_refused.other'));
+      expect(said, raw).not.toContain(raw);
+      expect(translateNetopiaError(` ${raw} `, t)).toBe(said);
+    }
+    expect(translateNetopiaError('Invalid CVV', t)).toContain('CVV');
   });
 
-  it('translates "Insufficient funds" to Spanish', () => {
-    const result = translateNetopiaError('Insufficient funds');
-    expect(result).toContain('Saldo insuficiente');
-    expect(result).toContain('NO fue cobrada');
+  it('anything else says only that the payment was not approved', () => {
+    for (const raw of NOT_FOR_PEOPLE) expect(translateNetopiaError(raw, t), String(raw)).toBe(t('common:payment_refused.other'));
   });
 
-  it('translates "Card declined" with bank contact hint', () => {
-    const result = translateNetopiaError('Card declined');
-    expect(result).toContain('Tu banco rechazó');
-    expect(result).toContain('NO fue cobrada');
+  // NETOPIA can confirm a payment after a refusal (2026-05-23): it was charged.
+  it('never says that the card was not charged, nor asks to pay again', () => {
+    for (const text of [...Object.values<string>(common(lng).payment_refused), t('common:wallet.before_paying_again')]) {
+      expect(text).not.toMatch(/no fue cobrada|no se cobró|not charged|não foi cobrad|reintent|inténtalo|try again|tente/i);
+    }
   });
+});
 
-  it('translates "Expired card" to Spanish', () => {
-    expect(translateNetopiaError('Expired card')).toContain('vencida');
-  });
-
-  it('translates "3DS authentication failed" with OTP hint', () => {
-    const result = translateNetopiaError('3DS authentication failed');
-    expect(result).toContain('3D-Secure');
-    expect(result).toContain('NO fue cobrada');
-  });
-
-  it('falls back to raw message + "NO fue cobrada" for unknown errors', () => {
-    // The fallback path is critical: if NETOPIA introduces a new
-    // failure message we haven't mapped, we must STILL tell the user
-    // their card wasn't charged.
-    const result = translateNetopiaError('Some new error from NETOPIA');
-    expect(result).toContain('Some new error from NETOPIA');
-    expect(result).toContain('NO fue cobrada');
-  });
-
-  it('returns a generic fallback when raw is null', () => {
-    const result = translateNetopiaError(null);
-    expect(result).toContain('rechazó el pago');
-    expect(result).toContain('NO fue cobrada');
-  });
-
-  it('returns a generic fallback when raw is undefined', () => {
-    const result = translateNetopiaError(undefined);
-    expect(result).toContain('rechazó el pago');
-    expect(result).toContain('NO fue cobrada');
-  });
-
-  it('returns a generic fallback when raw is empty string', () => {
-    const result = translateNetopiaError('');
-    expect(result).toContain('rechazó el pago');
-  });
-
-  it('returns a generic fallback when raw is whitespace-only', () => {
-    const result = translateNetopiaError('   ');
-    expect(result).toContain('rechazó el pago');
-  });
-
-  it('never returns an empty string', () => {
-    // Defensive: every branch must return a user-displayable string.
-    expect(translateNetopiaError('Invalid CVV').length).toBeGreaterThan(0);
-    expect(translateNetopiaError('unknown').length).toBeGreaterThan(0);
-    expect(translateNetopiaError(null).length).toBeGreaterThan(0);
-    expect(translateNetopiaError(undefined).length).toBeGreaterThan(0);
-    expect(translateNetopiaError('').length).toBeGreaterThan(0);
-  });
+it('the push of a failed recharge knows the same messages', () => {
+  const push = readFileSync(join(ROOT, 'supabase/functions/_shared/netopia-errors.ts'), 'utf8');
+  const map = push.slice(push.indexOf('NETOPIA_ERROR_MAP'), push.indexOf('};'));
+  expect([...map.matchAll(/^ {2}'([^']+)':/gm)].map((m) => m[1]).sort()).toEqual([...MESSAGES].sort());
 });

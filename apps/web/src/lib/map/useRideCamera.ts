@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type mapboxgl from 'mapbox-gl';
 import type { GeoPoint } from '@tricigo/utils';
 import { ALL_COVERS, boundsOf, coveredInsets, framePadding, MIN_VIEW_PX, PAGE_COVERS, standsOnTop, type Insets } from './camera';
+import { fitCorners } from './corners';
 import { RecenterControl } from './recenterControl';
 
 const MOVE_MS = 700;
@@ -63,6 +64,8 @@ function useCovered(frameRef: React.RefObject<HTMLElement | null>, onChange: () 
       const { top, bottom } = covered.current;
       box.style.setProperty('--map-covered-top', `${top}px`);
       box.style.setProperty('--map-covered-bottom', `${bottom}px`);
+      const canvas = box.querySelector<HTMLElement>('.map-canvas');
+      if (canvas) fitCorners(canvas);
       const next = [box.clientWidth, box.clientHeight, top, bottom].join();
       const changed = next !== size;
       size = next;
@@ -82,12 +85,13 @@ function useCovered(frameRef: React.RefObject<HTMLElement | null>, onChange: () 
       if (hero) for (const el of document.querySelectorAll(ALL_COVERS)) sizes.observe(el);
     };
     watch();
-    // The bars over the map come and go with the state of the ride.
+    // What the page writes over the map comes and goes with the state of the ride: the SOS too, from
+    // inside the panel.
     const bars = hero && new MutationObserver(() => {
       watch();
       onResize();
     });
-    if (hero && bars) bars.observe(hero, { childList: true });
+    if (hero && bars) bars.observe(hero.parentElement ?? hero, { childList: true, subtree: true });
     return () => {
       clearTimeout(settle);
       sizes.disconnect();

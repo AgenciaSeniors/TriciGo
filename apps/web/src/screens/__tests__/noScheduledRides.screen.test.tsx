@@ -16,7 +16,7 @@
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -53,6 +53,7 @@ import RecurringRidesPage from '@/app/profile/recurring-rides/page';
 import AirportHubPage, { metadata as airportHubMetadata } from '@/app/transporte/aeropuerto-la-habana/page';
 import AirportRoutePage, { generateMetadata as airportRouteMetadata } from '@/app/transporte/aeropuerto-la-habana/[destino]/page';
 import { getAllRouteSlugs } from '@/lib/airport-routes';
+import { getRequestButton } from './requestButton';
 
 const WAIT_MS = 4000;
 const RIDE_ID = '5d1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6e';
@@ -114,6 +115,7 @@ describe('web /book, "Programar viaje"', () => {
   beforeEach(() => {
     // A trip the page restores on load, so there is a price and "Solicitar".
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
       dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
     }));
@@ -124,7 +126,7 @@ describe('web /book, "Programar viaje"', () => {
     await renderScreen(BookPage);
     await flagRead('scheduled_rides_enabled');
     const request = await waitFor(() => {
-      const button = getButton('Solicitar viaje ahora');
+      const button = getRequestButton();
       expect(isDisabled(button)).toBe(false);
       return button;
     }, WAIT_MS);
@@ -140,7 +142,7 @@ describe('web /book, "Programar viaje"', () => {
   it('is hidden when the switch has no row', async () => {
     await renderScreen(BookPage);
     await flagRead('scheduled_rides_enabled');
-    await waitFor(() => getButton('Solicitar viaje ahora'), WAIT_MS);
+    await waitFor(() => getRequestButton(), WAIT_MS);
     expect(screenText()).not.toContain(SCHEDULE_TOGGLE);
   });
 

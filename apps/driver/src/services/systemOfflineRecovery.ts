@@ -142,27 +142,6 @@ export function serverRowNeedsRecovery(
   return prev.isOnline || state.isOnline;
 }
 
-interface NetSnapshot {
-  isConnected: boolean | null;
-  isInternetReachable?: boolean | null;
-}
-
-function hasInternet(s: NetSnapshot): boolean {
-  // isInternetReachable is null while NetInfo has not checked yet: count it as reachable, the
-  // recovery reads the server first and does nothing if it cannot.
-  return s.isConnected === true && s.isInternetReachable !== false;
-}
-
-/**
- * The network (or the internet over it) came back. In Cuba the phone often stays on the network
- * with no internet, so `isConnected` alone never changes: the reachability flip counts too.
- * The first reading (prev null) is not a change.
- */
-export function internetCameBack(prev: NetSnapshot | null, next: NetSnapshot): boolean {
-  if (!prev) return false;
-  return !hasInternet(prev) && hasInternet(next);
-}
-
 /** Why the app shows the driver offline instead of reconnecting. */
 export type OfflineReason = 'offline' | 'blocked' | 'failed';
 
@@ -182,7 +161,7 @@ export interface RecoveryDeps {
   /** Now on the server's clock (auto_offline_at is server time; phones can be an hour off). */
   nowMs(): number;
   /**
-   * Something the driver must fix before going online (location permission, negative balance),
+   * Something the driver must fix before going online (location permission, a suspended account),
    * or null. Reconnecting past it would only fail or put an unusable driver in the matching.
    */
   blockedReason(): Promise<string | null>;

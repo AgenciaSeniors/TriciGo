@@ -7,10 +7,10 @@
 // - /recargar and /wallet quoted a total for amounts the server refuses.
 // ============================================================
 
-import type { ReactNode } from 'react';
-import { act } from 'react';
+import type { ComponentType, ReactNode } from 'react';
+import { act, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -30,6 +30,7 @@ vi.mock('next/link', () => ({
 const auth = vi.hoisted(() => ({ state: { user: null as { id: string } | null, isAuthenticated: false, isLoading: false } }));
 vi.mock('@/app/providers', () => ({ useAuth: () => auth.state }));
 
+import { i18n } from '@tricigo/i18n/web';
 import ClientReturn from '@/app/app/client/wallet/page';
 import DriverReturn from '@/app/app/driver/wallet/page';
 import CorporatePage from '@/app/profile/corporate/page';
@@ -317,6 +318,34 @@ describe('asking NETOPIA before paying again', () => {
 });
 
 describe('/recargar', () => {
+  // TG-489: elTOQUE's terms ask to be named as the source of its rate.
+  it.each([['eltoque_api', true], ['manual', false]])('a rate from %s names elTOQUE: %s', async (source, named) => {
+    openAt('/recargar');
+    backend.onPath('/rest/v1/exchange_rates', (req) =>
+      restRowsResponse(req, [{ usd_cup_rate: 600, fetched_at: new Date().toISOString(), source }]));
+    await renderScreen(RechargePage);
+    await waitFor(() => expect(screenText()).toContain('600 CUP / USD'));
+    if (named) expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('600 CUP / USD');
+    else expect(screenText()).not.toContain('elTOQUE');
+  });
+
+  // React runs the effect twice in development: the first read can answer last, and fail.
+  it('an older read that fails does not take the source away from the rate that is shown', async () => {
+    openAt('/recargar');
+    const answers: Array<(response: Response) => void> = [];
+    let request: Parameters<typeof restRowsResponse>[0];
+    backend.onPath('/rest/v1/exchange_rates', (req) => { request = req; return new Promise<Response>((resolve) => answers.push(resolve)); });
+    // At the root: React repeats the effects only there.
+    await renderScreen(StrictMode as unknown as ComponentType<{ children: ReactNode }>, { children: <RechargePage /> });
+    await waitFor(() => expect(answers.length).toBeGreaterThan(1));
+    await act(async () => { answers.at(-1)!(await restRowsResponse(request, [{ usd_cup_rate: 600, fetched_at: new Date().toISOString(), source: 'eltoque_api' }])); });
+    await waitFor(() => expect(screenText()).toContain('600 CUP / USD'));
+    await act(async () => { answers.slice(0, -1).forEach((answer) => answer(json({ message: 'bad request' }, { status: 400 }))); });
+    await flush();
+    expect(screenText()).toContain('600 CUP / USD');
+    getByText('Tasa informal de elTOQUE');
+  });
+
   const phone = () => getField('Teléfono del usuario a recargar');
   const amount = () => getField('Monto a recargar (USD)');
   async function open() {
@@ -377,11 +406,40 @@ describe('/recargar', () => {
     expect(screenText()).toContain('Total a pagar$26.27');
     await typeAndLeave(getField('Tu nombre'), 'Ana');
     await typeAndLeave(getField('Tu email (para el comprobante)'), 'ana@example.com');
+    await typeAndLeave(getField('Tu teléfono'), '+34 600 000 001');
+    await selectOption(document.querySelector<HTMLSelectElement>('#rec-country')!, 'ES');
     await press(getButton('Realizar pago'));
     await waitFor(() => expect(backend.calls('create-netopia-recharge-intent')).toHaveLength(1));
     expect(backend.calls('create-netopia-recharge-intent')[0]!.body).toMatchObject({ amount_usd: 25.5 });
     // The server's refusal of an amount has its own text, not the generic one.
     await waitFor(() => expect(screenText()).toContain('El monto máximo es 500 USD por recarga.'));
+  });
+
+  // TG-470: the two functions charge nothing when the wallet it goes to could not be read, and say it in Spanish.
+  it.each([
+    ['es', 'No pudimos comprobar la billetera de esa persona, así que no se cobró nada. Vuelve a intentarlo en unos minutos.'],
+    ['en', "We couldn't check that person's wallet, so nothing was charged. Try again in a few minutes."],
+    ['pt', 'Não conseguimos verificar a carteira dessa pessoa, então nada foi cobrado. Tente de novo em alguns minutos.'],
+  ])('in %s, a wallet that could not be checked', async (language, text) => {
+    backend.onFunction('resolve-recharge-recipient', () => json({ found: true, fullName: 'María P.' }));
+    backend.onFunction('create-netopia-recharge-intent', () => json({ ok: false, error: 'recipient_unavailable',
+      detail: 'No pudimos comprobar la billetera de esa persona, así que no se cobró nada. Vuelve a intentarlo en unos minutos.' }, { status: 503 }));
+    await open();
+    await typeAndLeave(phone(), '55550100');
+    await waitFor(() => expect(screenText()).toContain('Recargando a: María P.'));
+    await typeAndLeave(amount(), '50');
+    await typeAndLeave(getField('Tu nombre'), 'Ana');
+    await typeAndLeave(getField('Tu email (para el comprobante)'), 'ana@example.com');
+    await typeAndLeave(getField('Tu teléfono'), '+34 600 000 001');
+    await selectOption(document.querySelector<HTMLSelectElement>('#rec-country')!, 'ES');
+    const pay = getButton('Realizar pago');
+    try {
+      await act(async () => { await i18n.changeLanguage(language); });
+      await press(pay);
+      await waitFor(() => expect(screenText()).toContain(text));
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
+    }
   });
 
   it('a lookup that fails is not "not a TriciGo user"', async () => {
@@ -476,13 +534,13 @@ describe('/wallet', () => {
     expect(screenText()).not.toMatch(/not available|contact abroad/i);
   });
 
-  it('a payment it cannot read is in process, not failed or received', async () => {
+  it('a payment it cannot read is not in process, failed or received: it could not be checked', async () => {
     await backend.signIn(USER);
     backend.onPath('/rest/v1/payment_intents', () => json({ code: '57014', message: 'Timed out' }, { status: 500 }));
     openAt(`/wallet?intent=${INTENT}`);
     await renderScreen(WalletPage);
-    await waitFor(() => expect(screenText()).toContain('Pago en proceso'));
-    expect(screenText()).not.toMatch(/Pago no completado|Pago recibido|not found|Generando recibo/);
+    await waitFor(() => expect(screenText()).toContain('No pudimos comprobar si tienes un pago pendiente.'));
+    expect(screenText()).not.toMatch(/Pago en proceso|Pago no completado|Pago recibido|not found|Generando recibo/);
   });
 
   it('a decline waits, with no way to pay again, and the payment that follows shows as credited', async () => {
@@ -525,7 +583,7 @@ describe('/wallet', () => {
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('Pago no completado'));
     expect(screenText()).toContain('Intentar de nuevo');
-    await waitFor(() => expect(screenText()).toMatch(/CVV/));
+    await waitFor(() => expect(screenText()).toContain('El código de seguridad (CVV) no es correcto.'));
     onResult(() => json('credited'));
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));

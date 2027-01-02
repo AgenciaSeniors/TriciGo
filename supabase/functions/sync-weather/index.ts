@@ -1,22 +1,14 @@
 // TriciGo — sync-weather (cron */15)
 //
-// WEATHER-ONLY SURGE. Zone-based and demand-based surge were removed
-// (migrations 00375/00376). This function writes a single GLOBAL multiplier
-// to platform_config.weather_surge_multiplier (no longer per-zone surge_zones).
-// The fare estimate reads it via the get_weather_surge() RPC. Bad weather
-// (rain / storm / extreme / cold front) is the only thing that can raise fares.
-//
-// TG-168 (2026-12-17): the multipliers follow the competition (rain x1.7), and the
-// weather is read at several points of Havana, the worst one wins: one point missed
-// the rain of 16/12. Rain declared by hand in the panel lives in its own keys
-// (weather_manual_surge_until/_multiplier, 00775); get_weather_surge() combines the
-// two, and this function never writes them.
+// TG-33: weather is measured independently inside each active service area.
+// Havana also writes the legacy config keys for installed apps. Manual rain is never overwritten.
 //
 // BUG-160 + BUG-201 + BUG-199: apikey === env.SUPABASE_SERVICE_ROLE_KEY
 // (now sb_secret_*, post legacy revocation). Leaked legacy JWT
 // would not match this string-equality check.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { readServiceAreas } from '../_shared/service-areas.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 function getCorsHeaders(req: Request) {
@@ -25,19 +17,6 @@ function getCorsHeaders(req: Request) {
   return { 'Access-Control-Allow-Origin': allowedOrigin, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 }
 
-// Weather is sampled at Havana as a national proxy (per-province weather is a
-// future enhancement), at five points across the city: a shower often falls on one
-// side of it only. Five points every 15 minutes are 480 calls a day, far under
-// OpenWeather's free quota (60 a minute, 1,000,000 a month). Cuba's inhabited areas
-// never reach 0 °C, so a parsed temp of 0 is treated as "unknown" rather than a real
-// cold reading.
-export const HAVANA_POINTS: ReadonlyArray<{ name: string; lat: number; lng: number }> = [
-  { name: 'centro', lat: 23.137, lng: -82.359 },
-  { name: 'playa', lat: 23.112, lng: -82.43 },
-  { name: 'boyeros', lat: 22.99, lng: -82.405 },
-  { name: 'habana_del_este', lat: 23.16, lng: -82.265 },
-  { name: 'arroyo_naranjo', lat: 23.045, lng: -82.34 },
-];
 
 // Defaults (overridable via platform_config).
 const DEFAULT_COLD_THRESHOLD_C = 12; // a real "norte"/cold front for Cuba
@@ -116,9 +95,10 @@ async function fetchOpenWeatherMap(apiKey: string, point: { name: string; lat: n
   } catch { return null; }
 }
 
-async function fetchWttrIn(): Promise<Reading | null> {
+async function fetchWttrIn(lat: number, lng: number, area: string): Promise<Reading | null> {
   try {
-    const res = await fetch('https://wttr.in/Havana?format=j1', { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'TriciGo/1.0' } });
+    const location = area === 'habana' ? 'Havana' : `${lat},${lng}`;
+    const res = await fetch(`https://wttr.in/${location}?format=j1`, { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'TriciGo/1.0' } });
     if (!res.ok) return null;
     const data = await res.json();
     const current = data.current_condition?.[0];
@@ -130,7 +110,7 @@ async function fetchWttrIn(): Promise<Reading | null> {
       description: current.weatherDesc?.[0]?.value ?? 'Unknown',
       temp: parseFloat(current.temp_C) || 0,
       rain1h: Number.isFinite(rain1h) ? rain1h : 0,
-      point: 'wttr_havana',
+      point: area === 'habana' ? 'wttr_havana' : `wttr_${area}`,
     };
   } catch { return null; }
 }
@@ -168,75 +148,88 @@ Deno.serve(async (req) => {
   try {
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, serviceRoleKey);
 
-    // Persist the single global multiplier + a human-readable status snapshot.
-    const writeState = async (multiplier: number, status: Record<string, unknown>) => {
-      const now = new Date().toISOString();
-      await supabase.from('platform_config').upsert({ key: 'weather_surge_multiplier', value: String(multiplier), updated_at: now });
-      await supabase.from('platform_config').upsert({ key: 'weather_last_check', value: JSON.stringify({ ...status, multiplier, checked_at: now }), updated_at: now });
-    };
-
-    const { data: configs } = await supabase.from('platform_config').select('key, value')
+    const areas = await readServiceAreas(supabase);
+    const { data: configs, error: configError } = await supabase.from('platform_config').select('key, value')
       .in('key', ['openweather_api_key', 'weather_surge_enabled', 'weather_cold_threshold_c', 'weather_cold_multiplier']);
+    if (configError) throw new Error('Weather configuration unavailable');
     const configMap = new Map((configs ?? []).map((c: { key: string; value: unknown }) => [c.key, c.value]));
 
-    // Kill switch → force flat fares (reset multiplier to 1.0) and exit.
-    // As get_weather_surge() reads it: the panel saves a string, a JSON false also counts.
-    const enabled = String(configMap.get('weather_surge_enabled') ?? '').replace(/"/g, '').toLowerCase();
-    if (enabled === 'false') {
-      await writeState(1.0, { condition: 'disabled', description: 'weather surge disabled', temp: 0, code: 0, reason: 'disabled' });
-      return new Response(JSON.stringify({ ok: true, skipped: true, reason: 'disabled' }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-    }
-
-    let readings: Reading[] = [];
+    const disabled = String(configMap.get('weather_surge_enabled') ?? '').replace(/"/g, '').toLowerCase() === 'false';
     const apiKey = String(configMap.get('openweather_api_key') ?? '').replace(/"/g, '');
-    if (apiKey && apiKey !== 'YOUR_API_KEY') {
-      const all = await Promise.all(HAVANA_POINTS.map((p) => fetchOpenWeatherMap(apiKey, p)));
-      readings = all.filter((r): r is Reading => r !== null);
-    }
-    if (readings.length === 0) {
-      const fallback = await fetchWttrIn();
-      if (fallback) readings = [fallback];
-    }
-    if (readings.length === 0) return new Response(JSON.stringify({ ok: false, error: 'All weather sources failed' }), { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    const results: Array<Record<string, unknown>> = [];
+    const failed: string[] = [];
+    await Promise.all(areas.map(async area => {
+      try {
+        let readings: Reading[] = [];
+        if (!disabled && apiKey && apiKey !== 'YOUR_API_KEY') {
+          const all = await Promise.all(area.weather_points.map(p => fetchOpenWeatherMap(apiKey, p)));
+          readings = all.filter((r): r is Reading => r !== null);
+        }
+        if (!disabled && !readings.length) {
+          const point = area.weather_points[0];
+          const fallback = point ? await fetchWttrIn(point.lat, point.lng, area.slug) : null;
+          if (fallback) readings = [fallback];
+        }
+        if (disabled) readings = [{ code: 0, description: 'weather surge disabled', temp: 0, rain1h: 0, point: '' }];
+        if (!readings.length) { failed.push(area.slug); return; }
+        const coldThreshold = parseConfigNumber(configMap.get('weather_cold_threshold_c'), DEFAULT_COLD_THRESHOLD_C);
+        const coldMultiplier = parseConfigNumber(configMap.get('weather_cold_multiplier'), DEFAULT_COLD_MULTIPLIER);
 
-    const coldThreshold = parseConfigNumber(configMap.get('weather_cold_threshold_c'), DEFAULT_COLD_THRESHOLD_C);
-    const coldMultiplier = parseConfigNumber(configMap.get('weather_cold_multiplier'), DEFAULT_COLD_MULTIPLIER);
+        // The worst point decides; on a tie, the first configured sample in this area.
+        let weather = readings[0];
+        let cond = conditionOf(weather);
+        for (const r of readings.slice(1)) {
+          const c = conditionOf(r);
+          if (c.multiplier > cond.multiplier) {
+            weather = r;
+            cond = c;
+          }
+        }
+        let multiplier = cond.multiplier;
+        let reason = cond.reason;
+        let condition = cond.condition;
 
-    // The worst point decides; on a tie, the first one in HAVANA_POINTS.
-    let weather = readings[0];
-    let cond = conditionOf(weather);
-    for (const r of readings.slice(1)) {
-      const c = conditionOf(r);
-      if (c.multiplier > cond.multiplier) {
-        weather = r;
-        cond = c;
-      }
-    }
-    let multiplier = cond.multiplier;
-    let reason = cond.reason;
-    let condition = cond.condition;
+        // Cold front ("mucho frío"): low temperature raises surge on its own, at the
+        // coldest point. A temp of 0 means the source failed to parse it, so it is
+        // ignored (never cold).
+        const temps = readings.map((r) => r.temp).filter((t) => t > 0);
+        const coldest = temps.length > 0 ? Math.min(...temps) : 0;
+        const isCold = coldest > 0 && coldest <= coldThreshold;
+        if (isCold && coldMultiplier > multiplier) {
+          multiplier = coldMultiplier;
+          reason = 'weather_cold';
+          condition = 'cold';
+        }
 
-    // Cold front ("mucho frío"): low temperature raises surge on its own, at the
-    // coldest point. A temp of 0 means the source failed to parse it, so it is
-    // ignored (never cold).
-    const temps = readings.map((r) => r.temp).filter((t) => t > 0);
-    const coldest = temps.length > 0 ? Math.min(...temps) : 0;
-    const isCold = coldest > 0 && coldest <= coldThreshold;
-    if (isCold && coldMultiplier > multiplier) {
-      multiplier = coldMultiplier;
-      reason = 'weather_cold';
-      condition = 'cold';
-    }
+        multiplier = Math.min(Math.max(multiplier, 1.0), SURGE_MAX);
+        multiplier = Math.round(multiplier * 100) / 100;
 
-    multiplier = Math.min(Math.max(multiplier, 1.0), SURGE_MAX);
-    multiplier = Math.round(multiplier * 100) / 100;
 
-    const temp = isCold ? coldest : weather.temp;
-    const points = { point: weather.point, points_ok: readings.length, points_total: HAVANA_POINTS.length };
-    await writeState(multiplier, { condition, description: weather.description, temp, code: weather.code, reason, ...points });
-
-    return new Response(JSON.stringify({ ok: true, weather: { code: weather.code, description: weather.description, temp, condition, multiplier, ...points } }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-  } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: String(err) }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        if (disabled) { multiplier = 1; condition = 'disabled'; reason = 'disabled'; }
+        const temp = isCold ? coldest : weather.temp;
+        const points = { point: weather.point, points_ok: disabled ? 0 : readings.length, points_total: area.weather_points.length };
+        const status = { condition, description: weather.description, temp, code: weather.code, reason, multiplier, ...points };
+        const now = new Date().toISOString();
+        const { error } = await supabase.from('service_area_weather').upsert({ area: area.slug, multiplier, condition,
+          description: weather.description, temp, point: weather.point, checked_at: now });
+        if (error) throw new Error('Weather write failed');
+        if (area.slug === 'habana') {
+          for (const row of [
+            { key: 'weather_surge_multiplier', value: String(multiplier), updated_at: now },
+            { key: 'weather_last_check', value: JSON.stringify({ ...status, checked_at: now }), updated_at: now },
+          ]) {
+            const { error } = await supabase.from('platform_config').upsert(row);
+            if (error) throw new Error('Havana weather write failed');
+          }
+        }
+        results.push({ area: area.slug, ...status });
+      } catch { failed.push(area.slug); }
+    }));
+    return new Response(JSON.stringify({ ok: !failed.length, ...(disabled ? { skipped: true, reason: 'disabled' } : {}),
+      areas: results, failed, weather: results.find(r => r.area === 'habana') ?? results[0] }), {
+      status: failed.length ? 502 : 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  } catch {
+    return new Response(JSON.stringify({ ok: false, error: 'Weather synchronization failed' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 });

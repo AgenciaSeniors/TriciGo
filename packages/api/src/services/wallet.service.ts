@@ -67,7 +67,7 @@ function legsMatchingNet(value: unknown, net: number): number[] | null {
   return Number.isSafeInteger(sum) && sum === net ? (legs as number[]) : null;
 }
 
-const MOVEMENT_KINDS: readonly WalletMovement['kind'][] = ['recharge', 'ride', 'commission', 'gift', 'gift_reversal',
+const MOVEMENT_KINDS: readonly WalletMovement['kind'][] = ['recharge', 'recharge_recovery', 'ride', 'commission', 'gift', 'gift_reversal',
   'tip', 'penalty', 'bonus', 'refund', 'adjustment', 'fx', 'transfer', 'insurance', 'other'];
 
 /** A whole number from a JSON number or numeric string; null for anything else. */
@@ -122,6 +122,7 @@ function toMovement(raw: unknown, accountId: string | null): WalletMovement | nu
     ride_id: text(r.ride_id),
     payment_intent_id: kind === 'recharge' ? text(r.payment_intent_id) : null,
     gift_note: text(r.gift_note),
+    description: text(r.description),
     gift_reversed: typeof r.gift_reversed === 'boolean' ? r.gift_reversed : null,
   };
 }
@@ -162,6 +163,7 @@ function legacyToMovement(raw: unknown, accountId: string): WalletMovement | nul
     ride_id: ref === 'ride' ? ownRef : null,
     payment_intent_id: ref === 'payment_intent' && kind === 'recharge' ? ownRef : null,
     gift_note: kind === 'gift' && ref === 'wallet_transfer' ? text(r.description) : null,
+    description: null,
     gift_reversed: null,
   };
 }

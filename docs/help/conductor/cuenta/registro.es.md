@@ -28,6 +28,6 @@ Cuando veas **Estamos revisando tu solicitud**, espera la decisión. Si la app v
 
 ## Si rechazan tu solicitud
 
-1. Busca en las notificaciones del teléfono y en tu correo qué documento no pasó y por qué. Si no lo encuentras, toca **Contactar soporte**.
-2. En **Solicitud rechazada**, toca **Volver a subir documentos**. Cambia el archivo, aunque diga **Subido**, y toca **Siguiente**.
+1. En **Solicitud rechazada**, lee el motivo. Si no dice qué documento corregir, búscalo en las notificaciones del teléfono y en tu correo, o toca **Contactar soporte**.
+2. Toca **Volver a subir documentos**. Cambia el archivo, aunque diga **Subido**, y toca **Siguiente**.
 3. La app te pide otra vez tus datos y los del vehículo. Complétalos, marca la casilla y toca **Enviar solicitud**. Nadie vuelve a revisarla hasta que la envíes.

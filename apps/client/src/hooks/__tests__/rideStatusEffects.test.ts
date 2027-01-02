@@ -30,7 +30,8 @@ vi.mock('@tricigo/api', () => ({
 const triggerHaptic = vi.fn();
 const trackEvent = vi.fn();
 const playSound = vi.fn();
-vi.mock('@tricigo/utils', () => ({
+vi.mock('@tricigo/utils', async (original) => ({
+  ...await original<typeof import('@tricigo/utils')>(),
   triggerHaptic: (...a: unknown[]) => triggerHaptic(...(a as [])),
   trackEvent: (...a: unknown[]) => trackEvent(...(a as [])),
   playSound: (...a: unknown[]) => playSound(...(a as [])),
@@ -166,6 +167,16 @@ describe('fireRideStatusEffects — cancellation wording', () => {
     expect(lastToast()?.text2).not.toBe('rider:ride.driver_canceled_msg');
   });
 
+  // TG-492: the person left the company that paid the ride, or it was suspended.
+  // The app may still hold the driver who left the ride before: it was not them either.
+  it.each(['searching', 'accepted'] as const)('says the company stopped paying it, and that they can request it again (from %s)', (prev) => {
+    fireRideStatusEffects(prev, makeRide({ status: 'canceled', cancellation_reason: 'company_no_longer_pays', driver_id: prev === 'accepted' ? 'drv-1' : null }));
+
+    expect(lastToast()?.text1).toBe('rider:ride.driver_canceled_title');
+    expect(lastToast()?.text2).toBe('rider:ride.company_stopped_paying_msg');
+    expect(scheduleLocalNotification).toHaveBeenCalledWith(lastToast()?.text1, lastToast()?.text2);
+  });
+
   it('blames the driver only when there actually was one', () => {
     fireRideStatusEffects('accepted', makeRide({ status: 'canceled', driver_id: 'drv-1' }));
     expect(lastToast()?.text2).toBe('rider:ride.driver_canceled_msg');
@@ -188,6 +199,11 @@ describe('fireRideStatusEffects — cancellation wording', () => {
 
     const toast = lastToast();
     expect(scheduleLocalNotification).toHaveBeenCalledWith(toast?.text1, toast?.text2);
+  });
+
+  it.each(['accepted', 'in_progress'] as const)('says it plainly when the rider was the one who canceled (from %s)', (prev) => {
+    fireRideStatusEffects(prev, makeRide({ status: 'canceled', driver_id: 'drv-1', customer_id: 'rider-1', canceled_by: 'rider-1' }));
+    expect(lastToast()).toMatchObject({ type: 'info', text1: 'rider:ride.rider_canceled_title', text2: 'rider:ride.rider_canceled_msg' });
   });
 
   it('never tells a rider whose ride had no driver that the driver canceled', () => {
@@ -261,6 +277,16 @@ describe('fireRideStatusEffects — completed', () => {
 
   it('shows what was charged when there is a final fare', () => {
     fireRideStatusEffects('in_progress', makeRide({ status: 'completed', final_fare_cup: 2200 }));
+    expect(lastToast()?.text1).toBe('ride.payment_confirmed_title');
+  });
+
+  // R1-01 (Codex, third round on #1474): of a company's shipment only its price is known. A business of
+  // the pilot is charged what was reserved and the rest waits for its answer (00849).
+  it("shows no payment toast for a company's shipment, and does for its passengers", () => {
+    const paid = { status: 'completed', payment_method: 'corporate', final_fare_cup: 1485 } as const;
+    fireRideStatusEffects('in_progress', makeRide({ ...paid, ride_mode: 'cargo' }));
+    expect(toastShow).not.toHaveBeenCalled();
+    fireRideStatusEffects('in_progress', makeRide({ ...paid, ride_mode: 'passenger' }));
     expect(lastToast()?.text1).toBe('ride.payment_confirmed_title');
   });
 

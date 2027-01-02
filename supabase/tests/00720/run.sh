@@ -19,6 +19,7 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 LIVE_MD5=96a9eb2e83ff763cc1b9067765589fd2
 NEW_MD5=fae9a2d6d5279c09776b7f383d3e5520
 PASS=0; FAIL=0
+HELD=""  # the output of the session that holds the ride, removed on every way out
 # Keep transport/process failures separate from SQL errors expected by checks.
 check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
   echo "could not run check $2 (psql exited $1)" >&2; exit 2
@@ -123,7 +124,7 @@ photo_checks(){
   # The race the review reproduced: the ride is canceled while the photo is uploading. The cancel
   # holds the ride until it sees the call waiting for a lock (10 s at most), so the test does not
   # depend on how long a psql takes to start; the call starts once the cancel has the ride.
-  local held; held="$(mktemp)"
+  HELD="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$HELD"' EXIT
   "$BIN/psql" $CONN -d "$db" -qAt -v ON_ERROR_STOP=1 -c "BEGIN;
     UPDATE public.rides SET status = 'canceled' WHERE id = $(Q 06);
     DO \$h\$ DECLARE v_waited boolean := false; BEGIN
@@ -136,7 +137,7 @@ photo_checks(){
       END LOOP;
       RAISE NOTICE 'waited=%', v_waited;
     END \$h\$;
-    COMMIT;" >"$held" 2>&1 &
+    COMMIT;" >"$HELD" 2>&1 &
   local holder=$! i
   for i in $(seq 1 200); do
     local lock_state; lock_state=$(run "$db" "SELECT 1 FROM public.rides WHERE id = $(Q 06) FOR UPDATE SKIP LOCKED") || exit 2
@@ -147,9 +148,9 @@ photo_checks(){
       "SELECT public.record_delivery_photo($(Q 06), 'delivery', 'https://example.test/late.jpg', '$DRIVER_U')" \
       "wrong_ride_status" "$db"
   wait "$holder"; check_rc "$?" "R1 cancel holder"
-  if grep -q 'waited=t' "$held"; then ok "R1 and the call waited for the cancel"
-  else ko "R1 and the call waited for the cancel" "$(tr -d '\r' < "$held" | paste -sd';' -)"; fi
-  rm -f "$held"
+  if grep -q 'waited=t' "$HELD"; then ok "R1 and the call waited for the cancel"
+  else ko "R1 and the call waited for the cancel" "$(tr -d '\r' < "$HELD" | paste -sd';' -)"; fi
+  rm -f "$HELD"
   val "R1 and the canceled delivery has no delivery photo" "$(PHOTO delivery 06)" "-" "$db"
 }
 
@@ -171,7 +172,7 @@ photo_checks $DB
 
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="
-  CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF" "$HELD"' EXIT; sed 's/$/\r/' "$MIG" > "$CRLF"
   fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
   r=$(apply_err ${DB}w "$CRLF") || exit 2
   if [ "$r" = applied ]; then ok "C0 a CRLF copy applies"; else ko "C0 a CRLF copy applies" "$r"; fi

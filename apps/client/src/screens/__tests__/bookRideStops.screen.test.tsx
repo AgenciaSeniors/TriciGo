@@ -14,8 +14,10 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { lastServiceKey } from '@/services/lastService';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -30,6 +32,11 @@ import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+// The picker takes the place of the whole booking, as on the phone: what the sheet kept is built again after it.
+vi.mock('@/components/ConfirmLocationScreen', () => ({
+  ConfirmLocationScreen: (props: { onConfirm: (address: string, location: { latitude: number; longitude: number }) => void }) =>
+    createElement('button', { onClick: () => props.onConfirm('El Morro', { latitude: 23.15072, longitude: -82.35621 }) }, 'Confirmar este punto'),
+}));
 
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -95,6 +102,163 @@ beforeEach(async () => {
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
+
+it.each([true, false])('keeps automatically priced Moto when a stop quote fails (last used: %s)', async (lastUsed) => {
+  if (lastUsed) await AsyncStorage.setItem(lastServiceKey(RIDER.id), 'moto_standard');
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.(\w+)/.exec(req.path)?.[1];
+    return restRowsResponse(req, slug ? [{
+      ...TRICICLO_CONFIG, id: slug, slug,
+      min_fare_cup: slug === 'moto_standard' ? 1000 : 2500,
+    }] : []);
+  });
+  await renderScreen(HomeScreen);
+  await press(await waitFor(() => getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement));
+  await press(await waitFor(() => getByText('Hotel Nacional')));
+  await waitFor(() => getButton(/^Solicitar viaje Moto ·/));
+  expect(useRideStore.getState().draft.serviceTypeChosen).toBe(false);
+  expect(useRideStore.getState().fareEstimate).not.toBeNull();
+  backend.onPath('/rest/v1/rpc/preview_stops_surcharge', (req) =>
+    JSON.stringify(req.body).includes('moto_standard')
+      ? json({ message: 'Unavailable' }, { status: 503 }) : json(STOP_SURCHARGE_CUP));
+  await act(async () => {
+    const store = useRideStore.getState();
+    store.addWaypoint();
+    store.updateWaypoint(0, 'El Morro', { latitude: 23.15072, longitude: -82.35621 });
+  });
+  await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+  await waitFor(() => getByText('No pudimos calcular cuánto cuesta la parada. Inténtalo de nuevo.'));
+  const state = useRideStore.getState();
+  expect(state.draft.serviceType).toBe('moto_standard');
+  expect(state.fareEstimate).toBeNull();
+  expect(state.allFareEstimates?.auto_standard).toBeTruthy();
+  expect(document.querySelector('[aria-label^="Solicitar viaje"]')).toBeNull();
+  expect(posts('/rest/v1/rpc/create_ride_with_stops')).toHaveLength(0);
+}, 30_000);
+
+/** Moto is the cheapest: it is chosen by itself. */
+function pricedVehicles() {
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.(\w+)/.exec(req.path)?.[1];
+    return restRowsResponse(req, slug ? [{ ...TRICICLO_CONFIG, id: slug, slug, min_fare_cup: slug === 'moto_standard' ? 1000 : 2500 }] : []);
+  });
+}
+
+async function openHotelNacional() {
+  await press(await waitFor(() => getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement));
+  await press(await waitFor(() => getByText('Hotel Nacional')));
+}
+
+it('keeps automatically priced Moto when the stop is chosen on the map and its quote fails', async () => {
+  pricedVehicles();
+  await renderScreen(HomeScreen);
+  await openHotelNacional();
+  await waitFor(() => getButton(/^Solicitar viaje Moto ·/));
+  expect(useRideStore.getState().draft.serviceTypeChosen).toBe(false);
+  backend.onPath('/rest/v1/rpc/preview_stops_surcharge', (req) =>
+    JSON.stringify(req.body).includes('moto_standard')
+      ? json({ message: 'Unavailable' }, { status: 503 }) : json(STOP_SURCHARGE_CUP));
+  await press(getButton('Agregar parada'));
+  await press(await waitFor(() => getByText('Elegir en el mapa')));
+  await press(await waitFor(() => getButton('Confirmar este punto')));
+  await waitFor(() => expect(useRideStore.getState().draft.waypoints[0]?.address).toBe('El Morro'));
+  await waitFor(() => getByText('No pudimos calcular cuánto cuesta la parada. Inténtalo de nuevo.'));
+  await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+  const state = useRideStore.getState();
+  expect(state.draft.serviceType).toBe('moto_standard');
+  expect(state.fareEstimate).toBeNull();
+  expect(state.allFareEstimates?.triciclo_basico).toBeTruthy();
+  expect(document.querySelector('[aria-label^="Solicitar viaje"]')).toBeNull();
+  expect(posts('/rest/v1/rpc/create_ride_with_stops')).toHaveLength(0);
+  // The stop has a price now, and Moto is still the cheapest.
+  backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(STOP_SURCHARGE_CUP));
+  await press(getButton(/^Reintentar/));
+  await waitFor(() => getButton('Solicitar viaje Moto · 1,164 CUP'));
+}, 30_000);
+
+it('another booking does not inherit the vehicle of the one before it', async () => {
+  pricedVehicles();
+  await renderScreen(HomeScreen);
+  await openHotelNacional();
+  await waitFor(() => getButton(/^Solicitar viaje Moto ·/));
+  await press(getButton('Cerrar'));
+  // Moto has no price this time, and nobody saw one in this booking.
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.(\w+)/.exec(req.path)?.[1];
+    if (slug === 'moto_standard') return json({ message: 'Unavailable' }, { status: 503 });
+    return restRowsResponse(req, slug ? [{ ...TRICICLO_CONFIG, id: slug, slug, min_fare_cup: 2500 }] : []);
+  });
+  await openHotelNacional();
+  await waitFor(() => getButton(/^Solicitar viaje Triciclo ·/));
+  expect(useRideStore.getState().draft.serviceType).toBe('triciclo_basico');
+}, 30_000);
+
+/** Every vehicle's price for this trip, by its minimum; one left out has no price. */
+function pricesOf(prices: Partial<Record<string, number>>) {
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.(\w+)/.exec(req.path)?.[1] ?? '';
+    const min = prices[slug];
+    return min ? restRowsResponse(req, [{ ...TRICICLO_CONFIG, id: slug, slug, min_fare_cup: min }])
+      : json({ message: 'Unavailable' }, { status: 503 });
+  });
+}
+
+const goToCoppelia = () => act(async () => {
+  useRideStore.getState().setDropoff('Coppelia, Vedado', { latitude: 23.13896, longitude: -82.38247 });
+});
+
+it('another destination chooses the vehicle again: the one shown before is not kept at a higher price', async () => {
+  pricesOf({ moto_standard: 1000, triciclo_basico: 2500, auto_standard: 2600, auto_confort: 2700 });
+  await renderScreen(HomeScreen);
+  await openHotelNacional();
+  await waitFor(() => getButton(/^Solicitar viaje Moto ·/));
+  pricesOf({ moto_standard: 9000, triciclo_basico: 2500, auto_standard: 2600, auto_confort: 2700 });
+  await goToCoppelia();
+  await waitFor(() => getButton('Solicitar viaje Triciclo · 2,500 CUP'));
+  const { draft } = useRideStore.getState();
+  expect(draft.serviceType).toBe('triciclo_basico');
+  expect(draft.serviceTypeChosen).toBe(false);
+}, 30_000);
+
+it('the vehicle the rider tapped stays for another destination, whatever it costs', async () => {
+  pricesOf({ moto_standard: 1000, triciclo_basico: 2500, auto_standard: 2600, auto_confort: 2700 });
+  await renderScreen(HomeScreen);
+  await openHotelNacional();
+  await waitFor(() => getButton(/^Solicitar viaje Moto ·/));
+  await act(async () => { useRideStore.getState().setServiceType('moto_standard'); });
+  pricesOf({ moto_standard: 9000, triciclo_basico: 2500, auto_standard: 2600, auto_confort: 2700 });
+  await goToCoppelia();
+  await waitFor(() => getButton('Solicitar viaje Moto · 9,000 CUP'));
+}, 30_000);
+
+it('the vehicle shown with a price waits for its own answer, even when the last used one answers first', async () => {
+  // The last used vehicle has no price for the first trip: Moto is chosen by itself, and shown with its price.
+  await AsyncStorage.setItem(lastServiceKey(RIDER.id), 'triciclo_basico');
+  pricesOf({ moto_standard: 1000, auto_standard: 2600, auto_confort: 2700 });
+  await renderScreen(HomeScreen);
+  await openHotelNacional();
+  await waitFor(() => getButton(/^Solicitar viaje Moto ·/));
+  let answerMoto = () => {};
+  const motoAnswers = new Promise<void>((done) => { answerMoto = done; });
+  backend.onPath('/rest/v1/service_type_configs', async (req) => {
+    const slug = /slug=eq\.(\w+)/.exec(req.path)?.[1] ?? '';
+    if (slug === 'moto_standard') { await motoAnswers; return json({ message: 'Unavailable' }, { status: 503 }); }
+    return restRowsResponse(req, [{ ...TRICICLO_CONFIG, id: slug, slug, min_fare_cup: 2500 }]);
+  });
+  await goToCoppelia();
+  await waitFor(() => expect(useRideStore.getState().allFareEstimates?.triciclo_basico).toBeTruthy());
+  expect(useRideStore.getState().draft.serviceType).toBe('moto_standard');
+  expect(document.querySelector('[aria-label^="Solicitar viaje"]')).toBeNull();
+  await act(async () => { answerMoto(); });
+  await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+  // Its price failed: it stays, without a price, and nothing can be requested by mistake.
+  expect(useRideStore.getState().draft.serviceType).toBe('moto_standard');
+  expect(document.querySelector('[aria-label^="Solicitar viaje"]')).toBeNull();
+  // Priced again, the trip is decided like any other: the failure did not decide it.
+  pricesOf({ moto_standard: 9000, triciclo_basico: 2500, auto_standard: 2600, auto_confort: 2700 });
+  await press(getButton(/^Reintentar/));
+  await waitFor(() => getButton('Solicitar viaje Triciclo · 2,500 CUP'));
+}, 30_000);
 
 /** Home → search → "Hotel Nacional" (a popular place) → the direct price. */
 async function tripToHotelNacional() {

@@ -15,7 +15,14 @@ import {
 
 interface CancelRideSheetProps {
   visible: boolean;
+  scheduledPriceRise?: boolean;
   onClose: () => void;
+  /** Read the rating impact again, when it could not be read. */
+  onRetry?: () => void;
+  /** The server refused: the impact is not the one that was confirmed. Nothing was canceled. */
+  impactChanged?: boolean;
+  /** The last confirmation did not cancel the ride. */
+  failed?: false | 'failed' | 'unknown';
   onConfirm: (reason: CancellationReasonCode) => void;
   /** Whether cancel is in progress */
   isLoading: boolean;
@@ -74,8 +81,12 @@ function CancelRideSheetInner({
   visible,
   onClose,
   onConfirm,
+  onRetry,
+  impactChanged,
+  failed,
   isLoading,
   ratingImpact,
+  scheduledPriceRise,
   previewLoading,
   rideStatus,
   driverName,
@@ -95,7 +106,7 @@ function CancelRideSheetInner({
   // An exempt reason (safety) overrides the projected penalty client-side, so
   // the passenger sees "no penalty" the moment they pick it — matching what the
   // server will do (migration 00486).
-  const notice = cancelPenaltyNotice({ reason, ratingImpact, previewLoading });
+  const notice = cancelPenaltyNotice({ reason, ratingImpact, previewLoading, scheduledPriceRise });
   const hasStarFigures =
     typeof ratingImpact?.stars_before === 'number' &&
     typeof ratingImpact?.stars_after === 'number';
@@ -116,6 +127,8 @@ function CancelRideSheetInner({
         : t('ride.cancel_driver_waiting', { defaultValue: 'Tu conductor te está esperando' })
       : null;
   const safetySelected = reason === 'safety';
+  // Nothing is sent before the rider could read what it does to their rating.
+  const waitingForImpact = !!previewLoading && !safetySelected;
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
@@ -194,13 +207,16 @@ function CancelRideSheetInner({
       ) : notice === 'unknown' ? (
         // Preview couldn't be computed (transient error). Don't claim "no
         // penalty" — the server may still apply one. Show a neutral notice.
-        <View className="rounded-xl px-4 py-3 mb-4 bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-700">
+        <View className="rounded-xl px-4 py-3 mb-4 bg-neutral-50 dark:bg-cuban-dark-elev1 border border-neutral-200 dark:border-cuban-dark-border">
           <View className="flex-row items-center">
             <Ionicons name="help-circle-outline" size={16} color={colors.neutral[400]} />
             <Text variant="body" className="ml-2 text-neutral-600 dark:text-neutral-300 font-medium">
               {t('ride.cancel_impact_unknown', { defaultValue: 'No pudimos calcular el impacto en tu calificación' })}
             </Text>
           </View>
+          {onRetry && (
+            <Button title={t('common:retry')} variant="ghost" size="sm" onPress={onRetry} disabled={isLoading} />
+          )}
         </View>
       ) : null}
 
@@ -221,7 +237,7 @@ function CancelRideSheetInner({
               className={`flex-row items-center rounded-xl px-4 py-3 mb-2 border ${
                 selected
                   ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
-                  : 'border-neutral-200 dark:border-neutral-700'
+                  : 'border-neutral-200 dark:border-cuban-dark-border'
               }`}
             >
               <Ionicons
@@ -276,6 +292,18 @@ function CancelRideSheetInner({
       </View>
       </ScrollView>
 
+      {failed && !isLoading && (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" variant="bodySmall" color="error" className="mb-2">
+          {failed === 'unknown' ? t('ride.cancel_unconfirmed') : t('home.web_cancel_failed')}
+        </Text>
+      )}
+      {impactChanged && !safetySelected && (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" variant="bodySmall" className="mb-2">
+          {ratingImpact?.rating_penalized
+            ? t('ride.cancel_impact_changed_drop')
+            : t('ride.cancel_impact_changed_free')}
+        </Text>
+      )}
       {/* Actions: keeping the ride is the main one (TG-114). */}
       <Button
         title={t('ride.cancel_go_back', { defaultValue: 'Volver' })}
@@ -292,8 +320,8 @@ function CancelRideSheetInner({
         size="lg"
         fullWidth
         onPress={handleConfirm}
-        loading={isLoading}
-        disabled={isLoading || !reason}
+        loading={isLoading || waitingForImpact}
+        disabled={isLoading || waitingForImpact || !reason}
       />
     </BottomSheet>
   );

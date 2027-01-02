@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -38,4 +38,11 @@ it('says the photo could not be opened and logs the code, not the path of the fi
   const calls = log.mock.calls.filter((c) => c[0] === LABEL);
   log.mockRestore();
   expect(calls).toEqual([[LABEL, 'ERR_FAILED_TO_READ_FILE']]);
+});
+
+// Seen on the emulator (P20): it was 72 by 18 to the touch.
+it('"Cambiar foto" is a button as tall as a finger', async () => {
+  await renderScreen(EditProfileScreen);
+  const button = getButton(tr('profile.change_photo'));
+  expect(parseFloat(getComputedStyle(button).minHeight)).toBeGreaterThanOrEqual(44);
 });

@@ -20,7 +20,7 @@ const realNow = Date.now;
 let openActs = 0;
 
 /** act(), counted, so the cleanup can tell whether a test left one open. */
-async function inAct(callback: () => void | Promise<void>): Promise<void> {
+export async function inAct(callback: () => void | Promise<void>): Promise<void> {
   openActs++;
   try {
     await act(async () => {
@@ -216,11 +216,12 @@ export async function holdAndRelease(el: HTMLElement, ms = 80): Promise<void> {
   await flush();
 }
 
-/** Text fields: <input> and <textarea>, by placeholder or accessible name. */
+/** Text fields: <input> and <textarea>, by placeholder or accessible name (aria-label or its <label>). */
 export function getField(name: string | RegExp): HTMLInputElement | HTMLTextAreaElement {
   const fields = Array.from(document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
   const hits = fields.filter(
-    (f) => matches(normalize(f.getAttribute('placeholder')), name) || matches(normalize(f.getAttribute('aria-label')), name),
+    (f) => matches(normalize(f.getAttribute('placeholder')), name) || matches(normalize(f.getAttribute('aria-label')), name)
+      || Array.from(f.labels ?? []).some((label) => matches(normalize(label.textContent), name)),
   );
   if (hits.length !== 1) {
     throw new Error(`Expected one field named ${String(name)}, found ${hits.length}.`);

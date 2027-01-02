@@ -1,11 +1,13 @@
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
+import { Dimensions } from 'react-native';
+import { setThemeMode } from '@/stores/theme.store';
 import RidesScreen from '../../../app/(tabs)/rides';
 
 // jsdom has no scroll geometry. Keep both pages mounted in the real list.
@@ -36,6 +38,7 @@ const completed = 'in.(completed)';
 const historyPath = '/rest/v1/rides';
 let backend: FakeSupabase;
 let replies: Array<Response | Promise<Response>>;
+let scheduled: unknown[] = [];
 let queries: URLSearchParams[];
 
 function ride(n: number, status: 'completed' | 'canceled' | 'disputed' = 'canceled') {
@@ -50,6 +53,78 @@ function ride(n: number, status: 'completed' | 'canceled' | 'disputed' = 'cancel
 
 const fullPage = () => Array.from({ length: 20 }, (_, i) => ride(i + 1));
 
+// «27 / dic / 20 / 26, / 23: / 49», seen on a 320 phone with the largest text: the scheduled ride's date.
+it.each([[360, 1, false], [320, 2, true]] as const)('the date of a scheduled ride at width %s and scale %s', async (width, fontScale, wraps) => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 640, fontScale, scale: 2 });
+  try {
+    scheduled = [{ ...ride(41), status: 'searching', is_scheduled: true, scheduled_notified: false, scheduled_at: '2027-12-27T23:49:00Z' }];
+    const { container } = await renderScreen(RidesScreen);
+    const row = await waitFor(() => { const found = container.querySelector<HTMLElement>('[data-testid="scheduled-ride-when"]'); if (!found) throw new Error('not yet'); return found; });
+    expect(row.textContent).toMatch(/27 dic/);
+    const date = row.children[1] as HTMLElement;
+    expect(row.style.flexWrap === 'wrap').toBe(wraps);
+    expect(parseFloat(date.style.minWidth || '0')).toBe(wraps ? 160 : 0);
+  } finally {
+    dimensions.mockRestore();
+    scheduled = [];
+  }
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  it.each([1, 2])(`${theme}: the history date keeps room beside its status at scale %s`, async scale => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2027-01-15T12:00:00Z'));
+    const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: scale === 1 ? 360 : 320, height: 640, fontScale: scale, scale: 2 });
+    setThemeMode(theme);
+    try {
+      replies.push(json([ride(31, 'completed')]));
+      await renderScreen(RidesScreen);
+      const card = await waitFor(() => getButton(/Origen de prueba 31/));
+      const header = card.firstElementChild as HTMLElement;
+      const date = header.firstElementChild as HTMLElement;
+      expect(date.textContent).toMatch(/\d+ dic/);
+      if (scale === 2) {
+        expect(header.style.flexWrap).toBe('wrap');
+        expect(parseFloat(date.style.minWidth)).toBeGreaterThanOrEqual(200);
+        expect((header.lastElementChild as HTMLElement).style.flexShrink).toBe('0');
+      } else {
+        expect(header.style.flexWrap).not.toBe('wrap');
+        expect(date.style.minWidth).toBe('');
+      }
+    } finally {
+      dimensions.mockRestore();
+      vi.useRealTimers();
+      setThemeMode('light');
+    }
+  });
+}
+
+// The cards kept the layout of the text size the list was opened with: changed from the phone's
+// settings with the app open, the date went in five lines beside its status.
+it('a card follows a text size that changes with the list on the screen', async () => {
+  const window = { width: 360, height: 800, fontScale: 1, scale: 2 };
+  const listeners = new Set<(sizes: { window: typeof window }) => void>();
+  const get = vi.spyOn(Dimensions, 'get').mockImplementation(() => window);
+  const listen = vi.spyOn(Dimensions, 'addEventListener').mockImplementation(((_name: string, listener: never) => {
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) };
+  }) as never);
+  try {
+    replies.push(json([ride(31, 'completed')]));
+    await renderScreen(RidesScreen);
+    const header = () => getButton(/Origen de prueba 31/).firstElementChild as HTMLElement;
+    await waitFor(() => expect(header().style.flexWrap).not.toBe('wrap'));
+    const large = { ...window, fontScale: 2 };
+    get.mockImplementation(() => large);
+    await act(async () => { listeners.forEach((listener) => listener({ window: large })); });
+    expect(header().style.flexWrap).toBe('wrap');
+    expect(parseFloat((header().firstElementChild as HTMLElement).style.minWidth)).toBeGreaterThanOrEqual(200);
+  } finally {
+    get.mockRestore();
+    listen.mockRestore();
+  }
+});
+
 beforeEach(() => {
   useAuthStore.getState().setUser(rider);
   backend = installFakeSupabase();
@@ -58,7 +133,7 @@ beforeEach(() => {
   queries = [];
   backend.onPath(historyPath, req => {
     const query = new URLSearchParams(req.path.split('?')[1]);
-    if (query.has('is_scheduled')) return json([]);
+    if (query.has('is_scheduled')) return json(scheduled);
     queries.push(query);
     return replies.shift() ?? json({ message: 'Unexpected history read' }, { status: 400 });
   });
@@ -139,7 +214,6 @@ it('keeps the rides after a failed next page, and retries that same page', async
   const retry = await waitFor(() => getButton(tr('retry')));
   expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(1);
   expect(queryAllButtons(/Origen de prueba 20\b/)).toHaveLength(1);
-  expect(screenText()).not.toContain(label('error_title'));
   expect(screenText()).toContain(tr('ui.error_state.description'));
   expect(screenText()).not.toContain('schema cache');
   // One button for the next page, not two.
@@ -151,6 +225,19 @@ it('keeps the rides after a failed next page, and retries that same page', async
   expect(queryAllButtons(/Origen de prueba 20\b/)).toHaveLength(1);
   expect(queryAllButtons(tr('retry'))).toHaveLength(0);
   expectPages([[all, 0], [canceled, 0], [canceled, 20], [canceled, 20]]);
+});
+
+it('draws the same notice for the first page and for the next one', async () => {
+  const notice = () => getByText(label('error_title')).parentElement!.outerHTML;
+  replies.push(schemaCache(), json(Array.from({ length: 20 }, (_, i) => ride(i + 1))), schemaCache());
+  await renderScreen(RidesScreen);
+  await waitFor(() => getByText(label('error_title')));
+  const first = notice();
+  await press(getButton(tr('retry')));
+  await waitFor(() => getButton(more));
+  await press(getButton(more));
+  await waitFor(() => getByText(label('error_title')));
+  expect(notice()).toBe(first);
 });
 
 it('another filter after a failed next page starts without its notice', async () => {

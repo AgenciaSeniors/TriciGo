@@ -14,7 +14,8 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { SuccessOverlay } from '@tricigo/ui/motion';
 import { GiftLoadError } from '@tricigo/ui/gift/GiftLoadError';
 import { useGiftWallet } from '@tricigo/ui/gift/useGiftWallet';
-import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
+import { colors, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { formatCUP, getErrorMessage, triggerHaptic, newGiftIdempotencyKey } from '@tricigo/utils';
@@ -40,6 +41,9 @@ type Recipient = { id: string; full_name: string };
  */
 export default function DriverGiftScreen() {
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isDark = usePageScheme() === 'dark';
@@ -227,16 +231,19 @@ export default function DriverGiftScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
-          contentContainerStyle={{ paddingBottom: insets.bottom }}
+          ref={scrollRef}
+          onFocus={revealField}
+          contentContainerStyle={{ paddingBottom: insets.bottom + keyboardRoom }}
         >
+          <View ref={contentRef} collapsable={false}>
           {/* Balance */}
           <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
             <View className="flex-row items-center justify-between">
@@ -249,6 +256,7 @@ export default function DriverGiftScreen() {
             </View>
             {balanceFailed ? (
               <GiftLoadError
+                ink={colors.error.dark}
                 message={
                   balance === null
                     ? t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })
@@ -341,7 +349,7 @@ export default function DriverGiftScreen() {
               <View className="flex-row items-center flex-1">
                 <Ionicons name="person-circle-outline" size={36} color={colors.primary[500]} />
                 <View className="ml-3 flex-1">
-                  <Text variant="caption" color="primary" className="opacity-50">{t('gift.sending_to', { defaultValue: 'Le regalas a' })}</Text>
+                  <Text variant="caption" color="secondary">{t('gift.sending_to', { defaultValue: 'Le regalas a' })}</Text>
                   <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>{recipient.full_name}</Text>
                 </View>
               </View>
@@ -363,7 +371,7 @@ export default function DriverGiftScreen() {
                 keyboardType="number-pad"
               />
               {amount.length > 0 && (!amountValid || (balance !== null && !canSend)) ? (
-                <Text variant="caption" style={{ color: colors.error.DEFAULT }} className="mt-1">
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">
                   {amountValid
                     ? t('gift.insufficient', { defaultValue: 'Saldo insuficiente' })
                     : t('gift.invalid_amount', { defaultValue: 'Monto inválido' })}
@@ -404,7 +412,7 @@ export default function DriverGiftScreen() {
               </Pressable>
             ) : codeFailed ? (
               <View className="mb-3">
-                <GiftLoadError message={t('gift.code_load_error', { defaultValue: 'No pudimos cargar tu código. Inténtalo de nuevo.' })} onRetry={reload} />
+                <GiftLoadError ink={colors.error.dark} message={t('gift.code_load_error', { defaultValue: 'No pudimos cargar tu código. Inténtalo de nuevo.' })} onRetry={reload} />
               </View>
             ) : (
               <ActivityIndicator color={colors.primary[500]} style={{ marginBottom: 12 }} />
@@ -422,6 +430,7 @@ export default function DriverGiftScreen() {
               disabled={!myCode}
             />
           </Card>
+          </View>
         </ScrollView>
 
         <GiftQrScanner visible={scannerOpen} onClose={() => setScannerOpen(false)} onScanned={handleScanned} />

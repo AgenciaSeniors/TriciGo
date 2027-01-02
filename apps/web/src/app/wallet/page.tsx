@@ -3,30 +3,39 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { walletService, exchangeRateService, paymentService, isCardRegionRefusal } from '@tricigo/api';
+import { walletService, exchangeRateService, paymentService, isBillingCountryNeeded, isCardRegionRefusal, isRechargeShortfallNotShown } from '@tricigo/api';
 import {
   formatTriciCoin,
+  formatTriciCoinNumber,
   formatCUP,
   formatUSD,
   walletUsdBreakdown,
   isUsableUsdCupRate,
   useWalletExchangeRate,
   getRelativeDay,
+  movementNote,
+  MOVEMENT_NOTE_LINES,
   formatTime,
   checkRechargeAmount,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  splitRechargeCup,
   RECHARGE_FEE_MIN_USD,
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
   translateNetopiaError,
+  getErrorMessage,
 } from '@tricigo/utils';
 import { useWalletRideLinks, walletRideId, walletRideFare } from '@tricigo/utils/walletRideLinks';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { WalletMovement, WalletMovementFilter } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { InPersonRecharge } from '@/components/InPersonRecharge';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
+import { CardCountrySelect, useAccountCardCountry } from '@/components/CardCountrySelect';
+import { FormField } from '@/components/FormField';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useSessionUserId } from '@/lib/useSessionUserId';
@@ -48,6 +57,7 @@ function movementLabel(movement: Pick<WalletMovement, 'kind' | 'net_amount'>, t:
   const isCredit = movement.net_amount > 0;
   switch (movement.kind) {
     case 'recharge': return t('wallet.tx_recharge', { defaultValue: 'Recarga' });
+    case 'recharge_recovery': return t('common:wallet.txn_recharge_recovery', { defaultValue: 'Descuento por una recarga devuelta' });
     case 'ride': return isCredit
       ? t('wallet.tx_ride_in', { defaultValue: 'Ingreso por viaje' })
       : t('wallet.tx_ride_out', { defaultValue: 'Pago de viaje' });
@@ -76,6 +86,15 @@ function movementLabel(movement: Pick<WalletMovement, 'kind' | 'net_amount'>, t:
 // them it left no room to read them.
 const ROW_STYLE: CSSProperties = { flexWrap: 'wrap', gap: '0.25rem 0.5rem' };
 const ROW_TEXT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 8rem', minWidth: 'min(8rem, 100%)' };
+// The note of a gift, whole, or the text stored with the movement, cut at a few lines. Plain text that a
+// person may have written, so a long word breaks.
+const ROW_GIFT_NOTE_STYLE: CSSProperties = { fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, overflowWrap: 'anywhere' };
+const ROW_NOTE_STYLE: CSSProperties = {
+  ...ROW_GIFT_NOTE_STYLE, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: MOVEMENT_NOTE_LINES, overflow: 'hidden',
+};
+// It goes under the title and the amount, as wide as the row, with the title's margin: beside the amount
+// it was cut sooner.
+const ROW_WHOLE_LINE_STYLE: CSSProperties = { flex: '1 0 100%', minWidth: 0, paddingLeft: 'calc(8px + 0.75rem)' };
 const ROW_AMOUNT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto', textAlign: 'right' };
 
 // Label for a filter tab (i18n). Module-scope helper takes `t`.
@@ -155,7 +174,7 @@ function WalletView({ userId }: { userId: string }) {
   const { t } = useTranslation('web');
 
   // ── Wallet state ──
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
   const wallet = useWebWallet(userId, refreshUsdRate);
   const { balance, accountId, history, month, provider: providerConfig, reload: reloadWallet } = wallet;
 
@@ -179,6 +198,30 @@ function WalletView({ userId }: { userId: string }) {
   const [rechargeStep, setRechargeStep] = useState<'amount' | 'redirecting' | 'success' | 'failed'>('amount');
   const [rechargeError, setRechargeError] = useState<string | null>(null);
   const [rechargeLoading, setRechargeLoading] = useState(false);
+  const card = useAccountCardCountry(userId, rechargeLoading);
+  const [countryMissing, setCountryMissing] = useState(false);
+  // TriciCoin that come out of the next recharge, to cover one that was returned after it was spent (TG-493).
+  // Read each time the form shows: a recharge may just have covered them.
+  const [shortfall, setShortfall] = useState(0);
+  const [shortfallAsked, setShortfallAsked] = useState(false);
+  // Counts the readings: only the last one is shown, and none after an answer of the server that says it.
+  const shortfallRead = useRef(0);
+  // The rate of the last answer of the server, if the one read here was another or could not be read.
+  const [quotedRate, setQuotedRate] = useState<number | null>(null);
+  // Another account gets a page of its own: what the server answers to a payment that this one asked for is not theirs.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!userId || rechargeStep !== 'amount') return;
+    const read = ++shortfallRead.current;
+    setShortfallAsked(false);
+    setQuotedRate(null);
+    void paymentService.getRechargeShortfall().then((cup) => { if (read === shortfallRead.current && cup !== null) setShortfall(cup); });
+    return () => { shortfallRead.current++; };
+  }, [userId, rechargeStep]);
   // RECARGA V2: track the just-completed intent so the success step can
   // surface a "Ver recibo" chip linking to /wallet/receipts. The PDF
   // EF runs async after the webhook so the file may not be ready the
@@ -208,17 +251,25 @@ function WalletView({ userId }: { userId: string }) {
   // useRechargeResult asks the server and keeps asking after a decline, because
   // the paid notice can come later. The id stays in the URL until the payment is
   // credited or refunded, so a reload asks again. A payment of another account
-  // (its link, or somebody else signing in here) is forgotten.
-  const [returnIntent, setReturnIntent] = useState('');
-  const recharge = useRechargeResult(returnIntent, userId);
-  const returnResult = recharge.result;
-  useEffect(() => {
+  // (its link, or somebody else signing in here) is forgotten. While whose it is
+  // is not known, or cannot be read, the page says only that: no result, no
+  // reference and no other payment, as /profile/corporate.
+  // Read before the first draw, so that the form to pay is not drawn meanwhile. This view is
+  // mounted only with the session read, in the browser; without one, the login comes back here.
+  const [returnIntent, setReturnIntent] = useState(() => {
     const intentId = new URLSearchParams(window.location.search).get('intent');
     // Legacy success/cancel params from previous integrations: ignore.
-    if (!intentId || intentId === 'success' || intentId === 'cancel') return;
-    // Without a session this is not mounted: the login comes back here with the id.
-    setReturnIntent(intentId);
-  }, []);
+    return !intentId || intentId === 'success' || intentId === 'cancel' ? '' : intentId;
+  });
+  const recharge = useRechargeResult(returnIntent, userId);
+  const returnResult = recharge.result;
+  const ownerUnknown = !!returnIntent && recharge.owned !== 'yes';
+  const [askingOwner, setAskingOwner] = useState(false);
+  async function askOwner() {
+    setAskingOwner(true);
+    await recharge.askOwner();
+    setAskingOwner(false);
+  }
 
   useEffect(() => {
     if (!returnIntent) return;
@@ -260,10 +311,11 @@ function WalletView({ userId }: { userId: string }) {
       setRechargeError(t('wallet.failed_short', { defaultValue: 'El pago no pudo ser procesado' }));
       setRechargeStep('failed');
       paymentService.getPaymentIntent(returnIntent)
-        .then((intent) => { if (!cancelled && intent?.error_message) setRechargeError(translateNetopiaError(intent.error_message)); })
+        .then((intent) => { if (!cancelled && intent?.error_message) setRechargeError(translateNetopiaError(intent.error_message, t)); })
         .catch(() => {});
     } else {
-      // processing, confirming or unconfirmed: not a result yet, whatever the reason.
+      // processing, confirming or unconfirmed: not a result yet, whatever the reason. Set also
+      // before knowing whose it is, so that the form to pay is not drawn in between.
       setRechargeStep('success');
     }
     return () => { cancelled = true; };
@@ -275,6 +327,7 @@ function WalletView({ userId }: { userId: string }) {
   // The history moves on (the daily exchange rate adjustment adds rows), and the
   // gift of a driver goes to the driver's wallet, which is not the one below.
   const [openedGift, setOpenedGift] = useState<WalletMovement | null>(null);
+  const openedGiftNote = openedGift && movementNote(openedGift, t('wallet.gift_opened_title'));
   useEffect(() => {
     const transferId = new URLSearchParams(window.location.search).get('gift');
     if (!transferId) return;
@@ -305,17 +358,26 @@ function WalletView({ userId }: { userId: string }) {
       showAmountProblem();
       return;
     }
+    // TG-491: NETOPIA is told the country of the card, and nobody makes it up.
+    if (!card.payment) {
+      askForCountry();
+      return;
+    }
 
     setRechargeLoading(true);
     setRechargeError(null);
+    setCountryMissing(false);
     try {
       const deviceFingerprint = await computeDeviceFingerprint();
       const result = await paymentService.createRechargeIntent({
         provider: providerConfig.provider,
         userId,
         amountUsd,
+        ...card.payment,
         deviceFingerprint,
+        shortfall: split ? { owedCup: shortfall, coversCup: split.covers, arrivesCup: split.arrives } : undefined,
       });
+      if (!here.current) return;
       if (!result.redirectUrl) {
         throw new Error(t('wallet.recharge_error_no_url', { defaultValue: 'El procesador no devolvió una URL de pago' }));
       }
@@ -325,13 +387,39 @@ function WalletView({ userId }: { userId: string }) {
       // /wallet?intent=<id> and the useEffect above takes over.
       window.location.href = result.redirectUrl;
     } catch (err) {
+      if (!here.current) return;
+      // What comes out of it, or what arrives, is not what this page said (TG-493): now it does, and the person decides.
+      if (isRechargeShortfallNotShown(err)) {
+        shortfallRead.current++;
+        setShortfall(err.owedCup);
+        setQuotedRate(err.exchangeRate);
+        setShortfallAsked(true);
+        setRechargeLoading(false);
+        return;
+      }
+      // The country on the page is not the one of the phone any more: it shows it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        card.refused(err.country);
+        setRechargeLoading(false);
+        askForCountry();
+        return;
+      }
       // A card paid from Cuba: the function's own text is English.
       setRechargeError(isCardRegionRefusal(err)
         ? t('wallet.recharge_error_region')
-        : err instanceof Error ? err.message : t('wallet.recharge_error_generic', { defaultValue: 'Error al iniciar la recarga' }));
+        : getErrorMessage(err, t));
       setRechargeLoading(false);
     }
   }
+
+  function askForCountry() {
+    setCountryMissing(true);
+    document.getElementById('wallet-card-country')?.focus();
+  }
+  // After the server refused the country: until the payment stops being opened, the field cannot take the focus.
+  useEffect(() => {
+    if (countryMissing && !rechargeLoading) document.getElementById('wallet-card-country')?.focus();
+  }, [countryMissing, rechargeLoading]);
 
   function showAmountProblem() {
     if (amountProblem) setRechargeError(t(`recharge.error_amount_${amountProblem}`, { ...RECHARGE_LIMITS.customer }));
@@ -351,11 +439,31 @@ function WalletView({ userId }: { userId: string }) {
   // the server (create-netopia-payment-intent) charges.
   // Only an amount that can be paid gets a preview.
   const { amountUsd, problem: amountProblem } = checkRechargeAmount(rechargeAmount);
+  // Null while something is owed and the amount or the exchange rate is not known: then the server does not open the payment.
+  // With nothing owed, only after the server said that less arrives than what this page had said.
+  const rechargeRate = quotedRate ?? exchangeRate;
+  const split = (shortfall > 0 || shortfallAsked) && amountUsd !== null && isUsableUsdCupRate(rechargeRate)
+    ? splitRechargeCup(Math.round(amountUsd * rechargeRate), shortfall) : null;
 
   // "Este mes": every completed ride of the month, cash included, with its value
   // (00778). It is not what the person spent: a shared or company ride counts whole.
   const monthRides = month?.ride_count ?? 0;
   const monthValue = month?.total_fare_cup ?? null;
+  // The first dollars of the page: the source of the rate goes under them, once (TG-489). A balance of 0
+  // shows none, and then they are the ones of the month or of the movements. The movements of a wallet
+  // that moved to dollars take the rate of that day, and nobody kept where it came from.
+  const movementsRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
+  /** The dollars said of a movement, or 0: an FX row says none, and "≈ $0.00" says nothing. */
+  const movementUsd = (movement: WalletMovement): number => {
+    if (movement.kind === 'fx' || !isUsableUsdCupRate(movementsRate)) return 0;
+    const usd = Math.abs(movement.net_amount) / movementsRate;
+    return usd >= 0.005 ? usd : 0;
+  };
+  const rateSourceAt = !rateFromElToque ? null
+    : balanceUsdLine ? 'balance'
+    : monthRides > 0 && monthValue != null ? 'month'
+    : !isUsableUsdCupRate(balance?.migrationRate) && history.items.some((movement) => movementUsd(movement) > 0) ? 'movements'
+    : null;
 
   const movementsFailed = (
     <WebEmptyState
@@ -445,6 +553,7 @@ function WalletView({ userId }: { userId: string }) {
                   {balanceUsdLine}
                 </p>
               )}
+              {rateSourceAt === 'balance' && <RateSource style={{ color: 'inherit', opacity: 0.85 }} />}
               {wallet.failed && (
                 <p role="status" style={{ fontSize: '0.8rem', margin: '0.5rem 0 0' }}>{t('rider:home.balance_last_known')}</p>
               )}
@@ -485,13 +594,41 @@ function WalletView({ userId }: { userId: string }) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><polyline points="9 18 15 12 9 6" /></svg>
         </Link>
 
-        {/* ═══ Recharge section ═══ */}
-        <div id="wallet-recharge" className="wallet-section-card" style={{ marginBottom: '1rem', paddingInline: 'min(1rem, 4.5vw)' }}>
+        {/* ═══ Recharge section. The focus moves here with "Reintentar": its button goes away. ═══ */}
+        <div id="wallet-recharge" className="wallet-section-card" tabIndex={-1} style={{ marginBottom: '1rem', paddingInline: 'min(1rem, 4.5vw)', outline: 'none' }}>
           <p style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.75rem' }}>
             {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
           </p>
 
-          {rechargeStep === 'amount' && (
+          {ownerUnknown && (recharge.owned === 'unread' && !askingOwner ? (
+            <div role="alert" style={{ textAlign: 'center', padding: '0.5rem 0' }}>
+              <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: '0 0 0.85rem', lineHeight: 1.5 }}>
+                {t('account.company_payment_unread')}
+              </p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                  void askOwner();
+                }}
+                className="btn-base btn-secondary-outline"
+                style={{ minHeight: 48, cursor: 'pointer' }}
+              >
+                {t('common:retry')}
+              </button>
+              <p style={{ margin: '0.85rem 0 0', fontSize: '0.875rem' }}>
+                <Link href="/support" style={{ display: 'inline-block', padding: '0.75rem 0.5rem', color: 'var(--primary-text)', fontWeight: 600 }}>
+                  {t('recharge_check.support')}
+                </Link>
+              </p>
+            </div>
+          ) : (
+            <p role="status" style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', textAlign: 'center', margin: 0, padding: '1rem 0', lineHeight: 1.5 }}>
+              {t('account.company_payment_asking')}
+            </p>
+          ))}
+
+          {!ownerUnknown && rechargeStep === 'amount' && (
             <>
               <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem' }}>
                 {t('wallet.recharge_desc', { defaultValue: 'Compra TriciCoin con tarjeta de crédito o débito. Te vamos a llevar al sitio seguro del procesador para que completes el pago.' })}
@@ -506,6 +643,8 @@ function WalletView({ userId }: { userId: string }) {
                 <Link href="/recargar" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
                   {t('wallet.recharge_cuba_link')}
                 </Link>
+                <br />
+                <InPersonRecharge />
               </p>
 
               {/* Quick amounts (USD) */}
@@ -513,6 +652,8 @@ function WalletView({ userId }: { userId: string }) {
                 {QUICK_AMOUNTS_CUSTOMER.map((amt) => (
                   <button
                     key={amt}
+                    // Nothing changes while the payment opens: it opens with the amount that was sent.
+                    disabled={rechargeLoading}
                     onClick={() => { setRechargeAmount(String(amt)); setRechargeError(null); }}
                     className="btn-base"
                     style={{
@@ -520,7 +661,7 @@ function WalletView({ userId }: { userId: string }) {
                       fontSize: '0.8rem',
                       background: rechargeAmount === String(amt) ? 'var(--primary)' : 'var(--bg-hover)',
                       color: rechargeAmount === String(amt) ? 'var(--on-primary)' : 'var(--text-secondary)',
-                      cursor: 'pointer',
+                      cursor: rechargeLoading ? 'not-allowed' : 'pointer',
                       borderRadius: '2rem',
                       border: 'none',
                       fontFamily: 'inherit',
@@ -539,6 +680,7 @@ function WalletView({ userId }: { userId: string }) {
                   autoComplete="off"
                   placeholder={t('wallet.recharge_amount_placeholder', { defaultValue: 'Monto en USD' })}
                   aria-label={t('wallet.recharge_amount_aria', { defaultValue: 'Monto de recarga en USD' })}
+                  disabled={rechargeLoading}
                   value={rechargeAmount}
                   onChange={(e) => { setRechargeAmount(e.target.value); setRechargeError(null); }}
                   onBlur={() => { if (rechargeAmount.trim()) showAmountProblem(); }}
@@ -551,6 +693,25 @@ function WalletView({ userId }: { userId: string }) {
                 </p>
               </div>
 
+              <FormField
+                id="wallet-card-country"
+                label={t('common:wallet.card_country')}
+                hint={t('common:wallet.card_country_hint')}
+                error={!countryMissing ? null : !card.country ? t('common:wallet.card_country_required') : card.changed ? t('common:wallet.card_country_changed') : null}
+                style={{ margin: '0.75rem 0' }}
+              >
+                {(control) => (
+                  <CardCountrySelect
+                    {...control}
+                    disabled={rechargeLoading}
+                    value={card.country}
+                    onChange={(code) => { card.choose(code); setCountryMissing(false); }}
+                    className="input-base"
+                    style={{ width: '100%', minHeight: 48, paddingInline: 'min(1rem, 5vw)' }}
+                  />
+                )}
+              </FormField>
+
               {/* Charge breakdown (additive fee). The translated string carries
                   the <strong> markup around the total; content is fully
                   app-controlled (formatted numbers only), so rendering it via
@@ -560,6 +721,21 @@ function WalletView({ userId }: { userId: string }) {
                   style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}
                   dangerouslySetInnerHTML={{ __html: t('wallet.recharge_breakdown', { charge: computeRechargeChargeUsd(amountUsd).toFixed(2), fee: computeRechargeFeeUsd(amountUsd).toFixed(2), defaultValue: 'Pagarás <strong>${{charge}} USD</strong> (incluye ${{fee}} de comisión de servicio)' }) }}
                 />
+              )}
+
+              {(shortfall > 0 || split) && (
+                <p
+                  role={shortfallAsked ? 'alert' : undefined}
+                  style={{ fontSize: '0.8rem', lineHeight: 1.45, color: 'var(--text-primary)', background: 'var(--primary-alpha-10)', borderRadius: '0.5rem', padding: '0.6rem 0.75rem', margin: '0 0 0.5rem' }}
+                >
+                  {shortfall === 0
+                    ? t('common:wallet.recharge_shortfall_gone')
+                    : split ? t('common:wallet.recharge_shortfall_owed', { covers: formatTriciCoinNumber(split.covers) })
+                    : t('common:wallet.recharge_shortfall_unknown', { owed: formatTriciCoinNumber(shortfall) })}
+                  {split && <> <strong>{t('common:wallet.recharge_shortfall_arrives', { arrives: formatTriciCoinNumber(split.arrives) })}</strong></>}
+                  {split && split.stillOwed > 0 && <> {t('common:wallet.recharge_shortfall_rest', { rest: formatTriciCoinNumber(split.stillOwed) })}</>}
+                  {shortfallAsked && split && <> {t('common:wallet.recharge_shortfall_again')}</>}
+                </p>
               )}
 
               {rechargeError && (
@@ -606,7 +782,7 @@ function WalletView({ userId }: { userId: string }) {
             </>
           )}
 
-          {rechargeStep === 'redirecting' && (
+          {!ownerUnknown && rechargeStep === 'redirecting' && (
             <div style={{ textAlign: 'center', padding: '1.5rem 0' }}>
               {/* Visual: brand-tinted circle with external-link SVG (no emoji). */}
               <div
@@ -632,7 +808,7 @@ function WalletView({ userId }: { userId: string }) {
             </div>
           )}
 
-          {rechargeStep === 'success' && (
+          {!ownerUnknown && rechargeStep === 'success' && (
             <div style={{ textAlign: 'center', padding: '1rem 0' }}>
               {/* Visual: checkmark when the credit is confirmed, clock while it
                   is still settling. The badge is the first thing read, so it
@@ -704,7 +880,7 @@ function WalletView({ userId }: { userId: string }) {
             </div>
           )}
 
-          {rechargeStep === 'failed' && (
+          {!ownerUnknown && rechargeStep === 'failed' && (
             <div style={{ textAlign: 'center', padding: '1rem 0' }}>
               {/* Visual: error badge with alert-triangle SVG (no emoji).
                   Note: the P2P Transfer section that lived here in master was
@@ -763,6 +939,7 @@ function WalletView({ userId }: { userId: string }) {
                 </div>
               ))}
             </div>
+            {rateSourceAt === 'month' && <RateSource style={{ marginTop: '0.4rem' }} />}
           </div>
         )}
 
@@ -781,8 +958,8 @@ function WalletView({ userId }: { userId: string }) {
             <div className="wallet-tx-item" style={{ ...ROW_STYLE, marginBottom: '0.75rem', borderColor: 'var(--primary)' }}>
               <div style={{ ...ROW_TEXT_STYLE, display: 'block' }}>
                 <p style={{ fontSize: 'var(--text-sm)', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>{t('wallet.gift_opened_title')}</p>
-                {openedGift.gift_note && (
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0' }}>{openedGift.gift_note}</p>
+                {openedGiftNote && (
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0' }}>{openedGiftNote}</p>
                 )}
                 {openedGift.gift_reversed && (
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0' }}>{t('wallet.gift_opened_reversed')}</p>
@@ -857,6 +1034,7 @@ function WalletView({ userId }: { userId: string }) {
             />
           )}
 
+          {rateSourceAt === 'movements' && <RateSource style={{ marginBottom: '0.5rem' }} />}
           {(history.items.length > 0 || (history.status === 'ready' && history.next)) && (
             <div className="wallet-tx-list">
               {history.items.map((movement) => {
@@ -865,19 +1043,27 @@ function WalletView({ userId }: { userId: string }) {
                 const isCredit = amount > 0;
                 const ride = linkedRides?.get(walletRideId(movement) ?? '');
                 const fare = walletRideFare(movement, amount, ride);
-                const description = fare
-                  ? fare.partial
-                    ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
-                    : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) })
-                  : movement.gift_note;
+                const title = movementLabel(movement, t);
+                const note = movementNote(movement, title);
+                const payment = fare && (fare.partial
+                  ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
+                  : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) }));
                 // FX rows preserve USD value by design: never show a USD gain/loss. The rest
                 // take the rate of the migration if there is one, otherwise today's (parity
                 // with the mobile wallet), and say nothing of a value that rounds to $0.00.
-                const usdRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
-                const usdValue = isUsableUsdCupRate(usdRate) ? Math.abs(amount) / usdRate : 0;
+                const usdValue = movementUsd(movement);
                 const usdCaption = movement.kind === 'fx'
                   ? t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })
-                  : usdValue >= 0.005 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
+                  : usdValue > 0 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
+                const small: CSSProperties = { fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' };
+                const details = (
+                  <>
+                    {payment && <p style={small}>{payment}</p>}
+                    <p style={small}>
+                      {getRelativeDay(movement.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(movement.created_at)}
+                    </p>
+                  </>
+                );
                 const content = (
                   <>
                     <div style={ROW_TEXT_STYLE}>
@@ -888,16 +1074,9 @@ function WalletView({ userId }: { userId: string }) {
                       }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
-                          {movementLabel(movement, t)}
+                          {title}
                         </p>
-                        {description && (
-                          <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
-                            {description}
-                          </p>
-                        )}
-                        <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
-                          {getRelativeDay(movement.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(movement.created_at)}
-                        </p>
+                        {!note && details}
                       </div>
                     </div>
                     <div style={ROW_AMOUNT_STYLE}>
@@ -913,6 +1092,12 @@ function WalletView({ userId }: { userId: string }) {
                       </div>
                       {ride && <span aria-hidden="true" style={{ color: 'var(--text-secondary)' }}>›</span>}
                     </div>
+                    {note && (
+                      <div style={ROW_WHOLE_LINE_STYLE}>
+                        <p style={movement.gift_note ? ROW_GIFT_NOTE_STYLE : ROW_NOTE_STYLE}>{note}</p>
+                        {details}
+                      </div>
+                    )}
                   </>
                 );
                 return ride ? (

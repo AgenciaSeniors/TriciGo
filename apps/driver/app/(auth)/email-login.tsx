@@ -5,13 +5,14 @@
 // conductores no tuvieron NINGUNA forma de entrar: su cuenta cuelga del teléfono
 // y el botón de Google les crearía una cuenta nueva en vez de recuperar la suya.
 //
-// Requiere haber confirmado antes el correo desde Perfil → Editar perfil (ahí se
-// promueve a identidad real vía addBackupEmail). Si no lo hizo, esta pantalla
-// responde igual — la Edge Function no revela si la cuenta existe.
+// Requiere un correo probado: confirmado antes desde Perfil → Editar perfil (ahí se
+// promueve a identidad real vía addBackupEmail) o el de la cuenta de Google o Apple con
+// la que entra. Si no lo tiene, esta pantalla responde igual — la Edge Function no
+// revela si la cuenta existe.
 // ============================================================
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,9 +32,17 @@ export default function EmailLoginScreen() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [sent, setSent] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
+  const pending = useRef<symbol | null>(null);
+
+  // Leaving this screen abandons its request: a late reply shows nothing here.
+  useFocusEffect(useCallback(() => {
+    setLoading(false);
+    return () => { pending.current = null; };
+  }, []));
 
   const handleSend = async () => {
+    if (pending.current) return;
     setError('');
     const value = email.trim();
     if (!isValidEmail(value)) {
@@ -41,25 +50,33 @@ export default function EmailLoginScreen() {
       return;
     }
 
+    const request = Symbol();
+    pending.current = request;
     setLoading(true);
     try {
+      // The link that comes back opens without asking only if it is for this email. Marked on the tap, as
+      // Google and Apple do: the link may open before this reply, or after the driver left this screen,
+      // and a late reply never replaces the marker of a newer login.
+      await markLoginStarted('email_link', { expectedEmail: value });
       await authService.sendEmailLoginLink(value, 'driver');
-      // The link that comes back opens without asking only if it is for this email.
-      await markLoginStarted('email_link', value);
       // Se muestra el mismo acuse exista o no la cuenta: la EF no distingue, y
       // que la pantalla lo hiciera reintroduciría el oráculo de enumeración.
-      setSent(true);
+      if (pending.current === request) setSubmittedEmail(value);
     } catch (err) {
+      if (pending.current !== request) return;
       const code = (err as { code?: string })?.code;
       setError(
         code === 'rate_limited'
           ? t('auth.email_link_rate_limited', {
-              defaultValue: 'Pediste varios enlaces seguidos. Espera una hora e intenta de nuevo.',
+              defaultValue: 'Se pidieron varios enlaces seguidos. Espera una hora e intenta de nuevo.',
             })
           : t('errors.generic'),
       );
     } finally {
-      setLoading(false);
+      if (pending.current === request) {
+        pending.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -74,12 +91,13 @@ export default function EmailLoginScreen() {
             <Button
               title={t('back')}
               variant="ghost"
+              forceDark
               onPress={() => router.back()}
               accessibilityLabel={t('back')}
             />
           </View>
 
-          {sent ? (
+          {submittedEmail !== null ? (
             <View className="flex-1 items-center justify-center px-2">
               <Ionicons name="mail-open-outline" size={56} color={colors.brand.orange} />
               <Text variant="h3" color="inverse" className="mt-4 mb-2 text-center">
@@ -91,9 +109,9 @@ export default function EmailLoginScreen() {
                 style={{ color: midnightEmber.map.text.secondary }}
               >
                 {t('auth.email_link_sent_body', {
-                  email: email.trim(),
+                  email: submittedEmail,
                   defaultValue:
-                    'Si {{email}} está registrado, te llegó un enlace para entrar. Vence en 1 hora y sirve una sola vez.',
+                    'Si {{email}} está confirmado en tu cuenta, te llega un enlace para entrar en unos minutos. Vence en 1 hora y sirve una sola vez. Si no llega, revisa el correo no deseado.',
                 })}
               </Text>
             </View>
@@ -109,7 +127,7 @@ export default function EmailLoginScreen() {
               >
                 {t('auth.email_login_description', {
                   defaultValue:
-                    'Te mandamos un enlace para entrar sin esperar el código por SMS. Funciona con el correo que confirmaste en tu perfil.',
+                    'Te mandamos un enlace para entrar sin esperar el código por SMS. Funciona con el correo que confirmaste en tu perfil o con el de tu cuenta de Google o Apple, si entras con ella.',
                 })}
               </Text>
 
@@ -126,7 +144,7 @@ export default function EmailLoginScreen() {
               />
 
               {error ? (
-                <Text variant="bodySmall" color="error" className="mt-2">
+                <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mt-2">
                   {error}
                 </Text>
               ) : null}
@@ -136,6 +154,7 @@ export default function EmailLoginScreen() {
                 onPress={handleSend}
                 loading={loading}
                 disabled={!email.trim() || loading}
+                forceDark
                 fullWidth
                 size="lg"
                 className="mt-4"

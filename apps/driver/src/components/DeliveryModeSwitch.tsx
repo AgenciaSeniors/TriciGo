@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, Text as RNText, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { PlainText as RNText } from '@tricigo/ui/PlainText';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { triggerSelection } from '@tricigo/utils';

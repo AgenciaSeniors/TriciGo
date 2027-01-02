@@ -13,17 +13,30 @@
 // The harnesses mount and unmount the sheet the way app/(tabs)/index.tsx does.
 // ============================================================
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { act } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, press, renderScreen, typeInto } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
+import { TOUCH_TARGET_MIN } from '@tricigo/theme';
+import { tabBarHeight } from '@/lib/tabBar';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+
+/** The style the sheet gives each button, as the phone gets it: react-native-web rewrites it. */
+const givenStyle = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('@tricigo/ui/Button', async (original) => {
+  const real = await original<typeof import('@tricigo/ui/Button')>();
+  return {
+    ...real,
+    Button: (props: React.ComponentProps<typeof real.Button>) => {
+      givenStyle.set(props.title, props.style);
+      return <real.Button {...props} />;
+    },
+  };
+});
 
 const PLACEHOLDER = tr('ride.details_placeholder', { ns: 'rider' });
 
@@ -110,14 +123,6 @@ async function reopen() {
   await press(getButton('Abrir detalles'));
 }
 
-/** The client tab bar's height above the safe area, as app/(tabs)/_layout.tsx sets it. */
-function tabBarHeight(): number {
-  const layout = readFileSync(resolve(__dirname, '../../../app/(tabs)/_layout.tsx'), 'utf8');
-  const m = layout.match(/height:\s*(\d+)\s*\+\s*insets\.bottom/);
-  if (!m) throw new Error('the tab bar height is no longer "<n> + insets.bottom" in (tabs)/_layout.tsx');
-  return Number(m[1]);
-}
-
 describe('driver notes sheet', () => {
   it('keeps a typed note when a tap outside closes the sheet', async () => {
     await renderScreen(Harness, { address: 'Prado 101, Centro Habana' });
@@ -182,7 +187,7 @@ describe('driver notes sheet', () => {
     // Below the buttons, inside the sheet: a low tap hits the sheet, not what is under it.
     expect(save.compareDocumentPosition(clearance!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(clearance!.closest('[style*="max-height"]')).toBe(noteField().closest('[style*="max-height"]'));
-    expect(parseFloat(getComputedStyle(clearance!).height)).toBeGreaterThanOrEqual(tabBarHeight());
+    expect(parseFloat(getComputedStyle(clearance!).height)).toBeGreaterThanOrEqual(tabBarHeight('idle', 'index', 0));
   });
 
   it('a kept note never shows to another account on the same phone', async () => {
@@ -242,5 +247,45 @@ describe('driver notes sheet', () => {
     await press(backdrop());
     await reopen();
     expect(noteField().value).toBe('Edificio azul');
+  });
+});
+
+describe('address sheet actions (TG-7)', () => {
+  it('gives every quick word a full touch target and keeps the last word usable', async () => {
+    await renderScreen(Harness, { address: 'Test pickup' });
+    for (const word of ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al lado de']) {
+      const button = getButton(word);
+      expect(parseFloat(getComputedStyle(button).minHeight), word).toBeGreaterThanOrEqual(TOUCH_TARGET_MIN);
+      expect(parseFloat(getComputedStyle(button).minWidth), word).toBeGreaterThanOrEqual(TOUCH_TARGET_MIN);
+    }
+    await press(getButton('Al lado de'));
+    expect(noteField().value).toBe('Al lado de ');
+    await press(getButton(tr('save')));
+    expect(getByText(/^Nota guardada:/).textContent).toBe('Nota guardada: Al lado de');
+  });
+
+  it('lets Save move to a full row when the two action labels need more room', async () => {
+    await renderScreen(Harness, { address: 'Test destination', target: 'dropoff' });
+    const cancel = getButton(tr('cancel'));
+    const save = getButton(tr('save'));
+    expect(getComputedStyle(cancel.parentElement!).flexWrap).toBe('wrap');
+    expect(save.parentElement).toBe(cancel.parentElement);
+    for (const button of [cancel, save]) {
+      expect(getComputedStyle(button).flexGrow).toBe('1');
+      expect(getComputedStyle(button).maxWidth).toBe('100%');
+    }
+    await press(cancel);
+    expect(sheetIsOpen()).toBe(false);
+  });
+
+  it('gives the labels the same room on a phone as in a browser', async () => {
+    await renderScreen(Harness, { address: 'Test destination', target: 'dropoff' });
+    // What NativeWind makes of the px-8 of size "lg" (14 pt per rem). Yoga reads
+    // paddingLeft and paddingRight before paddingHorizontal.
+    const fromClass = { paddingLeft: 28, paddingRight: 28 };
+    for (const title of [tr('cancel'), tr('save')]) {
+      const onPhone = { ...fromClass, ...StyleSheet.flatten(givenStyle.get(title) as object) };
+      expect(onPhone, title).toMatchObject({ paddingLeft: 16, paddingRight: 16 });
+    }
   });
 });

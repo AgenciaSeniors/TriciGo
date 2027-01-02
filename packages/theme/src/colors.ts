@@ -57,9 +57,12 @@ export const colors = {
   },
 
   error: {
+    /** The light theme's error box. Never a text colour: on dark it reads as white. */
     light: '#FEE2E2',
     DEFAULT: '#EF4444',
     dark: '#991B1B',
+    /** Error text on a dark surface (Eduardo, 23/12; TG-100). */
+    onDark: '#FCA5A5',
   },
 
   info: {
@@ -71,6 +74,9 @@ export const colors = {
   link: {
     /** Go Orange 700 for small text on light surfaces, including the orange prediction chip. */
     onLight: '#BF3800',
+    /** The orange for small text in dark, also on the orange glow of a chosen option (Eduardo, 2026-12-25).
+     *  6.2:1 or more on the navy surfaces and 4.6:1 or more on the glow over them; Go Orange stays at 3.6–4.3:1 there. */
+    onDark: '#FF7A3D',
   },
 
   // Background variations
@@ -314,7 +320,10 @@ export const cubanLight = {
   accent: {
     orange: '#FF4D00',      // Primary accent (brand)
     orangeGlow: 'rgba(255, 77, 0, 0.18)',
-    warm: '#FFB547',        // Secondary — precios, badges, highlights cálidos
+    warm: '#FFB547',        // Secondary — precios, badges, highlights cálidos (fills, dots, borders)
+    // Warm as TEXT (the dollar line of the wallet hero): #FFB547 is 1.4–1.8:1
+    // on white/cream. 5.0:1 or more on elev1, paper and the orange glow (TG-100).
+    warmText: '#8A5200',
     dusk: '#6B7F8F',        // Azul ceniza — dividers, accent frío
     duskDeep: '#34495E',    // Pizarra profunda — fill sólido frío (par con accent.orange)
   },
@@ -334,12 +343,13 @@ export const cubanDark = {
   ink: {
     primary: '#F4F0EA',     // Texto — crema tibia, no white clínico
     secondary: '#B7C4CF',   // Secondary
-    subtle: '#6B7F8F',      // Placeholders
+    subtle: '#8A9BAA',      // Placeholders, meta, small hints — 5.6:1+ on paper/elev1/elev2 (TG-100)
   },
   accent: {
     orange: '#FF4D00',
     orangeGlow: 'rgba(255, 77, 0, 0.25)',
     warm: '#FFB547',
+    warmText: '#FFB547',    // Already 6.9:1 or more on the navy cards and their glow
     dusk: '#4A6278',        // Dusk más oscuro para dark bg
     duskDeep: '#3A4F5E',    // Pizarra profunda — fill sólido frío (par con accent.orange)
   },
@@ -350,6 +360,19 @@ export const cubanDark = {
     card: '0 2px 20px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.4)',
     hero: '0 8px 40px rgba(255, 77, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.5)',
   },
+} as const;
+
+// ============================================================
+// Small secondary text (dates, IDs, captions, placeholders) drawn by screens
+// that hard-code their own surfaces instead of using a palette (TG-100).
+// light: 5.0:1 or more on #FFFFFF, #FAFAFA, #F5F5F5, #F3F4F6, #F0F0F0 and the
+//        cream surfaces (was #9CA3AF / #999 / #A3A3A3, 2.2–2.9:1).
+// dark:  5.1:1 or more on the navy surfaces #0A0E1A–#1E2740 (was #6B7F8F,
+//        3.6–4.6:1, and #4A5A6B, 2.1–2.7:1).
+// ============================================================
+export const subtleText = {
+  light: '#666666',
+  dark: '#8A9AAA',
 } as const;
 
 export type CubanToken = typeof cubanLight;

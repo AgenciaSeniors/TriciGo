@@ -10,7 +10,9 @@ import { test } from 'vitest';
 import tailwindConfig from '../../tailwind.config';
 
 const ORIGIN = 'http://panel.test';
-const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+// With / on Windows too: with \ the same file came in twice, once through '@/' and once by its relative
+// path, and the page read a panel role that nobody had set.
+const at = (path: string) => fileURLToPath(new URL(path, import.meta.url)).replaceAll('\\', '/');
 const files = new Map<string, { body: string | Buffer; type: string }>();
 
 async function buildFixture() {
@@ -133,6 +135,8 @@ export interface OpenOptions {
   role?: string;
   /** What the server answers, by function name. A function decides it on each call. */
   answers?: Record<string, Answer>;
+  /** How many rows the server says a table has, for what only counts them. */
+  counts?: Record<string, number>;
   /** Rides waiting for a driver in the red banner. The last one asked for help. */
   waiting?: number;
   /** The system's «reduce motion». On by default: nothing to wait for. */
@@ -140,7 +144,7 @@ export interface OpenOptions {
 }
 
 async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> {
-  const { show = 'list', width, height = 740, text = 1, theme = 'light', role = 'super_admin', answers = {}, waiting = 0, motion = 'reduce' } = options;
+  const { show = 'list', width, height = 740, text = 1, theme = 'light', role = 'super_admin', answers = {}, counts = {}, waiting = 0, motion = 'reduce' } = options;
   const context = await browser.newContext({
     viewport: { width, height }, colorScheme: theme, locale: 'es', reducedMotion: motion, timezoneId: 'America/Havana',
   });
@@ -148,6 +152,8 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
   const data: Record<string, Answer> = {
     get_admin_dashboard_metrics: METRICS,
     ops_vehicles_to_review: 4,
+    // A count: PostgREST answers it in a header.
+    panel_ride_disputes: () => ({ body: [], headers: { 'Content-Range': '*/3' } }),
     admin_support_waiting_rides_v2: waitingRides(waiting),
     service_type_configs: SERVICES,
     zones: ZONES,
@@ -161,10 +167,10 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
     const name = url.pathname.split('/').pop()!;
     const answer = data[name];
     if (typeof answer === 'function') {
-      const { status = 200, body } = await (answer as () => Promise<{ status?: number; body: unknown }>)();
-      return route.fulfill({ status, json: body });
+      const { status = 200, body, headers } = await (answer as () => Promise<{ status?: number; body: unknown; headers?: Record<string, string> }>)();
+      return route.fulfill({ status, json: body, headers });
     }
-    return route.fulfill({ json: answer ?? [] });
+    return route.fulfill({ json: answer ?? [], headers: name in counts ? { 'content-range': `*/${counts[name]}` } : {} });
   });
   const page = await context.newPage();
   const errors: string[] = [];
@@ -181,6 +187,9 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
   await page.locator('#main-content').waitFor({ timeout: 30_000 }).catch((error: Error) => {
     throw new Error(`the panel did not open: ${errors.join('\n') || error.message}`);
   });
+  // The rides come after the page, late on a busy machine: a test that looked before them went over none.
+  // Marketing has no banner.
+  if (waiting > 0 && role !== 'marketing') await page.locator('[role="status"] ul').waitFor({ timeout: 30_000 });
   await page.waitForTimeout(150);
   return page;
 }
@@ -240,7 +249,8 @@ export function coveredText(page: Page): Promise<string[]> {
           const { overflowX, overflowY } = getComputedStyle(box);
           if (overflowX === 'visible' && overflowY === 'visible') continue;
           const edge = box.getBoundingClientRect();
-          inView = x > edge.left && x < edge.right && y > edge.top && y < edge.bottom;
+          // The box is cut at whole pixels: less than one from its edge, the point is of what is outside.
+          inView = x > edge.left + 1 && x < edge.right - 1 && y > edge.top + 1 && y < edge.bottom - 1;
         }
         if (!inView) continue;
         const top = document.elementFromPoint(x, y);
@@ -254,6 +264,41 @@ export function coveredText(page: Page): Promise<string[]> {
       }
     }
     return [...covered];
+  });
+}
+
+/** Text out of its own box (the nearest one with a border or a colour), and a page that scrolls sideways. */
+export function spilledText(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const spilled = new Set<string>();
+    const main = document.querySelector('main')!;
+    if (main.scrollWidth > main.clientWidth + 1) spilled.add(`the page scrolls sideways: ${main.scrollWidth} > ${main.clientWidth}`);
+    const isBox = (el: Element) => {
+      const style = getComputedStyle(el);
+      return style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.backgroundImage !== 'none' || (Number.parseFloat(style.borderTopWidth) > 0 && Number.parseFloat(style.borderLeftWidth) > 0);
+    };
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement;
+      const words = node.textContent?.trim();
+      if (!el || !words || el.closest('script, style, option, .sr-only') || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      let box: Element | null = el;
+      let scrolls = false;
+      while (box && box !== main && !isBox(box)) {
+        if (/auto|scroll|hidden/.test(getComputedStyle(box).overflowX)) scrolls = true;
+        box = box.parentElement;
+      }
+      if (!box || box === main || scrolls || getComputedStyle(box).overflowX !== 'visible') continue;
+      const edge = box.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const line of range.getClientRects()) {
+        if (line.width >= 1 && (line.right > edge.right + 1.5 || line.left < edge.left - 1.5 || line.bottom > edge.bottom + 3 || line.top < edge.top - 3)) {
+          spilled.add(`${el.tagName.toLowerCase()} «${words.slice(0, 50)}»`);
+        }
+      }
+    }
+    return [...spilled];
   });
 }
 

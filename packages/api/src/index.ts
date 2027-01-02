@@ -3,6 +3,9 @@ export type { PastDriverProfile } from './services/past-driver-profile.service';
 export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client';
 export * from './schemas';
 export * from './errors';
+export { serverRefused } from './serverVerdict';
+export { checkTip, giveTip, type TipKeeper, type TipMark, type TipOutcome, type TipTurn } from './tip/giveTip';
+export { browserTipKeeper } from './tip/browserTipKeeper';
 export type { SupabaseClient } from './client';
 export { authService, isAccountDeletionRefusal, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError } from './services/auth.service';
 export type { RateLimitError, SmsPausedError } from './services/auth.service';
@@ -10,6 +13,7 @@ export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
 export { walletService } from './services/wallet.service';
 export { rideService } from './services/ride.service';
+export { fetchCarRoute, fetchVehicleRoute, routeOfQuote, routeForVehicle, fetchVehicleNavigationRoute, isVehicleRoutesOn, warmVehicleRoutes, resetVehicleRoutes, VEHICLE_ROUTES_FLAG } from './vehicleRoutes';
 export type { SignupPromotion, RiderArrivalResponse } from './services/ride.service';
 export { driverService, ACCEPT_PREFLIGHT_TIMEOUT_MS } from './services/driver.service';
 export type { CurrentVehicleChange, VehicleRemoval, DestinationArrivalEligibility, ArrivalGateFields } from './services/driver.service';
@@ -25,7 +29,7 @@ export type { DocRejectionPreset } from './services/_driverDocRejectionPresets';
 export { queryKeys } from './queries/keys';
 export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
-export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
+export { configureStorage, didAuthStorageReadFail, storedSessionUserId, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
@@ -34,8 +38,9 @@ export { uploadFileFromUri, isDocumentLockedError, isUploadFailedError, UploadFa
 export type { UploadFailureKind } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
+export { onAccountDeleted } from './accountDeletion';
 export { createChatQueue } from './chatQueue';
-export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, QueuedChatMessage } from './chatQueue';
+export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, ChatQueueWatcher, QueuedChatMessage } from './chatQueue';
 export { incidentService } from './services/incident.service';
 export { notificationService, PushBatchError, rideReceiptErrorReason, type PanelInboxNotification, type PanelInboxStats } from './services/notification.service';
 export type { RideReceiptErrorReason, UnreadSnapshot } from './services/notification.service';
@@ -98,10 +103,12 @@ export type {
 export { supportContactService } from './services/support-contact.service';
 export { supportShiftService } from './services/support-shift.service';
 export type { SupportShiftStatus, SupportShiftChange } from './services/support-shift.service';
+export { parcelService, parcelRefusal, PARCEL_NOTE_MIN, PARCEL_NOTE_MAX } from './services/parcel.service';
+export type { DriverParcel, ParcelReason, ParcelRefusal, ParcelState } from './services/parcel.service';
 export { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from './services/delivery.service';
-export type { DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
+export type { DeliveryBusiness, DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
 export { nearbyService } from './services/nearby.service';
-export { exchangeRateService } from './services/exchange-rate.service';
+export { exchangeRateService, isElToqueSource, type ConfirmedRate } from './services/exchange-rate.service';
 export { presenceService } from './services/presence.service';
 export { realtimeStatusLogger } from './services/_realtime-status';
 export {
@@ -114,14 +121,20 @@ export {
   getPendingCount,
   getPendingMutations,
   getProcessingStatus,
+  getFailedMutations,
+  retryFailedMutation,
+  discardFailedMutation,
+  setOfflineQueueAccount,
   onQueueChange,
+  onQueuedWorkSent,
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
-export { registerAllOfflineMutations } from './lib/offlineMutations';
+export { registerAllOfflineMutations, sendCardTicketOrQueue, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';
 export { useRideReviewCheck } from './hooks/useRideReviewCheck';
+export { useKeptReview } from './hooks/useKeptReview';
 export type { RideReviewState } from './hooks/useRideReviewCheck';
 export { useSupportPhones } from './hooks/useSupportPhones';
 export { cmsService, type CmsContent } from './services/cms.service';
@@ -186,18 +199,31 @@ export {
   type PromoCodePerformance,
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
-export { paymentService, isCardRegionRefusal } from './services/payment.service';
+export { paymentService, isBillingCountryNeeded, isCardRegionRefusal, isRechargeShortfallNotShown } from './services/payment.service';
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,
+  cubaMonthNow,
+  CORPORATE_RIDES_CHANGED,
   CORPORATE_REQUEST_SESSION_CHANGED,
   CORPORATE_REQUEST_KEY_CONFLICT,
   type CorporatePreferredPayment,
   type CorporateRequestReceipt,
 } from './services/corporate.service';
+export { businessService, type BusinessInvitation, type BusinessPerson, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
+export {
+  businessDeliveryService, type BookedDelivery, type BusinessLinkAction, type BusinessLinkAnswer, type BusinessParcel, type BusinessQuote,
+  type BusinessShipment, type BusinessShipmentCursor, type BusinessShipmentDetail, type BusinessShipmentFilters, type BusinessShipmentState,
+  type SettledRequest,
+} from './services/business-delivery.service';
+export { businessParcelService, type AuthorizedReturn, type BusinessPending, type OpenParcel, type ParcelReturn, type ParcelStateRow, type ReturnQuote, type ShopParcel, type ShopParcelState } from './services/business-parcel.service';
+export {
+  businessCaseService, type BusinessCharge, type BusinessClaim, type BusinessClaimKind, type BusinessClaimStatus, type BusinessCorrection, type OpsBusinessClaim,
+} from './services/business-case.service';
 export {
   corporateRequestKeys,
   corporateRequestKeyName,
+  newCorporateRequestId,
   CORPORATE_REQUEST_KEY_STORAGE_FAILED,
   CORPORATE_REQUEST_KEY_CORRUPT,
   CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
@@ -218,6 +244,7 @@ export {
   type CorporateRequestRecovery,
 } from './services/corporate-request-flow';
 export { fleetService } from './services/fleet.service';
+export type { FleetRequestAnswer, FleetRequestCompany, FleetRequestDetails } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';
 export { buildFleetRequest, createFleetRequestSubmission } from './services/fleetRequestSubmission';
@@ -234,6 +261,9 @@ export type {
   DriverStatusResult,
 } from './services/onboarding.service';
 export { caseOpsService, CASES_UNAVAILABLE } from './services/case-ops.service';
+export { assistantService, ASSISTANT_UNAVAILABLE } from './services/assistant.service';
+export type { ReviewRequestRefusal } from './services/assistant.service';
+export { supportFaqService, SUPPORT_FAQS_UNAVAILABLE } from './services/support-faq.service';
 export type { DisputeEscalation, IncidentDecision, RefundResolution, NoRefundResolution } from './services/case-ops.service';
 export { missedRideService, MISSED_RIDES_UNAVAILABLE } from './services/missed-ride.service';
 export { driverCancellationService, DRIVER_CANCELLATIONS_UNAVAILABLE } from './services/driver-cancellation.service';
@@ -264,4 +294,4 @@ export { parsePostgisPoint } from './services/_postgis-point';
 export type { PostgisPoint } from './services/_postgis-point';
 export type { PoiSubmission } from './services/poi.service';
 
-export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, TEST_ACCOUNTS_UNAVAILABLE, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';
+export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, TEST_ACCOUNTS_UNAVAILABLE, PROVINCE_REPORT_UNAVAILABLE, parseProvinceReport, type ProvinceReportRow, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';

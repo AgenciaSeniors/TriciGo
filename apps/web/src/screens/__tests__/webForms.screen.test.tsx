@@ -453,17 +453,20 @@ describe('company forms (V08, V13)', () => {
     backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [COMPANY]));
     backend.onPath('/rest/v1/rpc/get_corporate_employees', () =>
       json([{ id: 'e2', corporate_account_id: COMPANY.id, user_id: '22222222-2222-4222-8222-222222222222', role: 'employee', is_active: true, full_name: 'Rosa Díaz', phone: '+5355522222', created_at: '2026-11-01T10:00:00Z' }]));
+    backend.onPath('/rest/v1/rpc/corporate_open_rides', () => json({ to_cancel: 0, to_pay: 0 }));
+    backend.onPath('/rest/v1/rpc/remove_corporate_employee', () => json({ removed: true, to_cancel: 0, to_pay: 0 }));
     await renderScreen(CorporatePage);
     await press(await waitFor(() => getButton(/Editar pol/)));
     expectTimeFieldsFit();
 
     const remove = await waitFor(() => getButton(tr('account.company_remove', { ns: 'web', name: 'Rosa Díaz' })));
     await press(remove);
-    expect(askDialog().textContent).toContain(tr('corporate_remove_employee_confirm', { ns: 'web' }));
+    await waitFor(() => expect(askDialog().textContent).toContain(tr('corporate_remove_employee_confirm', { ns: 'web' })));
     await answer(false);
-    expect(sent('PATCH', '/rest/v1/corporate_employees')).toHaveLength(0);
+    expect(sent('POST', '/rest/v1/rpc/remove_corporate_employee')).toHaveLength(0);
     await press(remove);
+    await waitFor(() => askDialog().textContent);
     await answer(true);
-    await waitFor(() => expect(sent('PATCH', '/rest/v1/corporate_employees')).toHaveLength(1));
+    await waitFor(() => expect(sent('POST', '/rest/v1/rpc/remove_corporate_employee')).toHaveLength(1));
   });
 });

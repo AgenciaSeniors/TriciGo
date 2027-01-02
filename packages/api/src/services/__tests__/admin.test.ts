@@ -104,6 +104,14 @@ describe('adminService', () => {
     function rpcAnswers(answers: Record<string, { data: unknown; error: unknown }>) {
       mockRpc.mockImplementation((name: string) =>
         Promise.resolve(answers[name] ?? { data: null, error: { code: 'PGRST202', message: `no ${name}` } }));
+      openDisputes({ count: 2, error: null });
+    }
+    // The third one: the open disputes, a count on the view every role of the page reads (00865).
+    function openDisputes(answer: { count: number | null; error: unknown }) {
+      const eq = vi.fn(() => Promise.resolve(answer));
+      const select = vi.fn(() => ({ eq }));
+      mockFrom.mockReturnValue({ select });
+      return { eq, select };
     }
     const metrics = {
       active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1, completed_today: 20,
@@ -121,7 +129,15 @@ describe('adminService', () => {
 
       expect(mockRpc).toHaveBeenCalledWith('get_admin_dashboard_metrics');
       expect(mockRpc).toHaveBeenCalledWith('ops_vehicles_to_review');
-      expect(result).toEqual({ ...metrics, vehicles_to_review: 3 });
+      expect(result).toEqual({ ...metrics, vehicles_to_review: 3, open_disputes: 2, parcels_to_decide: 0 });
+    });
+
+    it('counts the undelivered parcels that wait for the team, and a read that failed is not a zero', async () => {
+      const parcels = [{ state: 'support', return_status: null }, { state: 'held', return_status: 'failed' }, { state: 'support', return_status: 'authorized' }, { state: 'waiting', return_status: null }];
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null }, admin_open_business_parcels: { data: parcels, error: null } });
+      expect((await adminService.getDashboardMetrics()).parcels_to_decide).toBe(2);
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null }, admin_open_business_parcels: { data: null, error: { code: '42501' } } });
+      expect((await adminService.getDashboardMetrics()).parcels_to_decide).toBeNull();
     });
 
     it('before 00745, the vehicle queue is not known and the rest still shows', async () => {
@@ -129,7 +145,23 @@ describe('adminService', () => {
 
       const result = await adminService.getDashboardMetrics();
 
-      expect(result).toEqual({ ...metrics, vehicles_to_review: null });
+      expect(result).toEqual({ ...metrics, vehicles_to_review: null, open_disputes: 2, parcels_to_decide: 0 });
+    });
+
+    it('counts the open disputes, and does not turn a failed count into 0', async () => {
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null } });
+      const { eq, select } = openDisputes({ count: 0, error: null });
+      expect((await adminService.getDashboardMetrics()).open_disputes).toBe(0);
+      expect(mockFrom).toHaveBeenCalledWith('panel_ride_disputes');
+      expect(select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+      expect(eq).toHaveBeenCalledWith('status', 'open');
+
+      openDisputes({ count: null, error: { code: '57014', message: 'canceling statement' } });
+      const failed = await adminService.getDashboardMetrics();
+      expect(failed.open_disputes).toBeNull();
+      expect(failed.open_incidents).toBe(1);
+      openDisputes({ count: null, error: null });
+      expect((await adminService.getDashboardMetrics()).open_disputes).toBeNull();
     });
 
     it('a marketing account gets no vehicle number (the server answers null)', async () => {
@@ -1252,6 +1284,20 @@ describe('adminService', () => {
       expect(result).toEqual([{ id: 'lt-1', type: 'recharge', amount: 5000, participants: [] }]);
     });
 
+    // The refund of a recharge (00467) writes one debit, which can be part of the amount (00639).
+    it.each([
+      ['a refund', 'refund', [-13600], -13600],
+      ['a partial refund', 'refund', [-350], -350],
+      ['several debits', 'adjustment', [-100, -20], -120],
+      ['debits and credits', 'ride_payment', [-115, 100, 15], 115],
+      ['no entries', 'adjustment', [], 0],
+    ])('the amount of %s', async (_what, type, legs, amount) => {
+      const ledger_entries = (legs as number[]).map((leg) => ({ amount: leg }));
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [{ id: 'lt-1', type, ledger_entries }], error: null }));
+      const [row] = await adminService.getAdminTransactions(0, 20);
+      expect(row!.amount).toBe(amount);
+    });
+
     it('keeps distinct account owners, including unreadable users, without changing the amount', async () => {
       const sender = { user_id: 'sender', owner: { full_name: 'Test Sender' } };
       const recipient = { user_id: 'recipient', owner: null };
@@ -1436,17 +1482,17 @@ describe('adminService', () => {
 
   // ==================== Pricing Rules ====================
   describe('getPricingRules', () => {
-    it('returns paginated pricing rules ordered by service_type', async () => {
+    it('returns the whole table, ordered by service', async () => {
       const rules = [{ id: 'pr-1', service_type: 'moto', base_fare_cup: 3000 }];
       const chain = createMockQueryChain({ data: rules, error: null });
       mockFrom.mockReturnValueOnce(chain);
 
-      const result = await adminService.getPricingRules(0, 20);
+      expect(await adminService.getPricingRules()).toEqual(rules);
 
       expect(mockFrom).toHaveBeenCalledWith('pricing_rules');
-      expect(chain.order).toHaveBeenCalledWith('service_type');
-      expect(chain.range).toHaveBeenCalledWith(0, 19);
-      expect(result).toEqual(rules);
+      expect(chain.order.mock.calls).toEqual([['service_type'], ['id']]);
+      expect(chain.range).not.toHaveBeenCalled();
+      expect(chain.eq).not.toHaveBeenCalled();
     });
 
     it('throws on supabase error', async () => {
@@ -1455,27 +1501,6 @@ describe('adminService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(adminService.getPricingRules()).rejects.toEqual(err);
-    });
-
-    it('breaks ties by id and filters one service before paginating', async () => {
-      const chain = createMockQueryChain({ data: [], error: null });
-      mockFrom.mockReturnValueOnce(chain);
-
-      await adminService.getPricingRules(1, 20, 'moto_standard');
-
-      expect(chain.order).toHaveBeenNthCalledWith(1, 'service_type');
-      expect(chain.order).toHaveBeenNthCalledWith(2, 'id');
-      expect(chain.range).toHaveBeenCalledWith(20, 39);
-      expect(chain.eq).toHaveBeenCalledWith('service_type', 'moto_standard');
-    });
-
-    it('does not filter by service when none is given', async () => {
-      const chain = createMockQueryChain({ data: [], error: null });
-      mockFrom.mockReturnValueOnce(chain);
-
-      await adminService.getPricingRules(0, 20);
-
-      expect(chain.eq).not.toHaveBeenCalled();
     });
   });
 
@@ -1540,6 +1565,17 @@ describe('adminService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(adminService.updatePricingRule('pr-1', {})).rejects.toEqual(err);
+    });
+
+    it('writes only while the band has what was checked, and says when it has not', async () => {
+      const seen = { min_fare_cup: 781, is_active: false };
+      const chain = createMockQueryChain({ data: [{ id: 'pr-1' }], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+      await adminService.updatePricingRule('pr-1', { is_active: true }, seen);
+      expect(chain.eq.mock.calls).toEqual([['id', 'pr-1'], ['min_fare_cup', 781], ['is_active', false]]);
+
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+      await expect(adminService.updatePricingRule('pr-1', { is_active: true }, seen)).rejects.toMatchObject({ code: 'PRICING_RULE_CHANGED' });
     });
   });
 

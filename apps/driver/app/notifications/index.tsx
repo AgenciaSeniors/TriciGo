@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { View, FlatList, Pressable, RefreshControl } from 'react-native';
+import { View, FlatList, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import { Skeleton } from '@tricigo/ui/Skeleton';
 import { NotificationIcon } from '@tricigo/ui/NotificationIcon';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
 import { getDriverUnreadSnapshot } from '@/services/unreadSnapshot';
@@ -21,6 +21,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { driverDisputeRoute } from '@tricigo/utils/disputePush';
 import { notificationDayGroup, notificationTimeAgo } from '@/utils/notificationTime';
 import type { AppNotification } from '@tricigo/types';
 
@@ -51,8 +52,8 @@ interface ReadFailure {
 function ListNotice({ message, retryLabel, onRetry }: { message: string; retryLabel: string; onRetry: () => void }) {
   return (
     <View
-      className="flex-row items-center mx-4 mb-3 px-3 py-2 rounded-xl"
-      style={{ backgroundColor: colors.error.light }}
+      className="flex-row items-center mb-3 px-3 py-2 rounded-xl"
+      style={{ marginHorizontal: SCREEN_GUTTER, backgroundColor: colors.error.light }}
     >
       <Ionicons name="alert-circle-outline" size={18} color={colors.error.dark} />
       <Text variant="caption" className="mx-2" style={{ flex: 1, color: colors.error.dark }}>
@@ -65,7 +66,7 @@ function ListNotice({ message, retryLabel, onRetry }: { message: string; retryLa
 
 function SkeletonNotification() {
   return (
-    <View className="flex-row px-4 py-3.5 items-center">
+    <View className="flex-row py-3.5 items-center">
       <View className="mr-3">
         <Skeleton width={40} height={40} borderRadius={20} style={{ backgroundColor: colors.neutral[200] }} />
       </View>
@@ -78,10 +79,25 @@ function SkeletonNotification() {
   );
 }
 
+// The page is fixed light (Screen bg="lightPrimary"), so the header is `onLight`:
+// with the dark theme saved its title was 1.09:1 on it (TG-104).
+const HEADER_BOX = { paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER } as const;
+// "Mark all read" ends on the right gutter. When it does not fit beside the filters (200 % text on a small phone)
+// it goes below them whole, as in the rider app: with less space than a word it broke letter by letter.
+const FILTERS = {
+  flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, paddingHorizontal: SCREEN_GUTTER,
+  // Below them, a tap that misses a filter must not mark everything as read.
+  rowGap: 12,
+} as const;
+// No hitSlop: below the filters it took the taps on their lower edge.
+const MARK_ALL = { minHeight: 44, justifyContent: 'center' } as const;
+
 // Only the latest read of the shared inbox can release its loading indicator.
 let loadingRead: ReturnType<typeof startInboxRequest> | null = null;
 
 export default function NotificationsScreen() {
+  const { width, fontScale } = useWindowDimensions();
+  const timeOnNextLine = width < 360 || fontScale > 1.3;
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const profile = useAuthStore((s) => s.user);
@@ -149,13 +165,20 @@ export default function NotificationsScreen() {
       .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
       .catch((err) => console.warn('Error fetching unread count:', err));
     try {
-      const offset = reset ? 0 : useNotificationStore.getState().notifications.length;
-      const data = await notificationService.getInboxNotifications(user.id, {
-        unreadOnly: filter === 'unread',
-        limit: 20,
-        offset,
-      });
-      if (!isCurrent()) return;
+      let data: AppNotification[];
+      let asked: number;
+      // Something marked read while the page was on its way comes unread in it: it is asked for again, or
+      // "Marcar todo leído" and then «Todas» showed every row unread (TG-513).
+      do {
+        asked = useNotificationStore.getState().readVersion;
+        const offset = reset ? 0 : useNotificationStore.getState().notifications.length;
+        data = await notificationService.getInboxNotifications(user.id, {
+          unreadOnly: filter === 'unread',
+          limit: 20,
+          offset,
+        });
+        if (!isCurrent()) return;
+      } while (inboxRequestCurrent(inbox) && useNotificationStore.getState().readVersion !== asked);
       const applied = reset ? setNotifications(data, inbox, view) : appendNotifications(data, inbox);
       if (applied) setHasMore(data.length === 20);
     } catch (err) {
@@ -204,12 +227,21 @@ export default function NotificationsScreen() {
 
   const handleRefresh = () => { void fetchNotifications(true, true); };
 
+  // «No leídas» reads again once everything is marked. The tab may have changed while the server answered, and a
+  // read of the tab of the tap would land under the one on screen and empty it (cross review, R1).
+  const readUnreadAgain = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    readUnreadAgain.current = () => { if (filter === 'unread') void fetchNotifications(true); };
+  }, [filter, fetchNotifications]);
+
   const handleMarkAllRead = async () => {
     if (!user?.id) return;
     const inbox = startInboxRequest(user.id);
     try {
       await notificationService.markAllAsRead(user.id);
       markAllRead(inbox);
+      // "No leídas" kept the rows it had just marked until the next refresh.
+      if (inboxRequestCurrent(inbox)) readUnreadAgain.current();
     } catch (err) {
       console.error('Error marking all as read:', err);
     }
@@ -243,6 +275,12 @@ export default function NotificationsScreen() {
     const ticketRoute = supportTicketRoute(data);
     if (ticketRoute) {
       router.push(ticketRoute);
+      return;
+    }
+    // Somebody opened a dispute over the person's ride (00865): open the screen to answer.
+    const disputeRoute = driverDisputeRoute(data);
+    if (disputeRoute) {
+      router.push(disputeRoute);
       return;
     }
     // Chat notifications carry ride_id but must open the conversation, not
@@ -319,8 +357,8 @@ export default function NotificationsScreen() {
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
       return (
-        <View className="px-4 pt-4 pb-2">
-          <Text variant="caption" style={{ color: colors.neutral[500] }} className="uppercase tracking-wider font-semibold">
+        <View className="pt-4 pb-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
+          <Text variant="caption" style={{ color: colors.neutral[600] }} className="uppercase tracking-wider font-semibold">
             {item.title}
           </Text>
         </View>
@@ -332,8 +370,10 @@ export default function NotificationsScreen() {
     return (
       <Pressable
         onPress={() => handleTap(notif)}
-        className="flex-row mx-3 px-3 py-3.5 rounded-xl mb-1"
+        className="flex-row px-3 py-3.5 rounded-xl mb-1"
         style={{
+          marginHorizontal: SCREEN_GUTTER,
+          flexWrap: 'wrap',
           backgroundColor: !notif.read ? '#FFFFFF' : 'transparent',
           borderWidth: !notif.read ? 1 : 0,
           borderColor: !notif.read ? '#E2E8F0' : 'transparent',
@@ -350,20 +390,20 @@ export default function NotificationsScreen() {
         <View className="flex-1 mr-2">
           <Text
             variant="bodySmall"
-            style={{ color: !notif.read ? colors.neutral[900] : colors.neutral[500], fontWeight: !notif.read ? '600' : '400' }}
+            style={{ color: !notif.read ? colors.neutral[900] : colors.neutral[600], fontWeight: !notif.read ? '600' : '400' }}
           >
             {notif.title}
           </Text>
           <Text
             variant="caption"
-            style={{ color: colors.neutral[500] }}
+            style={{ color: colors.neutral[600] }}
             numberOfLines={2}
             className="mt-0.5"
           >
             {notif.body}
           </Text>
         </View>
-        <View className="items-end pt-0.5">
+        <View className="items-end pt-0.5" style={timeOnNextLine ? { flexBasis: '100%', alignItems: 'flex-end' } : undefined}>
           <Text variant="caption" style={{ color: colors.neutral[600] }}>
             {notificationTimeAgo(notif.created_at, t)}
           </Text>
@@ -381,22 +421,14 @@ export default function NotificationsScreen() {
 
   return (
     <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <ScreenHeader
-        title={t('notifications.title')}
-        onBack={() => router.back()}
-        rightAction={
-          hasUnread ? (
-            <Pressable onPress={handleMarkAllRead} className="px-2" hitSlop={8}>
-              <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold">
-                {t('notifications.mark_all_read')}
-              </Text>
-            </Pressable>
-          ) : undefined
-        }
-      />
+      <View style={HEADER_BOX}>
+        <ScreenHeader title={t('notifications.title')} onBack={() => router.back()} onLight />
+      </View>
 
-      {/* Filter tabs */}
-      <View className="flex-row px-4 pb-3 gap-2">
+      {/* Filter tabs, with "mark all read" at the end of the row: beside the title it did
+          not fit at 320 dp and broke the title in the middle of its only word (TG-104). */}
+      <View className="pb-3" style={FILTERS}>
+        <View className="flex-row items-center gap-2">
         {(['all', 'unread'] as const).map((f) => {
           const isActive = filter === f;
           return (
@@ -412,16 +444,16 @@ export default function NotificationsScreen() {
             >
               <Text
                 variant="caption"
-                style={{ color: isActive ? '#FFFFFF' : colors.neutral[600], fontWeight: '600' }}
+                style={{ color: isActive ? colors.neutral[950] : colors.neutral[600], fontWeight: '600' }}
               >
                 {t(`notifications.${f}`)}
               </Text>
               {f === 'unread' && unreadCount > 0 && (
                 <View
-                  className="min-w-[18px] h-[18px] rounded-full items-center justify-center px-1"
+                  className="min-w-[18px] min-h-[18px] rounded-full items-center justify-center px-1"
                   style={{ backgroundColor: isActive ? 'rgba(255,255,255,0.25)' : colors.brand.orange }}
                 >
-                  <Text variant="badge" style={{ color: '#FFFFFF', fontSize: 10 }}>
+                  <Text variant="badge" style={{ color: colors.neutral[950], fontSize: 10 }}>
                     {unreadCount > 99 ? '99+' : String(unreadCount)}
                   </Text>
                 </View>
@@ -429,11 +461,19 @@ export default function NotificationsScreen() {
             </Pressable>
           );
         })}
+        </View>
+        {hasUnread && (
+          <Pressable onPress={handleMarkAllRead} accessibilityRole="button" style={MARK_ALL}>
+            <Text variant="caption" style={{ color: colors.link.onLight }} className="font-semibold text-right">
+              {t('notifications.mark_all_read')}
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       {/* The hint needs a page that loaded: without one the count says nothing about the list. */}
       {confirmed && !isLoading && remainingUnread > 0 && (
-        <Text variant="caption" color="secondary" className="px-4 pb-3">
+        <Text variant="caption" color="secondary" className="pb-3" style={{ paddingHorizontal: SCREEN_GUTTER }}>
           {t('notifications.more_unread', { count: remainingUnread })}
         </Text>
       )}
@@ -469,7 +509,7 @@ export default function NotificationsScreen() {
         ) : (
           // Nothing of this view yet and no failure: its first page is on its way. The skeleton is
           // inside the list, so the filter tabs and pull to refresh stay while it loads.
-          <View className="px-4 pt-2">
+          <View className="pt-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
             {Array.from({ length: 6 }).map((_, i) => (
               <SkeletonNotification key={i} />
             ))}

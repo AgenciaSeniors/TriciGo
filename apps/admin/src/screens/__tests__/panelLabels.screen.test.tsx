@@ -137,6 +137,7 @@ function tables(): Record<string, unknown[]> {
       { key: 'active_payment_provider', value: 'netopia' },
       { key: 'netopia_environment', value: 'live' },
       { key: 'shared_ride_discount_per_seat_pct', value: 7 },
+      { key: 'shared_ride_seats', value: 4 },
       { key: 'weather_surge_multiplier', value: 1 },
       { key: 'weather_last_check', value: JSON.stringify({ condition: 'clear', description: 'few clouds', temp: 27, checked_at: AT }) },
     ],
@@ -222,7 +223,7 @@ const CASES: Case[] = [
   ['/settings/platform-config', PlatformConfigPage, [
     'Proveedor de pagos activo', 'Con qué proveedor se cobran', 'Entorno de NETOPIA',
     'Descuento por asiento libre en viajes compartidos', 'Descuento por asiento libre cuando el pasajero comparte el viaje',
-  ], ['platform_config.', 'shared ride discount per seat pct']],
+  ], ['platform_config.', 'shared ride discount per seat pct', 'shared ride seats']],
   ['/settings/weather', WeatherPage, ['Pocas nubes'], ['few clouds']],
   ['/settings/pricing', PricingPage, ['Triciclo'], ['triciclo_basico']],
   ['/settings/experiments', ExperimentsPage, ['Borrador', 'Servicio: Auto'], ['DRAFT', 'auto_standard']],
@@ -306,7 +307,7 @@ describe('panel pages show labels, not stored codes', () => {
     await show(WalletPage);
     await expectLabels(['Pago de viaje', 'Comisión', 'Otro'], ['ride_payment', 'commission']);
     await press(getButton('Exportar CSV'));
-    expect(panel.csvHeaders[0]).toEqual(['Descripción', 'Tipo', 'Monto', 'Referencia', 'Fecha']);
+    expect(panel.csvHeaders[0]).toEqual(['Descripción', 'Tipo', 'Monto (TriciCoin)', 'Referencia', 'Fecha']);
     expect(panel.csv[0]?.map((row) => row.type)).toEqual(['Pago de viaje', 'Comisión', 'some_future_code']);
   });
 });

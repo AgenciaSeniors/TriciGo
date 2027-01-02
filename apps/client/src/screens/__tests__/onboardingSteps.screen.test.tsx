@@ -165,3 +165,12 @@ describe.each([
     expect(dots()?.getAttribute('aria-label')).toBe(second);
   });
 });
+
+describe('«Omitir» (P37)', () => {
+  it.each([['light', cubanLight], ['dark', cubanDark]] as const)('can be read on the card, in %s', async (mode, theme) => {
+    themeStore.getState().setMode(mode);
+    await renderScreen(() => <OnboardingOverlay onComplete={vi.fn()} />);
+    const { color } = getComputedStyle(getByText(label('skip')));
+    expect(contrast(color, theme.bg.elev1)).toBeGreaterThanOrEqual(4.5);
+  });
+});

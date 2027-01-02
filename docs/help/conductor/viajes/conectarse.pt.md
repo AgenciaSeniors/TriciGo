@@ -12,7 +12,7 @@
 }
 ---
 
-1. No início do app, veja abaixo de **Ficar online** com qual veículo você trabalha. Se hoje vai usar outro, toque em **Trocar** antes de ficar online.
+1. No início do app, deslize o painel para cima para ver com qual veículo você trabalha. Se hoje vai usar outro, toque em **Trocar** antes de ficar online.
 2. Com internet, toque em **Ficar online**. Se o celular pedir sua localização, dê a permissão, porque sem ela não dá para ficar online. Se você a negou antes, toque em **Abrir Ajustes** quando aparecer, ative a permissão e volte ao app.
 3. Espere aparecer **Você está online**. Se aparecer **Sem conexão · tentando novamente**, recupere a internet antes de contar com novas ofertas.
 
@@ -24,7 +24,7 @@
 
 ## Se não conseguir ficar online
 
-- Se aparecer **Recarregar TriciCoin**, seu saldo está negativo. Toque nesse botão, recarregue e volte ao início.
+- Se o início disser que sua conta está suspensa, toque em **Escrever para o suporte** para que a revisem.
 - Se aparecer **Você precisa de conexão para continuar.**, recupere a internet.
 - Se o app pedir para escolher um veículo, abra **Meus veículos** e toque em **Trabalhar com este** em um aprovado.
 

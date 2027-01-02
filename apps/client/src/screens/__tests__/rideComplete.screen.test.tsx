@@ -18,6 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
+import { formatCUP, formatTRC } from '@tricigo/utils';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -135,8 +136,36 @@ it('says what the requester paid in cash when no invitee is left', { timeout: 30
     { id: 'pending', user_id: 'pending', ride_id: COMPLETED_RIDE.id, share_pct: 50, amount_trc: null, accepted_at: null, payment_status: 'pending' },
   ]));
   await renderScreen(HomeScreen);
-  await waitFor(() => expect(screenText()).toContain('Pagado: 1,000 CUP con TriciCoin + 3,569 CUP en efectivo'));
+  // TG-109: the line is the payment line's, with the requester's own figures (TG-111 B1).
+  await waitFor(() => expect(screenText()).toContain(
+    tr('ride_payment.closed_mixed', { ns: 'rider', wallet: formatTRC(1000), cash: formatCUP(3569) }),
+  ));
+  expect(screenText()).not.toContain('Pagado:');
   expect(screenText()).toContain('Total del viaje');
+});
+
+// TG-109 with TG-111 B1: the payment line waits for the splits. Before they answer it would say
+// the ride's whole cash (1,284 CUP here, the invitee's share included) as the requester's.
+it('says nothing about how the requester paid until the splits are read', { timeout: 30_000 }, async () => {
+  useRideStore.getState().setActiveRide({
+    ...COMPLETED_RIDE, is_split: true, payment_method: 'mixed',
+    final_fare_cup: 4569, final_fare_trc: 4569, tip_amount: 0,
+    cash_amount_cup: 3569, wallet_amount_cup: 1000,
+  } as never);
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  backend.onPath('/rest/v1/ride_splits', async (req) => {
+    await answered;
+    return restRowsResponse(req, [
+      { id: 'pending', user_id: 'pending', ride_id: COMPLETED_RIDE.id, share_pct: 50, amount_trc: null, accepted_at: null, payment_status: 'pending' },
+    ]);
+  });
+  await renderScreen(HomeScreen);
+  await waitFor(() => expect(screenText()).toContain('Total del viaje'));
+  expect(document.querySelector('[data-testid="ride-payment-line"]')).toBeNull();
+
+  answer();
+  await waitFor(() => expect(document.querySelector('[data-testid="ride-payment-line"]')).not.toBeNull());
 });
 
 // TG-111 R1: the first read of the splits fails; the summary still comes, without remounting.

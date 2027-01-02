@@ -98,7 +98,7 @@ it('the hour changed while the final price is asked: the old hour is never booke
   await press(checkbox);
   await typeInto(field(), `${DAY}T03:30`);
   await waitFor(() => expect(screenText()).toContain('2,000'), 15000);
-  const request = await waitFor(() => getButton(/^Solicitar Triciclo/), 15000);
+  const request = await waitFor(() => getButton(/^(?:Solicitar|Programar) Triciclo/), 15000);
 
   // Hold the next price request: the final quote of the confirm.
   let release!: () => void;
@@ -116,7 +116,7 @@ it('the hour changed while the final price is asked: the old hour is never booke
   expect(posted()).toHaveLength(0);
 
   // The new hour books from a new confirm, at its own price.
-  await press(await waitFor(() => getButton(/^Solicitar Triciclo · 1,250 CUP/), 15000));
+  await press(await waitFor(() => getButton(/^(?:Solicitar Triciclo · |Programar Triciclo · aprox\. )1,250 CUP/), 15000));
   await waitFor(() => expect(posted()).toHaveLength(1), 15000);
   const body = posted()[0]!.body as { scheduled_at: string; estimated_fare_cup: number };
   expect(scheduleToField(new Date(body.scheduled_at))).toBe(`${DAY}T10:30`);
@@ -149,7 +149,7 @@ function holdNextPrice() {
 
 it('a ride for now, then "Programar viaje" on and the hour emptied: nothing is booked', async () => {
   const checkbox = await routeAndCheckbox();
-  const request = await waitFor(() => getButton(/^Solicitar Triciclo · 1,250 CUP/), 15000);
+  const request = await waitFor(() => getButton(/^(?:Solicitar Triciclo · |Programar Triciclo · aprox\. )1,250 CUP/), 15000);
   const price = holdNextPrice();
   await press(request);
   await waitFor(() => expect(price.asked()).toBe(true), 15000);
@@ -165,10 +165,24 @@ it('a ride for later, then the switch off: the hour is never booked as a ride fo
   await press(checkbox);
   await typeInto(field(), `${DAY}T03:30`);
   await waitFor(() => expect(screenText()).toContain('2,000'), 15000);
-  const request = await waitFor(() => getButton(/^Solicitar Triciclo · 2,000 CUP/), 15000);
+  const request = await waitFor(() => getButton(/^(?:Solicitar Triciclo · |Programar Triciclo · aprox\. )2,000 CUP/), 15000);
   const price = holdNextPrice();
   await press(request);
   await waitFor(() => expect(price.asked()).toBe(true), 15000);
+  await press(checkbox);
+  await act(async () => { price.release(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  expect(posted()).toHaveLength(0);
+}, 60000);
+
+// TG-100 (cross-review pr1578-tg100-sync-c2, B1): a value that changed and came back is not the one confirmed.
+it('"Programar viaje" switched on and off again while the price is asked: the rider confirms again', async () => {
+  const checkbox = await routeAndCheckbox();
+  const request = await waitFor(() => getButton(/^Solicitar Triciclo · 1,250 CUP/), 15000);
+  const price = holdNextPrice();
+  await press(request);
+  await waitFor(() => expect(price.asked()).toBe(true), 15000);
+  await press(checkbox);
   await press(checkbox);
   await act(async () => { price.release(); });
   await act(async () => { await new Promise((r) => setTimeout(r, 300)); });

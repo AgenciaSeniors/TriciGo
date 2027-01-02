@@ -15,7 +15,7 @@ import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { authService, driverService, isSmsPausedError } from '@tricigo/api';
 import {
   isValidEmail,
@@ -63,6 +63,8 @@ export default function EditProfileScreen() {
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
+  // These errors sit on the page itself, which follows the theme (TG-100).
+  const errorInk = isDark ? colors.error.light : colors.error.dark;
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const driverId = useDriverStore((s) => s.profile?.id);
@@ -354,8 +356,8 @@ export default function EditProfileScreen() {
   };
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('profile.edit_profile')}
@@ -391,7 +393,7 @@ export default function EditProfileScreen() {
           variant="light"
         />
         {emailError ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2 ml-1">{emailError}</Text>
+          <Text variant="caption" style={{ color: errorInk }} className="-mt-2 mb-2 ml-1">{emailError}</Text>
         ) : null}
 
         {/* Phone with validation */}
@@ -403,7 +405,7 @@ export default function EditProfileScreen() {
           variant="light"
         />
         {phoneError ? (
-          <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2 ml-1">{phoneError}</Text>
+          <Text variant="caption" style={{ color: errorInk }} className="-mt-2 mb-2 ml-1">{phoneError}</Text>
         ) : null}
 
         {/* OTP input */}
@@ -435,19 +437,19 @@ export default function EditProfileScreen() {
                     ? driverProfile.rating_avg.toFixed(1)
                     : '--'}
                 </Text>
-                <Text variant="caption" color="primary" className="opacity-50">
+                <Text variant="caption" color="secondary">
                   {td('earnings.rating', { defaultValue: 'Tu calificación' })}
                 </Text>
               </View>
               <View className="items-center flex-1">
                 <Text variant="h4" color="accent">{driverProfile.status ? td(`common.status_${driverProfile.status}`, { defaultValue: driverProfile.status }) : '--'}</Text>
-                <Text variant="caption" color="primary" className="opacity-50">
+                <Text variant="caption" color="secondary">
                   {td('common.status_label', { defaultValue: 'Estado' })}
                 </Text>
               </View>
               <View className="items-center flex-1">
                 <Text variant="h4" color="accent">{driverProfile.total_rides_completed ?? driverProfile.total_rides ?? 0}</Text>
-                <Text variant="caption" color="primary" className="opacity-50">
+                <Text variant="caption" color="secondary">
                   {td('trips_history.title', { defaultValue: 'Mis viajes' })}
                 </Text>
               </View>
@@ -486,7 +488,7 @@ export default function EditProfileScreen() {
                     ? td(VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.labelKey, { defaultValue: VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.label })
                     : vehicle.type}
                 </Text>
-                <Text variant="bodySmall" color="primary" className="opacity-50">
+                <Text variant="bodySmall" color="secondary">
                   {[vehicle.make, vehicle.model, vehicle.year > 0 && `(${vehicle.year})`].filter(Boolean).join(' ')}
                 </Text>
               </View>
@@ -523,7 +525,7 @@ export default function EditProfileScreen() {
                   </Text>
                 </View>
                 {(vehicle.max_cargo_length_cm || vehicle.max_cargo_width_cm || vehicle.max_cargo_height_cm) ? (
-                  <Text variant="caption" color="primary" className="opacity-40 mt-1 ml-1">
+                  <Text variant="caption" color="secondary" className="mt-1 ml-1">
                     {td('delivery.measures_cm', {
                       defaultValue: '{{length}} × {{width}} × {{height}} cm',
                       length: vehicle.max_cargo_length_cm ?? '-',
@@ -556,7 +558,7 @@ export default function EditProfileScreen() {
             <Text variant="body" color="primary">
               {td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })}
             </Text>
-            <Text variant="caption" color="primary" className="opacity-50 mt-1">
+            <Text variant="caption" color="secondary" className="mt-1">
               {td('profile.accepts_deliveries_desc', { defaultValue: 'Recibe pedidos de envío de paquetes' })}
             </Text>
           </View>

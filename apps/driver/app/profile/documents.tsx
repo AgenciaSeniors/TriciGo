@@ -16,12 +16,14 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { isVehicleDocument, cubaTimeZone, isUnreadablePickedPhoto, readErrorKey } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
@@ -53,11 +55,14 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
+  const assistant = useAssistantEntry();
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   /** The driver's vehicles, or null while they were never read: that is not «has none». */
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
+  /** Vehicles that documents name and the last good read did not have: deleted ones. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const busy = useRef(false);
   const mounted = useRef(true);
   const reads = useRef(0);
@@ -86,8 +91,12 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
       ]);
       if (!current() || read !== reads.current) return;
       setError(null);
-      // A failed read keeps the last list.
-      if (fleet) setVehicles(fleet.filter(v => v.driver_id === driverId && !v.removed_at));
+      // A failed read keeps the last list, and what it told about deleted vehicles.
+      if (fleet) {
+        const own = fleet.filter(v => v.driver_id === driverId && !v.removed_at);
+        setVehicles(own);
+        setGone(new Set(docs.flatMap(doc => doc.vehicle_id && !own.some(v => v.id === doc.vehicle_id) ? [doc.vehicle_id] : [])));
+      }
       setDocuments(docs);
       setSelfieChecks(checks);
     } catch (err) {
@@ -231,11 +240,9 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   }, [replace, t]);
 
   // A deleted vehicle keeps its documents on the server (00745). Its old
-  // rejection is not something the driver can fix, so it is not listed.
-  const listed = vehicles
-    ? documents.filter(doc => !isVehicleDocument(doc.document_type) || !doc.vehicle_id
-        || vehicles.some(v => v.id === doc.vehicle_id))
-    : documents;
+  // rejection is not something the driver can fix, so it is not listed. One that
+  // is only missing from an old list can be new: its document stays (TG-481).
+  const listed = documents.filter(doc => !isVehicleDocument(doc.document_type) || !doc.vehicle_id || !gone.has(doc.vehicle_id));
 
   const getStatusBadgeProps = (doc: DriverDocument) => {
     if (doc.is_verified) {
@@ -260,8 +267,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }} className="pt-4">
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('profile.documents', { defaultValue: 'Documentos' })}
             onBack={() => router.back()}
@@ -274,8 +281,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   }
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('profile.documents', { defaultValue: 'Documentos' })}
@@ -295,21 +302,21 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
           />
         ) : (
           <>
-            {listed.map((doc) => {
+            {listed.flatMap((doc) => {
               const scoped = isVehicleDocument(doc.document_type);
               const vehicle = scoped ? vehicles?.find(v => v.id === doc.vehicle_id) : undefined;
-              // With the vehicles not read, the document can still be sent again:
+              // With its vehicle not read, the document can still be sent again:
               // replace() reads them before it uploads.
-              const target = vehicle?.id ?? (vehicles ? undefined : doc.vehicle_id ?? undefined);
+              const target = scoped ? doc.vehicle_id ?? undefined : undefined;
               const label = vehicle ? vehicleShortLabel(vehicle, t)
-                : t(vehicles ? 'verification.vehicle_unavailable' : 'verification.vehicle_not_loaded');
+                : t(vehicles && !target ? 'verification.vehicle_unavailable' : 'verification.vehicle_not_loaded');
               const matching = vehicle && vehicles ? vehicles.filter(v => vehicleShortLabel(v, t) === label)
                 .sort((left, right) => left.id.localeCompare(right.id)) : [];
               const badgeProps = getStatusBadgeProps(doc);
               const isRejected = !doc.is_verified && !!doc.rejection_reason;
               const isPdf = doc.mime_type === 'application/pdf' || doc.file_name?.toLowerCase().endsWith('.pdf');
 
-              return (
+              return [
                 <View key={doc.id} style={{ backgroundColor: palette.bg.elev1, borderColor: palette.line,
                   borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12 }}>
                   {scoped && (
@@ -388,8 +395,12 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                       </Text>
                     </View>
                   )}
-                </View>
-              );
+                </View>,
+                // Next to the first one that was rejected, which is where the doubt is.
+                assistant && doc === listed.find((one) => !one.is_verified && !!one.rejection_reason) ? (
+                  <AssistantCard key="assistant" title={t('assistant.entry_documents')} character={assistant.character} style={{ marginBottom: 12 }} />
+                ) : null,
+              ];
             })}
 
             {selfieChecks.length > 0 && (

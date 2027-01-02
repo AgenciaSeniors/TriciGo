@@ -15,7 +15,7 @@ const label = (key: string) => String(i18n.t('guest_ride.' + key, { ns: 'rider' 
 const modes: [string, (active: boolean) => void][] = [
   ['scheduled', on => store().setScheduledAt(on ? new Date('2035-01-01T15:00:00Z') : null)],
   ['shared', on => store().setShareRide(on)],
-  ['company', on => store().setCorporateAccount(on ? 'test-company' : null)],
+  ['company', on => store().setCorporateAccount(on ? { id: 'test-company', name: 'Empresa' } : null)],
   ['delivery', on => store().setServiceType(on ? 'mensajeria' : 'triciclo_basico')],
   ['cargo', on => store().setServiceType(on ? 'triciclo_cargo' : 'triciclo_basico')],
   ['mixed payment', on => store().setPaymentMethod(on ? 'mixed' : 'cash')],

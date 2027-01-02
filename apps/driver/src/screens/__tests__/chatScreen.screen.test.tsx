@@ -16,10 +16,15 @@
 // test can bring the network back) are replaced.
 // ============================================================
 
+import { act } from 'react';
+import { phoneSchemeStore } from '@/stores/theme.store';
+import { useChatStore } from '@/stores/chat.store';
+import { cubanDark, midnightEmberScreen } from '@tricigo/theme';
+import { contrast, parseColor } from './support/nativewindColors';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { chatService } from '@tricigo/api';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   emptyRestResponse,
@@ -31,18 +36,21 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import ChatScreen from '../../../app/chat/[rideId]';
 
-// NetInfo: the hook drains its queue when a listener hears "connected".
-const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean }) => void>() }));
+// NetInfo: the outbox sends the queue when the connection returns.
+const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
-    addEventListener: (listener: (state: { isConnected: boolean }) => void) => {
+    addEventListener: (listener: (state: { isConnected: boolean; isInternetReachable: boolean }) => void) => {
       net.listeners.add(listener);
-      listener({ isConnected: true });
+      listener({ isConnected: true, isInternetReachable: true });
       return () => net.listeners.delete(listener);
     },
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
+    configure: () => {},
+    refresh: async () => ({}),
   },
 }));
 
@@ -79,8 +87,13 @@ function serverRow(body: string, extra: Record<string, unknown> = {}) {
   };
 }
 
+/** What AppProviders mounts next to every screen. */
+function Outbox() {
+  useChatOutbox();
+  return null;
+}
+
 beforeEach(async () => {
-  net.listeners.clear();
   serverMessages = [];
   insertAnswer = null;
   backend = installFakeSupabase();
@@ -108,6 +121,7 @@ function deliveryMark(label: string): string | null {
 }
 
 async function sendFromTheComposer(body: string) {
+  await renderScreen(Outbox);
   await renderScreen(ChatScreen);
   await typeInto(getField(tr('chat.input_placeholder', D)), body);
   await press(getButton('Enviar mensaje'));
@@ -126,7 +140,9 @@ describe('driver chat: the state of my message', () => {
     await waitFor(() => expect(deliveryMark(tr('chat.message_queued', D))).toBe('Ionicons:time-outline'));
 
     insertAnswer = (req) => json(serverRow((req.body as { body: string }).body), { status: 201 });
-    for (const listener of [...net.listeners]) listener({ isConnected: true });
+    for (const up of [false, true]) {
+      for (const listener of [...net.listeners]) listener({ isConnected: up, isInternetReachable: up });
+    }
 
     await waitFor(() => expect(deliveryMark(tr('chat.message_sent', D))).toBe('Ionicons:checkmark'));
     // One own bubble: the server row replaced the local copy.
@@ -231,6 +247,55 @@ describe('driver chat: day separators follow Cuba\'s calendar', () => {
       expect(text).toMatch(/Ayer.*¿Ya viene\?.*Hoy.*Estoy en la puerta/);
     } finally {
       process.env.TZ = 'Asia/Tokyo';
+    }
+  });
+});
+
+describe('TG-7 chat follows the phone without resetting the conversation', () => {
+  it('changes the field, incoming message and date without sending or losing a draft', async () => {
+    const original = phoneSchemeStore.getState().scheme;
+    phoneSchemeStore.setState({ scheme: 'light' });
+    try {
+      serverMessages = [serverRow('Ya llegué', { sender_id: RIDER_ID })];
+      await renderScreen(ChatScreen);
+      await waitFor(() => getByText('Ya llegué'));
+      const field = getField(tr('chat.input_placeholder', D));
+      await typeInto(field, 'Te espero');
+      const paint = (el: Element) => parseColor(getComputedStyle(el).backgroundColor);
+      for (const scheme of ['dark', 'light'] as const) {
+        await act(async () => phoneSchemeStore.setState({ scheme }));
+        const dark = scheme === 'dark';
+        expect(paint(field)).toEqual(parseColor(dark ? cubanDark.bg.elev1 : '#F1F5F9'));
+        expect(paint(getByText('Ya llegué').parentElement!)).toEqual(parseColor(dark ? cubanDark.bg.elev1 : '#E5E7EB'));
+        const day = getByText(tr('notifications.today', D));
+        expect(paint(day)).toEqual(parseColor(dark ? cubanDark.bg.elev2 : midnightEmberScreen.bg.sunken));
+        expect(contrast(parseColor(getComputedStyle(day).color)!, paint(day)!)).toBeGreaterThanOrEqual(4.5);
+        expect(getField(tr('chat.input_placeholder', D)).value).toBe('Te espero');
+      }
+      expect(backend.requests.filter(r => r.path.startsWith('/rest/v1/ride_messages') && r.method === 'POST')).toHaveLength(0);
+    } finally {
+      await act(async () => phoneSchemeStore.setState({ scheme: original }));
+    }
+  });
+
+  it('uses legible empty text and presence in both themes', async () => {
+    const original = phoneSchemeStore.getState().scheme;
+    try {
+      await renderScreen(ChatScreen);
+      await act(async () => useChatStore.setState({ remotePresent: true }));
+      for (const scheme of ['light', 'dark'] as const) {
+        await act(async () => phoneSchemeStore.setState({ scheme }));
+        const dark = scheme === 'dark';
+        const presence = getByText(tr('chat.in_chat', D));
+        const header = parseColor(getComputedStyle(presence.parentElement!.parentElement!).backgroundColor)!;
+        expect(header).toEqual(parseColor(dark ? cubanDark.bg.elev1 : midnightEmberScreen.bg.surface));
+        expect(contrast(parseColor(getComputedStyle(presence).color)!, header)).toBeGreaterThanOrEqual(4.5);
+        const hint = getByText(tr('chat.no_messages_hint', D));
+        const bg = parseColor(dark ? cubanDark.bg.paper : midnightEmberScreen.bg.canvas)!;
+        expect(contrast(parseColor(getComputedStyle(hint).color)!, bg)).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      await act(async () => phoneSchemeStore.setState({ scheme: original }));
     }
   });
 });

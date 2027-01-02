@@ -58,7 +58,7 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
 
   if (hidden) return <SectionCard title={t('product_failures.title')}><p role="status" className="text-sm text-ink-muted">{t('metrics.unavailable')}</p></SectionCard>;
 
-  const empty = (text: string) => <p className="px-5 pb-5 text-[13px] text-ink-muted">{text}</p>;
+  const empty = (text: string) => <p className="px-5 pb-5 text-13 text-ink-muted">{text}</p>;
   const appName = (app: string) =>
     app === 'driver'
       ? t('product_failures.app_driver', { defaultValue: 'Conductor' })
@@ -67,7 +67,7 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
   return (
     <section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-ink">{t('product_failures.title', { defaultValue: 'Fallas del producto' })}</h2>
+        <h2 className="font-display text-xl font-semibold text-ink">{t('product_failures.title', { defaultValue: 'Fallas del producto' })}</h2>
       </div>
 
       <p className="mb-4 text-sm text-ink-muted">{t('product_failures.rolling_window', { days })}</p>
@@ -84,7 +84,7 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
             {data.placesNotFound.length === 0 ? empty(t('product_failures.places_empty', { defaultValue: 'Nadie buscó un lugar que no exista en este período.' })) : (
               <ul className="flex max-h-96 flex-col gap-1.5 overflow-y-auto px-5 pb-5">
                 {data.placesNotFound.map((p, i) => (
-                  <li key={`${p.name}-${i}`} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-[13px]">
+                  <li key={`${p.name}-${i}`} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-13">
                     <span className="min-w-0 break-words text-ink">{p.name}</span>
                     <span className="text-ink-muted">
                       {t('product_failures.rides', {
@@ -114,7 +114,7 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
             title={t('product_failures.outcomes_title')}
           >
             {data.pushOutcomes.length > 0 && (
-              <ul className="flex flex-col gap-1 px-5 pb-5 text-[12.5px] text-ink-muted">
+              <ul className="flex flex-col gap-1 px-5 pb-5 text-12.5 text-ink-muted">
                 {data.pushOutcomes.map((o, i) => (
                   <li key={`${o.app}-${o.outcome}-${i}`}>
                     {appName(o.app)}
@@ -130,11 +130,11 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
             {data.appVersions.length === 0 ? empty(t('product_failures.versions_empty', { defaultValue: 'Se llena cuando salga la versión de la app que reporta aperturas.' })) : (
               <ul className="flex flex-col gap-1.5 px-5 pb-5">
                 {data.appVersions.map((v, i) => (
-                  <li key={`${v.app}-${v.version}-${v.platform}-${i}`} className="flex justify-between gap-3 text-[13px]">
-                    <span className="text-ink">
+                  <li key={`${v.app}-${v.version}-${v.platform}-${i}`} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-13">
+                    <span className="min-w-0 break-words text-ink">
                       {appName(v.app)} {v.version ?? t('metrics.unavailable')} · {v.platform ?? t('metrics.unavailable')}
                     </span>
-                    <span className="shrink-0 text-ink-muted">
+                    <span className="text-ink-muted">
                       {t('product_failures.installs', {
                         count: v.installs,
                         defaultValue: '{{count}} instalaciones',
@@ -152,9 +152,9 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
             {data.failedPayments.length === 0 ? empty(t('product_failures.payments_empty', { defaultValue: 'No falló ningún pago en este período.' })) : (
               <ul className="flex flex-col gap-1.5 px-5 pb-5">
                 {data.failedPayments.map((p, i) => (
-                  <li key={`${p.reason}-${i}`} className="flex justify-between gap-3 text-[13px]">
+                  <li key={`${p.reason}-${i}`} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-13">
                     <span className="min-w-0 break-words text-ink">{p.reason}</span>
-                    <span className="shrink-0 text-ink-muted">
+                    <span className="text-ink-muted">
                       {t('product_failures.payments_count', {
                         count: p.payments,
                         defaultValue: '{{count}} pagos',

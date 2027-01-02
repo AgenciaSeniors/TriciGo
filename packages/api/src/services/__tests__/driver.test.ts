@@ -410,6 +410,18 @@ describe('driverService', () => {
       expect(result).toEqual(mockVehicle);
     });
 
+    // 00856: "Editar vehículo" from the profile reads it here, and from "Mis vehículos" with getVehicles.
+    it('says why the sport mark was refused, as the list does', async () => {
+      const row = { id: 'v-1', driver_id: 'd-1', is_active: true, review_status: 'approved', sport_status: 'rejected' };
+      const chain = createMockQueryChain();
+      chain.maybeSingle.mockResolvedValue({ data: row, error: null });
+      mockFrom.mockReturnValueOnce(chain).mockReturnValueOnce(createMockQueryChain({
+        data: [{ vehicle_id: 'v-1', review_reason: null, sport_review_reason: 'Es una moto de 125' }], error: null,
+      }));
+
+      await expect(driverService.getVehicle('d-1')).resolves.toEqual({ ...row, sport_reason: 'Es una moto de 125' });
+    });
+
     it('throws on supabase error', async () => {
       const err = { message: 'DB error', code: '42P01' };
       const chain = createMockQueryChain();
@@ -1193,6 +1205,26 @@ describe('driverService', () => {
 
       expect(chain.in).toHaveBeenCalledWith('status', ['completed', 'disputed']);
     });
+
+    it("adds what the server paid for a partner-place discount (TG-109)", async () => {
+      const rides = createMockQueryChain({
+        data: [{
+          id: 'a1090000-0000-4000-8000-000000000003', status: 'completed', final_fare_cup: 2300, discount_amount_cup: 300,
+          shared_ride_discount_cup: 0,
+          ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 345 }],
+        }],
+        error: null,
+      });
+      const ledger = createMockQueryChain({
+        data: [{ idempotency_key: 'promo_subsidy:a1090000-0000-4000-8000-000000000003', ledger_entries: [{ amount: 255 }] }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(rides).mockReturnValueOnce(ledger);
+
+      const result = await driverService.getTripHistoryFiltered({ driverId: 'd-1' });
+
+      expect((result[0] as unknown as { promo_subsidy_cup?: number }).promo_subsidy_cup).toBe(255);
+    });
   });
 
   // ==================== getTripHistoryByDateRange ====================
@@ -1256,6 +1288,59 @@ describe('driverService', () => {
       expect(columns).toContain('tip_amount');
       expect((result[0] as unknown as { tip_amount: number }).tip_amount).toBe(150);
     });
+
+    it("adds what the server paid for a rider's discount, read from the ledger (TG-109)", async () => {
+      const rides = createMockQueryChain({
+        data: [
+          {
+            id: 'a1090000-0000-4000-8000-000000000001', status: 'completed', final_fare_cup: 1950, discount_amount_cup: 650,
+            shared_ride_discount_cup: 0,
+            ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 293 }],
+          },
+          {
+            id: 'a1090000-0000-4000-8000-000000000002', status: 'completed', final_fare_cup: 2600, discount_amount_cup: 0,
+            shared_ride_discount_cup: 0,
+            ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 390 }],
+          },
+        ],
+        error: null,
+      });
+      const ledger = createMockQueryChain({
+        data: [{ idempotency_key: 'promo_subsidy:a1090000-0000-4000-8000-000000000001', ledger_entries: [{ amount: 553 }] }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(rides).mockReturnValueOnce(ledger);
+
+      const result = await driverService.getTripHistoryByDateRange(
+        'd-1',
+        '2026-12-01T00:00:00.000Z',
+        '2026-12-31T23:59:59.999Z',
+      );
+
+      const columns = String(rides.select.mock.calls[0]?.[0] ?? '').split(',').map((c) => c.trim());
+      expect(columns).toEqual(expect.arrayContaining(['discount_amount_cup', 'shared_ride_discount_cup']));
+      expect(mockFrom).toHaveBeenNthCalledWith(2, 'ledger_transactions');
+      expect(ledger.in).toHaveBeenCalledWith('idempotency_key', ['promo_subsidy:a1090000-0000-4000-8000-000000000001']);
+      const subsidies = result.map((r) => (r as unknown as { promo_subsidy_cup?: number }).promo_subsidy_cup);
+      expect(subsidies).toEqual([553, 0]);
+    });
+  });
+
+  // ==================== getAcceptanceTrend ====================
+  describe('getAcceptanceTrend', () => {
+    it('reads the offers of the last 30 days', async () => {
+      const days = [{ day: '2026-12-24', accepted_count: 1, counted_count: 2 }];
+      mockRpc.mockResolvedValueOnce({ data: days, error: null });
+      await expect(driverService.getAcceptanceTrend('d-1')).resolves.toEqual(days);
+      expect(mockRpc).toHaveBeenCalledWith('get_driver_acceptance_trend', { p_driver_id: 'd-1', p_days: 30 });
+    });
+
+    it('is empty only while the function is not in the database', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+      await expect(driverService.getAcceptanceTrend('d-1')).resolves.toEqual([]);
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'timeout' } });
+      await expect(driverService.getAcceptanceTrend('d-1')).rejects.toMatchObject({ code: '57014' });
+    });
   });
 
   // ==================== getDriverStats ====================
@@ -1271,10 +1356,11 @@ describe('driverService', () => {
       month?: number;
       ttl?: unknown;
       offers?: { offered_at: string; expires_at: string; responded_at: string }[];
+      acceptance?: number | null;
     } = {}) {
       const profileChain = createMockQueryChain();
       profileChain.single.mockResolvedValue({
-        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
+        data: { user_id: 'u-1', acceptance_rate: opts.acceptance === undefined ? 90 : opts.acceptance, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
         error: null,
       });
       const completedChain = createMockQueryChain({ data: null, error: null, count: opts.completed ?? 4 } as never);
@@ -1345,6 +1431,14 @@ describe('driverService', () => {
       expect(stats.cancellationRate).toBeCloseTo(1 / 8, 6);
     });
 
+    // 00853: NULL is "too few offers to tell". It used to come out as 0 %.
+    it.each([[null, null], [0, 0], [72.4, 0.724]])('an acceptance of %s in the profile is %s', async (acceptance, want) => {
+      mockStats({ acceptance });
+      const { acceptanceRate } = await driverService.getDriverStats('d-1');
+      if (want === null) expect(acceptanceRate).toBeNull();
+      else expect(acceptanceRate).toBeCloseTo(want, 6);
+    });
+
     it('does not show a made-up rate when the counts cannot be read', async () => {
       const profileChain = createMockQueryChain();
       profileChain.single.mockResolvedValue({
@@ -1407,27 +1501,6 @@ describe('driverService', () => {
       const stats = await driverService.getDriverStats('d-1');
 
       expect(stats.avgResponseTimeS).toBe(20);
-    });
-  });
-
-  // ==================== checkEligibility ====================
-  describe('checkEligibility', () => {
-    it('calls rpc and returns boolean', async () => {
-      mockRpc.mockResolvedValueOnce({ data: true, error: null });
-
-      const result = await driverService.checkEligibility('d-1');
-
-      expect(mockRpc).toHaveBeenCalledWith('check_driver_eligibility', {
-        p_driver_id: 'd-1',
-      });
-      expect(result).toBe(true);
-    });
-
-    it('throws on rpc error', async () => {
-      const err = { message: 'RPC failed', code: '500' };
-      mockRpc.mockResolvedValueOnce({ data: null, error: err });
-
-      await expect(driverService.checkEligibility('d-1')).rejects.toEqual(err);
     });
   });
 
@@ -1820,6 +1893,19 @@ describe('driverService: several vehicles (00745)', () => {
       ]);
       expect(mockFrom).toHaveBeenNthCalledWith(2, 'vehicle_review_notes');
       expect(notes.in).toHaveBeenCalledWith('vehicle_id', ['v-2']);
+    });
+
+    // 00856: a moto whose sport mark was rejected gets that reason, and its own review stays as it was.
+    it('adds the sport reason to a moto whose sport mark was rejected', async () => {
+      const rows = [{ id: 'v-3', is_active: true, review_status: 'approved', sport_status: 'rejected' }];
+      const notes = createMockQueryChain({
+        data: [{ vehicle_id: 'v-3', review_reason: null, sport_review_reason: 'Es una moto de 125' }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null })).mockReturnValueOnce(notes);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual([{ ...rows[0], sport_reason: 'Es una moto de 125' }]);
+      expect(notes.select).toHaveBeenCalledWith('vehicle_id, review_reason, sport_review_reason');
     });
 
     it('does not read notes when no vehicle is rejected', async () => {

@@ -21,7 +21,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock
-import { paymentService, isCardRegionRefusal } from '../payment.service';
+import { paymentService, isBillingCountryNeeded, isCardRegionRefusal, isRechargeShortfallNotShown } from '../payment.service';
 
 describe('paymentService', () => {
   beforeEach(() => {
@@ -79,7 +79,7 @@ describe('paymentService', () => {
       error: 'region_unsupported',
       detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
     };
-    const REQUEST = { provider: 'netopia', userId: 'u1', amountUsd: 50 } as const;
+    const REQUEST = { provider: 'netopia', userId: 'u1', amountUsd: 50, billingCountry: 'ES' } as const;
 
     function answer(status: number, body: unknown) {
       Object.assign(mockSupabase, {
@@ -101,11 +101,68 @@ describe('paymentService', () => {
       expect(fetchMock).toHaveBeenCalledWith('https://project.example/functions/v1/create-netopia-payment-intent', expect.anything());
     });
 
-    it('any other refusal keeps the server text and is not a region refusal', async () => {
-      answer(400, { ok: false, error: 'amount_too_high', detail: 'El monto máximo es 500 USD por recarga.' });
+    it('sends the country of the card the person chose (TG-491)', async () => {
+      const fetchMock = answer(200, { ok: true, intentId: 'i1', paymentURL: 'https://pay.example/1' });
+      await paymentService.createRechargeIntent(REQUEST);
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+      expect(JSON.parse(init.body)).toMatchObject({ billing_country: 'ES', amount_usd: 50 });
+    });
+
+    it('sends the one the screen had when nobody chose it, and never both', async () => {
+      const fetchMock = answer(200, { ok: true, intentId: 'i1', paymentURL: 'https://pay.example/1' });
+      const { billingCountry: _chosen, ...rest } = REQUEST;
+      await paymentService.createRechargeIntent({ ...rest, billingCountryShown: 'CU' });
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+      expect(JSON.parse(init.body)).toMatchObject({ billing_country_shown: 'CU' });
+      expect(JSON.parse(init.body)).not.toHaveProperty('billing_country');
+    });
+
+    it.each([['CU', 'CU'], [null, null], [undefined, null]])('says which country the server has when it needs another one (%s)', async (country, expected) => {
+      answer(422, { ok: false, error: 'billing_country_required', detail: 'x', country });
       const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);
+      expect(isBillingCountryNeeded(err) && err.country).toBe(expected);
+      expect(isBillingCountryNeeded(new Error('billing_country_required'))).toBe(false);
+    });
+
+    // What these answers bring is English, a code or what NETOPIA or the database said, and it reached the screen.
+    it.each([
+      [502, { ok: false, error: 'netopia_error', detail: 'Error: netopia returned non-JSON response (HTTP 403): <!doctype html>' }, 'RECHARGE_NOT_STARTED', undefined],
+      [503, { ok: false, error: 'netopia_disabled', detail: 'NETOPIA payments are currently disabled' }, 'RECHARGE_NOT_STARTED', undefined],
+      [400, { ok: false, error: 'amount_too_high', max_usd: 500 }, 'RECHARGE_NOT_STARTED', undefined],
+      [500, {}, 'RECHARGE_NOT_STARTED', undefined],
+      [403, { ok: false, error: 'corporate_account_not_allowed', reason: 'forbidden' }, 'RECHARGE_COMPANY_NOT_ALLOWED', undefined],
+      [401, { error: 'Invalid or expired token' }, 'RECHARGE_NOT_STARTED', 401],
+      [429, { error: 'Too many requests. Try again later.', retryAfterSec: 30 }, 'RECHARGE_NOT_STARTED', 429],
+      [429, { ok: false, error: 'velocity_limit', detail: 'You have reached the recharge limit. Please try again later.' }, 'RECHARGE_LIMIT', undefined],
+      [503, { ok: false, error: 'fx_unavailable', detail: 'Tipo de cambio USD→CUP no disponible o desactualizado. Inténtalo más tarde.' }, 'RECHARGE_RATE_UNAVAILABLE', undefined],
+    ])('any other refusal is said in our words (%i %o)', async (status, body, code, said) => {
+      answer(status, body);
+      const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e) as Error & { code?: string; status?: number };
       expect(isCardRegionRefusal(err)).toBe(false);
-      expect((err as Error).message).toBe('El monto máximo es 500 USD por recarga.');
+      expect(err.code).toBe(code);
+      expect(err.status).toBe(said);
+      // Trying again does not help who cannot recharge that company.
+      expect(err.message.includes('Inténtalo')).toBe(code !== 'RECHARGE_COMPANY_NOT_ALLOWED');
+      expect(err.message).not.toMatch(/netopia|amount_|requests|token|limit\b|USD|html/i);
+    });
+
+    // The gateway answers with a page when the function does not: "JSON Parse error: Unexpected character: <" reached the screen.
+    it.each([[502, '<html><body>502 Bad Gateway</body></html>'], [504, ''], [200, '<!doctype html>']])('a page instead of an answer (%i %j) is said in our words too', async (status, page) => {
+      answer(status, {}).mockImplementation(async () => new Response(page, { status }));
+      await expect(paymentService.createRechargeIntent(REQUEST)).rejects.toMatchObject({
+        code: 'RECHARGE_NOT_STARTED', message: 'No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.',
+      });
+    });
+
+    it('for a recharge left to cover: what is owed and the rate, for the screen to say it before asking again (TG-493)', async () => {
+      const fetchMock = answer(409, { ok: false, error: 'recharge_shortfall', shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 }, exchange_rate: 500, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' });
+      const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);
+      expect(isRechargeShortfallNotShown(err) && [err.owedCup, err.exchangeRate]).toEqual([3000, 500]);
+      expect(isCardRegionRefusal(err)).toBe(false);
+      const sent = () => JSON.parse(String((fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body));
+      expect(sent()).not.toHaveProperty('shortfall');
+      await paymentService.createRechargeIntent({ ...REQUEST, shortfall: { owedCup: 3000, coversCup: 3000, arrivesCup: 7000 } }).catch(() => {});
+      expect(sent()).toMatchObject({ shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 } });
     });
 
     it('isCardRegionRefusal reads only that code', () => {
@@ -113,6 +170,22 @@ describe('paymentService', () => {
       expect(isCardRegionRefusal({ code: 'region_unsupported' })).toBe(false);
       expect(isCardRegionRefusal(null)).toBe(false);
     });
+  });
+
+  // ─── getRechargeShortfall (00860, TG-493) ───
+  it.each([
+    ['what is owed', { data: 3000, error: null }, 3000],
+    ['0 when nothing is', { data: 0, error: null }, 0],
+    ['unknown before the migration', { data: null, error: { code: 'PGRST202', message: 'no such function' } }, null],
+    ['unknown for an answer that is not an amount', { data: '3000', error: null }, null],
+  ])('getRechargeShortfall is %s', async (_name, answer, cup) => {
+    mockRpc.mockResolvedValue(answer);
+    expect(await paymentService.getRechargeShortfall()).toBe(cup);
+    expect(mockRpc).toHaveBeenCalledWith('get_my_recharge_shortfall');
+  });
+  it('getRechargeShortfall is unknown offline', async () => {
+    mockRpc.mockRejectedValue(new TypeError('Network request failed'));
+    expect(await paymentService.getRechargeShortfall()).toBeNull();
   });
 
   // ─── getRechargeResult (00736, TG-133) ───

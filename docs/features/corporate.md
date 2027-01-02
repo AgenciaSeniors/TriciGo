@@ -48,10 +48,44 @@ it, in the rider app and in the web profile, to send the request again.
 
 ## Paying a ride from the company
 
-Only web `/book` lets the rider choose who pays ("Cobrar a"). The app has
-no control that sets the company on a ride. A company ride is prepaid:
-the company balance has to cover the estimate, counting the rides already
-in progress (00625).
+The booking sheet of the rider app (`PayerChoice`, TG-486) and web `/book` let
+whoever works for an approved company choose who pays ("Cobrar a"). Every
+trip starts paid by the rider. A company ride is prepaid: the company
+balance has to cover the estimate, counting the rides already in progress
+(00625).
+
+`corporateRideRefusal` (`@tricigo/utils`) is the one rule for why a company
+would not pay by its own limits: kind of ride, cap, month and hours (Cuba's,
+at the time the ride is for; the server does not check them). `createRide`
+asks it, and so does the app, which writes the reason by the button before
+the request (`corporatePayerProblem`). Only the server knows the balance
+and what the rides under way take of the month
+(`tg_rides_validate_corporate`), so for those the tap asks it.
+
+```sh
+(cd apps/client && ../../node_modules/.bin/vitest run --project screens corporatePayer.screen)
+```
+
+## Removing an employee, or suspending the company
+
+A person's open rides are decided by the database (00855, TG-492), not by
+the screen that removes them:
+
+- With a driver assigned or under way, the ride goes on and the company
+  pays it.
+- Without a driver, scheduled or searching, it is canceled with the reason
+  `company_no_longer_pays`. That frees the money it held, and the person
+  gets a push and an SMS. It never becomes a ride they pay.
+- If its driver leaves it later, `dispatch_ride` cancels it instead of
+  offering it to others. If the driver only lost signal, it waits for
+  them like any other ride (00686).
+
+The app and the web read `corporate_open_rides` first and show both
+numbers in the question. `remove_corporate_employee` removes the person
+only if those are still the numbers; if a driver took one meanwhile it
+answers `rides_changed`, and the screen asks again. Older builds remove
+with a plain update of `is_active`, and the same rule runs. On a server
+without 00855 the screens show no numbers and remove as before.
 
 ## Role checks
 

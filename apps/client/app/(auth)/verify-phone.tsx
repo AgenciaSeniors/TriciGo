@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, KeyboardAvoidingView, Platform, Alert, Pressable, Modal } from 'react-native';
+import { View, KeyboardAvoidingView, Platform, Alert, Pressable, Modal, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
@@ -35,6 +35,7 @@ import { otpWaitText } from '@/lib/otpWaitText';
 type Step = 'phone' | 'otp';
 
 export default function VerifyPhoneScreen() {
+  const { fontScale } = useWindowDimensions();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -253,6 +254,7 @@ export default function VerifyPhoneScreen() {
                 placeholder={
                   DEMO_MODE
                     ? '999999999'
+                    : fontScale > 1.3 ? t('auth.phone_placeholder_short', { defaultValue: '5XXXXXXX' })
                     : t('rider:auth.phone_placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })
                 }
                 keyboardType="phone-pad"
@@ -269,6 +271,7 @@ export default function VerifyPhoneScreen() {
               {DEMO_MODE && dialPickerOpen && (
                 <Modal transparent animationType="fade" onRequestClose={() => setDialPickerOpen(false)}>
                   <Pressable
+                    accessible={false}
                     style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', paddingHorizontal: 24 }}
                     onPress={() => setDialPickerOpen(false)}
                   >
@@ -354,7 +357,7 @@ export default function VerifyPhoneScreen() {
                 {t('auth.otp_subtitle', { phone: formatPhoneForDisplay(normalizedPhone) })}
               </Text>
 
-              <View className="bg-neutral-50 dark:bg-neutral-900 rounded-xl px-4 py-2.5 flex-row items-center mb-8 self-start">
+              <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-xl px-4 py-2.5 flex-row items-center mb-8 self-start">
                 <Ionicons name="call-outline" size={16} color={colors.brand.orange} />
                 <Text variant="body" className="ml-2 font-semibold">{formatPhoneForDisplay(normalizedPhone)}</Text>
               </View>

@@ -18,7 +18,7 @@
 
 ## Si el mensaje no sale
 
-Un reloj junto a tu mensaje indica que todavía no se envió. Si pierdes la conexión, deja el chat abierto: el mensaje sale solo cuando regresa la señal. Si cierras el chat antes, vuelve a abrirlo para que se envíe.
+Un reloj junto a tu mensaje indica que todavía no se envió. Si pierdes la conexión, el mensaje se guarda en el teléfono y sale solo cuando regresa la señal, aunque cierres el chat.
 
 Una marca indica que el mensaje se envió. Dos indican que el pasajero abrió el chat, pero la segunda la verás al volver a entrar.
 

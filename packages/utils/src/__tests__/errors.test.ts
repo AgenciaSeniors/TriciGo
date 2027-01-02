@@ -32,6 +32,23 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage({ status: 503 })).toContain('Error del servidor');
   });
 
+  it.each([
+    ['RECHARGE_TIMEOUT', 'recharge_timeout'], ['RECHARGE_LIMIT', 'recharge_limit'], ['RECHARGE_RATE_UNAVAILABLE', 'recharge_rate_unavailable'],
+    ['RECHARGE_COMPANY_NOT_ALLOWED', 'recharge_company_not_allowed'], ['RECHARGE_NOT_STARTED', 'recharge_not_started'], ['region_unsupported', 'card_region'],
+  ])('a card payment that did not start (%s) is said in the language of the app', (code, key) => {
+    const err = Object.assign(new Error('x'), { code });
+    for (const lng of ['es', 'en', 'pt']) {
+      const { errors } = JSON.parse(readFileSync(join(LOCALES_DIR, lng, 'common.json'), 'utf8'));
+      expect(getErrorMessage(err, (k) => errors[k.replace('common:errors.', '')]), lng).toBe(errors[key]);
+      if (lng === 'es') expect(getErrorMessage(err)).toBe(errors[key]);
+    }
+  });
+
+  it('a payment refused for the session says that, not that it could not be opened', () => {
+    expect(getErrorMessage(Object.assign(new Error('x'), { code: 'RECHARGE_NOT_STARTED', status: 401 }))).toContain('Sesión expirada');
+    expect(getErrorMessage(Object.assign(new Error('x'), { code: 'RECHARGE_NOT_STARTED', status: 429 }))).toContain('Demasiados intentos');
+  });
+
   // The bug this file was written for: a rider outside Cuba tapped "Solicitar",
   // Zod rejected all four coordinates, and the resulting 264-char message was
   // silently discarded — the toast said "Error inesperado" and the real reason
@@ -176,6 +193,13 @@ describe('getErrorMessage', () => {
       const t = (key: string) => `t:${key}`;
       expect(getErrorMessage(cityRefusal, t)).toBe('t:common:errors.city_not_active');
     });
+  });
+
+  // 00816: the server says it only in Spanish.
+  it('says in the language of the person that the service is off', () => {
+    const off = { code: 'SERVICE_TYPE_INACTIVE', statusCode: 400, message: 'Este servicio no está disponible en este momento. Elige otro.' };
+    expect(getErrorMessage(off)).toBe(off.message);
+    expect(getErrorMessage(off, (key) => `t:${key}`)).toBe('t:common:errors.service_type_inactive');
   });
 
   // TG-390: PostgREST and Postgres answer in technical English. A person reads our own text; what

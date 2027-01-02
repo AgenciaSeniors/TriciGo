@@ -14,7 +14,14 @@ import { checkDefaults, checkStrings, checkUses, scanApp, type Resources } from 
  * page translates them in. A module with keys and no useTranslation of its
  * own has to be listed here.
  */
-const KEY_MODULES: Record<string, string> = {};
+const KEY_MODULES: Record<string, string> = {
+  // The refusals of an invitation, for the two screens of the web that show them.
+  'src/components/company/invitationErrors.ts': 'web',
+  // And of a shipment of a business.
+  'src/components/company/shipmentErrors.ts': 'web',
+  'src/components/company/shipmentStates.ts': 'web',
+  'src/components/company/shopParcel.ts': 'web',
+};
 
 const scans = scanApp(join(__dirname, '..', '..'), ['src'], KEY_MODULES);
 const uses = scans.flatMap((scan) => scan.uses);

@@ -12,7 +12,7 @@
 }
 ---
 
-1. On the app's home screen, look below **Go online** to see which vehicle you work with. If you are using another one today, tap **Change** before going online.
+1. On the app's home screen, swipe the panel up to see which vehicle you work with. If you are using another one today, tap **Change** before going online.
 2. With an internet connection, tap **Go online**. If the phone asks for your location, allow it, because you cannot go online without it. If you denied it before, tap **Open Settings** when it appears, turn on the permission and return to the app.
 3. Wait for **You are online**. If **Offline · reconnecting** appears, get your connection back before counting on new offers.
 
@@ -24,7 +24,7 @@
 
 ## If you cannot go online
 
-- If **Top up TriciCoin** appears, your balance is negative. Tap that button, top up and return to the home screen.
+- If the home screen says your account is suspended, tap **Write to support** so they can review it.
 - If you see **You need a connection to continue.**, get your connection back.
 - If the app asks you to choose a vehicle, open **My vehicles** and tap **Work with this one** on an approved one.
 

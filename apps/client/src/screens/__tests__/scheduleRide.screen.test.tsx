@@ -9,15 +9,17 @@
 // date dialog are replaced. The phone is in Madrid: its zone must not matter.
 // ============================================================
 
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import type { FareEstimate, Ride } from '@tricigo/types';
 import { act, useReducer } from 'react';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, Platform } from 'react-native';
+import { Alert, Dimensions, Platform } from 'react-native';
 // @ts-expect-error react-native-web ships no types; its Alert is the one the web build runs.
 import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { calendarDays, dialogOpenings, dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
@@ -26,6 +28,9 @@ import { scheduleFromField, scheduleToField } from '@tricigo/utils';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
+import { colors } from '@tricigo/theme';
+import { contrast } from './colour';
 import HomeScreen from '../../../app/(tabs)/index';
 import RideDetailScreen from '../../../app/ride/[id]';
 
@@ -51,6 +56,18 @@ const CONFIG = {
   base_fare_cup: 300, per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4,
 };
 const DAWN = { ...CONFIG, id: '22222222-2222-4222-8222-222222222223', min_fare_cup: 2000, per_wait_minute_rate_cup: 60, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
+
+/** The phone tells a view its size (onLayout). react-native-web makes one observer for the whole file. */
+let tellSize: (el: Element) => void;
+beforeAll(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: Array<{ target: Element }>) => void) { tellSize = (target) => callback([{ target }]); }
+    observe() { /* The test says when. */ }
+    unobserve() { /* Nothing to stop. */ }
+    disconnect() { /* Nothing to stop. */ }
+  });
+});
+afterAll(() => { vi.unstubAllGlobals(); });
 
 let backend: FakeSupabase;
 let flagOn: boolean;
@@ -119,7 +136,7 @@ describe('rider app, "Programar viaje"', () => {
     expect(screenText()).toContain('Hora de Cuba');
     expect(screenText()).toMatch(/3:30\sa\.\sm\./);
 
-    const book = await waitFor(() => getButton('Programar Triciclo · 2,000 CUP'));
+    const book = await waitFor(() => getButton('Programar Triciclo · aprox. 2,000 CUP'));
     // TG-36: why it costs that, and what waiting would add, before booking.
     expect(fareReasonsOnScreen()).toEqual([
       'Se aplicó la tarifa mínima',
@@ -154,6 +171,151 @@ describe('rider app, "Programar viaje"', () => {
     expect(toggle()!.compareDocumentPosition(fare) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }, 30000);
 
+  // The emulator (P19): each new price still moved "Método de pago". Nothing over it depends on the
+  // price now, and what does keeps its place and its size while the price is on its way.
+  const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const room = (id: string) => ['minWidth', 'minHeight'].map((side) => getComputedStyle(byTestId(id)!)[side as 'minWidth']);
+  /** jsdom has no layout: what a price fills has a size here, and the test says when the phone tells it. */
+  function withSizes(): () => Promise<void> {
+    const size = { width: 0, height: 0 };
+    const offset = (side: 'width' | 'height') => function (this: HTMLElement) {
+      const id = this.dataset.testid ?? '';
+      return id === 'fare-box' ? { width: 328, height: 143 }[side] : id === 'share-text' ? { width: 240, height: 52 }[side] : id.startsWith('price-') ? { width: 91, height: 41 }[side] : size[side];
+    };
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(offset('width'));
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(offset('height'));
+    onTestFinished(() => { vi.restoreAllMocks(); });
+    return async () => {
+      await act(async () => { for (const id of ['fare-box', 'price-triciclo_basico', 'share-text']) tellSize(byTestId(id)!); });
+      // react-native-web answers each measure in a timer of its own, and one asks for the next.
+      await act(async () => { for (let turn = 0; turn < 8; turn++) await new Promise((resolve) => setTimeout(resolve, 0)); });
+    };
+  }
+  /** The next price does not answer until the test says so. */
+  function slowPrice(): () => Promise<void> {
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/pricing_rules', async (req) => { await slow; return restRowsResponse(req, [DAWN]); });
+    return () => act(async () => answer());
+  }
+
+  it('a new price moves nothing over "Método de pago", and what is under it keeps its place', async () => {
+    const tellSizes = withSizes();
+    const sharing = () => document.querySelector('[role="switch"][aria-label="Compartir viaje"]');
+    // What is drawn over "Método de pago" from the schedule on, in order.
+    const overPayment = () => {
+      const row = toggle()!.parentElement!;
+      const payment = getByText('Método de pago');
+      const list = Array.from(row.parentElement!.children);
+      return list.slice(list.indexOf(row) + 1, list.indexOf(payment)).map((el) => el.textContent);
+    };
+    await openBookingSheet();
+    await waitFor(() => expect(toggle()).not.toBeNull());
+    await press(getButton('Mixto'));
+    await press(toggle()!);
+    await waitFor(() => getButton(/^Programar Triciclo · aprox. /));
+    const fare = () => getByText('Tarifa estimada');
+    expect(getByText('Método de pago').compareDocumentPosition(fare()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sharing()).not.toBeNull();
+    const before = overPayment();
+    await tellSizes();
+
+    // The price of the new hour takes a while.
+    const answer = slowPrice();
+    await press(getButton(/^Hora:/));
+    await pickWallClock(year, month, day, 3, 30);
+    await waitFor(() => getButton('Calculando...'));
+    expect(byTestId('fare-box')!.textContent).toBe('Tarifa estimadaCalculando...');
+    expect(room('fare-box')).toEqual(['328px', '143px']);
+    expect(room('price-triciclo_basico')).toEqual(['91px', '41px']);
+    expect(room('share-text')).toEqual(['240px', '52px']);
+    expect(overPayment()).toEqual(before);
+    // They need a price, and stay while it comes. No amount is left, not even a zero, but the balance.
+    expect(sharing()).not.toBeNull();
+    expect(screenText()).toMatch(/Billetera: \d+%/);
+    expect(screenText().replace(/Saldo: [\d,]+ TriciCoin/g, '')).not.toMatch(/\d (CUP|TriciCoin)/);
+
+    await answer();
+    await waitFor(() => getButton(/^Programar Triciclo · aprox. 2,000 CUP/));
+    expect(byTestId('fare-box')!.textContent).toContain('2,000 CUP');
+    expect(room('fare-box')).not.toContain('143px');
+    expect(overPayment()).toEqual(before);
+  }, 30000);
+
+  // The search panel takes the place of the sheet: what was drawn there is drawn again after it.
+  it('the place is kept too for the price of another point, chosen on the search panel', async () => {
+    const tellSizes = withSizes();
+    await openBookingSheet();
+    await tellSizes();
+    const answer = slowPrice();
+    await press(getByText(/^Hotel Nacional, /));
+    await waitFor(() => getByText('Lugares populares'));
+    expect(byTestId('fare-box')).toBeNull();
+    await press(getByText('Parque Central'));
+    await waitFor(() => getButton('Calculando...'));
+    expect(room('fare-box')).toEqual(['328px', '143px']);
+    expect(room('price-triciclo_basico')).toEqual(['91px', '41px']);
+    expect(room('share-text')).toEqual(['240px', '52px']);
+    await answer();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo · /));
+    expect(room('fare-box')).not.toContain('143px');
+  }, 30000);
+
+  it('the split of a mixed payment is readable in the dark theme', async () => {
+    const theme = themeStore.getState().mode;
+    setThemeMode('dark');
+    try {
+      await openBookingSheet();
+      await press(getButton('Mixto'));
+      // The secondary text of the dark theme (dark:text-neutral-400), on the box it is in.
+      const box = getByText(/^Billetera: /).parentElement!.parentElement!;
+      expect(contrast(colors.neutral[400], getComputedStyle(box).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    } finally {
+      setThemeMode(theme);
+    }
+  }, 30000);
+
+  it('what the rider changes while the price is on its way is what the ride is booked with', async () => {
+    const sharing = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="Compartir viaje"]')!;
+    const amounts = () => screenText().replace(/Saldo: [\d,]+ TriciCoin/g, '').match(/[\d,]+ (CUP|TriciCoin)/g) ?? [];
+    /** The "+" of the control with this label. */
+    const plus = (text: string | RegExp) => {
+      let block: HTMLElement = getByText(text);
+      while (!/\+/.test(block.textContent ?? '')) block = block.parentElement!;
+      const sign = Array.from(block.querySelectorAll<HTMLElement>('*')).find((el) => el.children.length === 0 && el.textContent === '+')!;
+      return sign.closest<HTMLElement>('[tabindex]')!;
+    };
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{ id: 'w1', user_id: RIDER.id, account_type: 'customer_cash', balance: 50000, held_balance: 0, currency: 'CUP', is_active: true }]));
+    await openBookingSheet();
+    await waitFor(() => expect(toggle()).not.toBeNull());
+    await press(getButton('Mixto'));
+    await press(toggle()!);
+    await waitFor(() => getButton(/^Programar Triciclo · aprox. /));
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/pricing_rules', async (req) => { await slow; return restRowsResponse(req, [DAWN]); });
+    await press(getButton(/^Hora:/));
+    await pickWallClock(year, month, day, 3, 30);
+    await waitFor(() => getButton('Calculando...'));
+
+    await press(sharing());
+    await press(plus('¿Cuántos van contigo?'));
+    await press(plus(/^Billetera: /));
+    expect(amounts()).toEqual([]);
+    expect(isDisabled(getButton('Calculando...'))).toBe(true);
+    await press(getButton('Calculando...'));
+    expect(inserts()).toHaveLength(0);
+
+    await act(async () => answer());
+    // 2,000 less 14 % for the two free seats, 60 % of it from the wallet.
+    const book = await waitFor(() => getButton(/^Programar Triciclo · aprox. 1,720 CUP/));
+    expect(screenText()).toContain('1,032 CUP billetera + 688 CUP efectivo');
+    await press(book);
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: 2000, shared_ride: true, shared_ride_seats_occupied: 2, payment_method: 'mixed', wallet_ratio: 0.6 });
+  }, 30000);
+
   it('an hour that is too close is said on the sheet and never sent', async () => {
     await openBookingSheet();
     await waitFor(() => expect(toggle()).not.toBeNull());
@@ -168,7 +330,7 @@ describe('rider app, "Programar viaje"', () => {
     await pickWallClock(y, mo, da, hh, mm);
     expect(screenText()).toContain('Programa el viaje con al menos 30 minutos');
 
-    await press(await waitFor(() => getButton(/^Programar Triciclo · [\d,]+ CUP/)));
+    await press(await waitFor(() => getButton(/^Programar Triciclo · aprox. [\d,]+ CUP/)));
     await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: 'Revisa la hora del viaje' })));
     expect(inserts()).toHaveLength(0);
   }, 30000);
@@ -259,6 +421,19 @@ describe('rider app, the days the calendar offers', () => {
     await pickWallClock(2026, 12, 23, 12, 0);
     expect(chosen).toHaveBeenCalledExactlyOnceWith(scheduleFromField('2026-12-23T09:30'));
   });
+});
+
+// At 320 and 200 % the hour was cut on the right: «1:50 a. m».
+it.each([[360, 1, 'row'], [320, 2, 'column']] as const)('rider app, the day and the hour at width %s and scale %s', async (width, fontScale, direction) => {
+  const sized = vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 640, scale: 2, fontScale });
+  try {
+    await renderScreen(ScheduleRideRow, { value: scheduleFromField('2026-12-20T09:30'), onChange: vi.fn() });
+    const hour = getButton(/^Hora:/);
+    expect(getComputedStyle(hour.parentElement!).flexDirection).toBe(direction);
+    expect(getComputedStyle(hour).width === '100%').toBe(direction === 'column');
+  } finally {
+    sized.mockRestore();
+  }
 });
 
 describe('rider app, the detail of a scheduled ride', () => {
@@ -432,6 +607,9 @@ describe('rider app, the detail of a scheduled ride', () => {
 
 describe('TG-395 schedule and seat controls during repricing', () => {
   const sharing = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="Compartir viaje"]');
+  // The box is there also while the price is asked again (TG-90): only the amount goes.
+  const fareBox = () => document.querySelector('[data-testid="fare-box"]')!.textContent;
+  const priced = () => waitFor(() => expect(fareBox()).toMatch(/CUP/));
   async function start(shared: boolean) {
     await openBookingSheet();
     await waitFor(() => expect(toggle()).not.toBeNull());
@@ -439,7 +617,7 @@ describe('TG-395 schedule and seat controls during repricing', () => {
     await waitFor(() => expect(sharing()).not.toBeNull());
     if (shared) await press(sharing()!);
     await act(async () => { useRideStore.getState().setPassengerCount(2); });
-    await waitFor(() => getByText('Tarifa estimada'));
+    await priced();
   }
 
   function checkOrder(nested: boolean) {
@@ -472,13 +650,14 @@ describe('TG-395 schedule and seat controls during repricing', () => {
     try {
       await pickDate();
       await waitFor(() => expect(blocked).toBe(true));
-      expect(screenText()).not.toContain('Tarifa estimada');
+      expect(fareBox()).toBe('Tarifa estimadaCalculando...');
       expect(queryAllButtons(/^Programar Triciclo/)).toHaveLength(0);
-      checkOrder(false);
+      // The same seat control: another one in its place moved what is under it.
+      checkOrder(shared);
     } finally {
       await act(async () => { release(); });
     }
-    await waitFor(() => getByText('Tarifa estimada'));
+    await priced();
     checkOrder(shared);
     const draft = useRideStore.getState().draft;
     expect(scheduleToField(draft.scheduledAt!).slice(0, 10)).toBe(DAY);
@@ -503,7 +682,7 @@ describe('TG-395 schedule and seat controls during repricing', () => {
       await pickDate();
       await waitFor(() => expect(reads).toBe(1));
       await pickDate(y, m, d);
-      await waitFor(() => getByText('Tarifa estimada'));
+      await priced();
       checkOrder(true);
     } finally {
       await act(async () => { release(); });
@@ -516,6 +695,7 @@ describe('TG-395 schedule and seat controls during repricing', () => {
 
   it('keeps the schedule ahead of passengers after a failure and retry', async () => {
     await start(true);
+    await press(getButton('Mixto'));
     let fail = true;
     backend.onPath('/rest/v1/service_type_configs', req => {
       if (!req.path.includes('slug=eq.triciclo_basico')) return restRowsResponse(req, []);
@@ -523,10 +703,13 @@ describe('TG-395 schedule and seat controls during repricing', () => {
     });
     await pickDate();
     const retry = await waitFor(() => getButton('Reintentar'));
-    checkOrder(false);
+    expect(fareBox()).toBe('Tarifa estimada—');
+    // Nothing is on its way: no line says that it is.
+    expect(screenText()).not.toContain('Calculando');
+    checkOrder(true);
     fail = false;
     await press(retry);
-    await waitFor(() => getByText('Tarifa estimada'));
+    await priced();
     checkOrder(true);
     expect(inserts()).toHaveLength(0);
   }, 30000);
@@ -547,4 +730,115 @@ describe('rider app, with scheduled_rides_enabled off', () => {
       clock.mockRestore();
     }
   }, 30000);
+});
+
+
+describe('scheduled request keeps its action and price (TG-90)', () => {
+  it.each([[320, 1], [320, 2], [360, 2], [360, 1]])('uses the shared button at width %s, font scale %s', async (width, fontScale) => {
+    const size = vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 800, scale: 2, fontScale });
+    onTestFinished(() => size.mockRestore());
+    await openBookingSheet();
+    await act(async () => { useRideStore.getState().setScheduledAt(new Date(Date.now() + 2 * 3600_000)); });
+    await waitFor(() => getButton(/^Programar Triciclo · aprox\. [\d,]+ CUP/));
+    const action = document.querySelector<HTMLElement>('[data-testid="booking-request-label"]')!;
+    const price = document.querySelector<HTMLElement>('[data-testid="booking-request-price"]')!;
+    expect(action.textContent).toBe('Programar Triciclo');
+    expect(price.textContent).toMatch(/^aprox\. [\d,]+ CUP$/);
+    const layout = getComputedStyle(document.querySelector('[data-testid="booking-request-button"]')!);
+    expect(layout.flexDirection).toBe(width === 360 && fontScale === 1 ? 'row' : 'column');
+    expect(inserts()).toHaveLength(0);
+  }, 30000);
+});
+
+describe('scheduled estimate and updated price wording (TG-90)', () => {
+  it.each([
+    [{ forecast_source: 'forecast', forecast_pop: 0.5, surge_multiplier: 1.7 }, 'Incluye recargo por lluvia: el pronóstico da 50 % de probabilidad.'],
+    [{ forecast_source: 'forecast', forecast_pop: 0.4, surge_multiplier: 1, fare_if_rain_cup: 3400 }, 'Si llueve, puede subir hasta 3400 CUP.'],
+    [{ forecast_source: 'none', surge_multiplier: 1 }, 'Todavía no hay pronóstico para esa hora. Este precio no incluye recargo por lluvia.'],
+  ] as const)('shows the selected forecast note', async (fields, text) => {
+    const estimate = { is_forecast: true, ...fields } as FareEstimate;
+    await renderScreen(() => <ScheduleRideRow value={new Date(Date.now()+3*86400000)} onChange={() => undefined}
+      estimate={estimate} formatPrice={cup => `${cup} CUP`} />);
+    expect(screenText()).toContain("Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia mucho.");
+    expect(screenText()).toContain(text);
+  });
+  it.each([
+    [{ status: 'searching', scheduled_notified: false }, 'Precio estimado: 2,000 CUP'],
+    [{ status: 'accepted', estimated_fare_cup: 3400, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 3,400 CUP (antes 2,000 CUP)'],
+    // Support changed it to a cheaper vehicle after the price rose.
+    [{ status: 'accepted', estimated_fare_cup: 1500, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 1,500 CUP (antes 2,000 CUP)'],
+  ] as const)('the detail carries its payable price', async (fields, text) => {
+    const ride = { id: RIDE_ID, is_scheduled: true, scheduled_at: new Date(Date.now()+86400000).toISOString(),
+      payment_method: 'cash', estimated_fare_cup: 2000, discount_amount_cup: 0, ...fields } as Ride;
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain(text);
+    // This branch offers only Open ride, not cancellation.
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
+});
+
+
+describe('scheduled free cancellation notice follows its action (TG-90)', () => {
+  beforeEach(() => { vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 800, scale: 2, fontScale: 2 }); });
+  afterEach(() => vi.restoreAllMocks());
+
+  const repricedRide = (fare = 3400, live = false) => ({
+    id: RIDE_ID, is_scheduled: true, status: 'searching', driver_id: null,
+    scheduled_at: new Date(Date.now() + 86400000).toISOString(), scheduled_notified: live,
+    payment_method: 'cash', estimated_fare_cup: fare, discount_amount_cup: 0,
+    scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true,
+  } as Ride);
+  const notice = (fare: number) => fare > 2000
+    ? 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.'
+    : 'Puedes cancelar gratis hasta que empiece el viaje.';
+  const cancelButtons = () => Array.from(document.querySelectorAll('[role="button"], button'))
+    .filter(el => el.textContent === 'Cancelar viaje');
+
+  it.each([3400, 1500])('waits for the server before promising a free cancel at %s, then keeps the margin', async (fare) => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let probed = false;
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', async () => {
+      probed = true;
+      await held;
+      return json({ error: 'ride_not_found' });
+    });
+    const ride = repricedRide(fare);
+    try {
+      await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+      await waitFor(() => expect(probed).toBe(true));
+      expect(cancelButtons()).toHaveLength(0);
+      expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+    } finally {
+      await act(async () => { release(); });
+    }
+    await waitFor(() => expect(cancelButtons()).toHaveLength(1));
+    const note = getByText(notice(fare));
+    expect(parseFloat(getComputedStyle(note).marginBottom)).toBeGreaterThanOrEqual(12);
+  });
+
+  it.each([
+    [404, { code: 'PGRST202', message: 'Could not find the function public.cancel_scheduled_ride' }],
+    [503, { message: 'unavailable' }],
+  ])('does not promise free cancellation after the capability probe fails (%s)', async (status, body) => {
+    let probed = false;
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => {
+      probed = true;
+      return json(body, { status });
+    });
+    const ride = repricedRide();
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    await waitFor(() => expect(probed).toBe(true));
+    expect(cancelButtons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
+
+  it.each([3400, 1500])('offers only Open ride and no cancellation promise for a live fare %s', async (fare) => {
+    const ride = repricedRide(fare, true);
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain('Ver viaje');
+    expect(screenText()).toContain('Precio actualizado:');
+    expect(cancelButtons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
 });

@@ -20,6 +20,10 @@ import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { canSendPush, isOpsRole, isPanelStaffRole, pushDataForRole } from '../_shared/panel-roles.ts';
 import { androidChannelFor, driversWithOffersChannel } from '../_shared/push-channels.ts';
+import { loadVapid, sendToBrowsers } from '../_shared/web-push.ts';
+
+// Supabase's runtime keeps the worker alive for a promise handed to it; plain Deno does not have it.
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 // ── CORS: restrict to allowed origins ──
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -231,6 +235,16 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
+  // TG-18: the public key a browser subscribes with, which /profile/settings reads to know whether it
+  // can offer the notices: null while the project has no VAPID keys. It is public and tells nothing of
+  // anybody, so it goes before the auth gate.
+  if (req.method === 'GET') {
+    return new Response(
+      JSON.stringify({ vapid_public_key: (await loadVapid())?.publicKey ?? null }),
+      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+    );
+  }
+
   try {
     // ── Auth gate: service_role, an admin, or marketing (content categories only, below) ──
     const serviceRoleKey = getServiceKey();
@@ -407,6 +421,17 @@ Deno.serve(async (req) => {
       );
     }
 
+    // Merge category into data payload if provided
+    const pushData = {
+      ...(data ?? {}),
+      ...(category ? { type: category } : {}),
+    };
+
+    // TG-18: the browsers that asked for notices, with the same people and the same text. On its own
+    // way: it never rejects, nothing below waits for it, and the answer counts the phones only.
+    const toBrowsers = sendToBrowsers(supabase, deliverIds, { title, body, category, data: pushData });
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(toBrowsers);
+
     // TG-40: started next to the tokens' read, so it adds no wait of its own, and it has a limit.
     const offersChannelRead = category === 'ride_offer' ? driversWithOffersChannel(supabase, deliverIds) : null;
 
@@ -430,16 +455,12 @@ Deno.serve(async (req) => {
     if (tokens.length === 0) {
       // Still persist to inbox even if no push tokens (user can see in-app)
       if (writeInbox) try {
-        const inboxData = {
-          ...(data ?? {}),
-          ...(category ? { type: category } : {}),
-        };
         const notifRows = deliverIds.map((uid: string) => ({
           user_id: uid,
           type: category ?? 'system',
           title,
           body,
-          data: Object.keys(inboxData).length > 0 ? inboxData : null,
+          data: Object.keys(pushData).length > 0 ? pushData : null,
         }));
         await supabase.from('notifications').insert(notifRows);
       } catch (inboxErr) {
@@ -451,12 +472,6 @@ Deno.serve(async (req) => {
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
     }
-
-    // Merge category into data payload if provided
-    const pushData = {
-      ...(data ?? {}),
-      ...(category ? { type: category } : {}),
-    };
 
     // The Android tokens that may be sent on the offers channel (TG-40). iOS has no channels.
     const withOffersChannel = offersChannelRead && androidTokens.length > 0 ? await offersChannelRead : new Set<string>();

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { Alert, Share } from 'react-native';
+import { Alert, Keyboard, Share } from 'react-native';
 import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
@@ -109,6 +109,19 @@ describe('driver referrals', () => {
     expect(screenText()).toContain(code);
     expect(screenText()).not.toContain(label('welcome_bonus_note_driver', { bonus: '0 TriciCoin' }));
     expect(isDisabled(getButton(label('apply')))).toBe(true);
+  });
+
+  it('closes the keyboard with the tap that sends the code', async () => {
+    const backend = await fixture({});
+    backend.onPath('/rest/v1/rpc/apply_referral_code', () => json({ code: 'P0001', message: 'Rejected' }, { status: 400 }));
+    const dismiss = vi.spyOn(Keyboard, 'dismiss');
+    await renderScreen(DriverReferralScreen);
+    const field = getField(label('enter_code'));
+    await typeInto(field, 'NOCODE01');
+    expect(dismiss).not.toHaveBeenCalled();
+    await press(getButton(label('apply')));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect((field as HTMLInputElement).value).toBe('NOCODE01');
   });
 
   it('shows the applied state instead of offering another welcome bonus', async () => {

@@ -43,6 +43,7 @@ vi.mock('@/hooks/useChat', () => ({
 import ChatPage from '@/app/chat/[rideId]/page';
 
 let backend: FakeSupabase;
+let ride: Record<string, unknown>;
 
 beforeEach(async () => {
   sent.bodies.length = 0;
@@ -52,8 +53,9 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rides', (req) =>
-    restRowsResponse(req, [{ id: RIDE_ID, customer_id: RIDER_ID, driver_id: null, status: 'accepted', service_type: 'triciclo_basico' }]),
+    restRowsResponse(req, [ride]),
   );
+  ride = { id: RIDE_ID, customer_id: RIDER_ID, driver_id: null, status: 'accepted', service_type: 'triciclo_basico', requester_rides_along: true };
   await backend.signIn({ id: RIDER_ID, phone: '+5350000004' });
 });
 
@@ -69,4 +71,30 @@ describe.each([
     await press(getButton(chip));
     await waitFor(() => expect(sent.bodies).toEqual(['Voy en camino']), 5000);
   });
+});
+
+describe.each([
+  { lng: 'es', coming: 'Ya va en camino', wait: 'Espera un momento, por favor' },
+  { lng: 'en', coming: 'They are on their way', wait: 'Please wait a moment' },
+  { lng: 'pt', coming: 'Já está a caminho', wait: 'Espere um momento, por favor' },
+])('a ride booked for someone else, in $lng', ({ lng, coming, wait }) => {
+  it('nothing says that who writes is the one who gets in', async () => {
+    ride = { ...ride, requester_rides_along: false, status: 'arrived_at_pickup' };
+    await i18n.changeLanguage(lng);
+    await renderScreen(ChatPage);
+    await waitFor(() => expect(screenText()).toContain(coming), 8000);
+    expect(screenText()).not.toMatch(/Voy en camino|Espérame|I'm on my way|wait for me|Estou a caminho|Me espere/);
+    await press(getButton(coming));
+    await press(getButton(wait));
+    await waitFor(() => expect(sent.bodies).toEqual(['Ya va en camino', 'Espera un momento, por favor']), 5000);
+  });
+});
+
+it('speaks for nobody until it knows who travels', async () => {
+  await i18n.changeLanguage('es');
+  backend.onPath('/rest/v1/rides', () => json({ message: 'no' }, { status: 503 }));
+  await renderScreen(ChatPage);
+  await waitFor(() => expect(screenText()).toContain('¡Gracias!'), 8000);
+  expect(screenText()).not.toContain('Voy en camino');
+  expect(screenText()).not.toContain('Espérame');
 });

@@ -45,8 +45,7 @@ describe.each(['es', 'en', 'pt'])('delivery sharing in %s', (lng) => {
 it('ignores a second tap during sharing and lets the rider retry after canceling', async () => {
   let cancel!: () => void;
   const share = vi.fn(async () => {}).mockImplementationOnce(() => new Promise<void>((_, reject) => {
-    // jsdom's DOMException is outside the Error chain. Match a browser's AbortError.
-    cancel = () => reject(Object.assign(new Error('Canceled'), { name: 'AbortError' }));
+    cancel = () => reject(new DOMException('Canceled', 'AbortError'));
   }));
   const writeText = vi.fn();
   const onShared = vi.fn();
@@ -67,4 +66,32 @@ it('ignores a second tap during sharing and lets the rider retry after canceling
   expect(share).toHaveBeenCalledTimes(2);
   expect(onShared).toHaveBeenCalledTimes(1);
   expect(writeText).not.toHaveBeenCalled();
+});
+
+it('shows the delivery failure when clipboard access is blocked and retries once access returns', async () => {
+  const writeText = vi.fn(async (_text: string) => {});
+  const onShared = vi.fn();
+  let blocked = true;
+  vi.stubGlobal('navigator', {
+    get clipboard() {
+      if (blocked) throw new DOMException('Blocked', 'SecurityError');
+      return { writeText };
+    },
+  });
+  await renderScreen(DeliveryShareButton, { ...delivery, onShared });
+  const button = getButton(i18n.t('track.delivery_share_link_and_code', { ns: 'web' }));
+  await press(button);
+  expect(document.querySelector('[role="alert"]')?.textContent)
+    .toBe(i18n.t('track.delivery_share_failed', { ns: 'web' }));
+  expect(isDisabled(button)).toBe(false);
+  expect(onShared).not.toHaveBeenCalled();
+  expect(writeText).not.toHaveBeenCalled();
+
+  blocked = false;
+  await press(button);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(
+    i18n.t('delivery.otp_share_message', { ns: 'rider', url, otp: delivery.otp }),
+  );
+  expect(onShared).toHaveBeenCalledTimes(1);
 });

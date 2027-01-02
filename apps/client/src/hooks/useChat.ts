@@ -1,30 +1,26 @@
-import { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import NetInfo from '@react-native-community/netinfo';
-import { AppError, chatService, createChatQueue, isFinalChatSendError, type ChatQueueObserver } from '@tricigo/api';
-import { logger } from '@tricigo/utils';
+import { AppError, chatService } from '@tricigo/api';
+import { pendingChatBubble, readErrorKey, settlePendingBubble, withPendingBubbles } from '@tricigo/utils';
+import type { ChatMessage } from '@tricigo/types';
+import { chatQueue } from '@/lib/chatOutbox';
 import { useChatStore } from '@/stores/chat.store';
 import { useAuthStore } from '@/stores/auth.store';
-
-// BUG-243: outgoing chat queue persisted to AsyncStorage. When user types
-// offline (Cuban networks drop frequently), the message stays in queue
-// with a visible 'pending' or 'failed' flag. On reconnect, we drain.
-const QUEUE_KEY = '@tricigo/chat_outgoing_queue';
-// The rules (one entry per message, one drain for all mounted hooks, only the
-// signed-in account's messages) live in createChatQueue, shared with the other app and the web.
-const chatQueue = createChatQueue(QUEUE_KEY, {
-  keys: () => AsyncStorage.getAllKeys(),
-  getItem: (key) => AsyncStorage.getItem(key),
-  setItem: (key, value) => AsyncStorage.setItem(key, value),
-  removeItem: (key) => AsyncStorage.removeItem(key),
-});
 
 const TYPING_TIMEOUT_MS = 3000;
 const TYPING_DEBOUNCE_MS = 2000;
 
-export function useChatInit(rideId: string) {
+/** What is known of the messages the chat already had. */
+export interface ChatHistory {
+  /** `read` from the first time the server answered: only then is an empty chat empty. */
+  state: 'loading' | 'read' | 'failed';
+  /** Why it could not be read, as a translation key. */
+  error: string | null;
+  retry: () => void;
+}
+
+export function useChatInit(rideId: string): ChatHistory {
   const setMessages = useChatStore((s) => s.setMessages);
   const addMessage = useChatStore((s) => s.addMessage);
   const setRemoteTyping = useChatStore((s) => s.setRemoteTyping);
@@ -32,33 +28,58 @@ export function useChatInit(rideId: string) {
   const reset = useChatStore((s) => s.reset);
   const userId = useAuthStore((s) => s.user?.id);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [history, setHistory] = useState<Omit<ChatHistory, 'retry'>>({ state: 'loading', error: null });
+  const readRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     let msgChannel: ReturnType<typeof chatService.subscribeToMessages> | null = null;
     let typingChannel: ReturnType<typeof chatService.subscribeToTyping> | null = null;
 
-    // Every message id this mount has already handled. The poll below used to
-    // dedupe against the STORE, which caps at MAX_MESSAGES (200): past that
-    // length the trimmed-off messages are no longer "existing", so every poll
-    // re-fetched them and re-appended them AT THE END — the thread reordered
-    // itself every 8 seconds, permanently. An unbounded Set remembers what was
-    // seen regardless of what the store still holds. (The driver hook has
-    // always done it this way; this brings the rider in line.)
+    // Every message id this mount has already handled. It is not read from the
+    // store, which caps at MAX_MESSAGES (200): past that length every poll
+    // re-added the trimmed messages at the end.
     const seenIds = new Set<string>();
+    let closed = false;
+    // What the channel brought before the chat was read once (null from then
+    // on): that read replaces the list, and may not have them yet.
+    let early: ChatMessage[] | null = [];
+    setHistory({ state: 'loading', error: null });
 
-    chatService
-      .getMessages(rideId)
-      .then((msgs) => {
-        msgs.forEach((m) => seenIds.add(m.id));
-        setMessages(msgs);
-      })
-      .catch((err) => logger.warn('[Chat] Failed to load messages:', { error: String(err) }));
-
+    // Before the first read, so no message is lost in between.
     msgChannel = chatService.subscribeToMessages(rideId, (msg) => {
       if (seenIds.has(msg.id)) return;
       seenIds.add(msg.id);
+      early?.push(msg);
       addMessage(msg);
     });
+
+    const read = async () => {
+      try {
+        const msgs = await chatService.getMessages(rideId);
+        if (closed) return;
+        if (!early) {
+          for (const msg of msgs) {
+            if (seenIds.has(msg.id)) continue;
+            seenIds.add(msg.id);
+            addMessage(msg);
+          }
+          return;
+        }
+        const missing = early.filter((msg) => !msgs.some((m) => m.id === msg.id));
+        early = null;
+        msgs.forEach((m) => seenIds.add(m.id));
+        setMessages(withPendingBubbles(msgs, useChatStore.getState().messages, rideId, userId));
+        missing.forEach((m) => addMessage(m));
+        setHistory({ state: 'read', error: null });
+      } catch (err) {
+        // Once it was read, the next poll brings what this one could not.
+        if (closed || !early) return;
+        const error = readErrorKey(err, 'client/chat');
+        setHistory({ state: 'failed', error });
+      }
+    };
+    readRef.current = read;
+    void read();
 
     // Typing AND presence share this one channel on purpose — a third channel
     // per open chat is the connection pressure BUG-277 was about.
@@ -78,26 +99,12 @@ export function useChatInit(rideId: string) {
       );
     }
 
-    // BUG-242: polling fallback for chat messages. The realtime channel
-    // is unstable in Cuban networks (CHANNEL_ERROR loop). Without this,
-    // messages from the other party never appear until reload. Every 8s
-    // we fetch fresh messages and merge any not in store.
-    const pollInterval = setInterval(async () => {
-      try {
-        const fresh = await chatService.getMessages(rideId);
-        const newMessages = fresh.filter((m) => !seenIds.has(m.id));
-        if (newMessages.length > 0) {
-          // eslint-disable-next-line no-console
-          console.log('[Chat] poll: new messages found', { count: newMessages.length });
-          newMessages.forEach((m) => { seenIds.add(m.id); addMessage(m); });
-        }
-      } catch (err) {
-        // eslint-disable-next-line no-console
-        console.warn('[Chat] poll failed', String(err));
-      }
-    }, 8_000);
+    // BUG-242: the realtime channel dies in silence on Cuban networks. Reading
+    // again every 8 s brings what it missed, and the chat that could not be read.
+    const pollInterval = setInterval(() => { void read(); }, 8_000);
 
     return () => {
+      closed = true;
       msgChannel?.unsubscribe();
       typingChannel?.unsubscribe();
       clearInterval(pollInterval);
@@ -105,6 +112,12 @@ export function useChatInit(rideId: string) {
       reset();
     };
   }, [rideId, userId]);
+
+  const retry = useCallback(() => {
+    setHistory({ state: 'loading', error: null });
+    void readRef.current();
+  }, []);
+  return { ...history, retry };
 }
 
 export function useChatActions(rideId: string) {
@@ -115,84 +128,42 @@ export function useChatActions(rideId: string) {
   const sendMessage = useCallback(
     async (body: string) => {
       if (!user || !body.trim()) return;
-      const trimmed = body.trim();
-      const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-
-      // BUG-243: Add optimistic message FIRST so user sees it immediately,
-      // then try to send. If send fails, the message is already queued
-      // for later retry with a visible "pending" indicator.
-      addMessage({
-        id: localId,
-        ride_id: rideId,
-        sender_id: user.id,
-        body: trimmed,
-        created_at: new Date().toISOString(),
-        _pending: true,
-      } as any);
-
-      try {
-        const msg = await chatService.sendMessage(rideId, user.id, trimmed, localId);
-        // Replace local pending with server message
-        useChatStore.getState().messages
-          .filter((m) => m.id === localId)
-          .forEach(() => { /* will be replaced below */ });
-        // Remove the local pending entry and add the real one
-        const cur = useChatStore.getState().messages;
-        useChatStore.getState().setMessages(cur.filter((m) => m.id !== localId));
-        addMessage(msg);
-      } catch (err) {
-        // The server gives the same answer on every retry (the ride's chat
-        // closed, or the message is too long): drop the bubble, say why.
-        if (isFinalChatSendError(err) && (await chatQueue.isSignedIn(user.id))) {
-          const cur = useChatStore.getState().messages;
-          useChatStore.getState().setMessages(cur.filter((m) => m.id !== localId));
-          Toast.show({
-            type: 'error',
-            text1: err instanceof AppError ? err.message : i18next.t('common:errors.generic'),
-          });
-          return;
-        }
-        // Mark as queued in AsyncStorage and update bubble to "pending"
-        await chatQueue.enqueue({
-          localId,
-          rideId,
-          senderId: user.id,
-          body: trimmed,
-          queuedAt: Date.now(),
-        });
-        // Update local store: still pending, will retry on reconnect
-        const cur = useChatStore.getState().messages;
-        useChatStore.getState().setMessages(
-          cur.map((m) => m.id === localId ? { ...m, _failed: false, _pending: true } as any : m),
-        );
-        Toast.show({
-          type: 'info',
-          text1: i18next.t('rider:chat.queued', { defaultValue: 'Mensaje en cola' }),
-          text2: i18next.t('rider:chat.queued_hint', { defaultValue: 'Se enviará cuando vuelva la conexión' }),
-        });
-      }
+      const item = {
+        localId: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        rideId,
+        senderId: user.id,
+        body: body.trim(),
+        queuedAt: Date.now(),
+      };
+      // The bubble first, with its clock. The queue saves the message on the
+      // phone and sends it; what happened comes back through the watcher below.
+      addMessage(pendingChatBubble(item));
+      if ((await chatQueue.send(item)) !== 'waiting') return;
+      Toast.show({
+        type: 'info',
+        text1: i18next.t('rider:chat.queued', { defaultValue: 'Mensaje en cola' }),
+        text2: i18next.t('rider:chat.queued_hint', { defaultValue: 'Se enviará cuando vuelva la conexión' }),
+      });
     },
     [rideId, user, addMessage],
   );
 
-  // BUG-243: drain queue when network comes back
+  // The chat only looks at the queue: hooks/useChatOutbox sends it from any screen (TG-471).
+  const userId = user?.id;
   useEffect(() => {
-    const observer: ChatQueueObserver = (item, msg) => {
-      // The queue is global; echo only into this mounted ride's thread.
-      if (item.rideId !== rideId) return;
-      const cur = useChatStore.getState().messages;
-      useChatStore.getState().setMessages(cur.filter((m) => m.id !== item.localId));
-      if (msg) addMessage(msg);
-    };
-    const stopObserving = chatQueue.observe(observer);
-    const unsubscribe = NetInfo.addEventListener(async (state) => {
-      if (state.isConnected) await chatQueue.drain();
+    if (!userId) return;
+    const { setMessages } = useChatStore.getState();
+    const shown = () => useChatStore.getState().messages;
+    return chatQueue.watch(rideId, userId, {
+      onPending: (items) => items.forEach((item) => addMessage(pendingChatBubble(item))),
+      onSent: (item, message) => setMessages(settlePendingBubble(shown(), item.localId, message)),
+      // The ride's chat closed, or the message is too long: the same answer on every try.
+      onRejected: (item, reason) => {
+        setMessages(shown().filter((m) => m.id !== item.localId));
+        Toast.show({ type: 'error', text1: reason instanceof AppError ? reason.message : i18next.t('common:errors.generic') });
+      },
     });
-    return () => {
-      stopObserving();
-      unsubscribe();
-    };
-  }, [addMessage, rideId]);
+  }, [addMessage, rideId, userId]);
 
   /** Call on every keystroke — internally debounces broadcasts */
   const notifyTyping = useCallback(() => {

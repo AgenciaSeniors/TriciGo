@@ -43,8 +43,29 @@ const KNOWN_PROVIDERS: PaymentProvider[] = ['netopia', 'euplatesc', 'stripe'];
 // 30s matches client.ts READ_TIMEOUT_MS; tighter than the 120s upload backstop
 // because creating an intent is a quick metadata op and the user is trapped.
 const RECHARGE_INTENT_TIMEOUT_MS = 30_000;
-const RECHARGE_TIMEOUT_MESSAGE =
-  'La conexión tardó demasiado. Verifica tu red e intenta de nuevo.';
+
+/**
+ * Why a payment did not start, in our words: the functions answer with a code, in English or with what the database or
+ * NETOPIA said, and that reached the screen. `getErrorMessage(err, t)` says each code in the language of the app.
+ */
+const RECHARGE_REFUSALS = {
+  RECHARGE_TIMEOUT: 'La conexión tardó demasiado. Verifica tu red e intenta de nuevo.',
+  RECHARGE_LIMIT: 'Pasaste el límite de recargas. Inténtalo más tarde.',
+  RECHARGE_RATE_UNAVAILABLE: 'Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.',
+  RECHARGE_COMPANY_NOT_ALLOWED: 'No puedes recargar esta empresa. Habla con quien la administra o escribe a soporte.',
+  RECHARGE_NOT_STARTED: 'No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.',
+} as const;
+type RechargeRefusal = keyof typeof RECHARGE_REFUSALS;
+
+function rechargeRefused(code: RechargeRefusal): Error {
+  return Object.assign(new Error(RECHARGE_REFUSALS[code]), { code });
+}
+
+const REFUSAL_OF: Record<string, RechargeRefusal> = {
+  velocity_limit: 'RECHARGE_LIMIT',
+  fx_unavailable: 'RECHARGE_RATE_UNAVAILABLE',
+  corporate_account_not_allowed: 'RECHARGE_COMPANY_NOT_ALLOWED',
+};
 
 /**
  * Reject `promise` with a friendly timeout error if it doesn't settle within
@@ -54,7 +75,7 @@ const RECHARGE_TIMEOUT_MESSAGE =
  */
 function withRechargeTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(RECHARGE_TIMEOUT_MESSAGE)), ms);
+    const timer = setTimeout(() => reject(rechargeRefused('RECHARGE_TIMEOUT')), ms);
     promise.then(
       (value) => { clearTimeout(timer); resolve(value); },
       (err) => { clearTimeout(timer); reject(err); },
@@ -79,6 +100,35 @@ const CARD_REGION_MESSAGE =
 
 export function isCardRegionRefusal(err: unknown): err is CardRegionRefusal {
   return err instanceof Error && (err as CardRegionRefusal).code === 'region_unsupported';
+}
+
+/**
+ * Thrown by createRechargeIntent when the person owes something from a recharge that was returned after they
+ * spent it, and the screen did not say what comes out of this one, or the exchange rate changed since (HTTP 409,
+ * TG-493). The screen works it out again with `owedCup` and `exchangeRate`, and lets them press again.
+ */
+export interface RechargeShortfallNotShown extends Error {
+  code: 'recharge_shortfall';
+  owedCup: number;
+  exchangeRate: number;
+}
+
+export function isRechargeShortfallNotShown(err: unknown): err is RechargeShortfallNotShown {
+  return err instanceof Error && (err as RechargeShortfallNotShown).code === 'recharge_shortfall';
+}
+
+/**
+ * Thrown by createRechargeIntent when the payment did not start for the country of the card (TG-491): the
+ * account has no confirmed phone that says one, or it is not the one the screen had. `country` is the one
+ * the server has now, or null: the screen shows it (`refused` of useCardCountry) and the person decides.
+ */
+export interface BillingCountryNeeded extends Error {
+  code: 'billing_country_required';
+  country: string | null;
+}
+
+export function isBillingCountryNeeded(err: unknown): err is BillingCountryNeeded {
+  return err instanceof Error && (err as BillingCountryNeeded).code === 'billing_country_required';
 }
 
 /**
@@ -210,6 +260,20 @@ export const paymentService = {
   // ==================== RECHARGE INTENTS ====================
 
   /**
+   * TriciCoin that will come out of the caller's next recharge, to cover one that was returned after its
+   * balance was spent (00860, TG-493). Never throws. `null`: it could not be read, and the screen keeps what it
+   * says. If there was something, createRechargeIntent says it before opening the payment.
+   */
+  async getRechargeShortfall(): Promise<number | null> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_my_recharge_shortfall');
+      return !error && typeof data === 'number' ? data : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
    * Create a wallet recharge intent through a payment provider.
    * Provider-agnostic: routes to the `create-<provider>-payment-intent`
    * edge function. See docs/payment-processor/PAYMENT_PROVIDER_CONTRACT.md.
@@ -255,25 +319,42 @@ export const paymentService = {
           // RECARGA V2: send the NET USD the user picked; the edge function
           // computes the additive fee and tells NETOPIA the total charge.
           amount_usd: req.amountUsd,
+          billing_country: req.billingCountry,
+          billing_country_shown: req.billingCountryShown,
           recharge_type: req.rechargeType ?? 'customer',
           corporate_account_id: req.corporateAccountId,
+          shortfall: req.shortfall && {
+            owed_cup: req.shortfall.owedCup, covers_cup: req.shortfall.coversCup, arrives_cup: req.shortfall.arrivesCup,
+          },
           device_fingerprint: req.deviceFingerprint,
           return_url_base: req.returnUrl,
           language: req.language,
         }),
         signal: controller.signal,
       });
-      json = await res.json();
+      json = await res.json().catch((err: unknown) => {
+        // A page of the gateway instead of our answer: it says nothing that helps, and the error of reading it is English.
+        if ((err as Error | null)?.name === 'SyntaxError') return {};
+        throw err;
+      });
     } catch (err) {
       // An aborted fetch throws a terse AbortError ("Aborted"); translate our
       // own timeout into the friendly Spanish message instead of leaking it.
-      if (timedOut) throw new Error(RECHARGE_TIMEOUT_MESSAGE);
+      if (timedOut) throw rechargeRefused('RECHARGE_TIMEOUT');
       throw err;
     } finally {
       clearTimeout(timer);
     }
     if (!res.ok || !json.ok) {
-      const errorMsg = json.detail ?? json.error ?? 'Failed to create recharge intent';
+      const errorMsg = json.detail ?? json.error ?? `HTTP ${res.status}`;
+      const owedCup = (json.shortfall as { owed_cup?: unknown } | undefined)?.owed_cup;
+      if (json.error === 'recharge_shortfall' && typeof owedCup === 'number' && typeof json.exchange_rate === 'number') {
+        const notShown = new Error(errorMsg) as RechargeShortfallNotShown;
+        notShown.code = 'recharge_shortfall';
+        notShown.owedCup = owedCup;
+        notShown.exchangeRate = json.exchange_rate;
+        throw notShown;
+      }
       logger.error('recharge_intent_failed', {
         provider: req.provider,
         userId: req.userId,
@@ -285,7 +366,16 @@ export const paymentService = {
         refusal.code = 'region_unsupported';
         throw refusal;
       }
-      throw new Error(errorMsg);
+      if (json.error === 'billing_country_required') {
+        throw Object.assign(new Error(errorMsg), {
+          code: 'billing_country_required' as const,
+          country: typeof json.country === 'string' ? json.country : null,
+        }) satisfies BillingCountryNeeded;
+      }
+      const refusal = rechargeRefused(REFUSAL_OF[json.error ?? ''] ?? 'RECHARGE_NOT_STARTED');
+      // An ended session, or too many tries in a minute: getErrorMessage has its words for them.
+      if (!REFUSAL_OF[json.error ?? ''] && (res.status === 401 || res.status === 429)) Object.assign(refusal, { status: res.status });
+      throw refusal;
     }
 
     logger.info('recharge_intent_created', {

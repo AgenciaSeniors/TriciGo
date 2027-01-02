@@ -27,19 +27,21 @@ import { useAuthStore } from '@/stores/auth.store';
 import { navigationTheme } from '@/lib/navigationTheme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useThemeSync } from '@/stores/themeSync';
+import { AccountUnread } from '@tricigo/ui/AccountUnread';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
 import { OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
 import { reportOpening } from '@/lib/motion';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { getSupabaseClient } from '@tricigo/api';
+import { retryAccount } from '@/hooks/useAuth';
+import { useLogout } from '@/hooks/useLogout';
 import { initSentry, Sentry } from '@/lib/sentry';
 import { ensureMapboxToken } from '@/lib/mapbox';
 import Toast from 'react-native-toast-message';
 import { brandToastConfig } from '@tricigo/ui/BrandToast';
 import { registerSoundAssets, setupRuntimeLogging } from '@tricigo/utils';
 import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
-import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { registerForPushNotifications } from '@/services/push.service';
 import { useRideInit } from '@/hooks/useRide';
 import { useReportAppOpen } from '@/hooks/useReportAppOpen';
@@ -93,6 +95,8 @@ ensureMapboxToken(true);
 function RootNavigator() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const accountUnread = useAuthStore((s) => s.accountUnread);
+  const logout = useLogout();
   const segments = useSegments();
 
   // Dark mode: sync NativeWind and the phone's appearance with the theme store
@@ -132,9 +136,6 @@ function RootNavigator() {
   // Dynamic offline maps: download the current grid cell on demand,
   // nationwide, under Mapbox's per-device tile budget.
   useDynamicOfflineMap();
-
-  // Process offline queue when connectivity is restored
-  useOfflineSync();
 
   // Register for push notifications on mount. Deliberately WITHOUT
   // promptIfNeeded: this runs before there is a session of any kind, so
@@ -227,10 +228,12 @@ function RootNavigator() {
   }, [isAuthenticated, isLoading, segments, user?.full_name, user?.phone, authProvider]);
 
   if (isLoading) {
-    const bgColor = resolvedScheme === 'dark' ? colors.background.dark : colors.background.primary;
+    const bgColor = resolvedScheme === 'dark' ? cubanDark.bg.paper : colors.background.primary;
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: bgColor }}>
-        <ActivityIndicator size="large" color={colors.brand.orange} />
+        {accountUnread
+          ? <AccountUnread onRetry={retryAccount} onSignOut={logout} />
+          : <ActivityIndicator size="large" color={colors.brand.orange} />}
       </View>
     );
   }

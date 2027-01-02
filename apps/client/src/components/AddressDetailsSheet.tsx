@@ -6,7 +6,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, TOUCH_TARGET_MIN, TOUCH_SPACING_MIN } from '@tricigo/theme';
 import { ADDRESS_NOTES_MAX, trimNotes, triggerHaptic } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -32,6 +32,12 @@ const QUICK_WORDS = ['Apto', 'Edificio', 'Timbre', 'Portón', 'Frente a', 'Al la
  * tab bar and a tap a bit low closed the sheet (TG-88).
  */
 const TAB_BAR_CLEARANCE = 60;
+
+// Measure each action at its label's natural width. A wrapped button can
+// occupy a full line without squeezing the other label into half a row.
+// Left and right, not paddingHorizontal: on a phone the px-8 of size "lg" is a
+// paddingLeft and a paddingRight, and those win over paddingHorizontal.
+const actionStyle = { flexGrow: 1, maxWidth: '100%', paddingLeft: 16, paddingRight: 16 } as const;
 
 /**
  * Text typed but neither saved nor cancelled, per account, endpoint and point.
@@ -140,25 +146,34 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
       <Text variant="caption" color="tertiary" className="text-right mt-1">
         {text.length}/{ADDRESS_NOTES_MAX}
       </Text>
-      <View className="flex-row flex-wrap gap-2 mt-2">
+      <View className="flex-row flex-wrap mt-2" style={{ gap: TOUCH_SPACING_MIN }}>
         {QUICK_WORDS.map((word) => (
           <Pressable
             key={word}
             onPress={() => appendWord(word)}
             accessibilityRole="button"
-            className="px-3 py-1.5 rounded-full bg-neutral-100 dark:bg-neutral-800"
+            style={{ minWidth: TOUCH_TARGET_MIN, minHeight: TOUCH_TARGET_MIN, justifyContent: 'center', alignItems: 'center' }}
+            className="px-3 py-1.5 rounded-full bg-neutral-100 dark:bg-cuban-dark-elev1"
           >
             <Text variant="caption" color="primary">{word}</Text>
           </Pressable>
         ))}
       </View>
-      <View className="flex-row gap-3 mt-4">
-        <View className="flex-1">
-          <Button title={t('common:cancel', { defaultValue: 'Cancelar' })} variant="outline" size="lg" fullWidth onPress={handleCancel} />
-        </View>
-        <View className="flex-1">
-          <Button title={t('common:save', { defaultValue: 'Guardar' })} variant="primary" size="lg" fullWidth onPress={handleSave} />
-        </View>
+      <View className="mt-4" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        <Button
+          title={t('common:cancel', { defaultValue: 'Cancelar' })}
+          variant="outline"
+          size="lg"
+          style={actionStyle}
+          onPress={handleCancel}
+        />
+        <Button
+          title={t('common:save', { defaultValue: 'Guardar' })}
+          variant="primary"
+          size="lg"
+          style={actionStyle}
+          onPress={handleSave}
+        />
       </View>
       {!keyboardUp && <View testID="address-details-tabbar-clearance" style={{ height: TAB_BAR_CLEARANCE }} />}
     </BottomSheet>

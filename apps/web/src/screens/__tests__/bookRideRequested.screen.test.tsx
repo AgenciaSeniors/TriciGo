@@ -47,6 +47,7 @@ vi.mock('@/app/providers', () => ({
 
 import BookPage from '@/app/book/page';
 import { ActiveRideBanner } from '@/components/ActiveRideBanner';
+import { getRequestButton } from './requestButton';
 
 // The whole /book page, over several requests: slow on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -94,6 +95,7 @@ function rideRequested(): Record<string, unknown>[] {
 function openBook(service: string) {
   window.history.replaceState({}, '', `/book?service=${service}`);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
   }));
@@ -140,7 +142,7 @@ afterEach(() => {
 async function requestButton() {
   await renderScreen(BookPage);
   return waitFor(() => {
-    const button = getButton('Solicitar viaje ahora');
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT_MS);
@@ -287,9 +289,11 @@ describe('guest rides on the web', () => {
         await act(async () => { await i18n.changeLanguage(lng); });
         const warning = i18n.t('guest_ride.invalid_name', { ns: 'web', lng });
         expect(screenText()).not.toContain(label('invalid_name'));
-        for (const region of ['.booking-cta-inline', '.booking-cta-fixed']) {
-          expect(document.querySelector(region + ' [role="alert"]')?.textContent).toBe(warning);
-        }
+        // Next to the field it is about, and only there.
+        const field = document.querySelector('#guest-ride-name');
+        expect(document.getElementById(field!.getAttribute('aria-describedby')!)?.textContent).toBe(warning);
+        expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(document.querySelector('.booking-cta [role="alert"]')).toBeNull();
       }
     } finally {
       await act(async () => { await i18n.changeLanguage('es'); });
@@ -314,7 +318,7 @@ describe('guest rides on the web', () => {
     await typeInto(getField(label('phone')), '+1 (202) 555-0100');
     await press(request);
     const message = await waitFor(() => {
-      const text = document.querySelector('.booking-cta-inline [role="alert"]')?.textContent;
+      const text = document.querySelector('.booking-cta [role="alert"]')?.textContent;
       if (!text) throw new Error('Missing service error');
       return text;
     });
@@ -352,7 +356,7 @@ describe('guest rides on the web', () => {
   it('books for later without attaching the previous guest contact', async () => {
     await scheduleAfterEnteringGuest();
     const submit = await waitFor(() => {
-      const button = getButton(/^Programar viaje$/);
+      const button = getRequestButton();
       expect(isDisabled(button)).toBe(false);
       return button;
     }, WAIT_MS);

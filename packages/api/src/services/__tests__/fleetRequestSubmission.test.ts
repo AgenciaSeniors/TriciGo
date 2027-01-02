@@ -1,24 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const api = vi.hoisted(() => ({
-  registerAccount: vi.fn(),
-  updateAccount: vi.fn(),
-  submitFleetRequest: vi.fn(),
-}));
-
+const api = vi.hoisted(() => ({ submitFleetRequest: vi.fn() }));
 // Mocked with a factory so the real Supabase client is never loaded.
-vi.mock('../corporate.service', () => ({
-  corporateService: { registerAccount: api.registerAccount, updateAccount: api.updateAccount },
-}));
-vi.mock('../fleet.service', () => ({
-  fleetService: { submitFleetRequest: api.submitFleetRequest },
-}));
+vi.mock('../fleet.service', () => ({ fleetService: { submitFleetRequest: api.submitFleetRequest } }));
 
+import { processLock } from '../corporate-request-key';
 import { buildFleetRequest, createFleetRequestSubmission } from '../fleetRequestSubmission';
 
 const OWNER = '00000000-0000-4000-8000-000000000011';
+const OTHER_OWNER = '00000000-0000-4000-8000-000000000012';
 const ACCOUNT_1 = '00000000-0000-4000-8000-0000000000a1';
-const ACCOUNT_2 = '00000000-0000-4000-8000-0000000000a2';
+const AT = `tricigo:fleet-request:${OWNER}`;
 
 const accountRequest = { name: 'TaxiHabana', contact_phone: '+5351234567', created_by: OWNER };
 const fleetRequest = {
@@ -27,79 +19,145 @@ const fleetRequest = {
   vehicle_types: ['triciclo_basico'],
   members: [{ driver_name: 'Yoel Pérez', driver_phone: '+5351234567' }],
 };
+const sent = { status: 'sent', account_id: ACCOUNT_1 };
+
+/** What the phone has stored: it outlives the form, and the app. */
+let phone: Map<string, string>;
+const store = {
+  getItem: async (key: string) => phone.get(key) ?? null,
+  setItem: async (key: string, value: string) => void phone.set(key, value),
+  removeItem: async (key: string) => void phone.delete(key),
+};
+const openForm = (on: Partial<typeof store> = {}) => createFleetRequestSubmission({ ...store, ...on }, processLock());
+const storedId = (key = AT) => (phone.has(key) ? (JSON.parse(phone.get(key)!) as { id: string }).id : null);
+const sentIds = () => api.submitFleetRequest.mock.calls.map(([id]) => id as string);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  api.registerAccount.mockResolvedValue({ id: ACCOUNT_1 });
-  api.updateAccount.mockResolvedValue(undefined);
-  api.submitFleetRequest.mockResolvedValue({ fleet_id: 'fleet-1' });
+  phone = new Map();
+  api.submitFleetRequest.mockResolvedValue(sent);
 });
 
 describe('createFleetRequestSubmission', () => {
-  it('creates the corporate account, then the fleet on it', async () => {
-    await createFleetRequestSubmission().submit(accountRequest, fleetRequest);
-
-    expect(api.registerAccount).toHaveBeenCalledTimes(1);
-    expect(api.registerAccount).toHaveBeenCalledWith(accountRequest);
-    expect(api.updateAccount).not.toHaveBeenCalled();
-    expect(api.submitFleetRequest).toHaveBeenCalledWith({ ...fleetRequest, corporate_account_id: ACCOUNT_1 });
-  });
-
-  it('retries on the account it already created instead of creating another', async () => {
-    api.submitFleetRequest.mockRejectedValueOnce(new Error('Fleet member insertion failed: connection failure'));
-    const submission = createFleetRequestSubmission();
-
-    await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('connection failure');
-    await submission.submit(accountRequest, fleetRequest);
-
-    expect(api.registerAccount).toHaveBeenCalledTimes(1);
-    expect(api.submitFleetRequest).toHaveBeenCalledTimes(2);
-    expect(api.submitFleetRequest).toHaveBeenLastCalledWith({ ...fleetRequest, corporate_account_id: ACCOUNT_1 });
-  });
-
-  it('brings the account up to date with the form before the fleet step of a retry', async () => {
-    // The hours are free text and the time column rejects "22h", so the fleet
-    // step fails after the account exists; the owner then fixes the form.
-    api.submitFleetRequest.mockRejectedValueOnce(new Error('invalid input syntax for type time: "22h"'));
-    const submission = createFleetRequestSubmission();
-    await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('22h');
-
-    await submission.submit(
-      { ...accountRequest, name: 'Taxi Habana', contact_email: 'flota@taxihabana.cu' },
-      { ...fleetRequest, name: 'Taxi Habana', city: 'Matanzas' },
-    );
-
-    expect(api.updateAccount).toHaveBeenCalledTimes(1);
-    expect(api.updateAccount).toHaveBeenCalledWith(ACCOUNT_1, {
-      name: 'Taxi Habana',
-      contact_phone: '+5351234567',
-      contact_email: 'flota@taxihabana.cu',
-      tax_id: null,
+  it('sends the whole request with an id that was stored before, and says which company it is', async () => {
+    let before: string | null = null;
+    api.submitFleetRequest.mockImplementation(async () => {
+      before = storedId();
+      return sent;
     });
-    expect(api.submitFleetRequest).toHaveBeenLastCalledWith({
-      ...fleetRequest,
-      name: 'Taxi Habana',
-      city: 'Matanzas',
-      corporate_account_id: ACCOUNT_1,
-    });
-    const updateOrder = api.updateAccount.mock.invocationCallOrder[0] ?? Infinity;
-    const retryFleetOrder = api.submitFleetRequest.mock.invocationCallOrder[1] ?? -Infinity;
-    expect(updateOrder).toBeLessThan(retryFleetOrder);
+    expect(await openForm().submit(accountRequest, fleetRequest)).toBe(ACCOUNT_1);
+    expect(api.submitFleetRequest.mock.calls).toEqual([[before, accountRequest, fleetRequest]]);
   });
 
-  it('creates the account again when the first attempt to create it failed', async () => {
-    api.registerAccount
-      .mockRejectedValueOnce(new Error('connection failure'))
-      .mockResolvedValueOnce({ id: ACCOUNT_2 });
-    const submission = createFleetRequestSubmission();
-
+  it('sends the same id on every try, also from a form opened after the app was closed', async () => {
+    api.submitFleetRequest.mockRejectedValueOnce(new Error('connection failure')).mockRejectedValueOnce(new Error('connection failure'));
+    const submission = openForm();
     await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('connection failure');
-    await submission.submit(accountRequest, fleetRequest);
+    await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('connection failure');
+    await openForm().submit(accountRequest, fleetRequest);
+    expect(new Set(sentIds()).size).toBe(1);
+    expect(sentIds()).toHaveLength(3);
+  });
 
-    expect(api.registerAccount).toHaveBeenCalledTimes(2);
-    expect(api.updateAccount).not.toHaveBeenCalled();
-    expect(api.submitFleetRequest).toHaveBeenCalledTimes(1);
-    expect(api.submitFleetRequest).toHaveBeenCalledWith({ ...fleetRequest, corporate_account_id: ACCOUNT_2 });
+  it('two taps at once are one request', async () => {
+    const submission = openForm();
+    await Promise.all([submission.submit(accountRequest, fleetRequest), submission.submit(accountRequest, fleetRequest)]);
+    expect(sentIds()).toHaveLength(1);
+  });
+
+  it('one that had arrived with other data is not confirmed', async () => {
+    api.submitFleetRequest.mockResolvedValue({ status: 'sent_before', account_id: ACCOUNT_1 });
+    await expect(openForm().submit(accountRequest, fleetRequest)).rejects.toMatchObject({ code: 'FLEET_REQUEST_ALREADY_SENT' });
+    expect(sentIds()).toHaveLength(1);
+  });
+
+  it('a session that changed while the form was filled is said as such', async () => {
+    api.submitFleetRequest.mockRejectedValue({ code: '42501', message: 'Tu sesión cambió', details: 'corporate_request_session_changed' });
+    await expect(openForm().submit(accountRequest, fleetRequest)).rejects.toMatchObject({ code: 'CORPORATE_REQUEST_SESSION_CHANGED' });
+  });
+
+  it('the form keeps its id when the phone loses the stored one', async () => {
+    api.submitFleetRequest.mockRejectedValueOnce(new Error('connection failure'));
+    const submission = openForm();
+    await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('connection failure');
+    phone.clear();
+    await submission.submit(accountRequest, fleetRequest);
+    expect(new Set(sentIds()).size).toBe(1);
+    expect(storedId()).toBe(sentIds()[0]);
+  });
+
+  it('is another request for another account of the same phone', async () => {
+    await openForm().submit(accountRequest, fleetRequest);
+    await openForm().submit({ ...accountRequest, created_by: OTHER_OWNER }, fleetRequest);
+    expect(new Set(sentIds()).size).toBe(2);
+    expect(storedId(`tricigo:fleet-request:${OTHER_OWNER}`)).toBe(sentIds()[1]);
+  });
+
+  it('is another request once TriciGo rejected the one of that id', async () => {
+    api.submitFleetRequest.mockResolvedValueOnce({ status: 'over' });
+    const submission = openForm();
+    expect(await submission.submit(accountRequest, fleetRequest)).toBe(ACCOUNT_1);
+    expect(new Set(sentIds()).size).toBe(2);
+    expect(storedId()).toBe(sentIds()[1]);
+    await submission.submit(accountRequest, fleetRequest);
+    expect(sentIds()[2]).toBe(sentIds()[1]);
+  });
+
+  it('after a rejection, joins the request that another tab already sent', async () => {
+    await openForm().submit(accountRequest, fleetRequest);
+    const fromTheOtherTab = '00000000-0000-4000-8000-0000000000d2';
+    api.submitFleetRequest.mockImplementationOnce(async () => {
+      phone.set(AT, JSON.stringify({ id: fromTheOtherTab, status: 'pending' }));
+      return { status: 'over' };
+    });
+    await openForm().submit(accountRequest, fleetRequest);
+    expect(sentIds().at(-1)).toBe(fromTheOtherTab);
+    expect(storedId()).toBe(fromTheOtherTab);
+  });
+
+  it('and when that one was rejected too, it is a new one', async () => {
+    const fromTheOtherTab = '00000000-0000-4000-8000-0000000000d2';
+    api.submitFleetRequest
+      .mockImplementationOnce(async () => {
+        phone.set(AT, JSON.stringify({ id: fromTheOtherTab, status: 'pending' }));
+        return { status: 'over' };
+      })
+      .mockResolvedValueOnce({ status: 'over' });
+    expect(await openForm().submit(accountRequest, fleetRequest)).toBe(ACCOUNT_1);
+    expect(sentIds()[1]).toBe(fromTheOtherTab);
+    expect(new Set(sentIds()).size).toBe(3);
+  });
+
+  it.each([
+    ['cannot store it', 'CORPORATE_REQUEST_KEY_STORAGE_FAILED', { setItem: async () => { throw new Error('disk full'); } }],
+    ['cannot read what it has', 'CORPORATE_REQUEST_KEY_STORAGE_FAILED', { getItem: async () => { throw new Error('unreadable'); } }],
+    ['has something that is not an id', 'CORPORATE_REQUEST_KEY_CORRUPT', { getItem: async () => 'nonsense' }],
+  ])('a phone that %s sends nothing', async (_what, code, on) => {
+    await expect(openForm(on).submit(accountRequest, fleetRequest)).rejects.toMatchObject({ code });
+    expect(sentIds()).toEqual([]);
+  });
+
+  it('a new id that cannot be stored does not go out after a rejection', async () => {
+    await openForm().submit(accountRequest, fleetRequest);
+    api.submitFleetRequest.mockClear();
+    api.submitFleetRequest.mockResolvedValue({ status: 'over' });
+    const full = { setItem: async () => { throw new Error('disk full'); } };
+    await expect(openForm(full).submit(accountRequest, fleetRequest)).rejects.toMatchObject({ code: 'CORPORATE_REQUEST_KEY_STORAGE_FAILED' });
+    expect(sentIds()).toHaveLength(1);
+  });
+
+  it('forgets its id once it was sent, and only its own', async () => {
+    const submission = openForm();
+    await submission.forget(OWNER);
+    await submission.submit(accountRequest, fleetRequest);
+    expect(storedId()).not.toBeNull();
+    await submission.forget(OWNER);
+    expect(phone.size).toBe(0);
+
+    await openForm().submit(accountRequest, fleetRequest);
+    expect(new Set(sentIds()).size).toBe(2);
+    await submission.forget(OWNER);
+    expect(storedId()).toBe(sentIds()[1]);
   });
 });
 

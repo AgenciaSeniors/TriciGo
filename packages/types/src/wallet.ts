@@ -158,7 +158,7 @@ export type WalletHistoryAccountKind = 'customer_cash' | 'tricicoin' | 'driver_c
 
 /** TG-122: kind of one wallet movement, as 00778 classifies it (mirrored in @tricigo/utils). */
 export type WalletMovementKind =
-  | 'recharge' | 'ride' | 'commission' | 'gift' | 'gift_reversal' | 'tip' | 'penalty'
+  | 'recharge' | 'recharge_recovery' | 'ride' | 'commission' | 'gift' | 'gift_reversal' | 'tip' | 'penalty'
   | 'bonus' | 'refund' | 'adjustment' | 'fx' | 'transfer' | 'insurance' | 'other';
 
 /** TG-122: the history filters. "all" shows every nonzero movement. */
@@ -190,6 +190,14 @@ export interface WalletMovement {
   payment_intent_id: string | null;
   /** Only for a participant of a peer gift. */
   gift_note: string | null;
+  /**
+   * The text stored with the movement (00820): the reference of a ride, the note the team wrote in an
+   * adjustment, the code of a bonus. A person wrote some of them: show it with `movementNote`
+   * (@tricigo/utils), as plain text. Null for a gift between two people, which has `gift_note`, for a
+   * movement whose text is technical or whose origin the server does not know, and until 00820 is
+   * applied.
+   */
+  description: string | null;
   /** The original peer gift was later reversed. */
   gift_reversed: boolean | null;
 }

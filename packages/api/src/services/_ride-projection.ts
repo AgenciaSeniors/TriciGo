@@ -15,7 +15,7 @@ export const RIDE_COLUMNS = [
   'final_fare_cup, actual_distance_m, actual_duration_s, scheduled_at, is_scheduled, scheduled_notified',
   'accepted_at, driver_arrived_at, pickup_at, arrived_at_destination_at, completed_at, canceled_at, canceled_by',
   'cancellation_reason, cancellation_reason_code, cancellation_fee_cup, cancellation_fee_trc',
-  'share_token, share_token_expires_at, promo_code_id, discount_amount_cup, shared_ride, shared_ride_seats_occupied, shared_ride_discount_cup',
+  'share_token, share_token_expires_at, promo_code_id, discount_amount_cup, partner_discount_cup, shared_ride, shared_ride_seats_occupied, shared_ride_discount_cup',
   'surge_multiplier, tip_amount, exchange_rate_usd_cup, estimated_fare_trc, final_fare_trc',
   'driver_custom_rate_cup, quota_deduction_amount, payment_status, payment_intent_id, created_at, updated_at, version',
   'city_id, dispatch_round, last_dispatched_at, searching_seen_at, corporate_account_id, next_ride_id, is_chained, is_split, insurance_selected, insurance_premium_cup, rider_preferences',
@@ -45,11 +45,19 @@ export const ARRIVAL_REQUEST_COLUMNS = [
 export const OPTIONAL_RIDE_COLUMNS = [
   'driver_redispatch_at',
   'search_started_at',
+  // 00856: whether a sport motorcycle took the ride. Until it is applied, no notice.
+  'vehicle_is_sport',
   // TG-160 (00783): the arrival request, its leg and the saved refusal.
   ...ARRIVAL_REQUEST_COLUMNS,
+  'scheduled_quoted_fare_cup',
+  'scheduled_repriced_fare_cup',
+  'scheduled_price_rose',
 ] as const;
 /** Columns one migration adds together: when the server lacks one, it lacks them all. */
-const OPTIONAL_COLUMN_GROUPS: readonly (readonly string[])[] = [ARRIVAL_REQUEST_COLUMNS];
+const OPTIONAL_COLUMN_GROUPS: readonly (readonly string[])[] = [
+  ARRIVAL_REQUEST_COLUMNS,
+  ['scheduled_quoted_fare_cup', 'scheduled_repriced_fare_cup', 'scheduled_price_rose'],
+];
 /**
  * How long a read trusts that a column is missing. Short on purpose: a migration applied while the
  * app is open (00783 during a session) must reach that session without a restart, so each column

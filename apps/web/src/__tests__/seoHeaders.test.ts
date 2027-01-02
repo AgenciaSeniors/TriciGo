@@ -50,6 +50,7 @@ const PRIVATE = [
   '/refer/ABC123',
   '/promo/BIENVENIDA',
   '/resumen-diario/baja',
+  '/correos/baja',
   '/login',
   '/book',
   '/complete-profile',
@@ -59,6 +60,7 @@ const PRIVATE = [
   '/wallet',
   '/profile/edit',
   '/notifications',
+  '/negocios',
 ];
 
 const PUBLIC = [

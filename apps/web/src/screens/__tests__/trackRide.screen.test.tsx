@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { advance, flush, getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, cleanupScreens, flush, getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -38,7 +38,7 @@ vi.mock('next/link', () => ({
 }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 // Nine minutes from the driver to wherever the page asks.
-vi.mock('@/services/geoService', () => ({ fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
+vi.mock('@tricigo/utils', async (original) => ({ ...(await original<object>()), fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
 
 const events = vi.hoisted(() => ({ trackRideCanceled: vi.fn(), trackRideRated: vi.fn() }));
 vi.mock('@/lib/rideEvents', () => events);
@@ -155,6 +155,83 @@ describe('canceling on /track/[id]', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('cancels only with the impact that was read: another one is shown and asked again (TG-507)', async () => {
+    const checked = '/rest/v1/rpc/cancel_ride_with_impact';
+    const drop = { rating_penalized: true, is_grace: false, cancel_count_24h: 1, rating_value: 3, stars_before: 4.8, stars_after: 4.5 };
+    backend.onPath('/rest/v1/rpc/preview_cancellation_rating_impact', () => json([{ rating_penalized: false, stars_before: 4.8, stars_after: 4.8 }]));
+    let sent = 0;
+    backend.onPath(checked, () => {
+      if (++sent === 1) return json({ error: 'ride_cancel_impact_changed', ...drop });
+      row = { ...row, status: 'canceled', canceled_at: new Date().toISOString() };
+      return json({ success: true, ...drop });
+    });
+    await openDialog();
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_no_penalty')));
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_impact_changed_drop')));
+    expect(screenText()).toContain('★ 4.8 → ★ 4.5');
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
+
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(calls(checked).map((r) => (r.body as { p_expected_penalized: boolean }).p_expected_penalized)).toEqual([false, true]);
+    expect(events.trackRideCanceled).toHaveBeenCalledTimes(1);
+  });
+
+  const missingRpc = (name: string) => () => json({ code: 'PGRST202',
+    message: `Could not find the function public.${name}(p_ride_id) in the schema cache` }, { status: 404 });
+
+  // Without a verdict nothing says that it is free, and the ride can still be canceled.
+  it.each([
+    ['is missing', missingRpc('preview_cancellation_rating_impact')],
+    ['is empty', () => json(null)],
+    ['has no verdict', () => json([{ stars_before: 4.8 }])],
+  ])('when the preview %s, says that the impact is unknown and cancels with one confirmation', async (_name, answer) => {
+    for (const withMigration of [false, true]) {
+      row = ride();
+      backend.requests.length = 0;
+      backend.onPath('/rest/v1/rpc/preview_cancellation_rating_impact', answer);
+      if (!withMigration) backend.onPath('/rest/v1/rpc/cancel_ride_with_impact', missingRpc('cancel_ride_with_impact'));
+      await openDialog();
+      await pick(rider('ride.cancel_reason_other'));
+      await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_impact_unknown')));
+      expect(screenText()).not.toContain(rider('ride.cancel_no_penalty'));
+      await press(getButton(rider('ride.cancel_confirm')));
+      await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+      expect(calls('/rest/v1/rpc/cancel_ride').map((r) => [r.path, (r.body as { p_expected_status: string }).p_expected_status]))
+        .toEqual([['/rest/v1/rpc/cancel_ride', 'driver_en_route']]);
+      await cleanupScreens();
+    }
+  });
+
+  it('knows that it canceled when the answer was lost, and does not say what it did to the rating (TG-507)', async () => {
+    backend.onPath('/rest/v1/rpc/cancel_ride_with_impact', () => {
+      row = { ...row, status: 'canceled', canceled_by: RIDER_ID, canceled_at: new Date().toISOString() };
+      throw new TypeError('Failed to fetch');
+    });
+    await openDialog();
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
+    expect(events.trackRideCanceled.mock.calls).toEqual([[RIDE_ID, 'other', 'unknown']]);
+  });
+
+  it('says that it does not know when the ride could not be read either', async () => {
+    await openDialog();
+    await pick(rider('ride.cancel_reason_other'));
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
+    backend.onPath('/rest/v1/rpc/cancel_ride_with_impact', () => { throw new TypeError('Failed to fetch'); });
+    backend.onPath('/rest/v1/rides', () => { throw new TypeError('Failed to fetch'); });
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.cancel_unconfirmed')));
+    expect(screenText()).not.toContain(web('track.cancel_failed'));
+    expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
+  });
+
   it('while searching only asks to confirm', async () => {
     row = ride({ status: 'searching', driver_id: null });
     await openDialog();
@@ -171,7 +248,8 @@ describe('canceling on /track/[id]', () => {
     await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
     await press(getButton(rider('ride.cancel_confirm')));
     await waitFor(() => expect(screenText()).toContain(web('track.cancel_failed')));
-    expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false);
+    // It reads the impact again before the next try.
+    await waitFor(() => expect(isDisabled(getButton(rider('ride.cancel_confirm')))).toBe(false));
     expect(events.trackRideCanceled).not.toHaveBeenCalled();
   });
 
@@ -203,9 +281,9 @@ describe('/track/[id], before and after a driver accepts', () => {
   ])('with the driver on the map (%s), the minutes say to where', async (status, key) => {
     row = ride({ status });
     backend.onPath('/rest/v1/rpc/get_driver_position', () =>
-      json([{ latitude: 23.12, longitude: -82.37, heading: 0, speed: 5, recorded_at: new Date().toISOString() }]));
+      json([{ latitude: 23.12, longitude: -82.37, heading: 0, speed: 5, age_s: 2, recorded_at: new Date().toISOString() }]));
     await renderScreen(TrackRidePage);
-    await waitFor(() => getByText(web(key, { min: 9 })));
+    await waitFor(() => expect(screenText()).toContain(web(key, { min: 9 })));
   });
 
   it('offers the split once there is a driver', async () => {
@@ -442,7 +520,7 @@ describe('TG-65 redispatch on tracking', () => {
   it('recovers the persistent notice on reload, keeps the price and offers cancel', async () => {
     row = returnedSearch();
     await renderScreen(TrackRidePage);
-    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.driver_redispatch_notice')));
     expect(screenText()).toContain('1,500');
     expect(getButton(rider('ride.cancel_ride'))).toBeTruthy();
     expect(screenText()).not.toContain('Carlos Pérez');
@@ -463,13 +541,13 @@ describe('TG-65 redispatch on tracking', () => {
       return json({ success: true, rating_penalized: false, fee_cup: 0 });
     });
     await press(getButton(rider('ride.cancel_confirm')));
-    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.driver_redispatch_notice')));
     expect(calls('/rest/v1/rpc/cancel_ride')[0]?.body).toMatchObject({
       p_expected_status: 'driver_en_route', p_expected_driver_id: DRIVER_PROFILE_ID, p_expected_driver_redispatch_at: null });
     expect(events.trackRideCanceled).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(web('track.cancel_moved_on'));
     expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
-    await press(getButton(rider('ride.cancel_ride')));
+    await press(getButton(web('track.cancel_ask_again')));
     await press(getButton(rider('ride.cancel_search_confirm')));
     expect(calls('/rest/v1/rpc/cancel_ride')[1]?.body).toMatchObject({
       p_expected_status: 'searching', p_expected_driver_id: null, p_expected_driver_redispatch_at: newAt });
@@ -478,7 +556,7 @@ describe('TG-65 redispatch on tracking', () => {
   it('does not label an ordinary search as a driver cancellation', async () => {
     row = ride({ status: 'searching', driver_id: null }); await renderScreen(TrackRidePage);
     await waitFor(() => getButton(rider('ride.cancel_ride')));
-    expect(screenText()).not.toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).not.toContain(rider('ride.driver_redispatch_notice'));
   });
 });
 
@@ -498,10 +576,12 @@ it('TG-65 polling ignores a late old assignment after the new unassigned search'
   row = ride({ status: 'searching', driver_id: null, updated_at: '2026-12-12T18:01:00Z',
     driver_redispatch_at: '2026-12-12T18:01:00Z', estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
   await advance(3100);
-  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(screenText()).toContain(rider('ride.driver_redispatch_notice'));
+  // The question was about the driver of before: it stays, and says that nothing was canceled.
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain(web('track.cancel_moved_on'));
+  expect(queryAllByText(rider('ride.cancel_confirm'))).toHaveLength(0);
   give(); await flush();
-  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+  expect(screenText()).toContain(rider('ride.driver_redispatch_notice'));
   expect(screenText()).toContain('1,500');
   expect(screenText()).not.toContain('Carlos Pérez');
   expect(calls('/rest/v1/rpc/touch_searching_ride').length).toBeGreaterThan(0);
@@ -530,21 +610,21 @@ describe('TG-65 tracking a replacement without observing searching', () => {
     await pollReplacement(status, 'accepted', newAt);
     expect(screenText()).toContain('Replacement driver');
     expect(screenText()).not.toContain('Original driver');
-    expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web('track.step_accepted'));
+    expect(document.querySelector('.track-status-title')?.textContent).toBe(web('track.step_accepted'));
   });
   describe.each(['driver_en_route', 'arrived_at_pickup'])('replacement from %s', (status) => {
     it.each([oldAt, '2026-12-12T17:00:00Z', undefined, 'invalid'])('keeps A for an ambiguous/stale version %s', async (updated_at) => {
       await pollReplacement(status, 'accepted', updated_at);
       expect(screenText()).toContain('Original driver');
       expect(screenText()).not.toContain('Replacement driver');
-      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(
+      expect(document.querySelector('.track-status-title')?.textContent).toBe(web(
         status === 'driver_en_route' ? 'track.step_en_route' : 'track.step_arrived'));
     });
   });
   it.each([
     ['arrived_at_pickup', 'accepted', DRIVER_PROFILE_ID, 'track.step_arrived', false],
     ['in_progress', 'accepted', driverB, 'track.step_in_progress', false],
-    ['arrived_at_destination', 'in_progress', driverB, 'track.step_arrived_destination', false],
+    ['arrived_at_destination', 'in_progress', driverB, 'track.step_at_destination', false],
     ['completed', 'accepted', driverB, 'track.step_completed', false],
     ['canceled', 'accepted', driverB, null, false],
     ['disputed', 'accepted', driverB, null, false],
@@ -555,11 +635,7 @@ describe('TG-65 tracking a replacement without observing searching', () => {
     await pollReplacement(status, next, newAt, driver_id);
     expect(screenText()).toContain(accepted ? 'Replacement driver' : 'Original driver');
     expect(screenText()).not.toContain(accepted ? 'Original driver' : 'Replacement driver');
-    if (step) {
-      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
-      // The badge names the same step: it said "Viaje en curso" from the moment of the accept.
-      expect(document.querySelector('.track-status-badge')?.textContent).toBe(web(step));
-    }
+    if (step) expect(document.querySelector('.track-status-title')?.textContent).toBe(web(step));
   });
 });
 

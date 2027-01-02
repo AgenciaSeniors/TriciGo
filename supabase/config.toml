@@ -440,6 +440,8 @@ verify_jwt = false
 verify_jwt = false
 [functions.process-sms-dlr]
 verify_jwt = false
+[functions.process-digits-dlr]
+verify_jwt = false
 [functions.process-netopia-webhook]
 verify_jwt = false
 [functions.check-netopia-payment]
@@ -514,6 +516,9 @@ verify_jwt = true
 verify_jwt = true
 [functions.search-places-google]
 verify_jwt = true
+# TG-38: the driver assistant. The caller is always the driver of the session (auth.getUser inside).
+[functions.driver-assistant]
+verify_jwt = true
 # TG-3: the "Email receipt" button. Checks the caller is a party of the ride inside.
 [functions.send-ride-receipt]
 verify_jwt = true
@@ -531,6 +536,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.sync-weather]
 verify_jwt = true
+[functions.sync-weather-forecast]
+verify_jwt = true
 [functions.check-sms-balance]
 verify_jwt = true
 [functions.check-digits-balance]
@@ -547,6 +554,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.team-digest-unsubscribe]
 verify_jwt = false
+[functions.marketing-unsubscribe]
+verify_jwt = false
 [functions.team-invitation-code]
 verify_jwt = false
 [functions.notify-document-rejection]
@@ -556,6 +565,8 @@ verify_jwt = true
 [functions.import-mapbox-poi]
 verify_jwt = true
 [functions.register-login-device]
+verify_jwt = true
+[functions.quote-business-delivery]
 verify_jwt = true
 
 [analytics]

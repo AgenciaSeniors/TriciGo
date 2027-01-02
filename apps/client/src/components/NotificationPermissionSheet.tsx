@@ -182,7 +182,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
 
       {/* Bottom sheet */}
       <View
-        className="bg-white dark:bg-neutral-900 rounded-t-3xl px-6 pt-6"
+        className="bg-white dark:bg-cuban-dark-paper rounded-t-3xl px-6 pt-6"
         style={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
       >
         {/* Handle */}
@@ -242,7 +242,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
 
         <Button
           title={denied
-            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' })
             : t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })}
           onPress={handleEnable}
           fullWidth

@@ -11,7 +11,8 @@
 // the ranking + label + constants layer on top.
 // ============================================================
 
-import { haversineDistance, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, asReceived, parseCornerQuery, parseCubanAddress, pointAddressText, type ReceivedText, type SearchBoxResult } from './geo';
+import { haversineDistance, usablePosition, searchOriginInCuba, computeSpecificity, tricigoCategoryEmoji, isGenericStreetAddress, isSameSearchPlace, asReceived, parseCornerQuery, parseCubanAddress, pointAddressText, type ReceivedText, type SearchBoxResult } from './geo';
+import { categoryQueryCategories } from './categoryQuery';
 import { isNearText } from './addressText';
 import { addressLostItsStreet, cleanAddress } from './addressPlaces';
 import { HAVANA_RIDER_NEIGHBOURHOODS } from './cubanPlaceNames';
@@ -31,6 +32,7 @@ export interface ScorableResult {
   /** Provider category (Google `types[0]` / Mapbox feature type) — lets the
    *  score sink zone-level rows. Optional: history rows don't carry it. */
   matchedCategory?: string | null;
+  tricigoCategory?: string | null;
   category?: string;
   address?: string;
   received?: ReceivedText;
@@ -404,10 +406,9 @@ export function scoreSearchResult(
 }
 
 /**
- * Stable ranking: proximity bucket dominates, then the multi-factor
- * score, then original order. Non-mutating. Within a single city every
- * result shares bucket 0, so the score decides as before — the bucket
- * only kicks in to push far-province results below nearby ones.
+ * A filtered category search asks for the nearest place of that kind.
+ * A named search or a mixed list still ranks by proximity band. Within
+ * equal distances or bands, use relevance, then the original order.
  */
 export function rankSearchResults<T extends ScorableResult>(
   results: ReadonlyArray<T>,
@@ -416,18 +417,25 @@ export function rankSearchResults<T extends ScorableResult>(
   frequentZones?: ReadonlyArray<GeoPointLike>,
 ): T[] {
   const origin = searchOriginInCuba(proximity);
+  const categories = origin && categoryQueryCategories(query);
+  const nearestFirst = categories && results.every((r) => categories.has(r.tricigoCategory ?? ''));
+
+  function proximityKey(row: T): number {
+    if (!origin) return 0;
+    // haversineDistance returns zero for a missing coordinate, which would win.
+    if (nearestFirst && !usablePosition(row.latitude, row.longitude)) return Infinity;
+    const meters = haversineDistance(row, origin);
+    return nearestFirst ? meters : proximityBucket(meters);
+  }
+
   return results
     .map((r, i) => ({
       r,
       i,
-      bucket: origin
-        ? proximityBucket(
-            haversineDistance({ latitude: r.latitude, longitude: r.longitude }, origin),
-          )
-        : 0,
+      proximity: proximityKey(r),
       score: scoreSearchResult(r, query, origin, frequentZones),
     }))
-    .sort((a, b) => a.bucket - b.bucket || b.score - a.score || a.i - b.i)
+    .sort((a, b) => a.proximity - b.proximity || b.score - a.score || a.i - b.i)
     .map((x) => x.r);
 }
 
@@ -448,7 +456,12 @@ export function rankSearchResults<T extends ScorableResult>(
  * zone ~180 m from ours, absorbed our row and then fell past the cap, so
  * neither was shown. A local row with nothing in `ranked` (dropped by a
  * filter) is skipped for the next one. With an origin in Cuba the proximity
- * buckets already rank it, so the list is just capped.
+ * buckets already rank it, so the list is just capped, except for a place that
+ * the rider wrote by its whole name (`query`): Google's zone absorbed ours and
+ * loses points against specific rows, so "reparto bahia" from El Capitolio
+ * showed six nearer places with "Bahía" in their name and not the neighbourhood
+ * (TG-43). That row keeps the last slot. The word of a category ("parque") is
+ * not the name of a place.
  */
 export function capSearchResults<
   T extends { place_name?: string; address?: string; latitude: number; longitude: number; received?: ReceivedText },
@@ -458,14 +471,23 @@ export function capSearchResults<
   cap: number,
   localRows: ReadonlyArray<L> | null | undefined,
   national: boolean,
+  query = '',
 ): T[] {
   const capped = ranked.slice(0, cap);
-  if (!national || !localRows || localRows.length === 0 || cap <= 0) return capped;
-  const same = (r: T, l: L) =>
-    (r as unknown) === (l as unknown) ||
-    (r.place_name === l.place_name && r.latitude === l.latitude && r.longitude === l.longitude);
-  const standsFor = (l: L): T | undefined => {
-    const itself = ranked.find((r) => same(r, l));
+  if (!localRows || cap <= 0) return capped;
+  const match = national ? firstShown(ranked, localRows) : placeWrittenByName(ranked, localRows, query);
+  if (!match || capped.includes(match)) return capped;
+  return [...capped.slice(0, Math.max(0, cap - 1)), match];
+}
+
+type PlaceRow = { place_name?: string; address?: string; latitude: number; longitude: number; received?: ReceivedText };
+
+/** The row of `ranked` for the first of our rows that is still in it, itself or through the row that absorbed it. */
+function firstShown<T extends PlaceRow>(ranked: ReadonlyArray<T>, localRows: ReadonlyArray<PlaceRow>): T | undefined {
+  for (const l of localRows) {
+    const itself = ranked.find((r) =>
+      (r as unknown) === (l as unknown) ||
+      (r.place_name === l.place_name && r.latitude === l.latitude && r.longitude === l.longitude));
     if (itself) return itself;
     let best: T | undefined;
     let bestMeters = Infinity;
@@ -477,15 +499,25 @@ export function capSearchResults<
         bestMeters = meters;
       }
     }
-    return best;
-  };
-  for (const local of localRows) {
-    const match = standsFor(local);
-    if (!match) continue; // dropped by a filter: try the next one
-    if (capped.includes(match)) return capped;
-    return [...capped.slice(0, Math.max(0, cap - 1)), match];
+    if (best) return best; // else dropped by a filter: the next one
   }
-  return capped;
+  return undefined;
+}
+
+/**
+ * The row of `ranked` for the place of ours whose whole name is what the rider
+ * wrote, if there is one (see `capSearchResults`). The list with history also
+ * asks: counted inside the same length, two recents pushed that row out again.
+ */
+export function placeWrittenByName<T extends PlaceRow>(
+  ranked: ReadonlyArray<T>,
+  localRows: ReadonlyArray<PlaceRow> | null | undefined,
+  query: string,
+): T | undefined {
+  const plain = (text: string | undefined) => stripAccents((text ?? '').toLowerCase()).trim().replace(/\s+/g, ' ');
+  const written = plain(query);
+  if (!localRows || written === '' || categoryQueryCategories(query)) return undefined;
+  return firstShown(ranked, localRows.filter((l) => plain(asReceived(l).place_name) === written));
 }
 
 const GENERIC_PIN = '📍';

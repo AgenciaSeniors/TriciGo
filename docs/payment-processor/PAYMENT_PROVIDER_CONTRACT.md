@@ -16,6 +16,14 @@ contrato.
 
 - **Entrada:** el cuerpo de `RechargeIntentRequest` (`packages/types/src/payment.ts`),
   serializado como `{ user_id, amount_cup, recharge_type, corporate_account_id? }`.
+  Desde TG-491 lleva también `billing_country` (ISO 3166-1 alfa-2, el país de la
+  tarjeta que eligió quien paga). NETOPIA lo exige o lo saca del teléfono
+  confirmado; un proveedor que pida el país en su propia página puede ignorarlo.
+  Desde TG-493 (00860) puede llevar `shortfall` (`{ owed_cup, covers_cup, arrives_cup }`):
+  lo que la pantalla dijo que falta cubrir de una recarga que se devolvió, lo que se
+  descuenta de esta y lo que llega. Si no son esos números con la tasa con la que se crea
+  el pago, responde 409 `recharge_shortfall` con los correctos y la tasa, y no abre el pago
+  (`_shared/recharge-shortfall.ts`). Un proveedor nuevo tiene que hacer lo mismo.
 - **Debe:**
   1. Validar: JWT del caller (`auth.uid()` = `user_id` o admin), región (bloqueo
      OFAC por `cf-ipcountry`), monto contra `X_min_recharge_cup` /

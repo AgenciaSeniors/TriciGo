@@ -18,7 +18,7 @@ import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from 
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { colors } from '@tricigo/theme';
-import { clearGeocodeCache } from '@/services/geocodeCache';
+import { clearGeocodeCache, setCachedResults } from '@/services/geocodeCache';
 import { setThemeMode, themeStore } from '@/stores/theme.store';
 import { contrast, over, sameColour } from './colour';
 
@@ -89,6 +89,151 @@ async function search(query: string) {
 }
 
 const release = (query: string) => act(async () => { held[query]!.splice(0).forEach((go) => go()); });
+
+describe('the first search after a quiet while (P33)', () => {
+  const ours = () => backend.requests.filter((r) => /search_pois_smart|search_streets/.test(r.path));
+
+  it('is asked as the person, who has 8 s and not the 3 s of the public key', async () => {
+    places = { coppelia: ['Coppelia'] };
+    await openSearch();
+    await search('coppelia');
+    await waitFor(() => getByText('Coppelia'), 4000);
+    expect(ours().length).toBeGreaterThanOrEqual(2);
+    // The token of the session and not the public key, which goes in its own header.
+    for (const { headers } of ours()) expect(headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\./);
+  });
+
+  it('that not even that is enough for is not asked again on its own, and Reintentar brings it', async () => {
+    let cut = true;
+    backend.onPath(`${RPC}search_pois_smart`, () => (cut
+      ? json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
+      : json(rows(['Coppelia']))));
+    await openSearch();
+    await search('coppelia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(ours().filter((r) => r.path.includes('pois'))).toHaveLength(1);
+    cut = false;
+    await press(getButton('Reintentar'));
+    await waitFor(() => getByText('Coppelia'), 4000);
+  });
+});
+
+describe('the name of who found the place', () => {
+  const GOOGLE = { place_name: 'Café Licencia', address: 'Calle 23 #1, La Habana', latitude: 23.14, longitude: -82.38, category: 'cafe', source: 'google' };
+  const typed = (query: string) => typeInto(getField(FIELD), query);
+
+  it('stays with a saved place of Google when the connection is lost', async () => {
+    backend.onFunction('search-places-google', () => (connected ? json({ data: [GOOGLE] }) : noInternet()));
+    await openSearch();
+    await search('cafe licencia');
+    await waitFor(() => getByText('Café Licencia'), 4000);
+    expect(screenText()).toContain('Powered by Google');
+    connected = false;
+    clearPoiCaches();
+    await typed('');
+    expect(screenText()).not.toContain('Powered by Google');
+    await typed('cafe licencia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(getByText('Café Licencia')).toBeTruthy();
+    expect(screenText()).toContain('Powered by Google');
+  });
+
+  it('is not said of a saved place that is ours', async () => {
+    places = { 'cafe nuestro': ['Café Nuestro'] };
+    await openSearch();
+    await search('cafe nuestro');
+    await waitFor(() => getByText('Café Nuestro'), 4000);
+    connected = false;
+    clearPoiCaches();
+    await typed('');
+    await typed('cafe nuestro');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(getByText('Café Nuestro')).toBeTruthy();
+    expect(screenText()).not.toContain('Powered by');
+  });
+
+  it('is said of a place saved by an app that did not keep who found it', async () => {
+    await setCachedResults('cafe viejo', [{ address: 'Calle 23 #1, La Habana', displayName: 'Café Viejo', latitude: 23.14, longitude: -82.38, category: 'cafe' }]);
+    connected = false;
+    await openSearch();
+    await typed('cafe viejo');
+    await waitFor(() => getByText('Café Viejo'), 4000);
+    expect(screenText()).toContain('Powered by Google');
+  });
+});
+
+// TG-510, on Android from El Capitolio: the neighbourhood was not in the list, and with matching recents it was still
+// missing after the search kept a row for it: the history took that row. What both servers answered on 2027-01-01.
+describe('a place written by its whole name, from Havana', () => {
+  const GOOGLE = [
+    { source: 'google', place_name: 'Reparto Bahía', address: 'Reparto Antonio Güiteras, La Habana', latitude: 23.1440833, longitude: -82.3099154, specificity: 0.95, matchedCategory: 'sublocality_level_1', category: 'sublocality_level_1' },
+    { source: 'google', place_name: 'Reparto Bahia Habana del este', address: 'Cerca de Camagüey', latitude: 21.521757, longitude: -77.781167, specificity: 0.95, matchedCategory: 'establishment', category: 'establishment' },
+  ];
+  const OURS = ([
+    ['Reparto Bahia', 23.1425, -82.3103], ['BAHIA Rooftop', 23.1339, -82.3482], ['Hostal Morro_Bahia', 23.143, -82.3573],
+    ['Restaurante La Bahia', 23.144, -82.3579], ['Bahia', 23.1414, -82.3488], ['Policlínico del Bahía', 23.1477, -82.3052],
+    ['Cafe Bahia', 23.121, -82.4178], ['Reparto Nuñez', 23.0888, -82.3151],
+  ] as const).map(([name, latitude, longitude]) => ({ name, address: `${name}, La Habana`, latitude, longitude, category: 'other' }));
+  const recents = ['Reparto Bahía Norte, Cienfuegos', 'Reparto Bahía Sur, Cienfuegos'].map((address, i) => ({
+    address, latitude: 22.15 + i * 0.02, longitude: -80.45, timestamp: i,
+  }));
+
+  it.each([0, 1, 2])('stays in the list with %i matching recents', async (count) => {
+    backend.onFunction('search-places-google', () => (connected ? json({ data: GOOGLE }) : noInternet()));
+    backend.onPath(`${RPC}search_pois_smart`, () => (connected ? json(OURS) : noInternet()));
+    await openSearch({ recentAddresses: recents.slice(0, count) });
+    await search('reparto bahia');
+    await waitFor(() => getByText('Hostal Morro_Bahia'), 4000);
+    expect(queryAllByText('Reparto Bahía')).toHaveLength(1);
+    for (const { address } of recents.slice(0, count)) expect(screenText()).toContain(address.split(',')[0]);
+
+    // And in the rows saved from that search, without a connection.
+    connected = false;
+    clearPoiCaches();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'reparto bahia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(queryAllByText('Reparto Bahía')).toHaveLength(1);
+  });
+
+  // The provider can call our place by another name: on the saved rows alone, nothing told that it was the one.
+  it.each([0, 1, 2])('stays too when the provider names it otherwise, with %i matching recents', async (count) => {
+    const hotel = { latitude: 23.1433, longitude: -82.3806 };
+    const google = [{ source: 'google', place_name: 'Hotel Nacional', address: 'Calle 21 y O, Vedado, La Habana', ...hotel, specificity: 0.5, category: 'lodging' }];
+    const near = ['Bar', 'Cabaret', 'Cafetería', 'Galería', 'Jardines', 'Piscina', 'Tienda', 'Taxi'].map((kind, i) => ({
+      name: `${kind} del Hotel Nacional de Cuba`, address: `Calle ${i + 1}, La Habana`, latitude: 23.1352 + i * 0.002, longitude: -82.3597 + i * 0.002, category: 'other',
+    }));
+    backend.onFunction('search-places-google', () => (connected ? json({ data: google }) : noInternet()));
+    backend.onPath(`${RPC}search_pois_smart`, () => (connected
+      ? json([{ name: 'Hotel Nacional de Cuba', address: 'Vedado, La Habana', ...hotel, category: 'hotel' }, ...near]) : noInternet()));
+    const others = ['Varadero', 'Holguín'].map((city, i) => ({
+      address: `Hotel Nacional de Cuba ${city}`, latitude: 22.15 - i, longitude: -80.45 + i, timestamp: i,
+    }));
+    await openSearch({ recentAddresses: others.slice(0, count) });
+    await search('hotel nacional de cuba');
+    await waitFor(() => getByText(near[0]!.name), 4000);
+    expect(queryAllByText('Hotel Nacional')).toHaveLength(1);
+
+    connected = false;
+    clearPoiCaches();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'hotel nacional de cuba');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(queryAllByText('Hotel Nacional')).toHaveLength(1);
+  });
+
+  it('in the rows an older version saved, without the mark, it is told by its name', async () => {
+    const saved = ['Bahia', 'BAHIA Rooftop', 'Cafe Bahia', 'Bar Bahia', 'Hostal Bahia', 'Reparto Bahia'].map((displayName, i) => ({
+      displayName, address: `Calle ${i + 1}, La Habana`, latitude: 23.136 + i * 0.003, longitude: -82.36 + i * 0.003, provider: 'supabase' as const,
+    }));
+    await setCachedResults('reparto bahia', saved, { latitude: 23.1352, longitude: -82.3597 });
+    connected = false;
+    await openSearch({ recentAddresses: recents });
+    await typeInto(getField(FIELD), 'reparto bahia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(queryAllByText('Reparto Bahia')).toHaveLength(1);
+  });
+});
 
 describe('an answer that arrives late', () => {
   it('never replaces the rows of the words now in the box', async () => {
@@ -194,7 +339,7 @@ describe('"Usar mi ubicación" that answers late', () => {
     expect(getByText('Café Uno')).toBeTruthy();
     await press(getButton(rider('ride.clear_search_a11y')));
     await press(myLocation());
-    expect(onSelect.mock.calls).toEqual([['Calle del GPS, La Habana', { latitude: 23.1352, longitude: -82.3597 }]]);
+    expect(onSelect.mock.calls).toEqual([['Calle del GPS, La Habana', { latitude: 23.1352, longitude: -82.3597 }, { fromGps: true }]]);
   });
 
   it('says so when the phone does not give the location', async () => {

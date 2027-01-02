@@ -10,7 +10,7 @@
  * system instead of a hard-coded hex pair.
  */
 import React from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, useWindowDimensions } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber } from '@tricigo/theme';
@@ -24,6 +24,7 @@ interface PeriodTabsProps {
 
 export function PeriodTabs({ period, onChange }: PeriodTabsProps) {
   const { t } = useTranslation('driver');
+  const largeText = useWindowDimensions().fontScale > 1.3;
 
   const labels: Record<Period, string> = {
     day: t('earnings.today', { defaultValue: 'Hoy' }),
@@ -42,8 +43,10 @@ export function PeriodTabs({ period, onChange }: PeriodTabsProps) {
           <Pressable
             key={p}
             onPress={() => onChange(p)}
-            className="flex-1 min-h-[48px] justify-center rounded-full items-center"
+            className="min-h-[48px] justify-center rounded-full items-center"
+            // With large text each tab takes what its name needs: in thirds, "Semana" broke at 320 dp (TG-513).
             style={{
+              ...(largeText ? { flexGrow: 1, flexShrink: 1, paddingHorizontal: 8 } : { flex: 1 }),
               backgroundColor: active
                 ? midnightEmber.accent[500]
                 : midnightEmber.screen.bg.sunken,

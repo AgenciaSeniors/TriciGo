@@ -2,7 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getSupabaseClient, useFeatureFlagState } from '@tricigo/api';
+import { getSupabaseClient, isElToqueSource, useFeatureFlagState } from '@tricigo/api';
 import {
   checkRechargeAmount,
   computeRechargeFeeUsd,
@@ -11,12 +11,15 @@ import {
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
 } from '@tricigo/utils';
+import { typedPhone } from '@tricigo/utils/cardCountry';
+import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
+import { CardCountrySelect } from '@/components/CardCountrySelect';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 
 type Recipient = { found: boolean; fullName?: string };
 type ReturnStatus = 'ok' | 'cancel' | 'processing' | null;
-type Field = 'phone' | 'amount' | 'name' | 'email';
+type Field = 'phone' | 'amount' | 'name' | 'email' | 'tel' | 'country';
 type Provider = 'netopia' | 'stripe';
 
 const LIMITS = RECHARGE_LIMITS.customer;
@@ -25,17 +28,25 @@ const LIMITS = RECHARGE_LIMITS.customer;
  *  leaves the user a real heads-up window rather than a surprise failure. */
 const RATE_STALE_WARN_H = 12;
 
+/** Why a payment did not start, in words of this page. Any other reason is `recharge.error`. */
+const REFUSALS: Record<string, string> = {
+  region_unsupported: 'recharge.error_region',
+  recipient_not_found: 'recharge.recipient_not_found',
+  recipient_unavailable: 'recharge.error_recipient_unavailable',
+  recipient_wallet_frozen: 'recharge.error_recipient_frozen',
+  fx_unavailable: 'common:errors.recharge_rate_unavailable',
+  billing_country_required: 'common:wallet.card_country_required',
+  invalid_billing_country: 'common:wallet.card_country_required',
+};
+
 type EfErrorBody = { ok?: boolean; error?: string; detail?: string; redirectUrl?: string };
 
 /**
- * Pull the server's own message out of a failed functions.invoke().
+ * Pull the server's answer out of a failed functions.invoke(), for its code: with it the page says what
+ * happened (the dollar rate is out of date, the wallet is suspended) and not only that it did not work.
  *
- * supabase-js wraps a non-2xx in a FunctionsHttpError whose `context` is the raw
- * Response — the JSON body (and therefore the EF's `detail`) is NOT on the error
- * object itself. Without this the page discarded a precise, already-translated
- * message (e.g. "Tipo de cambio USD→CUP no disponible o desactualizado") and
- * showed a generic "no se pudo procesar", which is what made the FX outage
- * undiagnosable from the UI.
+ * supabase-js wraps a non-2xx in a FunctionsHttpError whose `context` is the raw Response: the JSON body is
+ * NOT on the error object itself.
  */
 async function efErrorBody(err: unknown): Promise<EfErrorBody | null> {
   const ctx = (err as { context?: unknown })?.context;
@@ -58,8 +69,14 @@ export default function RechargePage() {
   const [amount, setAmount] = useState('');
   const [payerName, setPayerName] = useState('');
   const [email, setEmail] = useState('');
-  const [rate, setRate] = useState<number | null>(null);
-  const [rateAgeH, setRateAgeH] = useState<number | null>(null);
+  // The payer's. With none, NETOPIA's own page stops to ask for it, in Romanian (sandbox, 2027-01-02).
+  const [payerPhone, setPayerPhone] = useState('');
+  // The payer's too: `phone` is of the person who receives (TG-491).
+  const [cardCountry, setCardCountry] = useState<string | null>(null);
+  // The rate, whose it is and its age: always the three of the same answer.
+  const [quote, setQuote] = useState<{ rate: number; fromElToque: boolean; ageH: number | null } | null>(null);
+  const rate = quote?.rate ?? null;
+  const rateAgeH = quote?.ageH ?? null;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState<Field | null>(null);
@@ -84,15 +101,19 @@ export default function RechargePage() {
   // rate older than 24h, so the age is not cosmetic — it predicts whether paying
   // will work at all.
   useEffect(() => {
+    let canceled = false;
     (async () => {
       const { data } = await getSupabaseClient()
-        .from('exchange_rates').select('usd_cup_rate, fetched_at').eq('is_current', true).single();
-      if (data?.usd_cup_rate) setRate(Number(data.usd_cup_rate));
-      if (data?.fetched_at) {
+        .from('exchange_rates').select('usd_cup_rate, fetched_at, source').eq('is_current', true).single();
+      if (canceled || !data?.usd_cup_rate) return;
+      setQuote({
+        rate: Number(data.usd_cup_rate),
+        fromElToque: isElToqueSource(data.source),
         // Math.abs: a clock-skewed future timestamp reads as stale, never as fresh.
-        setRateAgeH(Math.abs(Date.now() - new Date(data.fetched_at as string).getTime()) / 3_600_000);
-      }
+        ageH: data.fetched_at ? Math.abs(Date.now() - new Date(data.fetched_at as string).getTime()) / 3_600_000 : null,
+      });
     })();
+    return () => { canceled = true; };
   }, []);
 
   // Active payment provider — admin switch (platform_config is anon-readable via
@@ -175,6 +196,7 @@ export default function RechargePage() {
     : t('recharge.rate_ago_days', { count: Math.round(rateAgeH / 24) });
   const rateStale = rateAgeH !== null && rateAgeH >= RATE_STALE_WARN_H;
 
+  const asksPhone = provider === 'netopia';
   const problems: Record<Field, string | null> = {
     phone: phone.replace(/\D/g, '').length < 8 ? t('recharge.error_phone')
       : lookupFailed ? t('recharge.error_phone_check')
@@ -183,6 +205,8 @@ export default function RechargePage() {
     amount: amountProblem ? t(`recharge.error_amount_${amountProblem}`, { ...LIMITS }) : null,
     name: payerName.trim().length >= 2 ? null : t('recharge.error_name'),
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? null : t('recharge.error_email'),
+    tel: asksPhone && !typedPhone(payerPhone) ? t('recharge.error_payer_phone') : null,
+    country: cardCountry ? null : t('common:wallet.card_country_required'),
   };
   // Leaving an empty field says nothing; trying to pay says everything.
   const leave = (field: Field, value: string) => {
@@ -195,9 +219,9 @@ export default function RechargePage() {
 
   async function handlePay() {
     setError(null);
-    const firstWrong = (['phone', 'amount', 'name', 'email'] as const).find((f) => problems[f]);
+    const firstWrong = (['phone', 'amount', 'name', 'email', 'tel', 'country'] as const).find((f) => problems[f]);
     if (firstWrong || amountUsd === null || !recipient?.found) {
-      setTouched({ phone: true, amount: true, name: true, email: true });
+      setTouched({ phone: true, amount: true, name: true, email: true, tel: true, country: true });
       if (lookupFailed) resolve(phone);
       if (firstWrong) document.getElementById(`rec-${firstWrong}`)?.focus();
       return;
@@ -205,20 +229,21 @@ export default function RechargePage() {
     setSubmitting(true);
     try {
       const { data, error: efErr } = await getSupabaseClient().functions.invoke(`create-${provider}-recharge-intent`, {
-        body: { phone: canonicalPhone(phone), amount_usd: amountUsd, payer_email: email, payer_name: payerName.trim() },
+        body: {
+          phone: canonicalPhone(phone), amount_usd: amountUsd, payer_email: email, payer_name: payerName.trim(), billing_country: cardCountry,
+          ...(asksPhone && { payer_phone: typedPhone(payerPhone) }),
+        },
       });
       // Prefer the server's own message. On a non-2xx it lives in the Response
       // body behind efErr.context; on a 200-with-ok:false it is already in data.
       const body: EfErrorBody | null = efErr ? await efErrorBody(efErr) : (data as EfErrorBody);
       if (efErr || !body?.ok || !body.redirectUrl) {
-        // region_unsupported is the one detail the EFs return in English, and this
-        // page is Spanish-first for the diaspora — translate that one, pass the
-        // rest through (they are already user-facing Spanish).
-        const msg = body?.error === 'region_unsupported'
-          ? t('recharge.error_region')
-          : body?.error === 'amount_too_low' || body?.error === 'amount_too_high'
-            ? t(`recharge.error_${body.error}`, { ...LIMITS })
-            : (body?.detail ?? t('recharge.error'));
+        // In the language of who pays. What the server says stays out: it is Spanish, or what NETOPIA or the
+        // database answered, in English. The log goes to Sentry, so it has only the code.
+        console.error('Recharge not started:', body?.error);
+        const msg = body?.error === 'amount_too_low' || body?.error === 'amount_too_high'
+          ? t(`recharge.error_${body.error}`, { ...LIMITS })
+          : t(REFUSALS[body?.error ?? ''] ?? 'recharge.error');
         setError(msg);
         setSubmitting(false);
         return;
@@ -425,6 +450,7 @@ export default function RechargePage() {
             value={rate ? `${rate.toLocaleString('es-CU')} CUP / USD` : '—'}
             hint={rate && rateAge ? t('recharge.rate_updated', { ago: rateAge }) : undefined}
           />
+          {quote?.fromElToque && <RateSource style={{ marginBottom: '0.3rem' }} />}
           <SummaryRow label={t('recharge.fee')} value={fee} />
           <SummaryRow label={t('recharge.total')} value={total} bold />
           <div style={{ height: 1, background: 'var(--border-light)', margin: '0.65rem 0' }} />
@@ -490,13 +516,44 @@ export default function RechargePage() {
           <FieldError id="rec-email-error" text={shown('email')} />
         </div>
 
+        {/* 6 — payer phone, only for NETOPIA */}
+        {asksPhone && (
+          <div style={{ marginBottom: '1.4rem' }}>
+            <label htmlFor="rec-tel" style={label}>{t('recharge.payer_phone')}</label>
+            <div style={fieldWrap('tel', !!shown('tel'))}>
+              <input
+                id="rec-tel" value={payerPhone} onChange={(e) => setPayerPhone(e.target.value)}
+                onFocus={() => setFocused('tel')} onBlur={() => leave('tel', payerPhone)}
+                type="tel" inputMode="tel" autoComplete="tel" maxLength={24} placeholder={t('recharge.payer_phone_placeholder')}
+                aria-label={t('recharge.payer_phone')} aria-invalid={!!shown('tel')} aria-describedby="rec-tel-hint rec-tel-error" style={inputBare}
+              />
+            </div>
+            <p id="rec-tel-hint" style={{ ...helper, lineHeight: 1.45 }}>{t('recharge.payer_phone_hint')}</p>
+            <FieldError id="rec-tel-error" text={shown('tel')} />
+          </div>
+        )}
+
+        {/* 7 — the country of the payer's card */}
+        <div style={{ marginBottom: '1.4rem' }}>
+          <label htmlFor="rec-country" style={label}>{t('common:wallet.card_country')}</label>
+          <div style={fieldWrap('country', !!shown('country'))}>
+            <CardCountrySelect
+              id="rec-country" value={cardCountry} onChange={setCardCountry} disabled={submitting}
+              onFocus={() => setFocused('country')} onBlur={() => setFocused(null)}
+              aria-invalid={!!shown('country')} aria-describedby="rec-country-hint rec-country-error" style={inputBare}
+            />
+          </div>
+          <p id="rec-country-hint" style={{ ...helper, lineHeight: 1.45 }}>{t('common:wallet.card_country_hint')}</p>
+          <FieldError id="rec-country-error" text={shown('country')} />
+        </div>
+
         {error && (
           <p role="alert" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--error, #d14343)', fontSize: '0.86rem', marginBottom: '0.85rem', fontWeight: 600 }}>
             <IconX /> {error}
           </p>
         )}
 
-        {/* 5 — pay */}
+        {/* 8 — pay */}
         <button
           onClick={handlePay} disabled={submitting || resolving}
           onMouseEnter={() => setBtnHover(true)} onMouseLeave={() => setBtnHover(false)}
@@ -515,7 +572,7 @@ export default function RechargePage() {
           {submitting ? `${t('recharge.pay')}…` : t('recharge.pay')}
         </button>
 
-        {/* 6 — who takes the payment and with which cards */}
+        {/* 9 — who takes the payment and with which cards */}
         <p style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: 'var(--text-tertiary)', fontSize: '0.78rem', margin: '1rem 0 0' }}>
           <span style={{ flexShrink: 0, display: 'flex' }}><IconLock /></span> {t(`recharge.paid_with_${provider}`)}
         </p>

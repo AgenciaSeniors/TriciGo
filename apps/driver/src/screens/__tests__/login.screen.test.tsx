@@ -8,9 +8,12 @@
 // for the previous number does not block the new one (#1291).
 // ============================================================
 
+import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
+import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
 import {
   advance,
   getButton,
@@ -20,7 +23,7 @@ import {
   queryAllButtons,
   renderScreen,
   screenText,
-  typeInto,
+  typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
@@ -30,6 +33,7 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { buttonDisabledColors } from '@tricigo/ui/Button';
 import LoginScreen from '../../../app/(auth)/login';
 
 const PHONE_FIELD = 'Número de teléfono';
@@ -41,10 +45,87 @@ beforeEach(() => {
   backend = installFakeSupabase();
 });
 
+it('uses the short local phone example with large text at 320 points', async () => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await renderScreen(LoginScreen);
+    expect(getField(PHONE_FIELD).getAttribute('placeholder')).toBe('5XXXXXXX');
+  } finally { dimensions.mockRestore(); }
+});
+
 async function sendCodeFor(phone: string) {
   await typeInto(getField(PHONE_FIELD), phone);
   await press(getButton(SEND));
 }
+
+const phoneNotice = () => document.querySelector('[role="alert"]');
+
+describe('driver login: phone feedback stays on its own route (TG-508)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it.each(['invalid', 'paused', 'limited'] as const)('can go straight to email after this warning (%s)', async (kind) => {
+    backend.onFunction('send-sms-otp', () => kind === 'paused' ? smsPausedResponse() : rateLimitedResponse(600));
+    await renderScreen(LoginScreen);
+    await sendCodeFor(kind === 'invalid' ? '1234567' : '50000001');
+
+    expect(backend.calls('send-sms-otp')).toHaveLength(kind === 'invalid' ? 0 : 1);
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(phoneNotice()).not.toBeNull();
+    await press(getButton(tr('auth.sign_in_email')));
+    expect(router.push).toHaveBeenCalledWith('/(auth)/email-login');
+    await act(async () => { blurScreens(); });
+    expect(phoneNotice()).toBeNull();
+    await act(async () => { refocusScreens(); });
+    expect(phoneNotice()).toBeNull();
+    expect(Toast.hide).not.toHaveBeenCalled();
+    if (kind === 'limited') expect(isDisabled(getButton(SEND))).toBe(true);
+  });
+
+  it('restarts the short warning on another tap and clears it on edit', async () => {
+    await renderScreen(LoginScreen);
+    await sendCodeFor('1234567');
+    await advance(1000);
+    await press(getButton(SEND));
+    await advance(2499);
+    expect(phoneNotice()?.textContent).toBe(tr('auth.invalid_phone'));
+    await advance(1);
+    expect(phoneNotice()).toBeNull();
+    expect(screenText()).toContain(tr('errors.contact_phone_invalid'));
+    await press(getButton(SEND));
+    expect(phoneNotice()).not.toBeNull();
+    await typeInto(getField(PHONE_FIELD), '50000001');
+    expect(phoneNotice()).toBeNull();
+  });
+
+  it('keeps the explanation after the SMS warning expires', async () => {
+    backend.onFunction('send-sms-otp', () => smsPausedResponse());
+    await renderScreen(LoginScreen);
+    await sendCodeFor('50000001');
+    await advance(3999);
+    expect(phoneNotice()?.textContent).toBe(tr('auth.sms_paused_email_login'));
+    await advance(1);
+    expect(phoneNotice()).toBeNull();
+    expect(screenText()).toContain(tr('auth.sms_paused_email_login'));
+  });
+
+  it('keeps a late rate limit without raising an alert over another screen', async () => {
+    let answer!: (r: Response) => void;
+    backend.onFunction('send-sms-otp', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    await renderScreen(LoginScreen);
+    await sendCodeFor('50000001');
+    await act(async () => { blurScreens(); });
+    answer(rateLimitedResponse(600));
+    await advance(0);
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(phoneNotice()).toBeNull();
+    await act(async () => { refocusScreens(); });
+    expect(phoneNotice()).toBeNull();
+    expect(isDisabled(getButton(SEND))).toBe(true);
+    expect(screenText()).toContain(tr('auth.otp_rate_limited_wait_minutes', { count: 10 }));
+  });
+});
 
 describe('driver login: login-code SMS paused', () => {
   it('points to the email login instead of a generic error', async () => {
@@ -57,7 +138,8 @@ describe('driver login: login-code SMS paused', () => {
     expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     expect(screenText()).toContain(message);
     expect(screenText()).not.toContain(tr('errors.generic'));
-    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: message }));
+    expect(phoneNotice()?.textContent).toBe(message);
+    expect(Toast.show).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();
     expect(isDisabled(getButton(SEND))).toBe(false);
   });
@@ -105,7 +187,8 @@ describe('driver login: too many codes (429)', () => {
 
     const message = tr('auth.otp_rate_limited_wait_minutes', { count: 10 });
     expect(screenText()).toContain(message);
-    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: message }));
+    expect(phoneNotice()?.textContent).toBe(message);
+    expect(Toast.show).not.toHaveBeenCalled();
     expect(isDisabled(getButton(SEND))).toBe(true);
 
     await press(getButton(SEND));
@@ -280,5 +363,57 @@ describe('driver login: integrated phone prefix (TG-104)', { timeout: 30_000 }, 
     expect(field.style.paddingTop).toBe('0px');
     expect(document.querySelector('[data-icon="Ionicons:flag"]')).toBeNull();
     expect(screenText()).not.toContain('🇨🇺');
+  });
+});
+
+// TG-483: the photo runs behind the status bar, whose icons are white. Once the page
+// scrolls, a band of the sky's colour has to be there, or they are white on white.
+describe('driver login: the photo of the header', () => {
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+
+  it('fills the header behind the logo, and is not something to stop at', async () => {
+    await renderScreen(LoginScreen);
+
+    const photo = byId('login-photo');
+    // React Native puts the pixels of the file under the style of an Image: with only one of the
+    // two sizes, the photo came out three times larger on a phone. jsdom has no such default.
+    expect([photo.style.width, photo.style.height]).toEqual(['100%', '100%']);
+    const box = photo.parentElement!;
+    expect([box.style.position, box.style.left, box.style.right, box.style.bottom]).toEqual(['absolute', '0px', '0px', '0px']);
+    const header = box.parentElement!;
+    expect(header.style.paddingBottom).toBe('38.5%');
+    expect(photo.getAttribute('aria-label')).toBeNull();
+    expect(header.textContent).toContain(tr('auth.driver_tagline'));
+  });
+
+  // The keyboard opened by itself and covered "Enviar código", Google and Apple on an iPhone 17.
+  it('opens with every way in to choose from, and no keyboard over them', async () => {
+    await renderScreen(LoginScreen);
+    await waitFor(() => expect(document.querySelector('input')).not.toBeNull());
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  // The page is always dark, whatever the phone's theme: the button that waits for a number was a light grey.
+  it('the button that waits for a number is dark like the page', async () => {
+    await renderScreen(LoginScreen);
+    const send = getButton(tr('auth.send_code'));
+    expect(isDisabled(send)).toBe(true);
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(buttonDisabledColors.dark.fill.slice(at, at + 2), 16));
+    expect(getComputedStyle(send).backgroundColor).toBe(`rgb(${r}, ${g}, ${b})`);
+  });
+
+  it('gives the status bar the colour of the sky only after scrolling', async () => {
+    await renderScreen(LoginScreen);
+    const band = byId('login-status-bar');
+    expect(getComputedStyle(band).backgroundColor).toBe('rgb(2, 2, 16)');
+    expect(Number(band.style.opacity)).toBe(0);
+
+    const scroller = band.previousElementSibling as HTMLElement;
+    await act(async () => {
+      Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 200 });
+      scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    expect(Number(band.style.opacity)).toBe(1);
   });
 });

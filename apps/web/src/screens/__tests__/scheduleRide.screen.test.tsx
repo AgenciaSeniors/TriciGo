@@ -8,10 +8,13 @@
 // The browser is in Madrid. Before TG-90 "3:30" there booked 3:30 of Madrid.
 // ============================================================
 
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import type { FareEstimate, Ride } from '@tricigo/types';
+import { ScheduleRideField } from '@/components/ScheduleRideField';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
@@ -39,6 +42,7 @@ vi.mock('@/app/providers', () => ({
 
 import BookPage from '@/app/book/page';
 import RideDetailPage from '@/app/rides/[id]/page';
+import { getRequestButton } from './requestButton';
 
 vi.setConfig({ testTimeout: 30_000 });
 const WAIT_MS = 8000;
@@ -97,6 +101,7 @@ afterEach(() => { sessionStorage.clear(); });
 describe('web /book, a ride for later', () => {
   beforeEach(async () => {
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
       dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
     }));
@@ -106,13 +111,13 @@ describe('web /book, a ride for later', () => {
       expect(label).toBeTruthy();
       return label!.querySelector('input')!;
     }, WAIT_MS);
-    await waitFor(() => expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false), WAIT_MS);
+    await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
     await press(checkbox);
   });
 
   /** The button that books the ride for later, once it has a price. */
   const bookButton = () => waitFor(() => {
-    const button = getButton(/^Programar viaje$/);
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT_MS);
@@ -183,6 +188,34 @@ describe('web /book, a ride for later', () => {
     expect(() => getButton('Quitar')).toThrow();
   });
 
+  // Codex, 0cdf9ebc7, R2: the first request was saved and its answer lost; without the code it is asked again.
+  it('the ride of a first try whose answer was lost: the list is told which one it is', async () => {
+    const saved: Record<string, unknown>[] = [];
+    let lost = true;
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({
+      valid: true, promotion_id: '55555555-5555-4555-8555-555555555555', code: 'DIEZ', type: 'percentage_discount', discount_amount: 125,
+    }));
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method === 'POST') saved.push({ ...(req.body as object), status: 'searching', created_at: new Date().toISOString() });
+      if (lost) throw new TypeError('Failed to fetch');
+      return req.path.includes('id=eq.') ? restRowsResponse(req, saved) : emptyRestResponse(req);
+    });
+    await typeInto(field()!, `${DAY}T10:30`);
+    await bookButton();
+    await typeInto(getField('Ingresa tu código'), 'DIEZ');
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(getRequestButton().textContent).toContain('1,125'), WAIT_MS);
+    await press(await bookButton());
+    await waitFor(() => expect(saved).toHaveLength(1), WAIT_MS);
+    lost = false;
+    await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
+    await press(getButton('Quitar'));
+    await press(await bookButton());
+    const at = saved[0]!.scheduled_at as string;
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/rides?kept=${encodeURIComponent(at)}`), WAIT_MS);
+    expect(saved).toHaveLength(1);
+  });
+
   it('an hour too close, or none, is said and not sent', async () => {
     await typeInto(field()!, scheduleToField(new Date(Date.now() + 10 * 60_000)));
     await press(await bookButton());
@@ -201,6 +234,7 @@ describe('web /book, a ride for later', () => {
 describe('web /book, the switch changed while the final price is asked', () => {
   beforeEach(async () => {
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
       dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
     }));
@@ -226,7 +260,7 @@ describe('web /book, the switch changed while the final price is asked', () => {
   it('a ride for now, then "Programar viaje" on and the hour emptied: nothing is booked', async () => {
     await checkbox();
     const now = await waitFor(() => {
-      const b = getButton('Solicitar viaje ahora');
+      const b = getRequestButton();
       expect(isDisabled(b)).toBe(false);
       return b;
     }, WAIT_MS);
@@ -246,7 +280,7 @@ describe('web /book, the switch changed while the final price is asked', () => {
     await typeInto(field()!, `${DAY}T03:30`);
     await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);
     const later = await waitFor(() => {
-      const b = getButton(/^Programar viaje$/);
+      const b = getRequestButton();
       expect(isDisabled(b)).toBe(false);
       return b;
     }, WAIT_MS);
@@ -269,7 +303,19 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
   const isProbe = (r: { body?: unknown }) => (r.body as { p_ride_id?: string } | undefined)?.p_ride_id === NIL;
   const cancels = () => [...rpc('cancel_scheduled_ride'), ...rpc('cancel_ride')].filter((r) => !isProbe(r)).map((r) => r.path.split('/').pop());
   const probes = () => rpc('cancel_scheduled_ride').filter(isProbe);
-  const confirm = vi.spyOn(window, 'confirm');
+  // The question is a dialog on the page, not the browser's confirm().
+  const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+  /** Taps «Cancelar viaje» and answers the question; `whileOpen` runs before the answer. */
+  async function askToCancel(yes: boolean, whileOpen?: () => void) {
+    await press(getButton('Cancelar viaje'));
+    await waitFor(() => expect(question()).not.toBeNull());
+    expect(question()!.textContent).toContain('¿Cancelar este viaje programado? Es gratis.');
+    whileOpen?.();
+    const [keep, cancel] = Array.from(question()!.querySelectorAll('button'));
+    expect(document.activeElement).toBe(keep);
+    await press(yes ? cancel! : keep!);
+    expect(question()).toBeNull();
+  }
   const accept = () => {
     ride = { ...ride, status: 'accepted', scheduled_notified: true, driver_id: '6c1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c60', accepted_at: new Date().toISOString() };
   };
@@ -290,9 +336,7 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
       ride = { ...ride, status: 'canceled' };
       return json({ success: true, rating_penalized: false, is_grace: true, cancel_count_24h: 0 });
     });
-    confirm.mockReset().mockReturnValue(true);
   });
-  afterAll(() => { confirm.mockRestore(); });
 
   async function open() {
     await renderScreen(RideDetailPage);
@@ -309,15 +353,24 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
   it("says its hour in Cuba's time and cancels it", async () => {
     await openCancelable();
     expect(screenText()).toMatch(/9:30\sp\.\sm\., hora de Cuba/);
-    confirm.mockReturnValue(false);
-    await press(getButton('Cancelar viaje'));
+    await askToCancel(false);
     expect(cancels()).toHaveLength(0); // "No"
 
-    confirm.mockReturnValue(true);
-    await press(getButton('Cancelar viaje'));
+    await askToCancel(true);
     await waitFor(() => expect(screenText()).not.toContain('Viaje programado'), WAIT_MS);
     expect(cancels()).toEqual(['cancel_scheduled_ride']);
     expect(liveLink()).toBeNull();
+  });
+
+  it('the question goes away with the button when a driver takes the ride meanwhile', async () => {
+    await openCancelable();
+    await press(getButton('Cancelar viaje'));
+    await waitFor(() => expect(question()).not.toBeNull());
+    accept();
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(screenText()).toContain('Un conductor ya tomó tu viaje.'), WAIT_MS);
+    expect(question()).toBeNull();
+    expect(cancels()).toEqual([]);
   });
 
   it.each([
@@ -347,8 +400,7 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
   it.each([['', false], [', even if the page cannot be read again', true]])(
     'a driver takes it while the question is open: nothing is canceled, and it says so%s', async (_also, down) => {
       await openCancelable();
-      confirm.mockImplementation(() => { accept(); readFails = down; return true; });
-      await press(getButton('Cancelar viaje'));
+      await askToCancel(true, () => { accept(); readFails = down; });
       await waitFor(() => expect(screenText()).toContain('No cancelamos nada: un conductor ya tomó tu viaje.'), WAIT_MS);
       expect(cancels()).toEqual(['cancel_scheduled_ride']);
       expect(ride.status).toBe('accepted');
@@ -369,7 +421,7 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
     }, WAIT_MS);
     expect(seenButton).toBe(false);
     expect(buttons()).toHaveLength(0);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(question()).toBeNull();
     expect(screenText()).not.toContain('Revisa tu conexión');
     expect(cancels()).toEqual([]);
     expect(probes().length).toBeGreaterThan(0);
@@ -393,12 +445,102 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
 
   it('refused because a driver took it, then released: a later read shows the free cancel again', async () => {
     await openCancelable();
-    confirm.mockImplementation(() => { accept(); return true; });
-    await press(getButton('Cancelar viaje'));
+    await askToCancel(true, accept);
     await waitFor(() => expect(screenText()).toContain('No cancelamos nada'), WAIT_MS);
     ride = { ...ride, status: 'searching', scheduled_notified: false, driver_id: null, accepted_at: null };
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(buttons()).toHaveLength(1), WAIT_MS);
     expect(screenText()).not.toContain('No cancelamos nada');
+  });
+});
+
+
+describe('scheduled estimate and updated price wording (TG-90)', () => {
+  it.each([
+    [{ forecast_source: 'forecast', forecast_pop: 0.5, surge_multiplier: 1.7 }, 'Incluye recargo por lluvia: el pronóstico da 50 % de probabilidad.'],
+    [{ forecast_source: 'forecast', forecast_pop: 0.4, surge_multiplier: 1, fare_if_rain_cup: 3400 }, 'Si llueve, puede subir hasta 3400 CUP.'],
+    [{ forecast_source: 'none', surge_multiplier: 1 }, 'Todavía no hay pronóstico para esa hora. Este precio no incluye recargo por lluvia.'],
+  ] as const)('shows the selected forecast note', async (fields, text) => {
+    const estimate = { is_forecast: true, ...fields } as FareEstimate;
+    await renderScreen(() => <ScheduleRideField scheduled value={scheduleToField(new Date(Date.now()+3*86400000))} onChange={() => undefined}
+      estimate={estimate} formatPrice={cup => `${cup} CUP`} />);
+    expect(screenText()).toContain("Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia mucho.");
+    expect(screenText()).toContain(text);
+  });
+  it.each([
+    [{ status: 'searching', scheduled_notified: false }, 'Precio estimado: 2,000 CUP'],
+    [{ status: 'accepted', estimated_fare_cup: 3400, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 3,400 CUP (antes 2,000 CUP)'],
+    // Support changed it to a cheaper vehicle after the price rose.
+    [{ status: 'accepted', estimated_fare_cup: 1500, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 1,500 CUP (antes 2,000 CUP)'],
+  ] as const)('the detail carries its payable price', async (fields, text) => {
+    const ride = { id: RIDE_ID, is_scheduled: true, scheduled_at: new Date(Date.now()+86400000).toISOString(),
+      payment_method: 'cash', estimated_fare_cup: 2000, discount_amount_cup: 0, ...fields } as Ride;
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain(text);
+    // This branch offers only Open ride, not cancellation.
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
+});
+
+
+describe('scheduled free cancellation notice follows its action (TG-90)', () => {
+  const repricedRide = (fare = 3400, live = false) => ({
+    id: RIDE_ID, is_scheduled: true, status: 'searching', driver_id: null,
+    scheduled_at: new Date(Date.now() + 86400000).toISOString(), scheduled_notified: live,
+    payment_method: 'cash', estimated_fare_cup: fare, discount_amount_cup: 0,
+    scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true,
+  } as Ride);
+  const notice = (fare: number) => fare > 2000
+    ? 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.'
+    : 'Puedes cancelar gratis hasta que empiece el viaje.';
+  const cancelButtons = () => Array.from(document.querySelectorAll('[role="button"], button'))
+    .filter(el => el.textContent === 'Cancelar viaje');
+
+  it.each([3400, 1500])('waits for the server before promising a free cancel at %s, then keeps the margin', async (fare) => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let probed = false;
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', async () => {
+      probed = true;
+      await held;
+      return json({ error: 'ride_not_found' });
+    });
+    const ride = repricedRide(fare);
+    try {
+      await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+      await waitFor(() => expect(probed).toBe(true));
+      expect(cancelButtons()).toHaveLength(0);
+      expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+    } finally {
+      await act(async () => { release(); });
+    }
+    await waitFor(() => expect(cancelButtons()).toHaveLength(1));
+    const note = getByText(notice(fare));
+    expect(parseFloat(getComputedStyle(note).marginBottom)).toBeGreaterThanOrEqual(0.75);
+  });
+
+  it.each([
+    [404, { code: 'PGRST202', message: 'Could not find the function public.cancel_scheduled_ride' }],
+    [503, { message: 'unavailable' }],
+  ])('does not promise free cancellation after the capability probe fails (%s)', async (status, body) => {
+    let probed = false;
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => {
+      probed = true;
+      return json(body, { status });
+    });
+    const ride = repricedRide();
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    await waitFor(() => expect(probed).toBe(true));
+    expect(cancelButtons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
+
+  it.each([3400, 1500])('offers only Open ride and no cancellation promise for a live fare %s', async (fare) => {
+    const ride = repricedRide(fare, true);
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain('Ver viaje');
+    expect(screenText()).toContain('Precio actualizado:');
+    expect(cancelButtons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
   });
 });

@@ -48,6 +48,8 @@ interface NotificationState {
    * null until a first page loads. The inbox shows the rows only for that view (TG-223).
    */
   listView: string | null;
+  /** Bumped when something is marked read here: a page asked for before that still has it unread. */
+  readVersion: number;
   isLoading: boolean;
 
   setUnreadCount: (
@@ -183,6 +185,7 @@ export const useNotificationStore = create<NotificationState>((set) => {
   unreadCountedBefore: null,
   notifications: [],
   listView: null,
+  readVersion: 0,
   isLoading: false,
 
   // An async count applies only if no local change came after it started and no newer count
@@ -238,6 +241,7 @@ export const useNotificationStore = create<NotificationState>((set) => {
   markRead: (id, request) =>
     apply(request, (s) => ({
       unreadGeneration: s.unreadGeneration + 1,
+      readVersion: s.readVersion + 1,
       notifications: s.notifications.map((n) =>
         n.id === id ? { ...n, read: true } : n,
       ),
@@ -246,6 +250,7 @@ export const useNotificationStore = create<NotificationState>((set) => {
     apply(request, (s) => ({
       unreadCount: 0,
       unreadGeneration: s.unreadGeneration + 1,
+      readVersion: s.readVersion + 1,
       notifications: s.notifications.map((n) => ({ ...n, read: true })),
     })),
   setLoading: (loading, request) => apply(request, () => ({ isLoading: loading })),

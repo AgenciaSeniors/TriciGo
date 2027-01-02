@@ -29,6 +29,9 @@
 // se entera" YA está cubierto: el cron la invoca vía public.cron_http_post, y
 // check_cron_http_failures() (00506/00507) alerta si deja de devolver 2xx.
 //
+// Desde el 2026-12-25 los SMS salen primero por Digits Cloud y D7 es la reserva: el correo lo lee de
+// platform_config.sms_routes (_shared/sms.ts) y dice a quién deja sin SMS: a todos, a nadie o a unos prefijos.
+//
 // El saldo se lee con _shared/d7-balance.ts (GET /messages/v1/balance de D7), que también usa
 // process-sms-dlr antes de mandar el aviso de saldo agotado.
 //
@@ -39,6 +42,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { fetchD7Balance } from '../_shared/d7-balance.ts';
+import { parseSmsRoutes, SMS_PROVIDERS, SMS_ROUTES_KEY } from '../_shared/sms.ts';
+import { ALL_NUMBERS, numbersOn } from '../_shared/sms-reach.ts';
 import {
   assessBalance,
   decideBalanceAlert,
@@ -100,6 +105,9 @@ function buildEmail(
   balance: number,
   thresholdUsd: number,
   nowIso: string,
+  /** The numbers that only D7 sends to, and the ones it sends first (numbersOn). '' when there are none. */
+  only: string,
+  first: string,
 ): { subject: string; html: string } {
   const open = '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">';
   const foot = '<p style="color:#777;font-size:12px">Vigilante automático del saldo de SMS (check-sms-balance, 00710). '
@@ -119,6 +127,8 @@ function buildEmail(
     };
   }
 
+  // Without its balance nobody gets an SMS. Otherwise somebody still does.
+  const everybody = only === ALL_NUMBERS;
   const again = kind === 'reminder' ? 'SIGUE: ' : '';
   const table = '<table style="width:100%;border-collapse:collapse;margin:16px 0">'
     + row('Saldo actual', esc(money))
@@ -129,8 +139,40 @@ function buildEmail(
     + row('Fecha (UTC)', esc(nowIso), true)
     + '</table>';
   const what = '<p><b>Qué hacer:</b> recargar en <code>app.d7networks.com</code>. A ~$0.07 por SMS a Cuba, '
-    + 'cada $10 rinden ~140 códigos. Con la recarga automática de D7 activada, esto deja de depender '
-    + 'de que alguien mire el correo.</p>';
+    + 'cada $10 rinden ~140 códigos.'
+    + (!everybody ? '' : ' Con la recarga automática de D7 activada, esto deja de depender de que alguien mire el correo.')
+    + '</p>';
+
+  if (!everybody) {
+    const who = first === ''
+      ? 'Los SMS salen primero por <b>Digits Cloud</b> y D7 es la reserva'
+      : first === ALL_NUMBERS
+        ? 'D7 manda primero todos los SMS y <b>Digits Cloud</b> es la reserva'
+        : `D7 manda primero los SMS de <b>${first}</b> y <b>Digits Cloud</b> los demás`;
+    const then = (only === ''
+      ? `${who}: sin su saldo la gente sigue entrando, pero si Digits falla no queda nadie que entregue los <b>códigos de entrada</b>, `
+        + 'el <b>SOS</b> ni el link de viaje a contactos de confianza.'
+      : `Sin su saldo, <b>${only}</b> no reciben <b>ningún SMS</b>, porque no tienen otro proveedor: ni el <b>código de entrada</b>, ni el `
+        + '<b>SOS</b>, ni el link de viaje a contactos de confianza. Los demás siguen entrando por <b>Digits Cloud</b>.') + '</p>';
+    // The reserve of everybody, or the one some numbers depend on.
+    const role = first === '' && only === '' ? ', la reserva de los SMS,' : '';
+    const left = only === '' ? '' : `: sin SMS para ${only}`;
+    const hours = a.hoursLeft !== null ? `~${a.hoursLeft.toFixed(1)} h` : 'pocas horas';
+    const [subject, title, text] = a.level === 'empty'
+      ? [`${again}D7${role} se quedó sin saldo (${money})${left}`, `D7${role} sin saldo`,
+        'El saldo de D7 está prácticamente en cero: acepta los envíos pero no los entrega.']
+      : a.level === 'short'
+        ? [`${again}El saldo de D7${role} se acaba en ${hours}${left}`, 'El saldo de D7 se acaba pronto',
+          `Al gasto de la última hora, el saldo de D7 llega a cero en <b>${esc(hours)}</b>. Si D7 gasta tanto, mira también si Digits está fallando.`]
+        : [`${again}Saldo de D7 bajo (${money})${role === '' ? left : ': es la reserva de los SMS'}`, 'Saldo de D7 bajo',
+          `El saldo de D7 bajó de <b>$${esc(thresholdUsd)}</b>.`];
+    return {
+      subject: `[TriciGo] ${subject}`,
+      html: open
+        + `<h2 style="color:${only === '' ? '#d97706' : '#dc2626'};border-bottom:2px solid ${only === '' ? '#d97706' : '#dc2626'};padding-bottom:8px">${title}</h2>`
+        + `<p>${text} ${then}` + table + what + foot,
+    };
+  }
 
   if (a.level === 'empty') {
     return {
@@ -196,6 +238,7 @@ Deno.serve(async (req) => {
       'sms_balance_realert_hours',
       'sms_balance_urgent_realert_hours',
       'business_notification_email',
+      SMS_ROUTES_KEY,
     ]);
   if (cfgError) {
     // Sin la configuración no hay umbrales, estado previo, último aviso ni destinatarios: decidir
@@ -212,6 +255,8 @@ Deno.serve(async (req) => {
   const realertHours = cfgNum(rows, 'sms_balance_realert_hours', 24);
   const urgentRealertHours = cfgNum(rows, 'sms_balance_urgent_realert_hours', 2);
   const prevStatus = cfgVal(rows, 'sms_balance_status') ?? 'unknown';
+  // Who sends the codes: the same table and the same rules as the sender (an unreadable one means D7).
+  const routes = parseSmsRoutes(rows.find((r) => r.key === SMS_ROUTES_KEY)?.value, Object.keys(SMS_PROVIDERS))?.routes ?? null;
 
   // ── Consultar el saldo a D7 ───────────────────────────────────────────────
   const token = Deno.env.get('D7_API_TOKEN');
@@ -317,7 +362,7 @@ Deno.serve(async (req) => {
     if (!recipients.length) {
       console.log('[check-sms-balance] no business_notification_email — skip alert');
     } else {
-      const { subject, html } = buildEmail(kind, assessment, balance, thresholdUsd, nowIso);
+      const { subject, html } = buildEmail(kind, assessment, balance, thresholdUsd, nowIso, numbersOn(routes, 'd7', 'only'), numbersOn(routes, 'd7', 'first'));
       for (const rcpt of recipients) {
         try {
           const r = await fetch(`${supabaseUrl}/functions/v1/send-email`, {

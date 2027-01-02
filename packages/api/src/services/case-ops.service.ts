@@ -84,6 +84,17 @@ export const caseOpsService = {
     });
   },
 
+  /** The team's notes on a dispute (00857: only the team reads that table). */
+  async getDisputeNotes(disputeId: string): Promise<string | null> {
+    const { data, error } = await getSupabaseClient()
+      .from('ride_dispute_notes')
+      .select('notes')
+      .eq('dispute_id', disputeId)
+      .maybeSingle();
+    if (error) throw error;
+    return (data as { notes: string | null } | null)?.notes ?? null;
+  },
+
   /** Save the team's notes on a dispute (blank clears them). */
   async saveDisputeNotes(disputeId: string, expectedStatus: DisputeStatus, notes: string | null): Promise<void> {
     await call('ops_update_dispute', {

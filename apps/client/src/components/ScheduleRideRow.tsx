@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Platform, Pressable, Switch, View } from 'react-native';
+import { Platform, Pressable, Switch, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Text } from '@tricigo/ui/Text';
@@ -7,15 +7,21 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { serverNowMs } from '@tricigo/api';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
-import {
+import { scheduledForecastMessage,
   defaultScheduleAt, formatScheduledAt, scheduleDayToCalendar, scheduleFromPicker, scheduleLimits, scheduleProblem, scheduleToPicker,
   scheduleWithDay, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_PROBLEM_TEXT, triggerHaptic,
 } from '@tricigo/utils';
 import { useThemeStore } from '@/stores/theme.store';
 
+import type { FareEstimate } from '@tricigo/types';
+
 interface Props {
+  estimate?: FareEstimate | null;
+  formatPrice?: (cup: number) => string;
   value: Date | null;
   onChange: (at: Date | null) => void;
+  /** iPhone: the wheel is up, down to this view ("Listo"). Android's dialog takes no place here. */
+  onWheelShown?: (end: View) => void;
 }
 
 /**
@@ -23,8 +29,9 @@ interface Props {
  * this goes out by OTA. It shows Cuba's clock whatever the phone's zone (scheduleToPicker, in
  * SCHEDULE_PICKER_TIME_ZONE; the day, scheduleDayToCalendar).
  */
-export function ScheduleRideRow({ value, onChange }: Props) {
+export function ScheduleRideRow({ value, onChange, onWheelShown, estimate, formatPrice }: Props) {
   const { t, i18n } = useTranslation('common');
+  const forecast = scheduledForecastMessage(estimate, formatPrice ?? String);
   const mode = useThemeStore((s) => s.resolvedScheme);
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const [editing, setEditing] = useState<'date' | 'time' | null>(null);
@@ -69,18 +76,26 @@ export function ScheduleRideRow({ value, onChange }: Props) {
     if (event.type === 'set' && picked) commit(picked);
   }, [commit]);
 
+  const doneRef = useRef<View>(null);
+  const showWheel = () => { if (doneRef.current) onWheelShown?.(doneRef.current); };
+  /** Where "Listo" ended the last time it said so, in this opening. */
+  const doneEnd = useRef<number | null>(null);
+
+  // With large text the day and the hour take a row each: side by side the hour was cut (320, 200 %).
+  const largeText = useWindowDimensions().fontScale > 1.3;
   const field = (kind: 'date' | 'time', icon: 'calendar-outline' | 'time-outline', text: string, name: string) => (
     <Pressable
-      onPress={() => { setTurning(null); setEditing(kind); }}
+      // Already up, the wheel only changes what it turns: nothing below it moves to say so.
+      onPress={() => { if (!editing) doneEnd.current = null; setTurning(null); setEditing(kind); showWheel(); }}
       accessibilityRole="button"
       accessibilityLabel={`${name}: ${text}`}
       style={{
-        flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10,
+        ...(largeText ? { width: '100%' as const } : { flex: 1 }), minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10,
         borderWidth: 1, borderColor: problem ? colors.error.DEFAULT : tokens.line, backgroundColor: tokens.bg.elev1,
       }}
     >
       <Ionicons name={icon} size={18} color={colors.brand.orange} />
-      <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{text}</Text>
+      <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: '600', ...(largeText ? { flex: 1 } : null) }}>{text}</Text>
     </Pressable>
   );
 
@@ -123,7 +138,7 @@ export function ScheduleRideRow({ value, onChange }: Props) {
 
       {value && (
         <>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          <View style={{ flexDirection: largeText ? 'column' : 'row', gap: 8, marginTop: 8 }}>
             {field('date', 'calendar-outline', when.slice(0, cut), t('schedule.day', { defaultValue: 'Día' }))}
             {field('time', 'time-outline', when.slice(cut + 1).trim(), t('schedule.hour', { defaultValue: 'Hora' }))}
           </View>
@@ -141,26 +156,42 @@ export function ScheduleRideRow({ value, onChange }: Props) {
             />
           )}
           {editing && Platform.OS === 'ios' && (
-            <Button
-              title={t('done', { defaultValue: 'Listo' })}
-              size="sm"
-              variant="outline"
-              onPress={() => {
-                if (turning) commit(turning);
-                setTurning(null);
-                setEditing(null);
+            // The wheel comes up with no height and says its own a moment later, which moves this view:
+            // measured as it opens, the wheel would not count (datetimepicker 8.6.0, updateMeasurements).
+            // Less than a point is the phone rounding to its pixels: nothing opened.
+            <View
+              ref={doneRef}
+              collapsable={false}
+              onLayout={({ nativeEvent: { layout } }) => {
+                const end = layout.y + layout.height;
+                if (doneEnd.current !== null && Math.abs(end - doneEnd.current) < 1) return;
+                doneEnd.current = end;
+                showWheel();
               }}
-            />
+            >
+              <Button
+                title={t('done', { defaultValue: 'Listo' })}
+                size="sm"
+                variant="outline"
+                onPress={() => {
+                  if (turning) commit(turning);
+                  setTurning(null);
+                  setEditing(null);
+                }}
+              />
+            </View>
           )}
           <Text
             variant="caption"
-            style={{ marginTop: 6, color: problem ? colors.error.DEFAULT : tokens.ink.secondary }}
+            color={problem ? 'error' : undefined}
+            style={[{ marginTop: 6 }, !problem && { color: tokens.ink.secondary }]}
             accessibilityLiveRegion="polite"
           >
             {problem
               ? t(`schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] })
-              : t('schedule.price_note', { defaultValue: 'El precio es el de esa hora y no cambia.' })}
+              : t('schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia mucho.' })}
           </Text>
+          {!problem && forecast && <Text variant="caption" color="secondary">{t(forecast.key, { ...forecast })}</Text>}
         </>
       )}
     </View>

@@ -12,22 +12,21 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import { NotificationIcon } from '@tricigo/ui/NotificationIcon';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
-import { colors, spacing } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
+import { completedRideBody } from '@/utils/completedRideBody';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { riderDisputeRoute } from '@tricigo/utils/disputePush';
 import { walletNotificationRoute } from '@/utils/walletPush';
 import { useNotificationStore } from '@/stores/notification.store';
 import { askAfterReads, refreshHomeBadge } from '@/lib/notificationReads';
 import type { AppNotification } from '@tricigo/types';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 
-/** The side margin of the page and the space above its header (TG-104, D26). The rows run edge to edge; what they say does not. */
-const GUTTER = spacing[5];
-const HEADER_TOP = 14;
 const MIN_TOUCH = 44;
 
 function timeAgo(dateStr: string): string {
@@ -87,13 +86,13 @@ export default function NotificationsScreen() {
     if (reset) setLoadError(false);
     try {
       await askAfterReads(() => {
-        // The server leaves what is read out of «No leídas»: the page starts after the ones still in it.
-        const shown = useNotificationStore.getState().notifications;
-        const offset = filter === 'unread' ? shown.filter((n) => !n.read).length : shown.length;
+        // The next page starts after the last notice on screen: a count skipped or repeated some when
+        // others arrived, or were read, between two pages, and a whole page of new ones hid the old ones.
+        const last = useNotificationStore.getState().notifications.at(-1);
         return notificationService.getInboxNotifications(userId, {
           unreadOnly: filter === 'unread',
           limit: 20,
-          offset: reset ? 0 : offset,
+          before: reset ? undefined : last,
         });
       }, isCurrent, (data) => {
         setLoadError(false);
@@ -227,6 +226,12 @@ export default function NotificationsScreen() {
       router.push(ticketRoute);
       return;
     }
+    // Somebody opened a dispute over the person's ride (00865): open the ride, which shows it.
+    const disputeRoute = riderDisputeRoute(data);
+    if (disputeRoute) {
+      router.push(disputeRoute);
+      return;
+    }
     // Chat notifications carry ride_id but must open the conversation, not
     // the ride screen (matches the OS push-tap handler).
     if (((notif.type as string) === 'chat' || data?.type === 'chat') && data?.ride_id) {
@@ -272,13 +277,16 @@ export default function NotificationsScreen() {
   // date separators ship, wire them through a SectionList instead.
 
   const renderItem = ({ item }: { item: AppNotification }) => {
+    // TG-102: the amount of a completed ride comes from the row's data (TriciCoin or CUP), shared
+    // by the visible text and the accessible label.
+    const body = completedRideBody(item.type, item.body, item.data);
     return (
       <Pressable
         onPress={() => handleTap(item)}
-        className={`flex-row py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
-        style={{ paddingHorizontal: GUTTER }}
+        className={`flex-row py-3 border-b border-neutral-100 dark:border-cuban-dark-border ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
+        style={{ paddingHorizontal: SCREEN_GUTTER }}
         accessibilityRole="button"
-        accessibilityLabel={`${item.title}: ${item.body}`}
+        accessibilityLabel={`${item.title}: ${body}`}
         // The orange dot, for whoever does not see it. Empty and not undefined: without the
         // text, Android keeps saying «No leída» on a row that was read.
         aria-valuetext={item.read ? '' : t('notifications.unread_one')}
@@ -296,7 +304,7 @@ export default function NotificationsScreen() {
             {item.title}
           </Text>
           <Text variant="caption" color="secondary" numberOfLines={2}>
-            {item.body}
+            {body}
           </Text>
         </View>
         <View className="items-end">
@@ -311,7 +319,8 @@ export default function NotificationsScreen() {
 
   return (
     <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ paddingHorizontal: GUTTER, paddingTop: HEADER_TOP }}>
+      {/* The rows run edge to edge; the header, the filters and what each row says keep the page's margin (TG-104, D26). */}
+      <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP }}>
         <ScreenHeader title={t('notifications.title')} onBack={() => router.back()} />
       </View>
 
@@ -326,7 +335,7 @@ export default function NotificationsScreen() {
           alignItems: 'center',
           justifyContent: 'space-between',
           columnGap: 8,
-          paddingHorizontal: GUTTER,
+          paddingHorizontal: SCREEN_GUTTER,
           marginTop: -8,
         }}
       >
@@ -344,7 +353,7 @@ export default function NotificationsScreen() {
             >
               <View
                 className={`px-3 py-1.5 rounded-full items-center ${
-                  filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                  filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
                 }`}
               >
                 <Text
@@ -365,6 +374,7 @@ export default function NotificationsScreen() {
             disabled={marking}
             aria-busy={marking}
             accessibilityRole="button"
+            accessibilityLabel={t('notifications.mark_all_read')}
             style={{ minHeight: MIN_TOUCH, justifyContent: 'center', opacity: marking ? 0.5 : 1 }}
           >
             <Text variant="caption" color="primary" className="font-semibold">
@@ -375,7 +385,7 @@ export default function NotificationsScreen() {
       </View>
 
       {isLoading && filtered.length === 0 ? (
-        <View className="pt-2" style={{ paddingHorizontal: GUTTER }}>
+        <View className="pt-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonListItem key={i} />
           ))}
@@ -421,7 +431,7 @@ export default function NotificationsScreen() {
                offer the same retry as the full error state. */
             <View
               className="flex-row items-center mb-2 pl-3 rounded-xl bg-red-50 dark:bg-red-950/40"
-              style={{ marginHorizontal: GUTTER }}
+              style={{ marginHorizontal: SCREEN_GUTTER }}
               accessibilityRole="alert"
             >
               <Text variant="caption" className="flex-1 mr-2 text-red-800 dark:text-red-200">

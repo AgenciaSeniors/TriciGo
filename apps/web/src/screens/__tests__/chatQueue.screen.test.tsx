@@ -3,6 +3,9 @@ import { AppError, chatService, getSupabaseClient } from '@tricigo/api';
 import { flush, renderScreen } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest } from '@tricigo/screen-test/fakeSupabase';
 import { useChat } from '@/hooks/useChat';
+import { ChatOutbox } from '@/components/ChatOutbox';
+
+vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: { id: '11111111-1111-4111-8111-111111111402' } }) }));
 
 // One entry per message, as createChatQueue stores them.
 function saveQueue(queue: QueueItem[]) {
@@ -54,6 +57,9 @@ function success(req: FakeRequest) {
   }, { status: 201 });
 }
 
+/** The site's layout mounts it: it sends the queue. */
+let outbox: Awaited<ReturnType<typeof renderScreen>>;
+
 function Probe({ rideId = RIDE_ID }: { rideId?: string }) {
   const { messages } = useChat(rideId, USER_ID);
   return <div data-testid="thread">{messages.map((m) => m.body).join(',')}</div>;
@@ -75,6 +81,7 @@ beforeEach(async () => {
   vi.spyOn(chatService, 'subscribeToTyping').mockReturnValue({ unsubscribe: vi.fn() } as never);
   sendSpy = vi.spyOn(chatService, 'sendMessage');
   await backend.signIn({ id: USER_ID, phone: '+5350000402' });
+  outbox = await renderScreen(ChatOutbox);
 });
 
 describe('chat queue drains once per connection burst (TG-402)', () => {
@@ -169,7 +176,8 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await flush();
     }
     await vi.waitFor(async () => expect(await loadQueue()).toEqual([item('local-second')]));
-    expect(sent).toEqual(['local-first', 'local-second', 'local-first']);
+    // The second one waits its turn behind the first (TG-471): tried once, after it.
+    expect(sent).toEqual(['local-first', 'local-first', 'local-second']);
     expect(sendSpy).toHaveBeenCalledTimes(3);
   });
 
@@ -222,6 +230,7 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
     await renderScreen(Probe);
     await saveQueue([item()]);
     sendSpy.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED'));
+    vi.spyOn(chatService, 'getChatState').mockResolvedValueOnce('over');
     await reconnect(3);
     await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
     await flush();
@@ -240,11 +249,12 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
 });
 
 it('shares the drain between mount while online and an online event', async () => {
+  await outbox.unmount();
   await saveQueue([item()]);
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   const gate = deferred();
   answer = async (req) => { await gate.promise; return success(req); };
-  await renderScreen(Probe);
+  await renderScreen(ChatOutbox);
   try {
     await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
     await reconnect();
@@ -350,12 +360,13 @@ describe('a message is saved once and a failed read keeps the queue (TG-461)', (
     await renderScreen(Chat);
     await flush();
     saveQueue([item('waiting')]);
-    sendSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    sendSpy.mockRejectedValue(new TypeError('Failed to fetch'));
     const readSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => { throw new Error('read failed'); });
     const writeSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('write failed'); });
     await chat().sendMessage('hola');
     readSpy.mockRestore();
     writeSpy.mockRestore();
+    sendSpy.mockRestore();
     await flush();
     expect(loadQueue().map((m) => m.body)).toEqual(['waiting', 'hola']);
     expect(chat().messages).toMatchObject([{ body: 'hola', _pending: true }]);

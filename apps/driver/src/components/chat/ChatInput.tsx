@@ -1,9 +1,10 @@
 import React, { useState, useRef } from 'react';
-import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform, Text } from 'react-native';
+import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform } from 'react-native';
+import { PlainText as Text } from '@tricigo/ui/PlainText';
 import { Motion } from '@tricigo/ui/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmberScreen } from '@tricigo/theme';
+import { colors, cubanDark, midnightEmberScreen } from '@tricigo/theme';
 
 interface QuickReply {
   id: string;
@@ -26,6 +27,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
   const [text, setText] = useState('');
   const sendScaleAnim = useRef(new Animated.Value(1)).current;
   const isDark = theme === 'dark';
+  const hint = isDark ? cubanDark.ink.subtle : colors.text.tertiary;
 
   const handleSend = () => {
     const trimmed = text.trim();
@@ -74,7 +76,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
                   style={[
                     styles.quickReplyText,
                     isDark ? styles.quickReplyTextDark : styles.quickReplyTextLight,
-                    pressed && { opacity: 0.7 },
+                    pressed && { opacity: 0.9 },
                   ]}
                 >
                   {reply.text}
@@ -87,11 +89,6 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
 
       {/* Input row */}
       <View style={styles.inputRow}>
-        {/* Mic icon placeholder */}
-        <Pressable style={styles.micBtn} accessibilityLabel={t('chat.audio_message_a11y', { defaultValue: 'Mensaje de audio' })}>
-          <Ionicons name="mic-outline" size={22} color={isDark ? '#6B7280' : midnightEmberScreen.text.tertiary} />
-        </Pressable>
-
         <TextInput
           style={[
             styles.textInput,
@@ -100,7 +97,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
           value={text}
           onChangeText={setText}
           placeholder={placeholder}
-          placeholderTextColor={isDark ? '#6B7280' : colors.text.tertiary}
+          placeholderTextColor={hint}
           multiline
           maxLength={500}
           onSubmitEditing={handleSend}
@@ -120,7 +117,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
             accessibilityRole="button"
             accessibilityLabel={t('chat.send_message_a11y', { defaultValue: 'Enviar mensaje' })}
           >
-            <Ionicons name="send" size={18} color={text.trim() ? midnightEmberScreen.text.onAccent : '#6B7280'} />
+            <Ionicons name="send" size={18} color={text.trim() ? midnightEmberScreen.text.onAccent : hint} />
           </Pressable>
         </Animated.View>
       </View>
@@ -134,15 +131,18 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 20 : 8,
   },
   containerDark: {
-    backgroundColor: '#141418',
+    backgroundColor: cubanDark.bg.paper,
     borderTopColor: 'rgba(255,255,255,0.06)',
   },
   containerLight: {
-    backgroundColor: '#FFFFFF',
-    borderTopColor: '#E2E8F0',
+    backgroundColor: midnightEmberScreen.bg.surface,
+    borderTopColor: midnightEmberScreen.line.default,
   },
+  // As tall as the replies: with a fixed height large text was cut. Without this the
+  // horizontal list takes half of the chat.
   quickRepliesScroll: {
-    maxHeight: 44,
+    flexGrow: 0,
+    flexShrink: 0,
   },
   quickRepliesContainer: {
     paddingHorizontal: 12,
@@ -151,9 +151,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   quickReplyPill: {
+    // Tapped while driving.
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
   },
   quickReplyPillDark: {
@@ -161,8 +164,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.1)',
   },
   quickReplyPillLight: {
-    backgroundColor: '#F8FAFC',
-    borderColor: '#E2E8F0',
+    backgroundColor: midnightEmberScreen.bg.canvas,
+    borderColor: midnightEmberScreen.line.default,
   },
   quickReplyText: {
     fontSize: 13,
@@ -170,27 +173,21 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   quickReplyTextDark: {
-    color: '#D1D5DB',
+    color: cubanDark.ink.primary,
   },
   quickReplyTextLight: {
-    color: '#374151',
+    color: midnightEmberScreen.text.secondary,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
     paddingTop: 4,
     gap: 6,
   },
-  micBtn: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   textInput: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     maxHeight: 120,
     borderRadius: 24,
     paddingHorizontal: 16,
@@ -200,19 +197,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   textInputDark: {
-    backgroundColor: '#1c1c24',
+    backgroundColor: cubanDark.bg.elev1,
     borderColor: 'rgba(255,255,255,0.08)',
-    color: '#F1F1F3',
+    color: cubanDark.ink.primary,
   },
   textInputLight: {
-    backgroundColor: '#F1F5F9',
-    borderColor: '#E2E8F0',
-    color: '#0F172A',
+    backgroundColor: midnightEmberScreen.bg.sunken,
+    borderColor: midnightEmberScreen.line.default,
+    color: midnightEmberScreen.text.primary,
   },
   sendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },

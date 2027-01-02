@@ -41,7 +41,7 @@ function owned(status: FleetWithMembers['account']['status'], suspendedReason: s
       operating_hours_end: '22:00:00',
       notes: null,
       created_at: '2026-09-20T14:00:01+00:00',
-      updated_at: '2026-09-20T14:00:01+00:00',
+      updated_at: '2026-09-20T14:00:01+00:00', last_change: 'v1',
     },
     members: [],
     account: {

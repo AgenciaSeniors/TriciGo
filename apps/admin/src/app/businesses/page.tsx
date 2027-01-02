@@ -9,6 +9,7 @@ import type { CorporateAccountStatus } from '@tricigo/types';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
+import { contactWasErased } from './contactWasErased';
 import { formatAdminDate } from '@/lib/formatDate';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { useUrlFilter } from '@/hooks/useUrlFilter';
@@ -84,12 +85,12 @@ export default function BusinessesPage() {
         <span className="font-medium text-ink inline-flex items-center gap-2">
           {a.name}
           {(a.is_fleet_owner || fleetAccountIds.has(a.id)) && (
-            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-10 font-semibold uppercase tracking-wide text-amber-800">
               Flota
             </span>
           )}
           {pendingDrivers.has(a.id) && (
-            <span className="whitespace-nowrap rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
+            <span className="whitespace-nowrap rounded-full bg-amber-500/10 px-1.5 py-0.5 text-11 font-medium text-amber-800 dark:text-amber-400">
               {t('businesses.pending_drivers', { count: pendingDrivers.get(a.id) })}
             </span>
           )}
@@ -100,7 +101,10 @@ export default function BusinessesPage() {
     {
       id: 'contact_phone',
       header: t('businesses.col_contact', { defaultValue: 'Contacto' }),
-      cell: (a) => a.contact_phone ?? <span className="text-ink-subtle">—</span>,
+      cell: (a) => a.contact_phone || a.contact_email
+        || (contactWasErased(a, a.is_fleet_owner || fleetAccountIds.has(a.id))
+          ? <span className="font-sans text-ink-muted">{t('businesses.contact_erased_short')}</span>
+          : <span className="text-ink-subtle">—</span>),
       mono: true,
       hideBelow: 'md',
       width: '170px',
@@ -118,7 +122,7 @@ export default function BusinessesPage() {
         <span className="font-medium text-ink">
           {formatTriciCoin(a.current_month_spent)}
           {a.monthly_budget_trc > 0 && (
-            <span className="text-[11px] text-ink-subtle"> / {formatTriciCoin(a.monthly_budget_trc)}</span>
+            <span className="text-11 text-ink-subtle"> / {formatTriciCoin(a.monthly_budget_trc)}</span>
           )}
         </span>
       ),
@@ -140,13 +144,13 @@ export default function BusinessesPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('businesses.page_eyebrow', { defaultValue: 'Crecimiento · aliados' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('businesses.title', { defaultValue: 'Empresas aliadas' })}
         </h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">
+        <p className="mt-0.5 text-12.5 text-ink-muted">
           {t('businesses.page_description', { defaultValue: 'Cuentas corporativas de TriciGo: viajes con presupuesto mensual y flota compartida.' })}
         </p>
       </div>

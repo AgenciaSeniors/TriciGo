@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, type ViewProps, type ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
+import { cubanDark } from '@tricigo/theme';
 
 export interface CardProps extends ViewProps {
   variant?: 'elevated' | 'outlined' | 'filled' | 'surface';
@@ -25,10 +26,10 @@ const variantClasses = {
 
 /** Inline dark styles for forceDark mode (bypasses NativeWind class system) */
 const forceDarkStyles: Record<string, ViewStyle> = {
-  elevated: { backgroundColor: '#1a1a2e', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
-  outlined: { backgroundColor: '#1a1a2e', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
-  filled: { backgroundColor: '#1a1a2e' },
-  surface: { backgroundColor: '#1a1a2e', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
+  elevated: { backgroundColor: cubanDark.bg.elev1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
+  outlined: { backgroundColor: cubanDark.bg.elev1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  filled: { backgroundColor: cubanDark.bg.elev1 },
+  surface: { backgroundColor: cubanDark.bg.elev1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
 };
 
 const paddingClasses = {
@@ -41,6 +42,11 @@ const paddingClasses = {
 /** Light theme classes: white bg, subtle border, light shadow */
 const lightThemeClass = 'bg-white border border-[#E2E8F0] shadow-sm';
 
+/**
+ * A container, not one element: with `accessible` VoiceOver read the whole card as one piece and never
+ * reached the buttons inside. A card with only text that has to be read at once passes `accessible` and
+ * its label (readAsOnePiece.test.ts looks at who does).
+ */
 export function Card({
   variant = 'elevated',
   padding = 'md',
@@ -60,8 +66,6 @@ export function Card({
 
   return (
     <View
-      accessible
-      accessibilityRole="summary"
       className={`
         ${variantClass}
         ${!isLight ? '' : 'rounded-2xl'}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Pressable, ScrollView, useWindowDimensions } from 'react-native';
 import { Text } from '@tricigo/ui';
+import { UnsentNotice } from '@tricigo/ui/UnsentNotice';
 import {
   getPendingMutations,
   getProcessingStatus,
@@ -70,7 +71,7 @@ export function OfflineBanner() {
 
   const pending = mutations.length;
 
-  if (isOnline && pending === 0) return null;
+  if (isOnline && pending === 0) return <UnsentNotice topInset={insets.top} insetColor={tokens.bg.paper} />;
 
   const Header = pending > 0 ? Pressable : View;
   const disclosure = pending > 0
@@ -175,6 +176,7 @@ export function OfflineBanner() {
           ))}
         </ScrollView>
       )}
+      <UnsentNotice />
     </View>
   );
 

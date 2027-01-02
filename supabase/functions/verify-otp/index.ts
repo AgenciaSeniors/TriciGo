@@ -131,18 +131,17 @@ Deno.serve(async (req) => {
       // first attempt burns the code, so a plain retry would 400 and strand them.
       // Allow re-minting the session within that short window (the attacker would
       // still need the real code, so this opens no enumeration/brute-force hole).
-      let recentlyVerified = false;
-      if (result?.error === 'no_active_code') {
-        const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
-        const { data: recent } = await supabase
-          .from('otp_codes')
-          .select('id')
-          .eq('phone', normalizedPhone)
-          .eq('code', code)
-          .gte('verified_at', cutoff)
-          .limit(1);
-        recentlyVerified = !!(recent && recent.length > 0);
-      }
+      // Whatever the check said (TG-499): with an older code of the number still active,
+      // the check compares with that one and answers `invalid_code`.
+      const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+      const { data: recent } = await supabase
+        .from('otp_codes')
+        .select('id')
+        .eq('phone', normalizedPhone)
+        .eq('code', code)
+        .gte('verified_at', cutoff)
+        .limit(1);
+      const recentlyVerified = !!(recent && recent.length > 0);
       if (!recentlyVerified) {
         // Map the RPC error to a STABLE, client-facing `reason` code so the app can
         // show a precise message. `no_active_code` (expired / never issued / already

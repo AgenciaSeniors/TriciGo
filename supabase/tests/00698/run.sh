@@ -57,12 +57,15 @@ fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
   want_md5=$(sed -nE "s/.*c_new_md5 +constant text := '([0-9a-f]{32})'.*/\1/p" "$MIG")
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$tmp"' EXIT
 
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same body.
   fresh
   sed 's/$/\r/' "$MIG" > "$tmp"
-  if apply "$tmp" >/dev/null 2>&1; then
+  rc=0; apply "$tmp" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  if [ "$rc" -eq 0 ]; then
     run_tests || fails+=$'\n'"N1 tests.sql raised an error after a CRLF copy"
     crlf_fails=$(read_fails) || exit 2
     [ -n "$crlf_fails" ] && fails+=$'\n'"N1 a CRLF copy passes the tests: ${crlf_fails//$'\n'/; }"
@@ -85,8 +88,6 @@ if [ "$MIG" != none ]; then
   db -c "GRANT EXECUTE ON FUNCTION public.tg_ride_location_events_guard() TO authenticated" >/dev/null
   out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N3 a client allowed to execute the guard stops the migration (it applied)"
   case "$out" in *"a client can execute"*) ;; *) fails+=$'\n'"N3 a client allowed to execute the guard stops the migration with its own message";; esac
-
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1

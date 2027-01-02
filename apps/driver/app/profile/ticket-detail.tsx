@@ -4,12 +4,14 @@ import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { HEADER_TITLE_FITS, ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
+import { colors } from '@tricigo/theme';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { supportService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -158,7 +160,7 @@ export default function DriverTicketDetailScreen() {
     const isOwn = item.sender_id === userId;
     const theirs = ticketBubbleColors(item.is_admin ? 'support' : 'other', isDark);
     const bubbleBg = isOwn ? midnightEmber.accent[500] : theirs.bubble;
-    const bodyColor = isOwn ? midnightEmber.screen.text.inverse : theirs.text;
+    const bodyColor = isOwn ? midnightEmber.screen.text.onAccent : theirs.text;
     return (
       <View className={`mb-3 ${isOwn ? 'items-end' : 'items-start'}`}>
         <View
@@ -166,7 +168,7 @@ export default function DriverTicketDetailScreen() {
           style={{ backgroundColor: bubbleBg }}
         >
           {item.is_admin && (
-            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: isOwn ? midnightEmber.screen.text.inverse : theirs.label }}>
+            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: isOwn ? midnightEmber.screen.text.onAccent : theirs.label }}>
               {t('profile.support_label', { defaultValue: 'Soporte' })}
             </Text>
           )}
@@ -174,7 +176,7 @@ export default function DriverTicketDetailScreen() {
             {item.message}
           </Text>
         </View>
-        <Text variant="caption" color="primary" className="mt-0.5 mx-1 opacity-40">
+        <Text variant="caption" color="secondary" className="mt-0.5 mx-1">
           {new Date(item.created_at).toLocaleTimeString('es-CU', {
             hour: '2-digit',
             minute: '2-digit',
@@ -189,27 +191,22 @@ export default function DriverTicketDetailScreen() {
   const isClosed = ticket?.status === 'closed' || ticket?.status === 'resolved';
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
+      {/* TG-104 R1-02: the page and its dividers run to the edges; the header, the
+          messages and the reply bar each carry the 20 pt gutter once. */}
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <KeyboardAwareView>
         <View className="flex-1">
           {/* Header */}
-          <View className="px-5 pt-4 pb-3 border-b border-[#E2E8F0]">
-            <View className="flex-row items-center">
-              <Pressable onPress={() => router.back()} className="mr-3">
-                <Ionicons name="arrow-back" size={24} color={palette.ink.primary} />
-              </Pressable>
-              <View className="flex-1">
-                <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
-                  {ticket?.subject ?? 'Ticket'}
-                </Text>
-                {ready && (
-                  <Text variant="caption" color="primary" className="opacity-50">
-                    {STATUS_LABELS[ticket.status] ?? ticket.status}
-                  </Text>
-                )}
-              </View>
-            </View>
+          <View className="border-b border-[#E2E8F0]" style={{ paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER }}>
+            <ScreenHeader
+              title={ticket?.subject ?? 'Ticket'}
+              titleLines={ticket && ticket.subject.length > HEADER_TITLE_FITS ? 2 : undefined}
+              // TG-245: no status until both reads confirmed it.
+              subtitle={ready ? STATUS_LABELS[ticket.status] ?? ticket.status : undefined}
+              onBack={() => router.back()}
+              marginBottom={12}
+            />
           </View>
 
           {loadState === 'loading' ? (
@@ -233,16 +230,18 @@ export default function DriverTicketDetailScreen() {
             data={messages}
             keyExtractor={(item) => item.id}
             renderItem={renderMessage}
-            contentContainerStyle={{ padding: 20, flexGrow: 1 }}
+            contentContainerStyle={{ paddingVertical: 20, paddingHorizontal: SCREEN_GUTTER, flexGrow: 1 }}
             onContentSizeChange={() => {
               if (messages.length > 0) {
                 flatListRef.current?.scrollToEnd({ animated: false });
               }
             }}
+            ListHeaderComponent={ready && ticket.subject.length > HEADER_TITLE_FITS
+              ? <Text variant="body" className="font-semibold mb-4" style={{ color: palette.ink.primary }}>{ticket.subject}</Text> : null}
             ListEmptyComponent={
               ready ? (
                 <View className="flex-1 items-center justify-center">
-                  <Text variant="bodySmall" color="primary" className="opacity-50">
+                  <Text variant="bodySmall" color="secondary">
                     {t('profile.ticket_no_messages', { defaultValue: 'No hay mensajes aún. Escribe el primero.' })}
                   </Text>
                 </View>
@@ -254,18 +253,18 @@ export default function DriverTicketDetailScreen() {
           {/* Input bar */}
           {ready && !isClosed && sendFailed ? (
             <View
-              className="px-4 pt-3"
-              style={{ backgroundColor: midnightEmber.screen.bg.surface }}
+              className="pt-3"
+              style={{ paddingHorizontal: SCREEN_GUTTER, backgroundColor: midnightEmber.screen.bg.surface }}
               accessibilityLiveRegion="polite"
               accessibilityRole="alert"
             >
-              <Text variant="caption" color="error">
+              <Text variant="caption" color="error" style={{ color: colors.error.dark }}>
                 {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
               </Text>
             </View>
           ) : null}
           {!ready ? null : !isClosed ? (
-            <View className="flex-row items-end px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
+            <View className="flex-row items-end py-3 border-t" style={{ paddingHorizontal: SCREEN_GUTTER, borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <TextInput
                 className="flex-1 border rounded-2xl px-4 py-2.5 mr-2 max-h-24"
                 style={{ borderColor: midnightEmber.screen.line.default, color: midnightEmber.screen.text.primary }}
@@ -289,8 +288,8 @@ export default function DriverTicketDetailScreen() {
               </Pressable>
             </View>
           ) : (
-            <View className="px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
-              <Text variant="bodySmall" color="primary" className="text-center opacity-50">
+            <View className="py-3 border-t" style={{ paddingHorizontal: SCREEN_GUTTER, borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
+              <Text variant="bodySmall" color="secondary" className="text-center">
                 {ticket?.status === 'resolved'
                   ? td('profile.ticket_resolved_notice', { defaultValue: 'Este ticket está resuelto' })
                   : td('profile.ticket_closed_notice', { defaultValue: 'Este ticket está cerrado' })}

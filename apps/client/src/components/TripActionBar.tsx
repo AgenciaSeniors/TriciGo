@@ -18,7 +18,7 @@ import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { borderRadius, colors, shadows } from '@tricigo/theme';
+import { borderRadius, colors, cubanDark, shadows } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 
 interface TripActionBarProps {
@@ -40,6 +40,9 @@ interface BarButtonProps {
   disabled?: boolean;
   badgeCount?: number;
 }
+
+/** Of the person's text size, for the words under the icons: a third of the bar is about 88 wide. */
+const LABEL_MAX_SCALE = 1.4;
 
 function BarButton({
   icon,
@@ -96,6 +99,9 @@ function BarButton({
       </View>
       <Text
         variant="caption"
+        // The three fit in one row of a 320 phone: at 200 % «Seguridad» was cut in two, and each button
+        // on a row of its own left the bar (seen on Android).
+        maxFontSizeMultiplier={LABEL_MAX_SCALE}
         style={{ color, fontSize: 11, marginTop: 4, fontWeight: '600' }}
       >
         {label}
@@ -127,9 +133,9 @@ export function TripActionBar({
       style={{
         flexDirection: 'row',
         alignItems: 'stretch',
-        backgroundColor: isDark ? colors.neutral[900] : colors.brand.white,
+        backgroundColor: isDark ? cubanDark.bg.elev1 : colors.brand.white,
         borderBottomWidth: 1,
-        borderBottomColor: isDark ? colors.neutral[800] : colors.neutral[200],
+        borderBottomColor: isDark ? cubanDark.border : colors.neutral[200],
         paddingHorizontal: 8,
         // Lift the bar above the scrolling panel below it.
         shadowColor: shadows.md.shadowColor,

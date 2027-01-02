@@ -93,10 +93,10 @@ describe('terms and privacy fallbacks (TG-128)', () => {
     }
   });
 
-  it.each(Object.keys(LOCALES) as (keyof typeof LOCALES)[])('%s: the dated line is 18 December 2026', (locale) => {
+  it.each(Object.keys(LOCALES) as (keyof typeof LOCALES)[])('%s: the terms are of 1 January 2027 and the privacy policy of 18 December 2026', (locale) => {
     const { terms, privacy } = legal(locale);
-    expect(terms.last_updated).toMatch(/18/);
-    expect(privacy.last_updated).toBe(terms.last_updated);
+    expect(terms.last_updated).toMatch(/\b1\b.*2027/);
+    expect(privacy.last_updated).toMatch(/\b18\b.*2026/);
     expect(terms.last_updated).not.toMatch(/30|May|mayo|maio/);
   });
 
@@ -142,6 +142,12 @@ describe('terms and privacy fallbacks (TG-128)', () => {
     );
   });
 
+  it('pt: the price of a scheduled ride', () => {
+    expect(legal('pt').terms.rides_text).toContain(
+      'Em uma viagem agendada, o preço que você vê é uma estimativa com a previsão do tempo: calculamos de novo quando começamos a procurar motorista e, se subir 10% ou mais, avisamos você, que pode cancelar de graça até a viagem começar.',
+    );
+  });
+
   it('en and pt: the same rules', () => {
     for (const locale of ['en', 'pt'] as const) {
       const { terms, privacy } = legal(locale);
@@ -162,6 +168,8 @@ describe('terms and privacy fallbacks (TG-128)', () => {
     ['es', 'terms', 'service_desc_text', 'Dónde hay servicio en cada momento depende de los conductores activos; la app te lo indica.'],
     ['es', 'privacy', 'data_location', 'En un envío entregado, quien tiene el enlace puede ver la foto de la entrega hasta 48 horas después.'],
     ['en', 'terms', 'rides_text', 'The price you see when you request is the price you pay'],
+    ['es', 'terms', 'rides_text', 'En un viaje programado, el precio que ves es un estimado con el pronóstico del tiempo'],
+    ['en', 'terms', 'rides_text', 'For a scheduled ride, the price you see is an estimate based on the weather forecast'],
     ['en', 'terms', 'cancellations_text', 'you may stop receiving offers for a while.'],
     ['en', 'privacy', 'retention_text', 'After 2 years, your rides leave your history and we remove their addresses and notes; we keep the records of payments and of the wallet in our accounting.'],
     ['en', 'privacy', 'retention_text', 'if one stays stored because of an error, write to us and we will delete it.'],
@@ -170,11 +178,13 @@ describe('terms and privacy fallbacks (TG-128)', () => {
   });
 });
 
-// The whole key equals a sentence 00788 writes into the CMS (the new side of each swap).
-const M00788 = readFileSync(resolve(__dirname, '../../../../supabase/migrations/00788_legal_texts_tg128.sql'), 'utf8');
-const CMS_SENTENCES = [...M00788.matchAll(/\$t\$([^$]*)\$t\$\);/g)].map((m) => m[1]!.replace(/^- /, ''));
+// The whole key equals a sentence 00788 writes into the CMS (the new side of each swap), or 00874 after it
+// (the date of the terms and the price of a scheduled ride, TG-90).
+const LEGAL_MIGRATIONS = ['00788_legal_texts_tg128.sql', '00874_terms_scheduled_price.sql']
+  .map((file) => readFileSync(resolve(__dirname, '../../../../supabase/migrations', file), 'utf8')).join('\n');
+const CMS_SENTENCES = [...LEGAL_MIGRATIONS.matchAll(/\$t\$([^$]*)\$t\$\);/g)].map((m) => m[1]!.replace(/^- /, ''));
 
-describe('es and en fallbacks equal the 00788 sentences', () => {
+describe('es and en fallbacks equal the sentences of 00788 and 00874', () => {
   it.each([
     ['es', 'terms', 'last_updated'],
     ['es', 'terms', 'eligibility_text'],

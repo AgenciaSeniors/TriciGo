@@ -32,6 +32,8 @@ export interface DriverFleet {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  /** 00885: the version of the fleet, drivers included: the id of the last change of its owner. */
+  last_change: string;
 }
 
 export interface FleetMember {

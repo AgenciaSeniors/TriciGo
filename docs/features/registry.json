@@ -99,6 +99,7 @@
       "state": "on",
       "flags": [],
       "screens": [
+        "apps/client/app/(tabs)/index.tsx",
         "apps/client/app/profile/corporate.tsx",
         "apps/driver/app/profile/corporate.tsx",
         "apps/web/src/app/profile/corporate/page.tsx",
@@ -183,6 +184,27 @@
       ],
       "articles": {
         "conductor": "cuenta/documentos-del-conductor"
+      }
+    },
+    "driver-assistant": {
+      "state": "flag",
+      "flags": [
+        "driver_assistant_mode",
+        "driver_assistant_daily_limit",
+        "driver_assistant_monthly_usd",
+        "driver_assistant_model"
+      ],
+      "screens": [
+        "apps/driver/app/assistant.tsx",
+        "apps/driver/app/onboarding/assistant.tsx",
+        "apps/admin/src/app/assistant/page.tsx",
+        "apps/admin/src/app/settings/platform-config/page.tsx"
+      ],
+      "articles": {
+        "conductor": "ayuda/asistente",
+        "panel/admin": "operacion/asistente",
+        "panel/operador": "operacion/asistente",
+        "panel/marketing": "operacion/asistente"
       }
     },
     "driver-profile": {
@@ -490,6 +512,18 @@
       ],
       "articles": {
         "panel/admin": "difusion/contenido"
+      }
+    },
+    "panel-driver-faqs": {
+      "state": "on",
+      "flags": [],
+      "screens": [
+        "apps/admin/src/app/content/driver-faqs/page.tsx"
+      ],
+      "articles": {
+        "panel/admin": "difusion/preguntas-ayuda",
+        "panel/operador": "difusion/preguntas-ayuda",
+        "panel/marketing": "difusion/preguntas-ayuda"
       }
     },
     "panel-customers": {
@@ -1058,6 +1092,7 @@
         "apps/client/app/profile/settings.tsx",
         "apps/driver/app/(tabs)/profile.tsx",
         "apps/driver/app/profile/settings.tsx",
+        "apps/web/src/app/correos/baja/page.tsx",
         "apps/web/src/app/profile/page.tsx",
         "apps/web/src/app/profile/settings/page.tsx"
       ],

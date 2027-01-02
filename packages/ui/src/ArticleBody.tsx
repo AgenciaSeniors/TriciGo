@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Image, Linking, Text as RNText, View } from 'react-native';
+import { Image, Linking, View } from 'react-native';
+import { PlainText as RNText } from './PlainText';
 import { articleLink, parseArticleBody, type ArticleBlock, type ArticleSpan } from '@tricigo/utils/articleBody';
 import { Text } from './Text';
 
@@ -117,7 +118,7 @@ export function ArticleBody({ body, onAppRoute }: ArticleBodyProps) {
         return (
           <View key={i} className="mb-4">
             {block.rows.map((row, j) => (
-              <View key={j} className="py-2 border-b border-neutral-300 dark:border-neutral-700">
+              <View key={j} className="py-2 border-b border-neutral-300 dark:border-cuban-dark-border">
                 {row.map((cell, k) => cell.spans.length > 0 && (
                   <Text key={k} variant="body" color={k ? 'secondary' : 'primary'} style={k ? undefined : { fontWeight: '700' }}>
                     {cell.label ? `${cell.label}: ` : ''}{spans(cell.spans)}

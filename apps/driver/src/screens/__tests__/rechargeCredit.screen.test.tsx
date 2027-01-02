@@ -11,9 +11,11 @@
 // ============================================================
 
 import { act } from 'react';
+import { Alert, AppState, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { getButton, getField, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -26,6 +28,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import RechargeScreen from '../../../app/wallet/recharge';
+import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
 import { colors } from '@tricigo/theme';
 
 const darkPageTertiary = (() => {
@@ -77,12 +80,14 @@ const ESTIMATE_PREFIX = () => estimate('').trim().split(' ').slice(0, 2).join(' 
 
 function showsNoCredit() {
   const text = screenText();
+  expect(text).not.toContain('elTOQUE');
   expect(text).not.toContain('≈');
   expect(text).not.toContain(ESTIMATE_PREFIX());
   expect(text).not.toContain('1 USD =');
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   resetServerClock();
 });
@@ -151,16 +156,42 @@ describe('driver recharge: CUP for each amount', () => {
     expect(note && getComputedStyle(note).color).toBe(darkPageTertiary);
   });
 
-  it('an amount the server would refuse (below $20) gets no CUP', async () => {
-    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+  // An iPhone in Spanish writes the decimals with a comma: the button stayed off and nothing said why.
+  it('a comma is a decimal point, and «25,000» is not 25', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(500)]));
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    await waitFor(() => expect(screenText()).toContain('≈ 10,000 CUP'), WAIT);
 
-    await typeInto(getField(AMOUNT_FIELD), '5');
+    await typeInto(getField(AMOUNT_FIELD), '20,50');
+    expect(screenText()).toContain(estimate('10,250 CUP'));
 
-    expect(screenText()).toContain('Pagarás 5.50 USD (incluye 0.50 USD de comisión de servicio)');
+    await typeInto(getField(AMOUNT_FIELD), '25,000');
     expect(screenText()).not.toContain(ESTIMATE_PREFIX());
+    expect(screenText()).not.toContain('Pagarás');
   });
+
+  // The button was off and nothing said why; below the least, it said what the card would be charged.
+  it.each([['5', 'Mínimo $20 USD por recarga.'], ['501', 'Máximo $500 USD por recarga.'], ['25,000', 'Monto inválido'], ['20abc', 'Monto inválido']])(
+    'an amount that cannot be paid (%s) says «%s» under the field, with no CUP and no charge', async (typed, why) => {
+      backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+      await renderScreen(RechargeScreen);
+      await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+      expect(screenText()).not.toMatch(/Monto inválido|Mínimo|Máximo/);
+
+      await typeInto(getField(AMOUNT_FIELD), typed);
+
+      const reason = queryAllByText(why);
+      expect(reason).toHaveLength(1);
+      expect(reason[0]!.parentElement!.contains(getField(AMOUNT_FIELD))).toBe(true);
+      expect(screenText()).not.toContain('Pagarás');
+      expect(screenText()).not.toContain(ESTIMATE_PREFIX());
+      expect(isDisabled(getButton('Pagar con tarjeta'))).toBe(true);
+
+      await typeInto(getField(AMOUNT_FIELD), '50');
+      expect(queryAllByText(why)).toHaveLength(0);
+      expect(screenText()).toContain('Pagarás 51.50 USD');
+      expect(isDisabled(getButton('Pagar con tarjeta'))).toBe(false);
+    });
 
   it('respects the configured freshness window', async () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695, hoursAgo(30))]));
@@ -168,6 +199,32 @@ describe('driver recharge: CUP for each amount', () => {
     await renderScreen(RechargeScreen);
 
     await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+  });
+});
+
+// TG-489: elTOQUE's terms ask to be named as the source of its rate.
+describe('driver recharge: the rate says it is from elTOQUE', () => {
+  const source = () => tr('wallet.rate_source', { ns: 'common' });
+
+  it('once, under the amounts, before and after one is chosen', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    expect(source()).toBe('Tasa informal de elTOQUE');
+    expect(queryAllByText(source())).toHaveLength(1);
+    const line = queryAllByText(source())[0]!;
+    expect(getComputedStyle(line).color).toBe(darkPageTertiary);
+
+    await typeInto(getField(AMOUNT_FIELD), '25');
+    expect(screenText()).toContain('1 USD =');
+    expect(queryAllByText(source())).toHaveLength(1);
+  });
+
+  it('not for a rate typed by an admin, nor without a rate', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ ...rateRow(695), source: 'manual' }]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    expect(screenText()).not.toContain(source());
   });
 });
 
@@ -243,5 +300,118 @@ describe('driver recharge: no CUP without a usable rate', () => {
     await typeInto(getField(AMOUNT_FIELD), '50');
 
     showsNoCredit();
+  });
+});
+
+describe('driver recharge: the shared header (TG-104)', () => {
+  it('has the 44 pt back circle with the title on the same line', async () => {
+    await renderScreen(RechargeScreen);
+    await waitFor(() => {
+      const h = readSharedHeader();
+      expect(h.circle).toEqual([44, 44]);
+      expect(h.lineMinHeight).toBe(44);
+      expect(h.title).toBe('Recargar');
+      expect(h.titleFont).toContain('BricolageGrotesque_700Bold');
+    }, WAIT);
+  });
+});
+
+// TG-120 (cross-review R1-01): the payment functions refuse a card paid from Cuba, with a detail in
+// English, and a toast shows one line. The rider's top-up already warned before paying (TG-102).
+describe('driver recharge: from Cuba', () => {
+  const NOTICE = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede probar en tricigo.com/recargar con tu número. Si la página no lo deja pagar, escribe a soporte.';
+  const SUPPORT = 'Si estás en Cuba, escribe a soporte para recargar tu saldo de trabajo.';
+  // TG-35: the WhatsApp of the operator on shift, with the request written.
+  const SUPPORT_CHAT = `https://wa.me/5350000099?text=${encodeURIComponent('Hola, soy conductor de TriciGo y quiero recargar mi saldo en persona.')}`;
+  beforeEach(() => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    backend.onPath('/rest/v1/rpc/get_support_contact', () => json({ phone: '+5350000099' }));
+    // create-netopia-payment-intent for a card paid from Cuba, as it answers.
+    backend.onFunction('create-netopia-payment-intent', () => json({
+      ok: false,
+      error: 'region_unsupported',
+      detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
+    }, { status: 451 }));
+  });
+
+  const links = () => Array.from(document.querySelectorAll<HTMLElement>('[role="link"]')).map((el) => el.textContent);
+  const link = (text: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="link"]')).find((el) => el.textContent === text)!;
+
+  /** Support is the only way out, in the notice, in its link and in the dialog of the refusal. */
+  async function sendsToSupport() {
+    vi.mocked(Alert.alert).mockClear();
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    openURL.mockClear();
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    expect(screenText()).toContain(SUPPORT);
+    expect(screenText()).not.toContain('tricigo.com/recargar');
+    expect(links()).toEqual(['Escribir a soporte']);
+    await press(link('Escribir a soporte'));
+    expect(openURL.mock.calls).toEqual([[SUPPORT_CHAT]]);
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+      'El pago no se completó', 'No se puede pagar con tarjeta desde tu país. Escribe a soporte para recargar tu saldo de trabajo.',
+    ), WAIT);
+  }
+
+  it('says before paying who can pay, and explains the refusal in a dialog', async () => {
+    vi.mocked(Alert.alert).mockClear();
+    const toast = vi.spyOn(Toast, 'show').mockImplementation(() => {});
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
+    expect(screenText().indexOf(NOTICE)).toBeLessThan(screenText().lastIndexOf('Pagar con tarjeta'));
+    // Whether that page takes the payment is for the server to say: it can be off, its card provider can be
+    // off, or this wallet frozen (cross-review c8). So nothing here says it will, and support is always there.
+    expect(links()).toEqual(['Abrir la página para familiares', 'Escribir a soporte']);
+    await press(link('Abrir la página para familiares'));
+    expect(openURL).toHaveBeenCalledWith('https://tricigo.com/recargar');
+    await press(link('Escribir a soporte'));
+    expect(openURL).toHaveBeenLastCalledWith(SUPPORT_CHAT);
+
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+      'El pago no se completó',
+      'No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede probar en tricigo.com/recargar con tu número. Si la página no lo deja pagar, escribe a soporte.',
+    ), WAIT);
+    expect(backend.calls('create-netopia-payment-intent')).toHaveLength(1);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  // Cross-review c6, R1-01: the payment of a relative goes to the wallet of the account's role. An
+  // admin with an approved driver profile keeps that role, and the money would land as a passenger.
+  it.each(['admin', 'super_admin', undefined] as const)('an account with the role %s is sent to support, before and after the refusal', async (role) => {
+    useAuthStore.getState().setUser({ ...DRIVER, role } as never);
+    await renderScreen(RechargeScreen);
+    await sendsToSupport();
+  });
+
+  // Cross-review c7, R1-01: that page only takes a Cuban mobile, and puts +53 before what is typed. It
+  // looked for +5312025550123 when the driver's number is +12025550123.
+  it.each(['+12025550123', '+34600000000', '', null, undefined] as const)('with the number %s, which that page cannot find, support', async (phone) => {
+    useAuthStore.getState().setUser({ ...DRIVER, phone } as never);
+    await renderScreen(RechargeScreen);
+    await sendsToSupport();
+  });
+
+  it('a mobile of the new prefixes (+536) can be tried by a relative', async () => {
+    useAuthStore.getState().setUser({ ...DRIVER, phone: '+5363000002' } as never);
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
+  });
+
+  it('any other failure still says so in a toast', async () => {
+    vi.mocked(Alert.alert).mockClear();
+    const toast = vi.spyOn(Toast, 'show').mockImplementation(() => {});
+    backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'internal' }, { status: 500 }));
+    await renderScreen(RechargeScreen);
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    await press(getButton('Pagar con tarjeta'));
+
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })), WAIT);
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 });

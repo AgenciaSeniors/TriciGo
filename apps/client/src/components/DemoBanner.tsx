@@ -10,7 +10,8 @@
  */
 import { colors } from '@tricigo/theme';
 import React from 'react';
-import { View, Text as RNText, Platform } from 'react-native';
+import { View, Platform } from 'react-native';
+import { PlainText as RNText } from '@tricigo/ui/PlainText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEMO_MODE, DEMO_CITY, DEMO_CITY_LABEL } from '@/config/demo';
 

@@ -18,7 +18,7 @@
  *     server charges (max_billable_wait_minutes), and when that is reached; or that the wait is not
  *     charged when the rate of the band it started in is 0 (a 0 rate charges 0). While the rate is
  *     not known, it only says the wait may be charged. The free minutes, the cap and the rate are
- *     the ones the server uses (useWaitRules, waitRateAt), formatted in CUP per minute.
+ *     the ones the server uses (useWaitRules, waitRateAt), in the ride's currency per minute.
  *
  * Scheduled rides (00740): the wait starts as the server charges it (waitStartsAt), the arrival
  * or the agreed hour of a scheduled ride the driver reached early. Until then the counter stays at
@@ -33,7 +33,7 @@ import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { serverNowMs } from '@tricigo/api/serverClock';
-import { formatTime } from '@tricigo/utils';
+import { driverRideAmount, formatTime } from '@tricigo/utils';
 import { waitBoxText, waitRateAt, waitReading, type WaitRules } from '@/utils/waitReading';
 
 interface WaitTimerProps {
@@ -45,9 +45,11 @@ interface WaitTimerProps {
   startsAt: string | null | undefined;
   /** The server's wait rules for the ride's service (useWaitRules). */
   rules: WaitRules;
+  /** How the passenger pays: the rate is said in that currency. */
+  paymentMethod: string | null | undefined;
 }
 
-export function WaitTimer({ startsAt, rules }: WaitTimerProps) {
+export function WaitTimer({ startsAt, rules, paymentMethod }: WaitTimerProps) {
   const { t } = useTranslation('driver');
   const [now, setNow] = useState(() => serverNowMs());
 
@@ -59,7 +61,7 @@ export function WaitTimer({ startsAt, rules }: WaitTimerProps) {
 
   const reading = waitReading(startsAt, rules.freeMinutes, now, rules.maxBillableMinutes);
   // The rate of the band the wait started in: 0 charges nothing; null is not known yet.
-  const box = waitBoxText(reading, rules, waitRateAt(rules, startsAt));
+  const box = waitBoxText(reading, rules, waitRateAt(rules, startsAt), (cup) => driverRideAmount({ payment_method: paymentMethod }, cup));
   // A scheduled ride reached before its hour: nothing counts yet (00740).
   const startMs = startsAt ? Date.parse(startsAt) : NaN;
   const notStarted = Number.isFinite(startMs) && startMs > now;

@@ -7,9 +7,11 @@
 // stub that records what the page gives it.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { typeInto, getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { fareLinesOnScreen } from '@tricigo/screen-test/fare-backend';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -47,12 +49,14 @@ vi.mock('@tricigo/utils', async (original) => ({
 }));
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
+const PROMO_ID = '33333333-3333-4333-8333-333333333333';
 vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
 
 import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 vi.setConfig({ testTimeout: 30_000 });
 const WAIT = 15_000;
@@ -83,7 +87,7 @@ beforeEach(async () => {
     return restRowsResponse(req, slug ? [{ ...CONFIG, slug }] : []);
   });
   await backend.signIn(RIDER);
-  sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
   localStorage.setItem('tricigo_payment_method', 'cash');
 });
 
@@ -96,7 +100,7 @@ afterEach(() => {
 async function pricedPage() {
   await renderScreen(BookPage);
   return waitFor(() => {
-    const button = getButton('Solicitar viaje ahora');
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT);
@@ -122,6 +126,29 @@ describe('web /book, the stops', () => {
   });
 });
 
+it('with a code, a stop that got dearer is confirmed again: the button had said another total', async () => {
+  let stop = 1000;
+  backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(stop));
+  backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => json({
+    valid: true, promotion_id: 'a1b2c3d4-1111-4111-8111-111111111111', code: 'DIEZ',
+    discount_amount: Math.round((req.body as { p_fare_amount: number }).p_fare_amount / 10),
+  }));
+  const booked = () => backend.requests.filter((r) => r.method === 'POST' && (r.path.startsWith('/rest/v1/rides') || r.path.includes('/rpc/create_ride')));
+  await pricedPage();
+  await press(getButton(/Agregar parada/));
+  await press(getButton('elegir Parada'));
+  await waitFor(() => expect(getRequestButton().textContent).toContain('3,000 CUP'), WAIT);
+  await typeInto(document.querySelector<HTMLInputElement>('#book-promo')!, 'DIEZ');
+  await press(getButton('Aplicar'));
+  await waitFor(() => expect(getRequestButton().textContent).toContain('2,800 CUP'), WAIT);
+  // Less than 5 % more, and the part the code counts on is the same.
+  stop = 1100;
+  await press(getRequestButton());
+  await waitFor(() => expect(screenText()).toContain(web('book.price_updated_discount')), WAIT);
+  expect(booked()).toHaveLength(0);
+  await waitFor(() => expect(getRequestButton().textContent).toContain('2,900 CUP'), WAIT);
+});
+
 describe('web /book, the fare summary', () => {
   it('shows one price, its dollars and how long the trip takes', async () => {
     await pricedPage();
@@ -137,7 +164,7 @@ describe('web /book, the fare summary', () => {
 
   it('with a code, the rows add up and the dollars are of the final price', async () => {
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion: { id: 'p1', code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
+      json({ valid: true, promotion_id: PROMO_ID, promotion: { id: PROMO_ID, code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
     window.history.replaceState({}, '', '/book?promo=BIENVENIDA');
     await pricedPage();
     expect(screenText()).toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
@@ -155,13 +182,32 @@ describe('web /book, the fare summary', () => {
   });
 });
 
+describe('web /book, half from the wallet and a code', () => {
+  it('splits the price that is left after the discount', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 5000, held_balance: 0 }]));
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
+      json({ valid: true, promotion_id: PROMO_ID, promotion: { id: PROMO_ID, code: 'QUINIENTOS' }, discount_amount: 500, discountAmount: 500 }));
+    window.history.replaceState({}, '', '/book?promo=QUINIENTOS');
+    await pricedPage();
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(fareLinesOnScreen()).toHaveLength(2));
+    await press(getButton(web('track.paid_mixed_label')));
+    // 1,500 CUP to pay: half and half of that, not of 2,000.
+    await waitFor(() => expect(screenText()).toContain(web('book.mixed_breakdown', { wallet: '750 CUP', cash: '750 CUP', total: '1,500 CUP' })));
+  });
+});
+
 describe('web /book, the promo code field', () => {
   it('gives way to its button, and goes above it with enlarged text (TG-17)', async () => {
     await renderScreen(BookPage);
     const field = getField(tr('book.promo_question', { ns: 'web' }));
-    // jsdom has no layout; the widths were measured in Chrome (see the PR).
-    expect(field.style.minWidth).toBe('0px');
-    expect(field.parentElement!.style.flexWrap).toBe('wrap');
+    // jsdom has no layout; the widths were measured in Chrome (see the PR). The rules are read from the sheet.
+    const css = readFileSync(join(__dirname, '../../app/book/book.css'), 'utf8');
+    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split('}')[0] ?? '';
+    expect(field.classList.contains('input-base')).toBe(true);
+    expect(field.parentElement!.classList.contains('book-promo')).toBe(true);
+    expect(rule('.book-promo')).toContain('flex-wrap: wrap;');
+    expect(rule('.book-promo .input-base')).toMatch(/flex: 1 1 9rem;[\s\S]*min-width: 0;/);
   });
 });
 
@@ -172,7 +218,7 @@ describe('web /book, a partner place at the destination', () => {
   it('takes its discount off and names it, and the larger one wins over a code', async () => {
     partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion: { id: 'p1', code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
+      json({ valid: true, promotion_id: PROMO_ID, promotion: { id: PROMO_ID, code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
     window.history.replaceState({}, '', '/book?promo=CIEN');
     await pricedPage();
     const lines = [
@@ -184,6 +230,9 @@ describe('web /book, a partner place at the destination', () => {
     await waitFor(() => getButton('Quitar'));
     expect(fareLinesOnScreen()).toEqual(lines);
     expect(document.querySelector('.booking-estimate-card')!.textContent).toContain('1,700 CUP');
+    // The code would be used up for nothing: its field says which discount counts, not «Descuento aplicado».
+    const said = document.getElementById('book-promo-result')!.textContent;
+    expect(said).toBe(web('book.promo_beaten', { place: 'Paladar La Prueba', amount: '300 CUP' }));
   });
 
   // A button with the price, that renews the quote at the same fare.
@@ -285,6 +334,7 @@ describe('TG-129 explicit service and restored route', () => {
   ] as const)('service=%s, saved moto=%s, expect %s', async (service, moto, expected) => {
     window.history.replaceState({}, '', service ? '/book?service=' + service : '/book');
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       ...DRAFT, serviceType: moto ? 'moto_standard' : undefined,
     }));
     await renderScreen(BookPage);

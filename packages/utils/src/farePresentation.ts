@@ -11,6 +11,9 @@
 // without recomputing `final_fare_cup`).
 // ============================================================
 
+import { TRICICOIN_NAME } from './currency';
+import { roundLikeServer } from './serverRounding';
+
 /**
  * Minimum DB shape needed to tell the rider what a ride costs them.
  * Loose Pick<Ride, ...> typing so callers can pass partial rows.
@@ -667,6 +670,17 @@ export function receiptPayment(language: FareLanguage, method: string, paid?: Pa
 
 // ── End of the shared breakdown ──
 
+/**
+ * paidMixed, once the server wrote the two parts. Both columns start at 0, so until then the row reads
+ * "0 from the balance, 0 in cash" of a fare that was charged. The parts are of the fare, without the tip:
+ * unless they add up to it they are not known, and null says so (TG-109).
+ */
+export function chargedMixed(ride: Parameters<typeof paidMixed>[0] & { final_fare_cup?: number | null }): PaidMixed | null {
+  const paid = paidMixed(ride);
+  if (!paid || ride.final_fare_cup == null) return null;
+  return wholeCup(ride.wallet_amount_cup) + wholeCup(ride.cash_amount_cup) === wholeCup(ride.final_fare_cup) ? paid : null;
+}
+
 /** What a price shows: its lines, their sum and the reasons already inside them. */
 export interface FareBreakdown {
   kind: RideChargeKind;
@@ -732,9 +746,7 @@ export function quoteFareBreakdown(
       band: estimate.pricing_band ?? null,
       weather: weather > 1 ? weather : null,
       zone: estimate.pricing_zone_name ?? null,
-      // The minimum in a Sport Motorbike quote is the moto's, so there only the flag counts.
-      minimum: !!estimate.min_fare_applied
-        || (estimate.service_type !== 'moto_deportiva' && estimate.min_fare_cup != null && trip <= estimate.min_fare_cup),
+      minimum: !!estimate.min_fare_applied || (estimate.min_fare_cup != null && trip <= estimate.min_fare_cup),
     },
   };
 }
@@ -746,27 +758,52 @@ export function quoteFareBreakdown(
 export interface DriverExpectedFare {
   /** What the passenger will pay: the driver's "Tarifa total" at the end. */
   fareCup: number;
+  /** The commission on that fare, rounded as the server rounds it. */
+  commissionCup: number;
+  /** What the platform should add for a covered discount: fare - commission + subsidy = keeps. */
+  subsidyCup: number;
   /** What should be left after the commission. */
   keepsCup: number;
   /** The part of the discount the platform pays the driver back. */
   coveredCup: number;
 }
 
+export interface DriverExpectedFareRide extends Pick<FareLinesRide, 'estimated_fare_cup' | 'discount_amount_cup' | 'shared_ride_discount_cup'> {
+  promo_code_id?: string | null;
+  partner_discount_cup?: number | null;
+}
+
 /**
  * The offer and the trip say this until the ride is charged; from then on, driverFare. The server
- * pays the driver back a promotion or partner discount (00481, 00560) but not the shared-ride one
- * (00347), so what is left comes from the estimate less only that one. Waiting, a stop or a raise
- * still change it.
+ * pays the driver back a discount with a promotion code or a partner place (00481, 00560), never the
+ * shared-ride one (00347): the same rule as _offer_paid_back_discount_cup (00821). Waiting, a stop or
+ * a raise still change it.
  */
-export function driverExpectedFare(
-  ride: Pick<FareLinesRide, 'estimated_fare_cup' | 'discount_amount_cup' | 'shared_ride_discount_cup'>,
-  commissionRate: number,
-): DriverExpectedFare {
+export function driverExpectedFare(ride: DriverExpectedFareRide, commissionRate: number): DriverExpectedFare {
   const quoted = wholeCup(ride.estimated_fare_cup);
   const discount = Math.min(wholeCup(ride.discount_amount_cup), quoted);
   const share = Math.min(wholeCup(ride.shared_ride_discount_cup), discount);
-  const own = quoted - share;
-  return { fareCup: quoted - discount, keepsCup: own - Math.round(own * commissionRate), coveredCup: discount - share };
+  const coveredCup = ride.promo_code_id != null || wholeCup(ride.partner_discount_cup) > 0 ? discount - share : 0;
+  const own = quoted - discount + coveredCup;
+  const fareCup = quoted - discount;
+  const commissionCup = roundLikeServer(fareCup * commissionRate);
+  const keepsCup = own - roundLikeServer(own * commissionRate);
+  return { fareCup, commissionCup, subsidyCup: Math.max(0, keepsCup - (fareCup - commissionCup)), keepsCup, coveredCup };
+}
+
+/**
+ * The currency a driver reads a ride's amounts in: the one it reaches them in. TriciCoin on a ride
+ * paid with TriciCoin, split or not, and on one a company pays, because both go to the driver's
+ * TriciCoin balance (Eduardo, 2026-12-25). CUP on any other. Cash to collect is always CUP. The push
+ * of the offer says it too, from the database (_ride_amount_text, 00821): change the two together.
+ */
+export function driverRideUnit(ride: { payment_method?: string | null }): string {
+  return ride.payment_method === 'tricicoin' || ride.payment_method === 'corporate' ? TRICICOIN_NAME : 'CUP';
+}
+
+/** "2,500 TriciCoin" on a TriciCoin or company ride, "2,500 CUP" on any other. */
+export function driverRideAmount(ride: { payment_method?: string | null }, cup: number): string {
+  return fareAmount(cup, driverRideUnit(ride));
 }
 
 // ──────────────────────────────────────────────

@@ -29,13 +29,14 @@ export function trackPromoApplied(code: string, discount: number): void {
 export function trackRideCanceled(
   rideId: string,
   reason: string,
-  impact: { rating_penalized?: boolean; stars_after?: number | null } | null | undefined,
+  /** 'unknown': the ride is canceled and the answer that said it was lost (TG-507). */
+  impact: { rating_penalized?: boolean; stars_after?: number | null } | 'unknown' | null | undefined,
 ): void {
   trackEvent('ride_canceled', {
     ride_id: rideId,
     reason,
-    rating_penalized: impact?.rating_penalized ?? false,
-    stars_after: impact?.stars_after ?? null,
+    rating_penalized: impact === 'unknown' ? null : impact?.rating_penalized ?? false,
+    stars_after: impact === 'unknown' ? null : impact?.stars_after ?? null,
   });
 }
 

@@ -15,6 +15,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { formatCUP } from '@tricigo/utils';
 import type { LostItem } from '@tricigo/types';
+import { oneLineText } from '@tricigo/ui/oneLineText';
+
+/** `py-3` and its border. */
+const oneLine = oneLineText(23);
 
 const CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   phone: 'phone-portrait-outline',
@@ -406,11 +410,13 @@ function LostItemDetail({ rideId }: { rideId: string }) {
             {t('lost_found.return_fee_label')}
           </Text>
           <TextInput
-            className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base mb-3 text-neutral-900 bg-white"
+            className={`border border-[#E2E8F0] rounded-xl px-4 py-3 ${oneLine.className} mb-3 text-neutral-900 bg-white`}
+            style={oneLine.style}
             placeholder="0"
             placeholderTextColor="#666"
             value={returnFee}
-            onChangeText={setReturnFee}
+            // Whole CUP, as in a gift: "1,500" was read as 1.
+            onChangeText={(v) => setReturnFee(v.replace(/[^0-9]/g, ''))}
             keyboardType="numeric"
           />
 
@@ -418,7 +424,8 @@ function LostItemDetail({ rideId }: { rideId: string }) {
             {t('lost_found.return_location_label')}
           </Text>
           <TextInput
-            className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base mb-3 text-neutral-900 bg-white"
+            className={`border border-[#E2E8F0] rounded-xl px-4 py-3 ${oneLine.className} mb-3 text-neutral-900 bg-white`}
+            style={oneLine.style}
             placeholder={t('lost_found.return_location_label')}
             placeholderTextColor="#666"
             value={returnLocation}
@@ -465,7 +472,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
               <Text variant="caption" color="secondary">
                 {t('lost_found.return_fee_label')}
               </Text>
-              <Text variant="body" color="accent">{formatCUP(item.return_fee_cup)}</Text>
+              <Text variant="body" color="primary">{formatCUP(item.return_fee_cup)}</Text>
             </View>
           )}
           <Button
