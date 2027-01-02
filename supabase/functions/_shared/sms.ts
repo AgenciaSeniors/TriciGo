@@ -23,6 +23,9 @@
 // moves on by itself. A resend of a login code goes through the provider
 // that did not send the last one (TG-152, `lastProvider`): an accepted SMS
 // that never arrives does not move on by itself either (Digits, 2027-01-01).
+// When the provider says so, the code goes out again by itself through the
+// other one (00887, _shared/login-code-rescue.ts), and so do an SOS and the
+// notices to contacts and recipients (00888, _shared/notice-rescue.ts).
 // Plans: docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md
 //        docs/superpowers/plans/2026-12-05-sms-digits-tg37-delivery-2.md
 // ============================================================
@@ -96,6 +99,10 @@ export interface SmsMessage {
   body: string;
   /** The login code inside `body`, for a provider that takes the code itself (a verification API). */
   code?: string;
+  /** Send `body` as it is although there is a code: the template of Digits says that it lasts ten minutes. */
+  asText?: boolean;
+  /** The otp_codes row of `code` and the expiry this send gave it: the sms_deliveries row keeps it (00887). */
+  codeRef?: { id: string; expires_at: string };
   eventType?: string;
   /** D7 only. Unset means unicode (UCS-2), see _shared/d7.ts. */
   dataCoding?: 'text' | 'unicode';
@@ -173,6 +180,7 @@ export const d7Provider: SmsProvider = {
     sendSmsViaD7(message.phone, message.body, {
       tracker: db,
       eventType: message.eventType,
+      ...(message.codeRef ? { codeRef: message.codeRef } : {}),
       ...(message.dataCoding ? { dataCoding: message.dataCoding } : {}),
       ...(signal ? { signal } : {}),
       ...(onAccepted ? { onAccepted } : {}),
@@ -189,7 +197,7 @@ export const digitsProvider: SmsProvider = {
   sendTimeoutMs: DIGITS_SEND_TIMEOUT_MS,
   send: (message, db, signal, onAccepted) =>
     sendSmsViaDigits(
-      { phone: message.phone, body: message.body, code: message.code, eventType: message.eventType },
+      { phone: message.phone, body: message.body, code: message.code, asText: message.asText, codeRef: message.codeRef, eventType: message.eventType },
       { tracker: db, signal, ...(onAccepted ? { onAccepted } : {}) },
     ),
 };
@@ -328,6 +336,19 @@ export async function smsChainFor(phone: string, opts: SmsChainOptions = {}): Pr
   return resolveSmsChain(routes, phone)
     .map((name) => registry[name])
     .filter((p): p is SmsProvider => p !== undefined);
+}
+
+/**
+ * Who can send what `failed` said it could not deliver (_shared/sms-rescue.ts): the
+ * first of the table once `failed` and a D7 with no credit go last. Nobody when that is `failed`
+ * itself or a D7 that does not deliver to the number, or when the table cannot be read.
+ */
+export async function rescueProviderFor(phone: string, failed: string, db: SupabaseClient): Promise<SmsProvider | undefined> {
+  const routes = await loadSmsRoutes(db, Object.keys(SMS_PROVIDERS), ROUTES_READ_TIMEOUT_MS, failed);
+  const name = routes ? resolveSmsChain(routes, phone)[0] : undefined;
+  if (!name || name === failed) return undefined;
+  if (name === 'd7' && D7_DOES_NOT_DELIVER.some((prefix) => phone.startsWith(prefix))) return undefined;
+  return SMS_PROVIDERS[name];
 }
 
 /**

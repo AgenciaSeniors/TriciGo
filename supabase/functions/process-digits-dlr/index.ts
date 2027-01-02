@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { digitsSignature } from '../_shared/digits-auth.ts';
 import { scrubDigitsText } from '../_shared/digits-scrub.ts';
+import { rescueInBackground } from '../_shared/sms-rescue.ts';
 
 // ============================================================
 // process-digits-dlr: the delivery receipts of Digits Cloud (TG-152).
@@ -25,12 +26,18 @@ import { scrubDigitsText } from '../_shared/digits-scrub.ts';
 // that gives the row some 15 seconds. The reference says which sends
 // never leave a row (_shared/digits.ts).
 //
+// A login code, an SOS or a notice to a contact or a recipient that could
+// not be delivered goes out again through the other provider, after the
+// answer (_shared/sms-rescue.ts, 00887 and 00888).
+//
 // The body carries the phone: nothing here logs it or stores it again.
 // ============================================================
 
 const MAX_BODY_BYTES = 16_384;
 /** The receipt can come before the sender has written its row: look once more after this. */
 const ROW_WAIT_MS = 2_000;
+/** For each look at the database: two and the wait are 8 of their 10 seconds. */
+const STORE_TIMEOUT_MS = 3_000;
 
 /** Same time whatever the first different character is. */
 function sameText(a: string, b: string): boolean {
@@ -107,7 +114,7 @@ Deno.serve(async (req) => {
       segments: number(payload?.segments),
       price: number(payload?.price),
     },
-  });
+  }).abortSignal(AbortSignal.timeout(STORE_TIMEOUT_MS));
 
   try {
     let { data, error } = await store();
@@ -124,6 +131,7 @@ Deno.serve(async (req) => {
       return new Response('Not recorded yet', { status: 503 });
     }
     console.log(`[process-digits-dlr] ${id} status=${status} -> ${data.outcome}${data.status ? ` (${data.status})` : ''}`);
+    if (data.status === 'un_delivered') rescueInBackground(supabase, messageId, `[process-digits-dlr] ${id}`);
     return new Response('OK', { status: 200 });
   } catch (e) {
     console.error(`[process-digits-dlr] ${id} not stored:`, (e as Error).name);

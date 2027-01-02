@@ -71,7 +71,7 @@ Dead templates: **none strictly dead.** `wallet_receipt` has no send-email calle
 | SQL `alert_sms_insufficient_credit()` (label `sms-credit-alert`) | EF `process-sms-dlr` on an `insufficient_credit` DLR | business list | `[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan`, or `[TriciGo] D7, la reserva de los SMS, se quedó sin saldo` when D7 is not the first of `sms_routes`, or `[TriciGo] D7 se quedó sin saldo: sin SMS para los +535` when some prefixes only have D7 (00879) | Raw HTML |
 | SQL `check_sms_login_flow()` (`sms-login-alert`) | Cron 100 (*/5) | business list | `[TriciGo] Nadie entra con el código por SMS: {n} números lo pidieron y 0 entraron en {m} min` / `[TriciGo] Se volvió a entrar con el código por SMS` | Raw HTML; names the providers of `sms_routes` (00879) |
 | SQL `check_sms_delivery_health()` (`sms-outage-alert`) | Cron 43 (*/15) | business list | `[TriciGo] SMS CAÍDO — nadie puede iniciar sesión` / `[TriciGo] SMS recuperado` | Raw HTML; names the providers of `sms_routes` (00879) |
-| SQL `check_sms_delivery_rate()` (`sms-delivery-alert`) | Cron 45 (*/15) | business list | `[TriciGo] Los SMS salen pero NO llegan — la ruta a Cuba no entrega` / `[TriciGo] Entrega de SMS recuperada` | Raw HTML; names D7, Digits Cloud or both (00869) |
+| SQL `check_sms_delivery_rate()` (`sms-delivery-alert`) | Cron 45 (*/15) | business list | `[TriciGo] <provider> no entrega los SMS; <other> los está cubriendo` or `[TriciGo] Los SMS salen pero NO llegan: falla <provider>` / `[TriciGo] <provider> vuelve a entregar los SMS` | Raw HTML; one for each provider and outage, with the credit of the one that covers (00887) |
 | SQL `check_exchange_rate_freshness()` (`fx-stale-alert`) | Cron 36 | business list | `[TriciGo] Tipo de cambio USD/CUP CONGELADO` / `… recuperado` | Raw HTML |
 | SQL `check_poi_sync_freshness()` (`poi-sync-stale-alert`) | Cron 50 | business list | `[TriciGo] El sync de POIs DEJO DE CORRER` / `… volvio a correr` | Raw HTML |
 | SQL `check_cron_http_failures()` (`cron-http-failure-alert`) | Cron 37 | business list | `[TriciGo] Cron -> Edge Function fallando` / `… recuperado` | Raw HTML |
@@ -90,6 +90,8 @@ Dead templates: **none strictly dead.** `wallet_receipt` has no send-email calle
 ## C. SMS
 
 All SMS go through `_shared/sms.ts` `sendSms()`, which picks the provider by prefix (`platform_config.sms_routes`): `_shared/d7.ts` or `_shared/digits.ts` (TG-37). **Encoding:** `d7.ts` sends `data_coding: 'unicode'` (UCS-2: 70 chars in one part, 67 per part when split) unless the caller passes `dataCoding: 'text'` (GSM-7: 160 / 153). The generic EF `send-sms` only switches to GSM-7 when the request has `gsm7: true`; **only the fleet invitation (#13) and the guest ride (#17) go out in GSM-7.** Originator: `D7_SENDER_ID` or `TriciGo`. Every SMS below except the OTP and bulk SMS goes through EF `send-sms` (service key only, logs to `sms_log`).
+
+**What goes out again through the other provider when its receipt says that it was not delivered** (TG-152): the OTP (00887), and the SOS, the notices to trusted contacts and those to who receives a parcel (00888), once each. Nothing else does.
 
 Part counts below are computed for UCS-2 (or GSM-7 where noted) with sample values (name "Maria P.", 24-hex share token, a login code of 6 digits, a delivery code of 4).
 

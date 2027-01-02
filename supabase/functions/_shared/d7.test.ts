@@ -91,6 +91,23 @@ describe('sendSmsViaD7 time limit and tracking', () => {
   });
 });
 
+describe('sendSmsViaD7 codeRef (00887)', () => {
+  const insert = vi.fn(async (_row: Record<string, unknown>) => ({ error: null }));
+  const tracker = { from: () => ({ insert }) } as never;
+  beforeEach(() => insert.mockClear());
+
+  it('writes which code the SMS carries in its own column: the receipt of D7 replaces raw_dlr', async () => {
+    const codeRef = { id: '7d4b64a3-d00e-4d06-98cc-08df63d3b0d2', expires_at: '2027-01-02T14:00:00.000Z' };
+    await sendSmsViaD7('+5355512345', 'hola', { tracker, codeRef });
+    expect(insert.mock.calls[0][0]).toMatchObject({ provider: 'd7', code_ref: codeRef });
+  });
+
+  it('does not name the column for any other SMS, so those do not need the migration', async () => {
+    await sendSmsViaD7('+5355512345', 'hola', { tracker });
+    expect(insert.mock.calls[0][0]).not.toHaveProperty('code_ref');
+  });
+});
+
 describe('sendSmsViaD7 onAccepted', () => {
   it('is called with the request id before the sms_deliveries insert finishes', async () => {
     const order: string[] = [];

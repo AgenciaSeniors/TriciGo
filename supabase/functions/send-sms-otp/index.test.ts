@@ -643,7 +643,10 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
     expect(res.status).toBe(200);
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
     expect(d7.sendSmsViaD7.mock.calls[0][0]).toBe(PHONE);
-    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) });
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({
+      tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal), onAccepted: expect.any(Function),
+      codeRef: { id: db.tables.otp_codes[0].id, expires_at: db.tables.otp_codes[0].expires_at },
+    });
   });
 
   it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
@@ -825,6 +828,29 @@ describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
       expect([digitsBody(0).code, digitsBody(1).code]).toEqual([code, code]);
       expect(smsText()).toContain(code);
     });
+
+    // 00887 finds the code of an SMS by this, and knows by its expiry that no later send has started.
+    it('each SMS says which code it carries and until when', async () => {
+      routes(DIGITS_FIRST);
+      await send();
+      const row = db.tables.otp_codes[0];
+      const ref = () => ({ id: row.id, expires_at: row.expires_at });
+      expect(db.tables.sms_deliveries.at(-1)?.code_ref).toEqual(ref());
+      aMinuteLater();
+      await send(); // through D7, whose client is replaced here: what it is given, it writes (d7.test.ts)
+      expect(d7.sendSmsViaD7.mock.calls[0][2]).toMatchObject({ codeRef: ref() });
+    });
+
+    // The last one that said it could not deliver this code goes last, whoever sent the last SMS.
+    it.each([['digits', 'd7', [1, 0]], ['digits', 'digits', [1, 0]], ['d7', 'digits', [0, 1]], ['d7', 'd7', [0, 1]]])(
+      'when %s could not deliver the code and %s sent the last SMS, goes to the other one',
+      async (failed, through, want) => {
+        routes({ default: ['d7', 'digits'] });
+        Object.assign(textedCode(through), { failed_through: failed });
+        await send();
+        expect([throughD7(), throughDigits()]).toEqual(want);
+      },
+    );
 
     it('goes through Digits when D7 is the first of the table and accepted it', async () => {
       routes({ default: ['d7', 'digits'] });
