@@ -30,6 +30,17 @@ on:
         type: choice
         options: [sao_paulo, rio, brasilia, havana]
         default: sao_paulo
+      r8:
+        description: 'Run R8 as the store build does'
+        required: true
+        type: boolean
+        default: true
+      abi:
+        description: 'arm64-v8a for a phone, x86_64 for the PC emulator'
+        required: true
+        type: choice
+        options: [arm64-v8a, x86_64]
+        default: arm64-v8a
 
 jobs:
   build:
@@ -163,29 +174,20 @@ jobs:
           fi
           grep "^org.gradle.jvmargs" gradle.properties
 
-      - name: APK size diet (arm64-only + ProGuard/R8 + resource shrink)
+      - name: Architecture and R8 switch (QA comparison)
+        env:
+          ABI: ${{ inputs.abi }}
+          R8: ${{ inputs.r8 }}
         run: |
-          APP="${{ steps.target.outputs.app }}"
-          cd "apps/$APP/android"
-          # ── 1. Only ship arm64-v8a ────────────────────────────────
-          # Drops x86/x86_64 (emulator-only) and armeabi-v7a (pre-2017
-          # phones, <5% Cuba install base in 2026). Saves ~113MB per APK.
-          sed -i 's|^reactNativeArchitectures=.*|reactNativeArchitectures=arm64-v8a|' gradle.properties
-          # ── 2. Enable ProGuard/R8 minification + resource shrink ──
-          # Requires proguard-rules.pro to have keep-rules for every
-          # reflection-based lib (Mapbox, Stripe, Sentry, PostHog, Expo,
-          # Supabase/OkHttp). Those rules live in apps/$APP/build-config/
-          # and get copied below.
-          # Strategy: strip any existing lines (commented or not) and
-          # append fresh at end of file so there's no ambiguity.
-          sed -i '/enableMinifyInReleaseBuilds/d' gradle.properties
-          sed -i '/enableShrinkResourcesInReleaseBuilds/d' gradle.properties
-          printf '\n# APK size diet (injected by CI)\nandroid.enableMinifyInReleaseBuilds=true\nandroid.enableShrinkResourcesInReleaseBuilds=true\n' >> gradle.properties
-          echo "── Effective property values ──"
-          grep -E "^(reactNativeArchitectures|android\.enableMinify|android\.enableShrink)" gradle.properties
-          # ── 3. Install comprehensive ProGuard keep-rules ──────────
-          cp "../build-config/proguard-rules.pro" "app/proguard-rules.pro"
-          echo "✓ Installed custom proguard-rules.pro (size: $(wc -l < app/proguard-rules.pro) lines)"
+          cd "apps/${{ steps.target.outputs.app }}/android"
+          sed -i "s|^reactNativeArchitectures=.*|reactNativeArchitectures=$ABI|" gradle.properties
+          # app.json and with-proguard-rules already set R8 and its rules, as in the store build.
+          grep -c "TriciGo build-config/proguard-rules.pro" app/proguard-rules.pro
+          if [ "$R8" != "true" ]; then
+            sed -i 's|^android.enableMinifyInReleaseBuilds=.*|android.enableMinifyInReleaseBuilds=false|' gradle.properties
+            sed -i 's|^android.enableShrinkResourcesInReleaseBuilds=.*|android.enableShrinkResourcesInReleaseBuilds=false|' gradle.properties
+          fi
+          grep -E "^(reactNativeArchitectures|android\.enable(Minify|Shrink))" gradle.properties
 
       - name: Configure release to sign with debug keystore
         run: |
@@ -265,6 +267,47 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
 
+      - name: Size and share of renamed classes
+        run: |
+          cd "apps/${{ steps.target.outputs.app }}/android/app/build/outputs"
+          stat -c 'APK_BYTES=%s' apk/release/app-release.apk
+          unzip -l apk/release/app-release.apk | awk '/classes.*\.dex/{d+=$1} /\.so$/{s+=$1} /^ .* res\//{r+=$1} /index.android.bundle/{b+=$1} END{print "DEX="d" SO="s" RES="r" BUNDLE="b}'
+          unzip -l apk/release/app-release.apk | grep -i "sentry-debug-meta" || echo "no sentry-debug-meta"
+          unzip -p apk/release/app-release.apk assets/sentry-debug-meta.properties || true
+          if [ -f mapping/release/mapping.txt ]; then
+            python3 - <<'PY'
+          import collections, re
+          n = k = mn = mk = 0
+          kept = collections.Counter()
+          same = False
+          for line in open('mapping/release/mapping.txt', encoding='utf-8'):
+              if line.startswith('#') or not line.strip():
+                  continue
+              if not line.startswith(' '):
+                  a, b = line.rstrip(':\n').split(' -> ')
+                  n += 1
+                  if a == b:
+                      k += 1
+                      kept['.'.join(a.split('.')[:3])] += 1
+                  continue
+              m = re.match(r'\s+(?:\d+:\d+:)?\S+ ([^\s(]+)(?:\(.*\))?(?::\d+)*(?::\d+)? -> (\S+)', line)
+              if m:
+                  mn += 1
+                  mk += m.group(1).split('.')[-1] == m.group(2)
+          print(f'CLASSES={n} RENAMED={n - k} ({100 * (n - k) / n:.1f}%)')
+          print(f'MEMBERS={mn} RENAMED={mn - mk} ({100 * (mn - mk) / max(mn, 1):.1f}%)')
+          print('KEPT BY PACKAGE', kept.most_common(25))
+          PY
+          fi
+
+      - name: Upload mapping file
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapping-${{ steps.target.outputs.app }}-${{ inputs.abi }}
+          path: apps/${{ steps.target.outputs.app }}/android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+          retention-days: 90
+
       - name: Locate + rename APK
         id: apk
         run: |
@@ -274,14 +317,14 @@ jobs:
           # Sanitize ref_name so branches with slashes (e.g. claude/foo)
           # don't break `mv` by being parsed as a directory path.
           SAFE_REF=$(echo "${{ github.ref_name }}" | tr '/' '-')
-          DEST=tricigo-${{ steps.target.outputs.app }}-${SAFE_REF}.apk
+          DEST=tricigo-${{ steps.target.outputs.app }}-${{ inputs.r8 && 'r8' || 'sin-r8' }}-${{ inputs.abi }}.apk
           mv "$SRC" "$DEST"
           echo "dest=$DEST" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tricigo-${{ steps.target.outputs.app }}-apk
+          name: tricigo-${{ steps.target.outputs.app }}-${{ inputs.r8 && 'r8' || 'sin-r8' }}-${{ inputs.abi }}
           path: apps/${{ steps.target.outputs.app }}/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 90
