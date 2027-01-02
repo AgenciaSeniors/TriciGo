@@ -22,11 +22,11 @@
 --      test account. The three callers of 00873 (the report of the driver, the half hour of the shop, a return that was
 --      not made) go through the first one, so driver_report_parcel() is not touched. 00872 has no notice to the team.
 --   2. _admin_money_claim() says TriciCoin.
---   3. _sms_providers() (new) reads the route, and check_sms_login_flow(), check_sms_delivery_health() and
---      alert_sms_insufficient_credit() name what it says. The last one says that nobody can sign in only if D7 is the first.
+--   3. _sms_routes() (new) reads the table as the sender does, prefixes too. check_sms_login_flow() and
+--      check_sms_delivery_health() name what it says (_sms_order(), _sms_providers()), and alert_sms_insufficient_credit() says who
+--      is left without SMS: everybody, the numbers of some prefixes, or nobody (_sms_numbers_on()).
 --      check_sms_delivery_rate() already names who sent the failures (00869), and check_sms_digits_logins() is about the
 --      +536, where what it says of D7 is true. The emails of the two balances are Edge Functions: same change, in this PR.
---
 --   4. get_platform_earnings(), get_admin_dashboard_metrics() and _team_digest_totals() take away what each shipment gave back,
 --      added up per shipment: one with two corrections is still one row.
 --   5. anonymize_old_rides() clears the two texts of a claim that was resolved or rejected, of a ride of more than 730 days.
@@ -47,41 +47,109 @@ BEGIN
 END
 $needs$;
 
--- Who sends the SMS, in the order they are tried: the 'default' of platform_config.sms_routes, as _shared/sms.ts reads it.
--- Without a list that can be read, D7, which is what the sender does. Each one with what an email to the team has to say
--- about it. A new provider is one more row of VALUES.
-CREATE OR REPLACE FUNCTION public._sms_providers()
- RETURNS TABLE (ord integer, id text, name text, portal text, secrets text, balance text, last_hour text)
+-- The route table of the SMS, platform_config.sms_routes, as _shared/sms.ts reads it: 'default' or a prefix of at most 6
+-- digits, and its providers in order. What is written wrong is left out, and without a default list D7 sends.
+CREATE OR REPLACE FUNCTION public._sms_routes()
+ RETURNS TABLE (prefix text, chain text[])
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
 DECLARE
-  v_route text[];
+  v_table jsonb;
 BEGIN
   BEGIN
-    SELECT ARRAY(SELECT jsonb_array_elements_text((c.value #>> '{}')::jsonb -> 'default')) INTO v_route
-      FROM public.platform_config c WHERE c.key = 'sms_routes';
+    SELECT (c.value #>> '{}')::jsonb INTO v_table FROM public.platform_config c WHERE c.key = 'sms_routes';
   EXCEPTION WHEN OTHERS THEN
-    v_route := NULL;  -- a broken table does not stop the email that says that something is broken
+    v_table := NULL;  -- a broken table does not stop the email that says that something is broken
   END;
-  IF NOT COALESCE(v_route && ARRAY['digits', 'd7'], false) THEN
-    v_route := ARRAY['d7'];
+  IF jsonb_typeof(v_table) IS DISTINCT FROM 'object' THEN
+    v_table := '{}';
   END IF;
   RETURN QUERY
-  SELECT (row_number() OVER (ORDER BY r.place))::integer, p.id, p.name, p.portal, p.secrets,
+  WITH lists AS MATERIALIZED (
+    SELECT t.key AS k, ARRAY(
+        SELECT e.v #>> '{}' FROM jsonb_array_elements(t.value) WITH ORDINALITY AS e(v, place)
+         WHERE e.v IN ('"digits"', '"d7"') GROUP BY 1 ORDER BY min(e.place)) AS who
+      FROM jsonb_each(v_table) t
+     WHERE jsonb_typeof(t.value) = 'array' AND (t.key = 'default' OR t.key ~ '^[+][0-9]{1,6}$'))
+  SELECT l.k, l.who FROM lists l WHERE cardinality(l.who) > 0
+  UNION ALL
+  SELECT 'default', ARRAY['d7'] WHERE NOT EXISTS (SELECT 1 FROM lists l WHERE l.k = 'default' AND cardinality(l.who) > 0);
+END;
+$function$;
+COMMENT ON FUNCTION public._sms_routes() IS
+  '00879: platform_config.sms_routes as _shared/sms.ts reads it. There is always a default. No grants.';
+REVOKE ALL ON FUNCTION public._sms_routes() FROM PUBLIC, anon, authenticated, service_role;
+
+-- The numbers that have no other provider (p_only), or that this one sends first, in words: 'todos los números', 'los +535 y
+-- +537', 'todos los números, salvo los +535', or '' when there are none. The longest prefix wins, so one counts only where it says
+-- something else than what is around it. The same as numbersOn() of _shared/sms-reach.ts: change both.
+CREATE OR REPLACE FUNCTION public._sms_numbers_on(p_provider text, p_only boolean)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  WITH t AS MATERIALIZED (
+    SELECT r.prefix, CASE WHEN p_only THEN p_provider = ALL (r.chain) ELSE p_provider = r.chain[1] END AS hit FROM public._sms_routes() r),
+  changes AS MATERIALIZED (
+    SELECT a.prefix FROM t a
+     WHERE a.prefix <> 'default' AND a.hit <> COALESCE(
+       (SELECT b.hit FROM t b WHERE b.prefix <> a.prefix AND starts_with(a.prefix, b.prefix) ORDER BY length(b.prefix) DESC LIMIT 1),
+       (SELECT b.hit FROM t b WHERE b.prefix = 'default'))),
+  levels AS (
+    SELECT x.level, array_agg(x.prefix ORDER BY x.prefix COLLATE "C") AS p
+      FROM (SELECT a.prefix, (SELECT count(*) FROM changes b WHERE starts_with(a.prefix, b.prefix)) AS level FROM changes a) x GROUP BY x.level)
+  SELECT concat_ws(', salvo ', (SELECT 'todos los números' FROM t WHERE t.prefix = 'default' AND t.hit),
+    (SELECT string_agg('los ' || CASE WHEN cardinality(l.p) = 1 THEN l.p[1]
+        ELSE array_to_string(l.p[:cardinality(l.p) - 1], ', ') || ' y ' || l.p[cardinality(l.p)] END, ', salvo ' ORDER BY l.level) FROM levels l));
+$function$;
+COMMENT ON FUNCTION public._sms_numbers_on(text, boolean) IS
+  '00879: which numbers only have this provider, or have it first, in words for the emails to the team. No grants.';
+REVOKE ALL ON FUNCTION public._sms_numbers_on(text, boolean) FROM PUBLIC, anon, authenticated, service_role;
+
+-- The providers of those routes, the ones of 'default' first. Each one with what an email to the team has to say about it. A new
+-- provider is one more row of VALUES, and one more name in _sms_routes().
+CREATE OR REPLACE FUNCTION public._sms_providers()
+ RETURNS TABLE (ord integer, id text, name text, portal text, secrets text, balance text, last_hour text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  SELECT (row_number() OVER (ORDER BY r.place, p.id))::integer, p.id, p.name, p.portal, p.secrets,
          '$' || COALESCE((SELECT c.value #>> '{}' FROM public.platform_config c WHERE c.key = p.balance_key), '?'),
          COALESCE((SELECT string_agg(s.status || ': ' || s.n::text, ' · ' ORDER BY s.n DESC, s.status)
                      FROM (SELECT d.status, count(*) AS n FROM public.sms_deliveries d
                             WHERE d.provider = p.id AND d.created_at > now() - interval '1 hour' GROUP BY d.status) s), 'ninguno')
-    FROM (SELECT u.who, min(u.place) AS place FROM unnest(v_route) WITH ORDINALITY AS u(who, place) GROUP BY u.who) r
+    FROM (SELECT u.who, min(u.place + CASE WHEN t.prefix = 'default' THEN 0 ELSE 100 END) AS place
+            FROM public._sms_routes() t, unnest(t.chain) WITH ORDINALITY AS u(who, place) GROUP BY u.who) r
     JOIN (VALUES ('digits'::text, 'Digits Cloud'::text, 'portal.totp.digits-cloud.com'::text, 'DIGITS_PUBLIC_KEY, DIGITS_SECRET_KEY'::text, 'sms_digits_balance_usd'::text),
                  ('d7', 'D7', 'app.d7networks.com', 'D7_API_TOKEN', 'sms_balance_usd')) AS p(id, name, portal, secrets, balance_key) ON p.id = r.who;
-END;
 $function$;
 COMMENT ON FUNCTION public._sms_providers() IS
   '00879: the providers of the SMS in the order of platform_config.sms_routes, with their portal, secrets, last balance and receipts of the last hour, for the emails to the team. No grants.';
 REVOKE ALL ON FUNCTION public._sms_providers() FROM PUBLIC, anon, authenticated, service_role;
+
+-- 'Digits Cloud, después D7', and the prefixes that do not go that way: '; los +535, D7'.
+CREATE OR REPLACE FUNCTION public._sms_order()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  WITH t AS MATERIALIZED (
+    SELECT r.prefix, r.chain, (SELECT string_agg(p.name, ', después ' ORDER BY array_position(r.chain, p.id))
+                                 FROM public._sms_providers() p WHERE p.id = ANY (r.chain)) AS words FROM public._sms_routes() r)
+  SELECT d.words || COALESCE((
+      SELECT string_agg('; los ' || a.prefix || ', ' || a.words, '' ORDER BY a.prefix COLLATE "C") FROM t a
+       WHERE a.prefix <> 'default' AND a.chain <> COALESCE(
+         (SELECT b.chain FROM t b WHERE b.prefix <> a.prefix AND starts_with(a.prefix, b.prefix) ORDER BY length(b.prefix) DESC LIMIT 1), d.chain)), '')
+    FROM t d WHERE d.prefix = 'default';
+$function$;
+COMMENT ON FUNCTION public._sms_order() IS
+  '00879: who sends the SMS and in which order, in words, with the prefixes that go another way. No grants.';
+REVOKE ALL ON FUNCTION public._sms_order() FROM PUBLIC, anon, authenticated, service_role;
 
 DO $patch$
 DECLARE
@@ -91,10 +159,10 @@ DECLARE
   v_old text;
 BEGIN
   -- Pasted from Windows, this file has carriage returns: none stays in a body.
-  v_def := pg_get_functiondef('public._sms_providers()'::regprocedure);
-  IF position(chr(13) IN v_def) > 0 THEN
+  FOR v_def IN SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+      AND p.proname IN ('_sms_routes', '_sms_numbers_on', '_sms_providers', '_sms_order') AND position(chr(13) IN p.prosrc) > 0 LOOP
     EXECUTE replace(v_def, chr(13), '');
-  END IF;
+  END LOOP;
 
   FOR r IN SELECT * FROM (VALUES
     ('public._business_parcel_tell_team(uuid,text)', '595cb6f32523a243a347a05df8585eda', 'a7a8a20e49dcaa1438a9199ff31721d9', 1,
@@ -110,7 +178,7 @@ BEGIN
 $o$],
      ARRAY[$n$          || ' TriciCoin',  -- 00879
 $n$]),
-    ('public.check_sms_login_flow()', '9c4f124253be31679508106a9b83ff3c', '7a567abd38ca07e1aee23aa873f410cf', 1,
+    ('public.check_sms_login_flow()', '9c4f124253be31679508106a9b83ff3c', 'cd2990460d099e645623c1826f3034a8', 1,
      ARRAY[$o$  v_dlr        text;
   v_balance    text;
 $o$, $o$      SELECT string_agg(status || ': ' || n::text, ' · ' ORDER BY n DESC) INTO v_dlr
@@ -123,10 +191,10 @@ $o$, $o$        || '<li><b>Saldo de D7</b> en <code>app.d7networks.com</code>. S
 $o$, $o$        || 'cambió o se cortó (pasó el 26-11). Eso lo arregla soporte de D7.</li>'
         || '<li><b>verify-otp</b>: si los acuses dicen <code>sent</code> y no hay errores de D7, mira los logs de la función.</li>'
 $o$],
-     ARRAY[$n$  v_order      text;  -- 00879: who sends the codes, as _sms_providers() says
+     ARRAY[$n$  v_order      text;  -- 00879: who sends the codes, as sms_routes says
   v_rows       text;
   v_portals    text;
-$n$, $n$      SELECT string_agg(p.name, ', después ' ORDER BY p.ord),
+$n$, $n$      SELECT public._sms_order(),
              string_agg('<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Acuses de ' || p.name || ' en la última hora</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">' || public._html_escape(p.last_hour) || '</td></tr>'
                || '<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Último saldo leído de ' || p.name || '</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">' || public._html_escape(p.balance) || '</td></tr>', '' ORDER BY p.ord),
              string_agg(p.name || ' en <code>' || p.portal || '</code>', ', ' ORDER BY p.ord)
@@ -137,7 +205,7 @@ $n$, $n$        || '<li><b>El saldo</b>: ' || v_portals || '. Un proveedor sin s
 $n$, $n$        || 'cambió o se cortó. Eso lo arregla el soporte del proveedor que mandó esos mensajes.</li>'
         || '<li><b>verify-otp</b>: si los acuses dicen <code>sent</code> y ningún proveedor da errores, mira los logs de la función.</li>'
 $n$]),
-    ('public.check_sms_delivery_health()', 'bf6f70fa0eccf6204f901585a6231ff3', '5c84fa84b71e9773476d4c49c521bc74', 1,
+    ('public.check_sms_delivery_health()', 'bf6f70fa0eccf6204f901585a6231ff3', 'd7594d6679d4c6a6b8fff7663dd53d53', 1,
      ARRAY[$o$  v_sent           int := 0;
 BEGIN
 $o$, $o$      IF v_status = 'down' THEN
@@ -149,13 +217,13 @@ $o$, $o$          || '<li><b>Saldo en D7</b> (<code>app.d7networks.com</code>) �
           || 'el status y el payload <code>errors</code> exactos que devolvió D7.</li>'
 $o$],
      ARRAY[$n$  v_sent           int := 0;
-  v_order          text;  -- 00879: who sends the codes, as _sms_providers() says
+  v_order          text;  -- 00879: who sends the codes, as sms_routes says
   v_portals        text;
   v_secrets        text;
   v_logs           text;
 BEGIN
 $n$, $n$      IF v_status = 'down' THEN
-        SELECT string_agg(p.name, ', después ' ORDER BY p.ord),
+        SELECT public._sms_order(),
                string_agg(p.name || ' (' || public._html_escape(p.balance) || ' en la última lectura) en <code>' || p.portal || '</code>', ', ' ORDER BY p.ord),
                string_agg(p.secrets, ', ' ORDER BY p.ord), string_agg('<code>[' || p.id || ']</code>', ', ' ORDER BY p.ord)
           INTO v_order, v_portals, v_secrets, v_logs FROM public._sms_providers() p;
@@ -166,7 +234,7 @@ $n$, $n$          || '<li><b>El saldo</b>, que es prepago: ' || v_portals || '.<
           || '<li><b>Logs de la Edge Function</b> <code>send-sms-otp</code>: las líneas ' || v_logs || ' y <code>[sms]</code> traen '
           || 'lo que respondió cada proveedor.</li>'
 $n$]),
-    ('public.alert_sms_insufficient_credit(text,numeric)', 'ff4d0ef846e4d798e1cca57a1cbfc1ce', 'd3e42de8ececc048334f8bafb734ee81', 1,
+    ('public.alert_sms_insufficient_credit(text,numeric)', 'ff4d0ef846e4d798e1cca57a1cbfc1ce', '952096024dea61ca15f2e2f6c2739fe8', 1,
      ARRAY[$o$  v_sent       int := 0;
 BEGIN
 $o$, $o$  v_subject := '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan';
@@ -174,16 +242,20 @@ $o$, $o$    || 'no los entrega porque la cuenta no tiene saldo. Mientras dure, <
     || 'sesión por teléfono</b>, y tampoco salen el <b>SOS</b> ni el link de viaje a contactos de confianza.</p>'
 $o$],
      ARRAY[$n$  v_sent       int := 0;
-  v_others     text;  -- 00879: who sends the codes before D7, as _sms_providers() says. NULL: D7 is the first
+  v_only       text := public._sms_numbers_on('d7', true);   -- 00879: the numbers that only D7 sends to
+  v_first      text := public._sms_numbers_on('d7', false);  -- and the ones it sends first
 BEGIN
-$n$, $n$  SELECT string_agg(p.name, ', después ' ORDER BY p.ord) INTO v_others FROM public._sms_providers() p
-   WHERE p.ord < COALESCE((SELECT d.ord FROM public._sms_providers() d WHERE d.id = 'd7'), 99);
-  v_subject := CASE WHEN v_others IS NULL THEN '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan'
-                    ELSE '[TriciGo] D7, la reserva de los SMS, se quedó sin saldo' END;
+$n$, $n$  v_subject := '[TriciGo] ' || CASE WHEN v_only NOT IN ('', 'todos los números') THEN 'D7 se quedó sin saldo: sin SMS para ' || v_only
+                                    WHEN v_first = '' THEN 'D7, la reserva de los SMS, se quedó sin saldo'
+                                    ELSE 'D7 se quedó sin saldo: los SMS se aceptan y no se entregan' END;
 $n$, $n$    || 'no los entrega porque la cuenta no tiene saldo. '
-    || CASE WHEN v_others IS NULL THEN 'Mientras dure, <b>nadie puede iniciar '
+    || CASE WHEN v_only = 'todos los números' THEN 'Mientras dure, <b>nadie puede iniciar '
          || 'sesión por teléfono</b>, y tampoco salen el <b>SOS</b> ni el link de viaje a contactos de confianza.</p>'
-       ELSE 'Los SMS salen primero por <b>' || v_others || '</b>, así que los demás siguen llegando. Pero el que pasa a D7 '
+       WHEN v_only <> '' THEN 'Mientras dure, <b>' || v_only || '</b> no reciben <b>ningún SMS</b>, porque no tienen otro proveedor: '
+         || 'ni el código de entrada, ni el <b>SOS</b>, ni el link de viaje a contactos de confianza. Los demás tienen otro, pero el que pasa a D7 <b>se pierde</b>.</p>'
+       WHEN v_first <> '' THEN 'D7 manda primero los SMS de <b>' || v_first || '</b>: <b>se pierden</b> hasta que el vigilante del saldo lo lea '
+         || '(cada 30 minutos) y pasen a Digits Cloud. Son los códigos de entrada, el <b>SOS</b> y el link de viaje a contactos de confianza.</p>'
+       ELSE 'Los SMS salen primero por <b>Digits Cloud</b>, así que los demás siguen llegando. Pero el que pasa a D7 '
          || '<b>se pierde</b>, sea un código, un <b>SOS</b> o el link de viaje a un contacto de confianza.</p>' END
 $n$]),
     ('public.get_platform_earnings()', '96e9b62a4aa48bb6f09c82d9fa878621', '7003cbba063952ff7500b40dc940e752', 3,

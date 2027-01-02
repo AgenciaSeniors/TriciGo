@@ -177,10 +177,12 @@ BEGIN
   PERFORM pg_temp.is_so('S6 without D7 in the route, D7 is not named', v_one LIKE '%>Digits Cloud</td>%' AND v_one NOT LIKE '%D7%', v_one);
   PERFORM pg_temp.is_so('S7 the table as the panel saves it, a text', pg_temp.email(to_jsonb('{"default": ["digits", "d7"]}'::text)) LIKE '%>Digits Cloud, después D7</td>%');
   -- The sender uses D7 in all of these (_shared/sms.ts), and the email goes out.
-  FOR r IN SELECT * FROM (VALUES ('no row', NULL::jsonb), ('a broken text', '"{default: digits"'), ('no default', '{"+536": ["digits"]}'), ('a default that is not a list', '{"default": "digits"}'),
+  FOR r IN SELECT * FROM (VALUES ('no row', NULL::jsonb), ('a broken text', '"{default: digits"'),   ('a default that is not a list', '{"default": "digits"}'),
       ('an empty list', '{"default": []}'), ('a provider nobody knows', '{"default": ["prelude"]}'), ('a number', '7')) v(what, routes) LOOP
     PERFORM pg_temp.is_so('S8 D7, with ' || r.what, pg_temp.email(r.routes) LIKE '%Los códigos salen por%>D7</td>%', pg_temp.email(r.routes));
   END LOOP;
+  PERFORM pg_temp.is_so('S8 D7, with no default: and the prefix that has one', pg_temp.email('{"+536": ["digits"]}') LIKE '%Los códigos salen por%>D7; los +536, Digits Cloud</td>%');
+  PERFORM pg_temp.is_so('S11 a prefix that goes another way, and its provider', pg_temp.email('{"default": ["digits"], "+535": ["d7"]}') LIKE '%>Digits Cloud; los +535, D7</td>%Acuses de D7 en la última hora%app.d7networks.com%');
   PERFORM pg_temp.is_so('S9 one that nobody knows is left out', pg_temp.email('{"default": ["prelude", "digits"]}') LIKE '%>Digits Cloud</td>%');
 END
 $t$;
@@ -197,8 +199,32 @@ BEGIN
   PERFORM pg_temp.is_so('A1 D7 is the reserve: nobody is told that no one can sign in', v_two LIKE '[TriciGo] D7, la reserva de los SMS, se quedó sin saldo<%' AND v_two LIKE '%salen primero por <b>Digits Cloud</b>%' AND v_two NOT LIKE '%nadie puede iniciar%', v_two);
   PERFORM pg_temp.is_so('A2 out of the route it is not the first either', pg_temp.email('{"default": ["digits"]}', 'credit') LIKE '%salen primero por <b>Digits Cloud</b>%');
   v_d7 := pg_temp.email('{"default": ["d7", "digits"]}', 'credit');
-  PERFORM pg_temp.is_so('A3 D7 is the first: as before', v_d7 LIKE '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan<%' AND v_d7 LIKE '%<b>nadie puede iniciar sesión por teléfono</b>%' AND v_d7 NOT LIKE '%igits%', v_d7);
-  PERFORM pg_temp.is_so('A4 and without a table', pg_temp.email(NULL, 'credit') = v_d7);
+  PERFORM pg_temp.is_so('A3 D7 is the first, and there is another: until the balance is read', v_d7 LIKE '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan<%' AND v_d7 LIKE '%primero los SMS de <b>todos los números</b>: <b>se pierden</b> hasta%pasen a Digits Cloud%' AND v_d7 NOT LIKE '%nadie puede iniciar%', v_d7);
+  v_d7 := pg_temp.email(NULL, 'credit');
+  PERFORM pg_temp.is_so('A4 D7 alone, without a table: as before', v_d7 LIKE '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan<%' AND v_d7 LIKE '%<b>nadie puede iniciar sesión por teléfono</b>%' AND v_d7 NOT LIKE '%igits%', v_d7);
+  v_d7 := pg_temp.email('{"default": ["digits", "d7"], "+535": ["d7"]}', 'credit');
+  PERFORM pg_temp.is_so('A5 a prefix that only has D7: who is left without SMS', v_d7 LIKE '[TriciGo] D7 se quedó sin saldo: sin SMS para los +535<%' AND v_d7 LIKE '%<b>los +535</b> no reciben <b>ningún SMS</b>%Los demás tienen otro%' AND v_d7 NOT LIKE '%los demás siguen llegando%', v_d7);
+  PERFORM pg_temp.is_so('A6 a prefix with both, and one written wrong: the same as with the table of today', pg_temp.email('{"default": ["digits", "d7"], "+535": ["digits", "d7"], "535": ["d7"]}', 'credit') = v_two);
+END
+$t$;
+-- The cases of ../../functions/_shared/sms-reach.test.ts: SQL and the Edge Functions say the same.
+CREATE TEMP TABLE reach (what text, routes text, provider text, which text, words text);
+\copy reach FROM 'reach.psv' WITH (FORMAT csv, DELIMITER '|', QUOTE E'\x01', FORCE_NOT_NULL (words))
+DO $t$
+DECLARE r record; v_got text;
+BEGIN
+  PERFORM pg_temp.is_so('Q0 the cases are there', (SELECT count(*) FROM reach) >= 16);
+  FOR r IN SELECT * FROM reach LOOP
+    BEGIN
+      DELETE FROM public.platform_config WHERE key = 'sms_routes';
+      INSERT INTO public.platform_config (key, value) VALUES ('sms_routes', r.routes::jsonb);
+      v_got := public._sms_numbers_on(r.provider, r.which = 'only');
+      RAISE EXCEPTION USING ERRCODE = 'P0099';
+    EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL;
+      WHEN undefined_function THEN v_got := 'there is no function';
+    END;
+    PERFORM pg_temp.is_so('Q1 ' || r.what, v_got = r.words, v_got);
+  END LOOP;
 END
 $t$;
 -- No receipts and no balance: the email still goes out.
@@ -218,7 +244,8 @@ $t$;
 -- ── Who may call them, as before ──
 SELECT pg_temp.is_so('G1 nobody of the apps calls ' || f.name, p.oid IS NOT NULL AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
   AND p.prosecdef AND position(chr(13) IN p.prosrc) = 0)
-FROM unnest(ARRAY['_sms_providers', '_business_parcel_tell_team', '_admin_money_claim', 'check_sms_login_flow', 'check_sms_delivery_health', 'alert_sms_insufficient_credit']) f(name)
+FROM unnest(ARRAY['_sms_providers', '_sms_routes', '_sms_numbers_on', '_sms_order', '_business_parcel_tell_team', '_admin_money_claim', 'check_sms_login_flow', 'check_sms_delivery_health', 'alert_sms_insufficient_credit']) f(name)
 LEFT JOIN pg_proc p ON p.pronamespace = 'public'::regnamespace AND p.proname = f.name;
 SELECT pg_temp.is_so('G2 the shop still opens a claim', has_function_privilege('authenticated', 'public.open_business_claim(uuid,text,text,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.open_business_claim(uuid,text,text,uuid)', 'EXECUTE'));
-SELECT pg_temp.is_so('G3 not even the server calls the list of providers', NOT has_function_privilege('service_role', to_regprocedure('public._sms_providers()'), 'EXECUTE'));
+SELECT pg_temp.is_so('G3 not even the server calls ' || f.fn, NOT has_function_privilege('service_role', to_regprocedure(f.fn), 'EXECUTE'))
+FROM unnest(ARRAY['public._sms_providers()', 'public._sms_routes()', 'public._sms_numbers_on(text,boolean)', 'public._sms_order()']) f(fn);

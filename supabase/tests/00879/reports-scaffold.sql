@@ -20,4 +20,6 @@ BEGIN
     E'EXCEPTION WHEN OTHERS THEN\n  RAISE WARNING ''check_sms_delivery_health failed: % %'', SQLSTATE, SQLERRM;\n  RETURN jsonb_build_object(''ok'', false, ''error'', SQLERRM);\n', '');
 END
 $m00640$;
+-- What the functions in SQL that 00879 makes need to exist.
+CREATE TABLE IF NOT EXISTS public.sms_deliveries (provider text, status text, created_at timestamptz);
 RESET SESSION AUTHORIZATION;

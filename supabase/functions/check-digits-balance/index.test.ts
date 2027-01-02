@@ -199,6 +199,32 @@ describe('check-digits-balance (TG-37)', () => {
     expect(emails[0].template).toContain('los demás dependen del saldo de D7');
   });
 
+  // The review of 00879 (R1): a prefix can go another way.
+  it.each([
+    // It does not go by Digits: they lose nothing, and Digits does not send everything.
+    [{ default: ['digits', 'd7'], '+535': ['d7'] }, 'Digits manda primero los SMS de <b>todos los números, salvo los +535</b>.', 'nadie con un +536 puede entrar'],
+    [{ default: ['digits', 'd7'], '+535': ['digits'] }, 'Digits manda <b>todos</b> los SMS.', '<b>los +535 y +536</b> no tienen otro proveedor que les llegue'],
+    [{ default: ['digits'], '+535': ['digits', 'd7'] }, 'Digits manda <b>todos</b> los SMS.', '<b>todos los números, salvo los +535</b> no tienen otro proveedor'],
+    [{ default: ['digits', 'd7'], '+535': ['digits', 'd7'], '535': ['digits'] }, 'Digits manda <b>todos</b> los SMS.', 'nadie con un +536 puede entrar'],
+  ])('a prefix that goes another way: %j', async (routes, sends, left) => {
+    db.config.set('sms_digits_balance_status', 'ok');
+    db.config.set('sms_routes', routes);
+    balance = 0.05;
+    await run();
+    expect(emails[0].subject).toBe('[TriciGo] Digits, el proveedor principal de los SMS, se quedó sin saldo ($0.05)');
+    expect(emails[0].template).toContain(sends);
+    expect(emails[0].template).toContain(left);
+  });
+
+  it('D7 first, and a prefix that only has Digits: the subject says who', async () => {
+    db.config.set('sms_digits_balance_status', 'ok');
+    db.config.set('sms_routes', { default: ['d7', 'digits'], '+535': ['digits'] });
+    balance = 0.05;
+    await run();
+    expect(emails[0].subject).toBe('[TriciGo] Digits se quedó sin saldo ($0.05): sin SMS para los +535 y +536');
+    expect(emails[0].template).toContain('Digits manda primero los SMS de <b>los +535</b>.');
+  });
+
   it('Digits alone: nobody can get in', async () => {
     db.config.set('sms_digits_balance_status', 'ok');
     db.config.set('sms_routes', { default: ['digits'] });

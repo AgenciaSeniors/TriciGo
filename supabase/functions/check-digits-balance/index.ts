@@ -35,7 +35,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { fetchDigitsBalance } from '../_shared/digits-balance.ts';
-import { parseSmsRoutes, resolveSmsChain, SMS_PROVIDERS, SMS_ROUTES_KEY } from '../_shared/sms.ts';
+import { parseSmsRoutes, resolveSmsChain, SMS_PROVIDERS, SMS_ROUTES_KEY, type SmsRoutes } from '../_shared/sms.ts';
+import { ALL_NUMBERS, numbersOn } from '../_shared/sms-reach.ts';
 import {
   assessBalance,
   decideBalanceAlert,
@@ -80,14 +81,24 @@ function row(label: string, value: string, last = false): string {
     + `<td style="padding:6px;${border}text-align:right">${value}</td></tr>`;
 }
 
+/** What D7 accepts and never delivers (TG-37): for these numbers it is not another provider. */
+const D7_CANNOT = 'los +536';
+
+/** Who is left without SMS when Digits has no balance. */
+function withoutDigits(routes: SmsRoutes | null): string {
+  const reach: SmsRoutes = { ...routes, '+536': resolveSmsChain(routes, '+536') };
+  for (const key of Object.keys(reach)) if (key.startsWith('+536')) reach[key] = reach[key].filter((p) => p !== 'd7');
+  return numbersOn(reach, 'digits', 'only');
+}
+
 function buildDigitsEmail(
   kind: AlertKind,
   level: BalanceLevel,
   balance: number,
   thresholdUsd: number,
   nowIso: string,
-  /** The providers of platform_config.sms_routes, in the order they are tried. */
-  chain: string[],
+  /** platform_config.sms_routes as the sender reads it (null: D7 sends everything). */
+  routes: SmsRoutes | null,
 ): { subject: string; html: string } {
   const open = '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">';
   const foot = '<p style="color:#777;font-size:12px">Vigilante automático del saldo de Digits Cloud (check-digits-balance, 00730). '
@@ -114,18 +125,30 @@ function buildDigitsEmail(
   const what = '<p><b>Qué hacer:</b> recargar en <code>portal.totp.digits-cloud.com</code> (Saldo y recargas). '
     + 'A $0,01 por SMS a Cuba, cada $1 rinde unos 100 códigos.</p>';
 
-  if (chain[0] === 'digits') {
-    const after = chain.includes('d7')
-      ? 'salen por D7, la reserva, que no llega a los <b>+536</b>: <b>nadie con un +536 puede entrar por teléfono</b>, ni le llegan '
-        + 'el SOS ni los avisos de viaje, y los demás dependen del saldo de D7.</p>'
-      : 'no hay otro proveedor: <b>nadie puede entrar por teléfono</b>, ni salen el SOS ni los avisos de viaje.</p>';
-    const then = `Digits manda <b>todos</b> los SMS. Sin saldo los rechaza, y ${after}`;
+  const first = numbersOn(routes, 'digits', 'first');
+  const only = withoutDigits(routes);
+  const main = first.startsWith(ALL_NUMBERS);
+  // Not the first one, and only the +536 depend on it: the email of 00730, below.
+  if (main || only !== D7_CANNOT) {
+    const sends = first === ALL_NUMBERS
+      ? 'Digits manda <b>todos</b> los SMS.'
+      : first === '' ? 'Digits es la reserva de los SMS.' : `Digits manda primero los SMS de <b>${first}</b>.`;
+    const after = only === ALL_NUMBERS
+      ? 'no hay otro proveedor: <b>nadie puede entrar por teléfono</b>, ni salen el SOS ni los avisos de viaje.</p>'
+      : only === D7_CANNOT
+        ? 'salen por D7, la reserva, que no llega a los <b>+536</b>: <b>nadie con un +536 puede entrar por teléfono</b>, ni le llegan '
+          + 'el SOS ni los avisos de viaje, y los demás dependen del saldo de D7.</p>'
+        : `<b>${only}</b> no tienen otro proveedor que les llegue: <b>no pueden entrar por teléfono</b>, ni les llegan `
+          + 'el SOS ni los avisos de viaje. Los demás dependen del saldo de D7.</p>';
+    const then = `${sends} Sin saldo los rechaza, y ${after}`;
+    const role = main ? ', el proveedor principal de los SMS,' : '';
+    const left = main ? '' : `: sin SMS para ${only}`;
     const empty = level === 'empty';
     const color = empty ? '#dc2626' : '#d97706';
     return {
       subject: empty
-        ? `[TriciGo] ${again}Digits, el proveedor principal de los SMS, se quedó sin saldo (${money})`
-        : `[TriciGo] ${again}Saldo de Digits bajo (${money}): es el proveedor principal de los SMS`,
+        ? `[TriciGo] ${again}Digits${role} se quedó sin saldo (${money})${left}`
+        : `[TriciGo] ${again}Saldo de Digits bajo (${money})${main ? ': es el proveedor principal de los SMS' : left}`,
       html: open
         + `<h2 style="color:${color};border-bottom:2px solid ${color};padding-bottom:8px">${empty ? 'Digits sin saldo' : 'Saldo de Digits bajo'}</h2>`
         + `<p>${empty ? 'El saldo de Digits Cloud está prácticamente en cero.' : `El saldo de Digits Cloud bajó de <b>$${esc(thresholdUsd)}</b>.`} ${then}`
@@ -202,9 +225,8 @@ Deno.serve(async (req) => {
   const realertHours = cfgNum(rows, 'sms_balance_realert_hours', 24);
   const urgentRealertHours = cfgNum(rows, 'sms_balance_urgent_realert_hours', 2);
   const prevStatus = cfgVal(rows, 'sms_digits_balance_status') ?? 'unknown';
-  // Who sends the codes, in order: the same table and the same rules as the sender (an unreadable one means D7).
-  const routes = parseSmsRoutes(rows.find((r) => r.key === SMS_ROUTES_KEY)?.value, Object.keys(SMS_PROVIDERS));
-  const chain = resolveSmsChain(routes?.routes ?? null, '');
+  // Who sends the codes: the same table and the same rules as the sender (an unreadable one means D7).
+  const routes = parseSmsRoutes(rows.find((r) => r.key === SMS_ROUTES_KEY)?.value, Object.keys(SMS_PROVIDERS))?.routes ?? null;
 
   // ── Consultar el saldo a Digits ──────────────────────────────────────────────
   const publicKey = Deno.env.get('DIGITS_PUBLIC_KEY');
@@ -281,7 +303,7 @@ Deno.serve(async (req) => {
     if (!recipients.length) {
       console.log('[check-digits-balance] no business_notification_email — skip alert');
     } else {
-      const { subject, html } = buildDigitsEmail(kind, status, balance, thresholdUsd, nowIso, chain);
+      const { subject, html } = buildDigitsEmail(kind, status, balance, thresholdUsd, nowIso, routes);
       for (const rcpt of recipients) {
         try {
           const r = await fetch(`${supabaseUrl}/functions/v1/send-email`, {

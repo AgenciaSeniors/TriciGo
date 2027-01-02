@@ -187,8 +187,53 @@ describe('check-sms-balance (TG-29)', () => {
     });
   }
 
-  it('D7 first in the table, or a table that cannot be read: the email of before', async () => {
-    for (const routes of [{ default: ['d7', 'digits'] }, '{broken', undefined]) {
+  // The review of 00879 (R1): a prefix can go another way.
+  it.each([
+    [0.03, 'D7 se quedó sin saldo ($0.03): sin SMS para los +535'],
+    [12, 'Saldo de D7 bajo ($12.00): sin SMS para los +535'],
+  ])('a prefix that only has D7, at %s: the email says who is left without SMS', async (usd, subject) => {
+    balance = usd;
+    db.config.set('sms_balance_status', 'ok');
+    db.config.set('sms_routes', { default: ['digits', 'd7'], '+535': ['d7'] });
+    await run();
+    expect(emails[0].subject).toBe(`[TriciGo] ${subject}`);
+    expect(emails[0].template).toContain('Sin su saldo, <b>los +535</b> no reciben <b>ningún SMS</b>');
+    expect(emails[0].template).toContain('Los demás siguen entrando por <b>Digits Cloud</b>');
+    expect(emails[0].template).not.toContain('la gente sigue entrando');
+  });
+
+  it('a prefix with both, or one written wrong: the same email as with the table of today', async () => {
+    const sent: unknown[] = [];
+    for (const routes of [
+      { default: ['digits', 'd7'], '+536': ['digits', 'd7'] },
+      { default: ['digits', 'd7'], '+535': ['digits', 'd7'] },
+      { default: ['digits', 'd7'], '535': ['d7'], '+5355512': ['d7'] },
+    ]) {
+      emails = [];
+      db.config.clear();
+      db.config.set('business_notification_email', 'ops@example.com');
+      db.config.set('sms_balance_status', 'ok');
+      db.config.set('sms_routes', routes);
+      balance = 0.03;
+      await run();
+      sent.push([emails[0].subject, emails[0].template]);
+    }
+    expect(String(sent[0])).toContain('sin su saldo la gente sigue entrando');
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[2]).toEqual(sent[0]);
+  });
+
+  it('D7 first with Digits behind: people still get in, and it is not called the reserve', async () => {
+    db.config.set('sms_balance_status', 'ok');
+    db.config.set('sms_routes', { default: ['d7', 'digits'] });
+    balance = 0.03;
+    await run();
+    expect(emails[0].subject).toBe('[TriciGo] D7 se quedó sin saldo ($0.03)');
+    expect(emails[0].template).toContain('D7 manda primero todos los SMS y <b>Digits Cloud</b> es la reserva: sin su saldo la gente sigue entrando');
+  });
+
+  it('D7 alone, or a table that cannot be read: the email of before', async () => {
+    for (const routes of [{ default: ['d7'] }, '{broken', undefined]) {
       emails = [];
       db.config.clear();
       db.config.set('business_notification_email', 'ops@example.com');
