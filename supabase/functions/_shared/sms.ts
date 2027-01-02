@@ -24,7 +24,8 @@
 // that did not send the last one (TG-152, `lastProvider`): an accepted SMS
 // that never arrives does not move on by itself either (Digits, 2027-01-01).
 // When the provider says so, the code goes out again by itself through the
-// other one (00887, _shared/login-code-rescue.ts).
+// other one (00887, _shared/login-code-rescue.ts), and so do an SOS and the
+// notices to contacts and recipients (00888, _shared/notice-rescue.ts).
 // Plans: docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md
 //        docs/superpowers/plans/2026-12-05-sms-digits-tg37-delivery-2.md
 // ============================================================
@@ -336,7 +337,7 @@ export async function smsChainFor(phone: string, opts: SmsChainOptions = {}): Pr
 }
 
 /**
- * Who can send the code that `failed` said it could not deliver (_shared/login-code-rescue.ts): the
+ * Who can send what `failed` said it could not deliver (_shared/sms-rescue.ts): the
  * first of the table once `failed` and a D7 with no credit go last. Nobody when that is `failed`
  * itself or a D7 that does not deliver to the number, or when the table cannot be read.
  */
