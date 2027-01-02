@@ -68,9 +68,7 @@ import {
   trimNotes,
   guestRideFields,
   isLiveActiveRide,
-  applyMotoDeportivaOffset,
-  MOTO_DEPORTIVA_OFFSET_KEY,
-  MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP,
+  MOTO_DEPORTIVA_SLUG,
   RIDE_CONFIG,
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
@@ -901,39 +899,6 @@ export const rideService = {
     /** A ride for later (TG-90): priced with the time band of this instant, not of now. */
     scheduled_at?: string;
   }): Promise<FareEstimate> {
-    // Moto Deportiva: the moto fare for the same trip plus a configurable offset
-    // (−200 CUP), floored at its own minimum. Both reads are best-effort: with the
-    // migration not applied, fall back to the default offset and no minimum.
-    if (params.service_type === 'moto_deportiva') {
-      const moto = await this.getLocalFareEstimate({ ...params, service_type: 'moto_standard' });
-      const sb = getSupabaseClient();
-      const [cfgRes, svcRes] = await Promise.all([
-        sb.from('platform_config').select('value').eq('key', MOTO_DEPORTIVA_OFFSET_KEY).maybeSingle()
-          .then((r) => r, () => ({ data: null })),
-        sb.from('service_type_configs').select('min_fare_cup').eq('slug', 'moto_deportiva').maybeSingle()
-          .then((r) => r, () => ({ data: null })),
-      ]);
-      const rawOffset = (cfgRes.data as { value?: unknown } | null)?.value;
-      const parsedOffset = rawOffset == null ? Number.NaN : Number(rawOffset);
-      const offset = Number.isFinite(parsedOffset) ? parsedOffset : MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP;
-      const rawMin = Number((svcRes.data as { min_fare_cup?: unknown } | null)?.min_fare_cup);
-      const minFare = Number.isFinite(rawMin) ? rawMin : 0;
-      const apply = (v: number) => applyMotoDeportivaOffset(v, offset, minFare);
-      const fare = apply(moto.estimated_fare_cup);
-      return {
-        ...moto,
-        service_type: 'moto_deportiva',
-        estimated_fare_cup: fare,
-        estimated_fare_trc: fare,
-        ...(moto.fare_if_clear_cup !== undefined ? { fare_if_clear_cup: apply(moto.fare_if_clear_cup) } : {}),
-        ...(moto.fare_if_rain_cup !== undefined ? { fare_if_rain_cup: apply(moto.fare_if_rain_cup) } : {}),
-        fare_range_min_cup: apply(moto.fare_range_min_cup),
-        fare_range_max_cup: apply(moto.fare_range_max_cup),
-        fare_range_min_trc: apply(moto.fare_range_min_trc),
-        fare_range_max_trc: apply(moto.fare_range_max_trc),
-      };
-    }
-
     // Validate ride distance is within reasonable bounds (50km max, stops included: TG-397).
     // TG-357: a typed code, so screens say it in the rider's language and do
     // not offer a retry that cannot change the distance (getErrorMessage maps it).
@@ -1065,6 +1030,7 @@ export const rideService = {
     let ruleId = svcConfig.id;
     let pricingBand: FareEstimate['pricing_band'];
     let waitRate = svcConfig.per_wait_minute_rate_cup;
+    let hasBand = false;
 
     if (pricingRules && pricingRules.length > 0) {
       const orderedRules = orderPricingRules(pricingRules as PricingRule[]);
@@ -1074,15 +1040,23 @@ export const rideService = {
         ?.per_wait_minute_rate_cup ?? waitRate;
 
       if (matchingRule) {
+        hasBand = true;
         baseFare = matchingRule.base_fare_cup;
         perKmRate = matchingRule.per_km_rate_cup;
         perMinRate = matchingRule.per_minute_rate_cup;
-        minFare = matchingRule.min_fare_cup;
+        // The server refuses a ride under the minimum of the service (tg_rides_validate_estimated_fare),
+        // so a band with a lower one, which the panel no longer saves, is quoted at that one.
+        minFare = Math.max(matchingRule.min_fare_cup, svcConfig.min_fare_cup);
         ruleId = matchingRule.id;
         if (matchingRule.time_window_start && matchingRule.time_window_end) {
           pricingBand = { from: matchingRule.time_window_start.slice(0, 5), to: matchingRule.time_window_end.slice(0, 5) };
         }
       }
+    }
+    // 00856: the minimum of its config is the floor of the server, kept low for installed apps, and not
+    // a price. Without its band there is no fare to give: one read again beats one lower than the moto's.
+    if (params.service_type === MOTO_DEPORTIVA_SLUG && !hasBand) {
+      throw rulesResult.error ?? new AppError('Moto Deportiva has no price band for this hour', 'SERVICE_NOT_PRICED', 404);
     }
     const waitTerms: FareEstimate['wait_terms'] = Number(waitRate) > 0 && waitCap !== 0
       ? { free_minutes: svcConfig.free_wait_minutes ?? WAIT_DEFAULTS.freeMinutes, per_minute_cup: Number(waitRate), max_minutes: waitCap }
@@ -1255,6 +1229,9 @@ export const rideService = {
       // Rounding after each one could quote a peso above that ceiling (25025 x
       // 1.1 x 1.2: 33034 against 33033), and the booking was rejected.
       let surgedFare = applySurge(fare.fare, surgeMultiplier * experimentMultiplier);
+      // The server refuses a ride under the minimum of its service, whatever took the quote there.
+      const serviceLifted = surgedFare < svcConfig.min_fare_cup;
+      if (serviceLifted) surgedFare = svcConfig.min_fare_cup;
       // 00725: a pricing experiment may raise a zone fare, never take it under
       // the zone minimum. The server's floor is the bare minimum, at booking
       // (tg_rides_validate_estimated_fare) and on support's service change
@@ -1270,7 +1247,7 @@ export const rideService = {
         && (zoneLifted || (fare.minFareApplied && zoneCup > bandMinFare));
       const totalFare = surgedFare + stopsSurchargeCup;
       const alternativeFare = (weather: number, stopCup: number) =>
-        Math.max(applySurge(fare.fare, weather * experimentMultiplier), zoneCup) + stopCup;
+        Math.max(applySurge(fare.fare, weather * experimentMultiplier), svcConfig.min_fare_cup, zoneCup) + stopCup;
 
       // ─── Exchange Rate: convert CUP → TRC ───
       const estimatedFareTrc = cupToTrc(totalFare);
@@ -1329,7 +1306,7 @@ export const rideService = {
         per_km_rate_cup: perKmRate,
         base_fare_cup: baseFare,
         per_minute_rate_cup: perMinRate,
-        min_fare_applied: fare.minFareApplied || zoneLifted,
+        min_fare_applied: fare.minFareApplied || serviceLifted || zoneLifted,
         // BUG-fare-audit-followup Cambio 3: exponer el min_fare efectivo
         // (puede venir de la pricing rule o del service default) para que
         // el client lo pase a createRide y el RPC lo use como floor.

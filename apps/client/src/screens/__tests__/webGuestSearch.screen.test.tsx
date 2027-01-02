@@ -88,6 +88,8 @@ beforeEach(async () => {
     const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
     return restRowsResponse(req, slug ? [{ ...CONFIG, slug }] : []);
   });
+  // The Moto Deportiva has no price without its band (00856).
+  backend.onPath('/rest/v1/pricing_rules', (req) => (req.path.includes('moto_deportiva') ? json([{ ...CONFIG, id: 'band' }]) : emptyRestResponse(req)));
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   useRideStore.getState().resetAll();
   useRideStore.setState({ guestRidesEnabled: true });
@@ -232,6 +234,7 @@ describe('Expo Web home with two rides (TG-10)', () => {
       const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
       return restRowsResponse(req, slug ? [{ ...CONFIG, slug, per_km_rate_cup: 0, per_minute_rate_cup: 0 }] : []);
     });
+    backend.onPath('/rest/v1/pricing_rules', () => json([{ ...CONFIG, id: 'band', per_km_rate_cup: 0, per_minute_rate_cup: 0 }]));
     backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', (req) => {
       expect(req.body).toEqual({ p_ride_id: selected.id });
       return json([{ ...stop, id: 'stop-test', ride_id: selected.id }]);

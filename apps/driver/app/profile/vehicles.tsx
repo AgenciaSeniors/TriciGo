@@ -311,6 +311,17 @@ function VehicleCard({
               {t('vehicles.rejected_hint', { defaultValue: 'Corrígelo o sube otro documento y vuelve a revisión.' })}
             </Text>
           )}
+          {vehicle.sport_status ? (
+            <Text testID={`vehicle-sport-${vehicle.id}`} style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 4 }}>
+              {vehicle.sport_status === 'approved'
+                ? t('vehicles.sport_badge_approved', { defaultValue: 'Moto deportiva: aprobada' })
+                : vehicle.sport_status === 'pending'
+                  ? t('vehicles.sport_badge_pending', { defaultValue: 'Moto deportiva: en revisión' })
+                  : vehicle.sport_reason
+                    ? t('vehicles.sport_badge_rejected', { reason: vehicle.sport_reason, defaultValue: 'Moto deportiva: no aprobada ({{reason}})' })
+                    : t('vehicles.sport_badge_rejected_no_reason', { defaultValue: 'Moto deportiva: no aprobada' })}
+            </Text>
+          ) : null}
         </View>
       </View>
 
@@ -331,7 +342,8 @@ function VehicleCard({
         </View>
       )}
 
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 10, gap: 18 }}>
+      {/* They take another line when they do not fit: "Editar" went out of the card on a small phone with large text. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', marginTop: 10, columnGap: 18, rowGap: 12 }}>
         <CardAction icon="create-outline" label={t('vehicles.edit', { defaultValue: 'Editar' })} onPress={onEdit} disabled={locked} palette={palette} />
         <CardAction icon="cube-outline" label={t('vehicles.cargo', { defaultValue: 'Carga' })} onPress={onCargo} disabled={locked} palette={palette} />
         <CardAction
