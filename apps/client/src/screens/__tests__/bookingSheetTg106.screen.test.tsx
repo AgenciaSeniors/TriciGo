@@ -122,6 +122,10 @@ beforeEach(async () => {
       ? [{ id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: min, max_passengers: slug === 'triciclo_basico' ? 6 : null }]
       : []);
   });
+  // The Moto Deportiva has no price without its band (00856).
+  backend.onPath('/rest/v1/pricing_rules', (req) => (req.path.includes('moto_deportiva')
+    ? json([{ id: 'band', service_type: 'moto_deportiva', base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: MIN_FARE.moto_deportiva }])
+    : emptyRestResponse(req)));
   backend.onPath('/rest/v1/platform_config', (req) => {
     if (req.path.includes('shared_ride_seats')) return shareSeats === null ? emptyRestResponse(req) : restRowsResponse(req, [{ value: shareSeats }]);
     if (!req.path.includes('shared_ride_discount_per_seat_pct')) return emptyRestResponse(req);

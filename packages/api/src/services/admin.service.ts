@@ -1350,15 +1350,30 @@ export const adminService = {
       'base_fare_cup' | 'per_km_rate_cup' | 'per_minute_rate_cup' | 'min_fare_cup' | 'is_active' |
       'time_window_start' | 'time_window_end' | 'day_of_week'
     >>,
+    /**
+     * What the minimum was checked against. The band is only written while it still has it: another
+     * administrator can lower it, or turn it on, after this one read it.
+     */
+    seen?: Pick<PricingRule, 'min_fare_cup' | 'is_active'>,
   ): Promise<void> {
     const supabase = getSupabaseClient();
     // 00441: keep USD anchors in sync so the FX recompute doesn't revert edits.
     const anchored = await withUsdAnchors(updates as Record<string, unknown>);
-    const { error } = await supabase
+    const write = supabase
       .from('pricing_rules')
       .update({ ...anchored, updated_at: new Date().toISOString() })
       .eq('id', id);
+    if (!seen) {
+      const { error } = await write;
+      if (error) throw error;
+      return;
+    }
+    const { data, error } = await write
+      .eq('min_fare_cup', seen.min_fare_cup)
+      .eq('is_active', seen.is_active)
+      .select('id');
     if (error) throw error;
+    if (!data?.length) throw new AppError('The price band changed since it was read', 'PRICING_RULE_CHANGED', 409);
   },
 
   async createPricingRule(

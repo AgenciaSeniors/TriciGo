@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import {
   View,
   FlatList,
+  ScrollView,
   TextInput,
   Pressable,
   Platform,
@@ -22,6 +23,7 @@ import { useChatInit, useChatActions } from '@/hooks/useChat';
 import { useRideChatStatus } from '@/hooks/useRideChatStatus';
 import { chatSenderName } from '@/lib/chatSender';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { useLastMessageInView } from '@tricigo/ui/useLastMessageInView';
 import type { ChatMessage } from '@tricigo/types';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
@@ -46,9 +48,8 @@ export default function ChatScreen() {
   // Realtime presence: does the driver have THIS chat open right now?
   const driverInChat = useChatStore((s) => s.remotePresent);
   const [text, setText] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
+  const lastMessageInView = useLastMessageInView(flatListRef);
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
@@ -66,19 +67,8 @@ export default function ChatScreen() {
   const rideStatus = useRideChatStatus(rideId, storeStatus);
   const chatOpen = rideStatus == null || isRideChatOpen(rideStatus);
 
-  useChatInit(rideId!);
+  const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);
-
-  // Track loading state — messages arrive via store
-  useEffect(() => {
-    const timer = setTimeout(() => setLoading(false), 1500);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Clear loading once messages arrive
-  useEffect(() => {
-    if (messages.length > 0) setLoading(false);
-  }, [messages]);
 
   // Opening the chat IS reading it: stamp read_at server-side (00516). That
   // both clears this rider's unread badge and turns the driver's bubbles
@@ -331,21 +321,20 @@ export default function ChatScreen() {
              screen, and a message sent offline says that it waits (TG-471). */}
 
         {/* Messages */}
-        {loading ? (
-          <View className="flex-1 items-center justify-center">
+        {messages.length === 0 && history.state === 'loading' ? (
+          <View testID="chat-loading" className="flex-1 items-center justify-center">
             <ActivityIndicator size="large" color={colors.brand.orange} />
           </View>
-        ) : error ? (
-          <ErrorState
-            title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
-            description={error}
-            onRetry={() => {
-              setError(null);
-              setLoading(true);
-              setTimeout(() => setLoading(false), 1500);
-            }}
-            retryLabel={t('common.retry', { defaultValue: 'Reintentar' })}
-          />
+        ) : messages.length === 0 && history.state === 'failed' ? (
+          // It scrolls: with large text and the keyboard open it is taller than the room left, and "Reintentar"
+          // stayed behind the input bar. "handled": that button works with the keyboard open.
+          <ScrollView testID="chat-failed" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            <ErrorState
+              title={t('chat.error_title', { defaultValue: 'Error al cargar mensajes' })}
+              description={history.error ? t(history.error) : undefined}
+              onRetry={history.retry}
+            />
+          </ScrollView>
         ) : (
         <FlatList
           ref={flatListRef}
@@ -379,9 +368,7 @@ export default function ChatScreen() {
               </Text>
             </View>
           }
-          onContentSizeChange={() =>
-            flatListRef.current?.scrollToEnd({ animated: true })
-          }
+          {...lastMessageInView}
         />
         )}
 
