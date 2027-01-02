@@ -91,6 +91,8 @@ Dead templates: **none strictly dead.** `wallet_receipt` has no send-email calle
 
 All SMS go through `_shared/sms.ts` `sendSms()`, which picks the provider by prefix (`platform_config.sms_routes`): `_shared/d7.ts` or `_shared/digits.ts` (TG-37). **Encoding:** `d7.ts` sends `data_coding: 'unicode'` (UCS-2: 70 chars in one part, 67 per part when split) unless the caller passes `dataCoding: 'text'` (GSM-7: 160 / 153). The generic EF `send-sms` only switches to GSM-7 when the request has `gsm7: true`; **only the fleet invitation (#13) and the guest ride (#17) go out in GSM-7.** Originator: `D7_SENDER_ID` or `TriciGo`. Every SMS below except the OTP and bulk SMS goes through EF `send-sms` (service key only, logs to `sms_log`).
 
+**What goes out again through the other provider when its receipt says that it was not delivered** (TG-152): the OTP (00887), and the SOS, the notices to trusted contacts and those to who receives a parcel (00888), once each. Nothing else does.
+
 Part counts below are computed for UCS-2 (or GSM-7 where noted) with sample values (name "Maria P.", 24-hex share token, a login code of 6 digits, a delivery code of 4).
 
 **Texts #2 to #6, #8, #10 and #12 changed with migration 00819, and #11 with `broadcast-emergency`** (TG-3, decision of 2026-11-27: correct accents in UCS-2, no GSM-7, the long ones in as few parts as possible). Both are in production since 2026-12-25.
