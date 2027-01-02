@@ -189,6 +189,18 @@ describe('supportFaqService', () => {
     query(OFFLINE);
     expect(await refusal(supportFaqService.getDriverFaqs('es'))).toBeInstanceOf(NetworkError);
   });
+  it('tells the questions of the passengers that were withdrawn from the ones that were never there', async () => {
+    const shown = [{ topic: 'cancel', question: 'Do I pay to cancel?', answer: 'No.' }];
+    for (const answer of [shown, [], null]) {
+      rpc.mockResolvedValueOnce(ok(answer));
+      expect(await supportFaqService.getRiderFaqs('en')).toEqual(answer);
+    }
+    expect(rpc).toHaveBeenLastCalledWith('get_rider_support_faqs', { p_locale: 'en' });
+    rpc.mockResolvedValueOnce(MISSING);
+    expect((await refusal(supportFaqService.getRiderFaqs('es')))?.code).toBe(SUPPORT_FAQS_UNAVAILABLE);
+    rpc.mockResolvedValueOnce(OFFLINE);
+    expect(await refusal(supportFaqService.getRiderFaqs('es'))).toBeInstanceOf(NetworkError);
+  });
   it('saves over the revision it was looking at, and says when somebody saved before', async () => {
     const draft = { question_es: '¿?', is_active: false } as SupportFaqDraft;
     rpc.mockResolvedValueOnce(ok({ success: true, revision: 4 })).mockResolvedValueOnce(ok({ error: 'faq_changed', revision: 5 }));
@@ -197,9 +209,6 @@ describe('supportFaqService', () => {
     expect(await refusal(supportFaqService.save('saldo', 3, draft))).toMatchObject({ code: 'faq_changed', details: { revision: 5 } });
   });
   it('keeps the questions of the two apps apart, also when they have the same topic', async () => {
-    const chain = query(ok([{ topic: 'cancel', question_es: '¿Me cobran?', answer_es: 'No.' }]));
-    expect(await supportFaqService.getRiderFaqs('es')).toEqual([{ topic: 'cancel', question: '¿Me cobran?', answer: 'No.' }]);
-    expect(chain.eq!.mock.calls).toEqual([['audience', 'rider'], ['is_active', true]]);
     const rows = [{ audience: 'driver', topic: 'cancel' }, { audience: 'rider', topic: 'cancel' }];
     rpc.mockResolvedValue(ok(rows));
     expect(await supportFaqService.list()).toEqual([rows[0]]);

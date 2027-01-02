@@ -148,6 +148,26 @@ SELECT rehearsal.fail('D9 not for ' || c.who, r ->> 'sqlstate' = '42501', r::tex
   LATERAL rehearsal.as_app(c.id, format('(SELECT count(*) FROM public.%s)', f.call)) r;
 SELECT rehearsal.fail('D9 an app that nobody knows has none', rehearsal.as_app(4, $q$(SELECT count(*) FROM public.admin_support_faqs_of('web'))$q$) = '0');
 
+-- What Help reads: the published ones, in one language and in order; [] when the team withdrew them all, and NULL when there never were.
+CREATE TABLE rehearsal.rider_faqs AS SELECT * FROM public.support_faqs WHERE audience = 'rider';
+SELECT rehearsal.fail('D10 Help reads the ten, in order, and only what is shown', (SELECT string_agg(f ->> 'topic', ' ' ORDER BY n) FROM jsonb_array_elements(l) WITH ORDINALITY x(f, n))
+    = 'request pricing cancel payment late_driver lost_item support safety promo language' AND (l -> 1) - 'topic' - 'question' - 'answer' = '{}', l::text)
+  FROM rehearsal.as_app(121, $q$public.get_rider_support_faqs('es')$q$) l;
+SELECT rehearsal.fail('D10 in ' || c.locale, l -> 1 ->> 'question' = c.question AND l -> 1 ->> 'answer' <> '', l ->> 1)
+  FROM (VALUES ('es', '¿Cómo funciona el precio?'), ('en', 'How does pricing work?'), ('pt', 'Como funciona o preço?'), ('fr', '¿Cómo funciona el precio?')) c(locale, question),
+  LATERAL rehearsal.as_app(121, format('public.get_rider_support_faqs(%L)', c.locale)) l;
+SELECT rehearsal.fail('D10 not without a session', r ->> 'sqlstate' = '42501', r::text) FROM rehearsal.as_app(NULL, $q$public.get_rider_support_faqs('es')$q$) r;
+UPDATE public.support_faqs SET is_active = false WHERE audience = 'rider' AND topic = 'request';
+SELECT rehearsal.fail('D11 a withdrawn one is not there', jsonb_array_length(l) = 9 AND l::text !~ 'solicito un viaje', l::text) FROM rehearsal.as_app(121, $q$public.get_rider_support_faqs('es')$q$) l;
+UPDATE public.support_faqs SET is_active = false WHERE audience = 'rider';
+SELECT rehearsal.fail('D12 withdrawn all of them: an empty list, also for who can see them in the table', l = '[]', l::text)
+  FROM (VALUES (121), (1)) c(who), LATERAL rehearsal.as_app(c.who, $q$COALESCE(public.get_rider_support_faqs('es'), '"never"')$q$) l;
+SELECT rehearsal.fail('D12 and the drivers read theirs in the table, as before', l::integer = (SELECT count(*) FROM public.support_faqs WHERE audience = 'driver' AND is_active) AND l::integer > 0, l::text)
+  FROM rehearsal.as_app(102, $q$(SELECT count(*) FROM public.support_faqs WHERE audience = 'driver' AND is_active)$q$) l;
+DELETE FROM public.support_faqs WHERE audience = 'rider';
+SELECT rehearsal.fail('D13 they were never there: that is not an empty list', l = '"never"', l::text) FROM rehearsal.as_app(121, $q$COALESCE(public.get_rider_support_faqs('es'), '"never"')$q$) l;
+INSERT INTO public.support_faqs SELECT * FROM rehearsal.rider_faqs;
+
 -- 5. The trips of who asks ---------------------------------------------------------------------------
 CREATE FUNCTION rehearsal.trip(p_id integer, p_customer integer, p_ago interval, p_changes jsonb DEFAULT '{}') RETURNS void LANGUAGE sql AS $f$
   INSERT INTO public.rides SELECT (jsonb_populate_record(NULL::public.rides, jsonb_build_object('id', rehearsal.id(p_id), 'customer_id', rehearsal.id(p_customer), 'service_type', 'triciclo_basico',

@@ -10,6 +10,8 @@
 --   admin_support_faqs()                       only the ones of the drivers: a panel that is open from before
 --                                              saves whatever it lists as one of theirs, and the two apps have
 --                                              questions with the same name ('pricing', 'payment')
+--   get_rider_support_faqs(locale)             what Help reads in the passenger app. NULL says that they were never
+--                                              there, and [] that the team withdrew them all
 --
 --   The passenger (auth.uid(), never a user as a parameter): get_my_rider_assistant, assistant_my_rides,
 --   assistant_my_wallet, send_rider_assistant_ticket. None returns an address, a place, or who the driver was.
@@ -744,6 +746,20 @@ AS $function$
     FROM public.admin_support_faqs_of('driver') WITH ORDINALITY o ORDER BY o.ordinality
 $function$;
 
+-- What Help reads in the passenger app. The app has ten questions of its own for when these cannot be read, and the
+-- policy of the table hides the withdrawn ones: with a plain read, "they were never there" and "the team withdrew
+-- them all" are the same empty list, and the app brought back what the team had withdrawn. Here NULL is the first
+-- and [] the second. Only what is published leaves. The driver app has none of its own, and reads the table as before.
+CREATE OR REPLACE FUNCTION public.get_rider_support_faqs(p_locale text)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT CASE WHEN count(*) > 0 THEN COALESCE(jsonb_agg(jsonb_build_object('topic', f.topic,
+           'question', CASE p_locale WHEN 'en' THEN f.question_en WHEN 'pt' THEN f.question_pt ELSE f.question_es END,
+           'answer', CASE p_locale WHEN 'en' THEN f.answer_en WHEN 'pt' THEN f.answer_pt ELSE f.answer_es END)
+           ORDER BY f.sort_order, f.topic) FILTER (WHERE f.is_active), '[]') END
+    FROM public.support_faqs f WHERE f.audience = 'rider'
+$function$;
+
 -- The only writer of the questions takes the ones of the passengers too: one word of its body changes.
 DO $save$
 DECLARE
@@ -858,12 +874,12 @@ BEGIN
   FOR f IN SELECT p.oid::regprocedure AS sig, p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
       AND (p.proname ~ '^_assistant_' OR p.proname IN ('get_my_assistant', 'get_my_rider_assistant', 'assistant_my_rides', 'assistant_my_wallet',
         'send_rider_assistant_ticket', 'assistant_reserve', 'assistant_begin_turn', 'assistant_finish_turn', 'check_assistant_provider',
-        'admin_assistant_conversations', 'admin_assistant_conversations_of', 'admin_assistant_stats', 'admin_support_faqs', 'admin_support_faqs_of')) LOOP
+        'admin_assistant_conversations', 'admin_assistant_conversations_of', 'admin_assistant_stats', 'admin_support_faqs', 'admin_support_faqs_of', 'get_rider_support_faqs')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.sig);
     IF f.proname NOT LIKE '\_%' THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f.sig);
     END IF;
-    IF f.proname ~ '^(get_my_|assistant_my_|send_rider_|admin_)' THEN
+    IF f.proname ~ '^(get_my_|get_rider_|assistant_my_|send_rider_|admin_)' THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', f.sig);
     END IF;
   END LOOP;
@@ -877,10 +893,10 @@ DECLARE
 BEGIN
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname ~ '^_?(get_my_assistant|get_my_rider_assistant|assistant_|send_assistant_|send_rider_assistant_|admin_assistant_|admin_support_faqs|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
+     AND p.proname ~ '^_?(get_my_assistant|get_my_rider_assistant|get_rider_support_faqs|assistant_|send_assistant_|send_rider_assistant_|admin_assistant_|admin_support_faqs|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
      AND (has_function_privilege('anon', p.oid, 'EXECUTE')
           OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
-             <> (p.proname ~ '^(get_my_|assistant_my_|send_assistant_|send_rider_|request_driver_review|rate_assistant_turn|admin_)'));
+             <> (p.proname ~ '^(get_my_|get_rider_|assistant_my_|send_assistant_|send_rider_|request_driver_review|rate_assistant_turn|admin_)'));
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00886: wrong EXECUTE on %', v_bad;
   END IF;

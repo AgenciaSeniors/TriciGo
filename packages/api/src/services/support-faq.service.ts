@@ -21,28 +21,37 @@ async function listFrom<Row>(fn: string, args?: Record<string, unknown>): Promis
   return (data ?? []) as Row[];
 }
 
-/** The published questions of one app, in order. Throws when they cannot be read: an old list would lie. */
-async function published(audience: AssistantAudience, locale: AssistantLocale): Promise<SupportFaq[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('support_faqs')
-    .select(`topic, question_${locale}, answer_${locale}`)
-    .eq('audience', audience)
-    .eq('is_active', true)
-    .order('sort_order')
-    .order('topic');
-  if (error) {
-    if (error.code === 'PGRST205' || error.code === '42P01') throw new AppError('support_faqs is not deployed yet', SUPPORT_FAQS_UNAVAILABLE, 503);
-    if (isPostgrestTransportError(error)) throw new NetworkError();
-    throw error;
-  }
-  return ((data ?? []) as unknown as Array<Record<string, string>>).map((row) => ({
-    topic: row.topic!, question: row[`question_${locale}`]!, answer: row[`answer_${locale}`]!,
-  }));
+/** Why the questions could not be read. */
+function unread(error: { code?: string }): Error {
+  if (error.code === 'PGRST205' || error.code === '42P01' || isMissingRpc(error)) return new AppError('support_faqs is not deployed yet', SUPPORT_FAQS_UNAVAILABLE, 503);
+  return isPostgrestTransportError(error) ? new NetworkError() : (error as Error);
 }
 
 export const supportFaqService = {
-  getDriverFaqs: (locale: AssistantLocale) => published('driver', locale),
-  getRiderFaqs: (locale: AssistantLocale) => published('rider', locale),
+  /** The published questions of the drivers, in order. Throws when they cannot be read: an old list would lie. */
+  async getDriverFaqs(locale: AssistantLocale): Promise<SupportFaq[]> {
+    const { data, error } = await getSupabaseClient()
+      .from('support_faqs')
+      .select(`topic, question_${locale}, answer_${locale}`)
+      .eq('audience', 'driver')
+      .eq('is_active', true)
+      .order('sort_order')
+      .order('topic');
+    if (error) throw unread(error);
+    return ((data ?? []) as unknown as Array<Record<string, string>>).map((row) => ({
+      topic: row.topic!, question: row[`question_${locale}`]!, answer: row[`answer_${locale}`]!,
+    }));
+  },
+
+  /**
+   * The ones of the passengers, whose app has ten of its own. [] is that the team withdrew them all, and null that
+   * there never were any: the table hides a withdrawn one, so a function of 00886 says which. Throws when they cannot be read.
+   */
+  async getRiderFaqs(locale: AssistantLocale): Promise<SupportFaq[] | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_rider_support_faqs', { p_locale: locale });
+    if (error) throw unread(error);
+    return (data ?? null) as SupportFaq[] | null;
+  },
 
   /**
    * Every topic of one app, published or not, with who changed it last (the team of the panel). The drivers' come

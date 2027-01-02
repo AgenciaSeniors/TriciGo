@@ -16,6 +16,13 @@ Since 00886 the questions of the passenger app are in their own tab.
 open before 00886 only calls the first one, and saves whatever it lists as a
 question of the drivers.
 
+The passenger app has ten questions of its own, for when it cannot read these.
+It reads them with `get_rider_support_faqs(locale)`: null is that there never
+were any, and the ten of the app stay; an empty list is that the team withdrew
+them all, and then Help shows none. The table alone cannot say which one it is,
+because it hides a withdrawn question. The driver app has none of its own, and
+reads the table.
+
 Who is registering or suspended cannot open Help, but does ask the assistant.
 It only uses with them the questions that carry the second mark
 (`before_approval`). It is next to the text because only who writes it knows

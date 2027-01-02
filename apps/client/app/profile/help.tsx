@@ -60,16 +60,17 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 
 /**
  * The questions that the team publishes in the panel (support_faqs, 00886), which are also what the
- * assistant answers with. null: they are not there, or cannot be read.
+ * assistant answers with. null: they were never there, or cannot be read. Empty: the team withdrew them
+ * all, and the ones of the app do not come back in their place.
  */
 function usePublishedFaqs(locale: AssistantLocale): SupportFaq[] | null {
-  const [read, setRead] = useState<{ locale: AssistantLocale; faqs: SupportFaq[] } | null>(null);
+  const [read, setRead] = useState<{ locale: AssistantLocale; faqs: SupportFaq[] | null } | null>(null);
   const reads = useRef(0);
   useRefreshOnFocus(useCallback(() => {
     const mine = ++reads.current;
     supportFaqService.getRiderFaqs(locale).then((faqs) => { if (mine === reads.current) setRead({ locale, faqs }); }, () => {});
   }, [locale]));
-  return read?.locale === locale && read.faqs.length ? read.faqs : null;
+  return read?.locale === locale ? read.faqs : null;
 }
 
 export default function HelpScreen() {
@@ -292,18 +293,18 @@ export default function HelpScreen() {
             <View>
               <AssistantEntry style={{ marginBottom: 24, ...CARD_SHADOW }} />
 
-              {/* FAQ Section */}
-              <Text variant="h4" className="mb-3">{t('profile.help_faq_title')}</Text>
+              {/* FAQ Section, with its search: only when there is a question */}
+              {faqs.length > 0 && <Text variant="h4" className="mb-3">{t('profile.help_faq_title')}</Text>}
+              {faqs.length > 0 && (
+                <Input
+                  placeholder={t('profile.help_search_faqs')}
+                  value={faqSearch}
+                  onChangeText={handleSearchChange}
+                  className="mb-3"
+                />
+              )}
 
-              {/* FAQ Search */}
-              <Input
-                placeholder={t('profile.help_search_faqs')}
-                value={faqSearch}
-                onChangeText={handleSearchChange}
-                className="mb-3"
-              />
-
-              {(() => {
+              {faqs.length > 0 && (() => {
                 // Fold accents and case on each side separately (TG-266), like the web Help page.
                 const fold = (value: string) => stripAccents(value).toLowerCase();
                 const query = fold(debouncedSearch.trim());

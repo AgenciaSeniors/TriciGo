@@ -78,30 +78,53 @@ describe('the door in Help', () => {
 
 describe('the questions of Help', () => {
   const HEADERS = { ns: 'common' };
-  const row = (topic: string, question: string, answer: string) => ({ topic, question_es: question, answer_es: answer });
+  const row = (topic: string, question: string, answer: string) => ({ topic, question, answer });
+  const PUBLISHED = '/rest/v1/rpc/get_rider_support_faqs';
   it('are the ones that the team published', async () => {
-    backend.onPath('/rest/v1/support_faqs', (request) => restRowsResponse(request, [row('cancel', '¿Me cobran por cancelar?', 'No, nunca.')]));
+    backend.onPath(PUBLISHED, () => json([row('cancel', '¿Me cobran por cancelar?', 'No, nunca.')]));
     await renderScreen(HelpScreen);
     await press(await waitFor(() => getButton('¿Me cobran por cancelar?')));
     expect(screenText()).toContain('No, nunca.');
     expect(screenText()).not.toContain(text('profile.faq_q1', HEADERS));
-    expect(backend.requests.find((request) => request.path.startsWith('/rest/v1/support_faqs'))!.path).toContain('audience=eq.rider');
+    expect(rpc('get_rider_support_faqs')[0]).toEqual({ p_locale: 'es' });
     await typeInto(getField(text('profile.help_search_faqs', HEADERS)), 'COBRAN');
     await waitFor(() => getButton('¿Me cobran por cancelar?'));
   });
   it('or the ones of the app, when they cannot be read or are not there yet', async () => {
-    for (const answer of [() => { throw new TypeError('Network request failed'); }, () => json({ code: 'PGRST205', message: 'no table' }, { status: 404 }), () => json([])]) {
-      backend.onPath('/rest/v1/support_faqs', answer);
+    for (const answer of [() => { throw new TypeError('Network request failed'); }, () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 }), () => json(null)]) {
+      backend.onPath(PUBLISHED, answer);
       const screen = await renderScreen(HelpScreen);
-      await waitFor(() => expect(backend.requests.some((request) => request.path.startsWith('/rest/v1/support_faqs'))).toBe(true));
+      const before = rpc('get_rider_support_faqs').length;
+      await act(async () => refocusScreens());
+      await waitFor(() => expect(rpc('get_rider_support_faqs').length).toBeGreaterThan(before));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       expect(getButton(text('profile.faq_q1', HEADERS))).toBeTruthy();
       await screen.unmount();
     }
   });
+  it('when the team withdraws them all, the ones of the app do not come back', async () => {
+    let published = [row('request', '¿Cómo pido un viaje?', 'Escribe tu destino.')];
+    backend.onPath(PUBLISHED, () => json(published));
+    await renderScreen(HelpScreen);
+    await waitFor(() => getButton('¿Cómo pido un viaje?'));
+    published = [];
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(screenText()).not.toContain('¿Cómo pido un viaje?'));
+    expect(screenText()).not.toContain(text('profile.faq_q1', HEADERS));
+    // Nor a search with nothing to look for. What they can still do is write to a person.
+    expect(screenText()).not.toContain(text('profile.help_faq_title', HEADERS));
+    expect(document.querySelector(`[placeholder="${text('profile.help_search_faqs', HEADERS)}"]`)).toBeNull();
+    expect(getButton(text('profile.help_create_ticket', HEADERS))).toBeTruthy();
+    // One is published again.
+    published = [row('request', '¿Cómo pido un viaje?', 'Escribe tu destino.')];
+    await act(async () => refocusScreens());
+    await waitFor(() => getButton('¿Cómo pido un viaje?'));
+    await waitFor(() => getField(text('profile.help_search_faqs', HEADERS)));
+  });
   it('one that is open stays open when the published ones arrive', async () => {
     const question = text('profile.faq_q3', HEADERS);
     let arrive!: () => void;
-    backend.onPath('/rest/v1/support_faqs', async (request) => { await new Promise<void>((resolve) => { arrive = resolve; }); return restRowsResponse(request, [row('cancel', question, 'La respuesta nueva.')]); });
+    backend.onPath(PUBLISHED, async () => { await new Promise<void>((resolve) => { arrive = resolve; }); return json([row('cancel', question, 'La respuesta nueva.')]); });
     await renderScreen(HelpScreen);
     await press(getButton(question));
     await act(async () => arrive());
