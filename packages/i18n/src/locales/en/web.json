@@ -1694,6 +1694,14 @@
     "payment_label": "Preferred payment method",
     "submit": "Send request"
   },
+  "fleet_page": {
+    "already_owns": "Your account already has the fleet “{{name}}”. Discard this request to see it.",
+    "discard": "Discard request",
+    "discard_title": "Discard the request?",
+    "discard_body": "What you wrote here is deleted. What TriciGo already received does not change.",
+    "switched": "You now see your fleet “{{to}}”. If you were changing something in “{{from}}”, it was not saved.",
+    "remove_photo": "Remove the licence photo"
+  },
   "fleet": {
     "load_error_title": "We couldn't load your corporate information",
     "load_error_body": "Check your internet connection and try again.",

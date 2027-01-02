@@ -43,7 +43,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-09-27T12:00:00.000Z'));
   invoke.mockResolvedValue({ data: { ok: true }, error: null });
-  select.mockResolvedValue({ data: [{ id: MEMBER }], error: null });
+  // The row as the server left it.
+  select.mockImplementation(async () => ({ data: [{ id: MEMBER, status: 'pending_review', ...update.mock.lastCall![0] }], error: null }));
   eq.mockReturnValue({ select });
   update.mockReturnValue({ eq });
   from.mockReturnValue({ update });
@@ -119,6 +120,17 @@ describe('fleetService.uploadMemberLicense', () => {
     invoke.mockResolvedValueOnce({ data: null, error: Object.assign(new Error('non-2xx'), { name: 'FunctionsHttpError', context }) });
     const { storage_path } = await upload();
     expect(update).toHaveBeenCalledWith({ license_doc_path: storage_path });
+  });
+
+  // 00600 puts the reviewed licence back and answers OK: the review landed after the upload.
+  it.each([null, 'fleet-docs/a/b/before.jpg'])('is not saved when the row kept %s because TriciGo reviewed the driver meanwhile', async (kept) => {
+    select.mockResolvedValueOnce({ data: [{ id: MEMBER, status: 'approved', license_doc_path: kept }], error: null });
+    await expect(upload()).rejects.toMatchObject({ code: 'FLEET_MEMBER_REVIEWED' });
+  });
+
+  it('is an error when a driver still in review kept another path', async () => {
+    select.mockResolvedValueOnce({ data: [{ id: MEMBER, status: 'pending_review', license_doc_path: null }], error: null });
+    await expect(upload()).rejects.toMatchObject({ code: 'FLEET_LICENSE_NOT_SAVED' });
   });
 
   it('is an error when no row took the path, never a silent success', async () => {

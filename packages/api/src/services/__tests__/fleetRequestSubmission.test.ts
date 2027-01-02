@@ -3,12 +3,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const api = vi.hoisted(() => ({
   registerAccount: vi.fn(),
   updateAccount: vi.fn(),
+  submitClientRequest: vi.fn(),
+  findClientRequestByKey: vi.fn(),
   submitFleetRequest: vi.fn(),
 }));
 
 // Mocked with a factory so the real Supabase client is never loaded.
 vi.mock('../corporate.service', () => ({
-  corporateService: { registerAccount: api.registerAccount, updateAccount: api.updateAccount },
+  CORPORATE_REQUEST_KEY_CONFLICT: 'CORPORATE_REQUEST_KEY_CONFLICT',
+  corporateService: {
+    registerAccount: api.registerAccount,
+    updateAccount: api.updateAccount,
+    submitClientRequest: api.submitClientRequest,
+    findClientRequestByKey: api.findClientRequestByKey,
+  },
 }));
 vi.mock('../fleet.service', () => ({
   fleetService: { submitFleetRequest: api.submitFleetRequest },
@@ -100,6 +108,68 @@ describe('createFleetRequestSubmission', () => {
     expect(api.updateAccount).not.toHaveBeenCalled();
     expect(api.submitFleetRequest).toHaveBeenCalledTimes(1);
     expect(api.submitFleetRequest).toHaveBeenCalledWith({ ...fleetRequest, corporate_account_id: ACCOUNT_2 });
+  });
+});
+
+// The web passes an id of its own (TG-18): a lost answer leaves nobody knowing the account.
+describe('createFleetRequestSubmission with a request id', () => {
+  const ID_1 = '00000000-0000-4000-8000-0000000000d1';
+  const ID_2 = '00000000-0000-4000-8000-0000000000d2';
+  const conflict = Object.assign(new Error('other data'), { code: 'CORPORATE_REQUEST_KEY_CONFLICT' });
+  let id: string;
+  const requestId = { current: () => id, renew: () => (id = ID_2) };
+  const kept = { id: ACCOUNT_1, status: 'pending', name: 'TaxiHabana', contact_phone: '+5351234567', contact_email: null, tax_id: null };
+
+  beforeEach(() => {
+    id = ID_1;
+    api.submitClientRequest.mockResolvedValue(kept);
+  });
+
+  it('registers the company with that id, and says which one it is', async () => {
+    const submission = createFleetRequestSubmission(requestId);
+    expect(submission.accountId).toBeNull();
+    expect(await submission.submit(accountRequest, fleetRequest)).toBe(ACCOUNT_1);
+
+    expect(submission.accountId).toBe(ACCOUNT_1);
+    expect(api.submitClientRequest).toHaveBeenCalledWith({ ...accountRequest, request_id: ID_1 });
+    expect(api.registerAccount).not.toHaveBeenCalled();
+    expect(api.updateAccount).not.toHaveBeenCalled();
+    expect(api.submitFleetRequest).toHaveBeenCalledWith({ ...fleetRequest, corporate_account_id: ACCOUNT_1 });
+  });
+
+  it('with other data than the first try, uses the company that one left and corrects it', async () => {
+    api.submitClientRequest.mockRejectedValue(conflict);
+    api.findClientRequestByKey.mockResolvedValue({ account_id: ACCOUNT_1, status: 'pending', name: 'TaxiHabana' });
+    await createFleetRequestSubmission(requestId).submit({ ...accountRequest, name: 'Taxi Habana' }, fleetRequest);
+
+    expect(api.findClientRequestByKey).toHaveBeenCalledWith(ID_1);
+    expect(api.updateAccount).toHaveBeenCalledWith(ACCOUNT_1, expect.objectContaining({ name: 'Taxi Habana' }));
+    expect(api.submitFleetRequest).toHaveBeenCalledWith({ ...fleetRequest, corporate_account_id: ACCOUNT_1 });
+  });
+
+  it('corrects the company also when the server answers what the first try said and it changed since', async () => {
+    api.submitClientRequest.mockResolvedValue({ ...kept, name: 'Taxi Habana', tax_id: '123' });
+    await createFleetRequestSubmission(requestId).submit(accountRequest, fleetRequest);
+    expect(api.updateAccount).toHaveBeenCalledWith(ACCOUNT_1, expect.objectContaining({ name: 'TaxiHabana', tax_id: null }));
+  });
+
+  it('is another request once TriciGo rejected the one of that id', async () => {
+    api.submitClientRequest.mockResolvedValueOnce({ ...kept, status: 'rejected' }).mockResolvedValueOnce({ ...kept, id: ACCOUNT_2 });
+    expect(await createFleetRequestSubmission(requestId).submit(accountRequest, fleetRequest)).toBe(ACCOUNT_2);
+    expect(api.submitClientRequest.mock.calls.map(([sent]) => sent.request_id)).toEqual([ID_1, ID_2]);
+    expect(api.submitFleetRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a lost answer', new Error('connection failure')],
+    ['a conflict nobody can explain', conflict],
+  ])('with %s saves no fleet and registers nothing without an id', async (_what, error) => {
+    api.submitClientRequest.mockRejectedValue(error);
+    api.findClientRequestByKey.mockResolvedValue(null);
+    await expect(createFleetRequestSubmission(requestId).submit(accountRequest, fleetRequest)).rejects.toBe(error);
+    expect(api.submitFleetRequest).not.toHaveBeenCalled();
+    expect(api.registerAccount).not.toHaveBeenCalled();
+    expect(id).toBe(ID_1);
   });
 });
 

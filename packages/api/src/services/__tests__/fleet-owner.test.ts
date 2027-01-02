@@ -1183,6 +1183,16 @@ describe('fleetService.updateFleet', () => {
     expect(db.corporate_accounts[0]).toMatchObject({ name: 'Taxis del Vedado' });
   });
 
+  // The cross-review of PR #2229 (F05): the retry skipped the company and said that all was saved.
+  it.each(['corporate_accounts', 'driver_fleets'] as const)('with the write of %s failed, a retry leaves the same name in both', async (table) => {
+    writeFailures[table] = CONNECTION_LOST;
+    await expect(fleetService.updateFleet(target, { name: 'Taxis del Vedado' })).rejects.toThrow('connection failure');
+
+    delete writeFailures[table];
+    await fleetService.updateFleet(target, { name: 'Taxis del Vedado' });
+    expect([db.corporate_accounts[0], db.driver_fleets[0]]).toMatchObject([{ name: 'Taxis del Vedado' }, { name: 'Taxis del Vedado' }]);
+  });
+
   it('leaves the account alone when the name is the same or not in the patch', async () => {
     await fleetService.updateFleet(target, { name: 'TaxiHabana', city: 'Santiago' });
     await fleetService.updateFleet(target, { notes: 'x' });
@@ -1338,6 +1348,12 @@ describe('fleetService.getInviteSends', () => {
     failures.fleet_invite_sends = queryError(code, 'relation does not exist');
 
     expect(await fleetService.getInviteSends(FLEET_A)).toEqual([]);
+    // For a screen that tells "nobody knows" from "nothing was sent".
+    expect(await fleetService.readInviteSends(FLEET_A)).toBeNull();
+  });
+
+  it('readInviteSends answers [] when nothing was sent', async () => {
+    expect(await fleetService.readInviteSends(FLEET_A)).toEqual([]);
   });
 
   it('throws on any other error, so a failed read is not taken for "nothing sent"', async () => {

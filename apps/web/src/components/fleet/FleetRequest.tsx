@@ -6,7 +6,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { buildFleetRequest, createFleetRequestSubmission } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import type { FleetMemberInput } from '@tricigo/types';
+import type { FleetMemberInput, FleetWithMembers } from '@tricigo/types';
 import type { FleetEditFormValues } from '@tricigo/utils/fleet/fleetEditForm';
 import { emptyFleetMemberForm, type FleetMemberFormValues } from '@tricigo/utils/fleet/fleetMemberForm';
 import {
@@ -18,6 +18,7 @@ import {
   validateFleetRequestForm,
   type FleetRequestFormErrors,
 } from '@tricigo/utils/fleet/fleetRequestForm';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { FormButton, FormMessage } from '@/components/FormField';
 import { Button } from '@/components/ui/Button';
 import { Fields, TextField } from '@/components/ui/Field';
@@ -29,6 +30,7 @@ import { stillSignedIn } from '@/lib/useSession';
 import { DriverFields } from './DriverFields';
 import { fleetFailure } from './failures';
 import { FleetFields } from './FleetFields';
+import { fleetRequestId } from './requestId';
 
 const MAX_DRIVERS = 30;
 const ID = 'fleet-request';
@@ -46,15 +48,25 @@ const asMember = ({ value }: Driver): FleetMemberInput => ({
   driver_id_number: value.idNumber,
 });
 
-export function FleetRequest({ userId, ownerPhone, onSending, onSent }: {
+/**
+ * A request being written is the person's: it stays, with all that was typed,
+ * until the server has it whole or they discard it. A try that failed can have
+ * saved a part, and the next one completes that part (`requestId`).
+ */
+export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSent, onDiscard }: {
   userId: string;
   /** The phone of the account. Empty, the form asks for one and saves that as the contact. */
   ownerPhone: string;
-  /** While a request is on its way the page keeps this form, whatever it reads. */
-  onSending: (sending: boolean) => void;
-  onSent: () => void;
+  /** The fleet the account has now, if any. */
+  owned: FleetWithMembers | null;
+  /** Something was typed here: the page keeps this form, whatever it reads. */
+  started: boolean;
+  onStart: () => void;
+  onSent: (companyId: string) => void;
+  onDiscard: () => void;
 }) {
   const { t } = useTranslation('web');
+  const { confirm, dialog } = useConfirmDialog();
   const [fleet, setFleet] = useState(EMPTY_FLEET);
   const [contact, setContact] = useState(EMPTY_CONTACT);
   const [drivers, setDrivers] = useState<Driver[]>([{ key: 0, value: emptyFleetMemberForm }]);
@@ -63,14 +75,17 @@ export function FleetRequest({ userId, ownerPhone, onSending, onSent }: {
   const [failure, setFailure] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const oneAtATime = useOneAtATime();
-  // It remembers the company a failed attempt created: a retry uses that one.
-  const [submission] = useState(createFleetRequestSubmission);
+  // Every try is the same request for the server, also one whose answer was lost.
+  const [submission] = useState(() => createFleetRequestSubmission(fleetRequestId(userId)));
   const driversBox = useRef<HTMLDivElement>(null);
 
   const asksPhone = fleetOwnerPhoneIsAsked(ownerPhone);
   const members = drivers.map(asMember);
-  const canSend = fleetRequestCanSubmit({ fleetName: fleet.name, city: fleet.city, vehicleTypes: fleet.vehicleTypes, members, submitting: false });
-  const missing = canSend ? null
+  // Another tab or the app sent one meanwhile: this would be a second fleet.
+  const other = !sending && owned && owned.account.id !== submission.accountId ? owned.fleet.name : null;
+  const filled = fleetRequestCanSubmit({ fleetName: fleet.name, city: fleet.city, vehicleTypes: fleet.vehicleTypes, members, submitting: false });
+  const canSend = filled && !other;
+  const missing = other ? t('fleet_page.already_owns', { name: other }) : filled ? null
     : !fleet.name.trim() ? t('fleet.edit_name_required')
       : !fleet.city.trim() ? t('fleet.edit_city_required')
         : fleet.vehicleTypes.length === 0 ? t('fleet.edit_vehicle_types_required')
@@ -78,19 +93,26 @@ export function FleetRequest({ userId, ownerPhone, onSending, onSent }: {
 
   // Typing in a field takes its error away.
   const changeFleet = (part: Partial<FleetEditFormValues>) => {
+    onStart();
     setFleet((now) => ({ ...now, ...part }));
     setErrors((now) => ({ ...now, ...('hoursStart' in part && { hoursStart: undefined }), ...('hoursEnd' in part && { hoursEnd: undefined }) }));
     setFailure(null);
   };
   const changeContact = (part: Partial<typeof EMPTY_CONTACT>) => {
+    onStart();
     setContact((now) => ({ ...now, ...part }));
     setErrors((now) => ({ ...now, ...('phone' in part && { ownerPhone: undefined }), ...('email' in part && { responsibleEmail: undefined }) }));
     setFailure(null);
   };
   const changeDriver = (index: number, field: keyof FleetMemberFormValues, text: string) => {
+    onStart();
     setDrivers((now) => now.map((driver, i) => (i === index ? { ...driver, value: { ...driver.value, [field]: text } } : driver)));
     setErrors((now) => ({ ...now, members: now.members.map((row, i) => (i === index ? { ...row, [field]: undefined } : row)) }));
     setFailure(null);
+  };
+  const addDriver = () => {
+    onStart();
+    setDrivers((now) => [...now, { key: nextKey.current++, value: emptyFleetMemberForm }]);
   };
   const removeDriver = (index: number) => {
     setDrivers((now) => now.filter((_, i) => i !== index));
@@ -134,7 +156,6 @@ export function FleetRequest({ userId, ownerPhone, onSending, onSent }: {
       setErrors(noFleetRequestErrors);
       setFailure(null);
       setSending(true);
-      onSending(true);
       try {
         // Another account can have signed in, in another tab, since the form was filled.
         await stillSignedIn(userId);
@@ -154,21 +175,25 @@ export function FleetRequest({ userId, ownerPhone, onSending, onSent }: {
           ridesPerDay: fleet.ridesPerDay,
           members: members.filter((m) => m.driver_name.trim() && m.driver_phone.trim()),
         });
-        await submission.submit(request.account, request.fleet);
-        onSent();
+        onSent(await submission.submit(request.account, request.fleet));
       } catch (err) {
         console.error('Fleet request not sent:', err);
         setFailure(t(fleetFailure(err).textKey));
       } finally {
         setSending(false);
-        onSending(false);
       }
     });
+  };
+
+  const discard = async () => {
+    const sure = await confirm({ title: t('fleet_page.discard_title'), message: t('fleet_page.discard_body'), confirmLabel: t('common:offline_banner.discard'), destructive: true });
+    if (sure) onDiscard();
   };
 
   const texts = fleetRequestErrorTexts(errors, t);
   return (
     <form noValidate onSubmit={send}>
+      {dialog}
       <div className={styles.pageNotice}><p className={styles.text}>{t('fleet.request_intro')}</p></div>
       <FleetFields id={ID} value={fleet} errors={{ hoursStart: texts.hoursStart, hoursEnd: texts.hoursEnd }} readOnly={sending} onChange={changeFleet}>
         <TextField id={`${ID}-tax`} label={t('fleet.request_tax_id')} type="text" autoComplete="off" readOnly={sending} value={contact.taxId} onChange={(e) => changeContact({ taxId: e.target.value })} />
@@ -205,7 +230,7 @@ export function FleetRequest({ userId, ownerPhone, onSending, onSent }: {
             );
           })}
           {drivers.length < MAX_DRIVERS && (
-            <Button wide disabled={sending} onClick={() => setDrivers((now) => [...now, { key: nextKey.current++, value: emptyFleetMemberForm }])}>
+            <Button wide disabled={sending} onClick={addDriver}>
               <Icon name="plus" size={18} />{t('fleet.add_driver')}
             </Button>
           )}
@@ -218,6 +243,10 @@ export function FleetRequest({ userId, ownerPhone, onSending, onSent }: {
           {sending ? t('fleet.request_submitting') : t('fleet.request_submit')}
         </FormButton>
         <p className={styles.groupNote}>{t('fleet.request_limits', { max: MAX_DRIVERS })}</p>
+        {started && (
+          // What is on its way to the server cannot be called back.
+          <div className={styles.after}><Button wide disabled={sending} onClick={() => { void discard(); }}>{t('fleet_page.discard')}</Button></div>
+        )}
       </div>
     </form>
   );

@@ -1694,6 +1694,14 @@
     "payment_label": "Forma de pagamento preferida",
     "submit": "Enviar solicitação"
   },
+  "fleet_page": {
+    "already_owns": "Sua conta já tem a frota “{{name}}”. Descarte esta solicitação para vê-la.",
+    "discard": "Descartar solicitação",
+    "discard_title": "Descartar a solicitação?",
+    "discard_body": "O que você escreveu aqui será apagado. O que a TriciGo já recebeu não muda.",
+    "switched": "Agora você vê sua frota “{{to}}”. Se estava mudando algo em “{{from}}”, não foi salvo.",
+    "remove_photo": "Remover a foto da carteira"
+  },
   "fleet": {
     "load_error_title": "Não foi possível carregar suas informações corporativas",
     "load_error_body": "Verifique sua conexão com a internet e tente novamente.",

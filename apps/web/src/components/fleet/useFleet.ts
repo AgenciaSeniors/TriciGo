@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fleetService, getSupabaseClient } from '@tricigo/api';
 import type { FleetInviteSend, FleetMember, FleetWithMembers } from '@tricigo/types';
 import { deriveCorporateView } from '@tricigo/utils/fleet/corporateScreen';
@@ -17,7 +17,7 @@ interface Owned {
 async function readOwned(userId: string): Promise<Owned> {
   const fleet = await fleetService.getFleetByOwner(userId);
   if (!fleet) return { fleet, sends: null };
-  const sends = await fleetService.getInviteSends(fleet.fleet.id).catch((err: unknown) => {
+  const sends = await fleetService.readInviteSends(fleet.fleet.id).catch((err: unknown) => {
     console.error('Fleet invitations not read:', err);
     return null;
   });
@@ -34,24 +34,25 @@ async function readOwned(userId: string): Promise<Owned> {
 export function useFleet(userId: string | null) {
   const memberships = useRead(userId, () => fleetService.getMyMemberships(), { refresh: true });
   const owned = useRead(userId, readOwned, { refresh: true });
-  // What was known when a request was sent: "no fleet" is not true any more.
-  const [before, setBefore] = useState<Owned | null>(null);
-  const outdated = owned.data !== undefined && owned.data === before;
-  // Sending a request takes a while, and the tab can come back and read again meanwhile.
-  const latest = useRef(owned.data);
-  latest.current = owned.data;
-
-  const failed = memberships.failed || owned.failed || (outdated && owned.stale);
+  const failed = memberships.failed || owned.failed;
   // A read that failed and runs again is not a first load: its error stays, with the button that was pressed.
-  const waiting = (!memberships.data && !memberships.failed) || (!owned.data && !owned.failed) || (outdated && !owned.stale);
+  const waiting = (!memberships.data && !memberships.failed) || (!owned.data && !owned.failed);
   const view = deriveCorporateView({
     memberships: memberships.data,
-    ownedFleet: outdated ? undefined : owned.data?.fleet,
+    ownedFleet: owned.data?.fleet,
     load: failed && !waiting ? null : 0,
   });
 
+  // The server took the request of this company. Until a read brings its fleet, no answer, an empty one
+  // included, says that there is none: the page only offers to read again.
+  const [sent, setSent] = useState<{ companyId: string; readBack: boolean } | null>(null);
+  const arrived = sent !== null && owned.data?.fleet?.account.id === sent.companyId;
+  useEffect(() => { if (arrived) setSent(null); }, [arrived]);
+
   return {
     view,
+    /** A request that was sent and is not in what was read: 'reading' it back the first time, and then 'unread'. */
+    sent: sent === null || arrived ? null : sent.readBack ? 'unread' as const : 'reading' as const,
     sends: owned.data?.sends ?? null,
     /** What shows is the last thing known: a later read failed. */
     stale: memberships.stale || owned.stale,
@@ -60,17 +61,22 @@ export function useFleet(userId: string | null) {
       if (!memberships.data) void memberships.reload();
       void owned.reload();
     },
-    /** A request was just sent: the fleet is read back, and until then nothing says that there is none. */
-    requested: () => {
-      setBefore(latest.current ?? null);
-      void owned.reload();
+    requested: (companyId: string) => {
+      setSent({ companyId, readBack: false });
+      void owned.reload().then(() => setSent((now) => now && { ...now, readBack: true }));
     },
     reloadFleet: owned.reload,
+    // What was just saved shows at once, and it is read again: an answer on its way is dropped, and it could
+    // be the one that brings what another action saved.
     changeDrivers: (next: (now: FleetMember[]) => FleetMember[]) => {
       owned.change((now) => (now.fleet ? { ...now, fleet: { ...now.fleet, members: next(now.fleet.members) } } : now));
+      void owned.reload();
     },
     /** The person left that fleet. */
-    left: (memberId: string) => memberships.change((now) => now.filter((m) => m.member_id !== memberId)),
+    left: (memberId: string) => {
+      memberships.change((now) => now.filter((m) => m.member_id !== memberId));
+      void memberships.reload();
+    },
   };
 }
 

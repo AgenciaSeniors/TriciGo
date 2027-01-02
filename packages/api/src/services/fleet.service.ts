@@ -64,24 +64,26 @@ function memberLicensePath(p: { corporate_account_id: string; fleet_member_id: s
  * resource already exists), and that one case is a success: the file is there.
  * member_reviewed (also a 409) is not: the owner can no longer add a license,
  * and it becomes AppError FLEET_MEMBER_REVIEWED. Saving license_doc_path asks
- * for the touched row, and 0 rows is an error.
+ * for the touched row, and 0 rows is an error. So is a row that kept another
+ * path: once TriciGo reviewed the driver the server puts the old one back and
+ * answers OK (00600), and the review can land between the upload and this.
  */
 async function saveMemberLicense(
   fleetMemberId: string,
   path: string,
   upload: () => Promise<void>,
 ): Promise<{ storage_path: string }> {
+  const reviewed = () =>
+    new AppError(
+      'Esta invitación ya fue revisada y no se puede cambiar la licencia. Quita al conductor y vuelve a invitarlo.',
+      'FLEET_MEMBER_REVIEWED',
+      409,
+    );
   try {
     await upload();
   } catch (err) {
     const message = err instanceof Error ? err.message : '';
-    if (message === 'member_reviewed') {
-      throw new AppError(
-        'Esta invitación ya fue revisada y no se puede cambiar la licencia. Quita al conductor y vuelve a invitarlo.',
-        'FLEET_MEMBER_REVIEWED',
-        409,
-      );
-    }
+    if (message === 'member_reviewed') throw reviewed();
     if (!/^upload_failed\b.*already exists/i.test(message)) throw err;
   }
 
@@ -89,9 +91,11 @@ async function saveMemberLicense(
     .from('fleet_members')
     .update({ license_doc_path: path })
     .eq('id', fleetMemberId)
-    .select('id');
+    .select('id, status, license_doc_path');
   if (error) throw new Error(`Updating license_doc_path failed: ${error.message}`);
-  if (!data || data.length === 0) {
+  const saved = (data as Pick<FleetMember, 'status' | 'license_doc_path'>[] | null)?.[0];
+  if (saved && saved.license_doc_path !== path && saved.status !== 'pending_review') throw reviewed();
+  if (saved?.license_doc_path !== path) {
     throw new AppError('No se pudo guardar la licencia. Inténtalo de nuevo.', 'FLEET_LICENSE_NOT_SAVED');
   }
   return { storage_path: path };
@@ -308,6 +312,11 @@ export const fleetService = {
    * for the touched rows: RLS answers OK with 0 rows, and 0 is an error
    * (AppError FLEET_NOT_UPDATED), never a silent success. The id and the
    * account of the fleet are never written (00609 freezes them).
+   *
+   * The account goes first: the name the fleet still has is what says that the
+   * change is not done, so a retry after either write failed does both again.
+   * The other way round, the retry found the fleet renamed already, and left
+   * the company with the old name.
    */
   async updateFleet(
     fleet: Pick<DriverFleet, 'id' | 'corporate_account_id'>,
@@ -332,14 +341,6 @@ export const fleetService = {
     if (readErr) throw new Error(`Fleet lookup failed: ${readErr.message}`);
     if (!current) throw notUpdated();
 
-    const { data: updated, error: updateErr } = await supabase
-      .from('driver_fleets')
-      .update(values)
-      .eq('id', fleet.id)
-      .select('id');
-    if (updateErr) throw new Error(`Fleet update failed: ${updateErr.message}`);
-    if (!updated || updated.length === 0) throw notUpdated();
-
     if (patch.name !== undefined && patch.name !== (current as { name: string }).name) {
       const { data: renamed, error: renameErr } = await supabase
         .from('corporate_accounts')
@@ -349,6 +350,14 @@ export const fleetService = {
       if (renameErr) throw new Error(`Company rename failed: ${renameErr.message}`);
       if (!renamed || renamed.length === 0) throw notUpdated();
     }
+
+    const { data: updated, error: updateErr } = await supabase
+      .from('driver_fleets')
+      .update(values)
+      .eq('id', fleet.id)
+      .select('id');
+    if (updateErr) throw new Error(`Fleet update failed: ${updateErr.message}`);
+    if (!updated || updated.length === 0) throw notUpdated();
   },
 
   /**
@@ -357,13 +366,22 @@ export const fleetService = {
    * throws, so a failed read is never taken for "nothing was sent".
    */
   async getInviteSends(fleetId: string): Promise<FleetInviteSend[]> {
+    return (await fleetService.readInviteSends(fleetId)) ?? [];
+  },
+
+  /**
+   * The same, for a screen that tells "nothing was sent" from "nobody knows":
+   * null while the table does not answer (not created yet, or PostgREST still
+   * without it). Any other error throws.
+   */
+  async readInviteSends(fleetId: string): Promise<FleetInviteSend[] | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('fleet_invite_sends')
       .select('*')
       .eq('fleet_id', fleetId)
       .order('sent_at', { ascending: false });
-    if (isMissingRelation(error)) return [];
+    if (isMissingRelation(error)) return null;
     if (error) throw new Error(`Invite sends lookup failed: ${error.message}`);
     return (data ?? []) as FleetInviteSend[];
   },

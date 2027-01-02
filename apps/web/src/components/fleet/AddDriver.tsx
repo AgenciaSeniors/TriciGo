@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { DriverFleet } from '@tricigo/types';
@@ -31,7 +31,8 @@ const ID = 'fleet-new-driver';
 export function AddDriver({ fleet, onCancel, onAdded }: {
   fleet: DriverFleet;
   onCancel: () => void;
-  onAdded: (outcome: { licenseFailed: boolean }) => void;
+  /** `licenseFailure` is what to say of a licence that was not saved. */
+  onAdded: (outcome: { licenseFailure: string | null }) => void;
 }) {
   const { t } = useTranslation('web');
   const [form, setForm] = useState(emptyFleetMemberForm);
@@ -42,6 +43,7 @@ export function AddDriver({ fleet, onCancel, onAdded }: {
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const oneAtATime = useOneAtATime();
+  const licenseBox = useRef<HTMLDivElement>(null);
 
   const missing = !form.name.trim() ? t('fleet.add_driver_name_required') : !form.phone.trim() ? t('fleet.add_driver_phone_required') : null;
 
@@ -50,7 +52,8 @@ export function AddDriver({ fleet, onCancel, onAdded }: {
     const photo = await readLicensePhoto(file);
     setReading(false);
     setUnreadable(!photo);
-    if (photo) setLicense({ name: file.name, photo });
+    // The one before goes too: whoever picked another does not want that one sent.
+    setLicense(photo && { name: file.name, photo });
   };
 
   const add = (event: FormEvent) => {
@@ -75,16 +78,16 @@ export function AddDriver({ fleet, onCancel, onAdded }: {
         setSaving(false);
         return;
       }
-      let licenseFailed = false;
+      let licenseFailure: string | null = null;
       if (license) {
         try {
           await fleetService.uploadMemberLicense({ fleet_member_id: saved.id, corporate_account_id: fleet.corporate_account_id, ...license.photo });
         } catch (err) {
           console.error('Licence not uploaded:', err);
-          licenseFailed = true;
+          licenseFailure = t(fleetFailure(err, 'fleet.add_driver_license_failed').textKey);
         }
       }
-      onAdded({ licenseFailed });
+      onAdded({ licenseFailure });
     });
   };
 
@@ -106,7 +109,7 @@ export function AddDriver({ fleet, onCancel, onAdded }: {
               setFailure(null);
             }}
           />
-          <div>
+          <div ref={licenseBox} tabIndex={-1} className={styles.focusBox}>
             <p className={styles.choicesLabel}>{t('fleet.add_driver_license_photo')}</p>
             <LicensePicker
               wide
@@ -115,6 +118,22 @@ export function AddDriver({ fleet, onCancel, onAdded }: {
               disabled={saving}
               onPick={(file) => { void pick(file); }}
             />
+            {license && (
+              <div className={styles.after}>
+                <Button
+                  small
+                  disabled={saving || reading}
+                  aria-label={t('fleet_page.remove_photo')}
+                  onClick={() => {
+                    setLicense(null);
+                    // The button leaves with the photo.
+                    licenseBox.current?.focus();
+                  }}
+                >
+                  {t('fleet.action.remove')}
+                </Button>
+              </div>
+            )}
             {unreadable && <FieldError>{t('account.photo_unreadable')}</FieldError>}
           </div>
           {failure && <FormMessage tone="error">{failure}</FormMessage>}

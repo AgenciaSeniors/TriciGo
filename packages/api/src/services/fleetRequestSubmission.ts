@@ -8,6 +8,14 @@
 // fleetService.submitFleetRequest upserts the fleet and its drivers. A
 // new form (the screen mounted again) starts a new session.
 //
+// That covers a retry only once the server answered. When the answer to
+// the registration itself was lost, nobody knows the account: 00863 gives
+// it back to an identical request within 10 minutes, and the owner who
+// corrects the name creates a second company. A form that passes a
+// `requestId` registers it with that id (00793) instead, so every try, a
+// corrected or a late one too, is the same company. The web does (TG-18);
+// without one, as in the apps, nothing changes.
+//
 // The account is not flagged is_fleet_owner here: since 00418/00434
 // only an admin can set that flag, so for any other user that update
 // was a no-op that returned no error.
@@ -17,10 +25,11 @@
 // form requires used to be dropped here without anyone noticing.
 // ============================================================
 
-import { corporateService } from './corporate.service';
+import { CORPORATE_REQUEST_KEY_CONFLICT, corporateService } from './corporate.service';
 import { fleetService } from './fleet.service';
-import type { FleetMemberInput } from '@tricigo/types';
+import type { CorporateAccountStatus, FleetMemberInput } from '@tricigo/types';
 import { normalizeCubanPhone } from '@tricigo/utils';
+import { canAddFleetDrivers } from '@tricigo/utils/fleet/corporateScreen';
 
 type AccountRequest = Parameters<typeof corporateService.registerAccount>[0];
 type FleetRequest = Omit<Parameters<typeof fleetService.submitFleetRequest>[0], 'corporate_account_id'>;
@@ -82,24 +91,66 @@ export function buildFleetRequest(form: FleetRequestFormValues): { account: Acco
   };
 }
 
-export function createFleetRequestSubmission() {
+/** The id that names one request in the server, kept by whoever shows the form. */
+export interface FleetRequestId {
+  current(): string;
+  /** The request of that id was already decided: this one is another. */
+  renew(): string;
+}
+
+const contactOf = (account: AccountRequest) => ({
+  name: account.name,
+  contact_phone: account.contact_phone,
+  contact_email: account.contact_email ?? null,
+  tax_id: account.tax_id ?? null,
+});
+
+/**
+ * The company of this request: the one the server has for its id, or a new one.
+ * Asked on every try, so that one TriciGo rejected meanwhile is not used again.
+ */
+async function companyOf(requestId: FleetRequestId, account: AccountRequest): Promise<{ id: string; asTyped: boolean }> {
+  const register = async (id: string) => {
+    try {
+      const kept = await corporateService.submitClientRequest({ ...account, request_id: id });
+      const typed = contactOf(account);
+      const asTyped = (Object.keys(typed) as (keyof typeof typed)[]).every((field) => (kept[field] ?? null) === typed[field]);
+      return { id: kept.id, status: kept.status, asTyped };
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code !== CORPORATE_REQUEST_KEY_CONFLICT) throw err;
+      // It arrived before, with what the form said then.
+      const kept = await corporateService.findClientRequestByKey(id);
+      if (!kept) throw err;
+      return { id: kept.account_id, status: kept.status as CorporateAccountStatus, asTyped: false };
+    }
+  };
+  const company = await register(requestId.current());
+  return canAddFleetDrivers(company.status) ? company : register(requestId.renew());
+}
+
+export function createFleetRequestSubmission(requestId?: FleetRequestId) {
   let accountId: string | null = null;
 
   return {
-    async submit(account: AccountRequest, fleet: FleetRequest): Promise<void> {
-      if (accountId) {
+    /** The company of this request, once the server said which. */
+    get accountId() {
+      return accountId;
+    },
+    /** Answers the id of the company the fleet was saved on. */
+    async submit(account: AccountRequest, fleet: FleetRequest): Promise<string> {
+      const company = requestId
+        ? await companyOf(requestId, account)
+        : accountId
+          ? { id: accountId, asTyped: false }
+          : { id: (await corporateService.registerAccount(account)).id, asTyped: true };
+      accountId = company.id;
+      if (!company.asTyped) {
         // Goes through the corp-admin row registerAccount creates; without
         // it RLS makes this a no-op and the first values stay.
-        await corporateService.updateAccount(accountId, {
-          name: account.name,
-          contact_phone: account.contact_phone,
-          contact_email: account.contact_email ?? null,
-          tax_id: account.tax_id ?? null,
-        });
-      } else {
-        accountId = (await corporateService.registerAccount(account)).id;
+        await corporateService.updateAccount(accountId, contactOf(account));
       }
       await fleetService.submitFleetRequest({ ...fleet, corporate_account_id: accountId });
+      return accountId;
     },
   };
 }

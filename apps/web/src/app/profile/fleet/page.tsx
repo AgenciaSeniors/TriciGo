@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
+import type { DriverFleet } from '@tricigo/types';
 import { canStartOwnFleet, rejectionReason } from '@tricigo/utils/fleet/corporateScreen';
 import { FormMessage } from '@/components/FormField';
 import { WebErrorState } from '@/components/WebErrorState';
@@ -13,6 +14,7 @@ import { readOwnerPhone, useFleet } from '@/components/fleet/useFleet';
 import { AccountPage } from '@/components/ui/AccountPage';
 import { Button } from '@/components/ui/Button';
 import { Card, Group } from '@/components/ui/Group';
+import { StateMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { useRead } from '@/lib/useRead';
 import { useSessionUserId } from '@/lib/useSessionUserId';
@@ -22,6 +24,10 @@ import { useSessionUserId } from '@/lib/useSessionUserId';
  * request and its drivers, and to see the fleets one drives for. One page per
  * account: with another one signed in, in this tab or in another, nothing of
  * the one before is left, what was typed included.
+ *
+ * What the person is writing belongs to one thing, and no read moves it to
+ * another: a request, to itself, until it is sent whole or discarded; the data
+ * of a fleet and a new driver, to the fleet they were opened for.
  */
 export default function FleetPage() {
   const { userId } = useSessionUserId();
@@ -35,18 +41,21 @@ function AccountFleet({ userId }: { userId: string | null }) {
   /** Who drives for somebody else asked to set up a fleet of their own. */
   const [ownForm, setOwnForm] = useState(false);
   const [left, setLeft] = useState(false);
-  const [sending, setSending] = useState(false);
-  // The request has two steps. A read between them finds half a fleet: the form stays until both ended.
-  const shown = useRef(fleet.view);
-  if (!sending) shown.current = fleet.view;
-  const view = shown.current;
+  const [request, setRequest] = useState({ key: 0, started: false });
+  const { view } = fleet;
   // What leaves the page (a fleet, the form that was sent) takes the focus with it.
   const title = useRef<HTMLHeadingElement>(null);
 
   const ready = view.kind === 'ready' ? view : null;
   const rejected = ready?.rejectedRequest ?? null;
   const reason = rejected && rejectionReason(rejected.account.suspended_reason);
-  const showForm = !!ready && (ready.showRequestForm || (ownForm && !ready.ownerFleet));
+  const showForm = !!ready && !fleet.sent && (request.started || ready.showRequestForm || (ownForm && !ready.ownerFleet));
+  const ownerFleet = request.started ? null : ready?.ownerFleet;
+  const closeRequest = () => {
+    setRequest(({ key }) => ({ key: key + 1, started: false }));
+    setOwnForm(false);
+    title.current?.focus();
+  };
   return (
     <AccountPage title={t('fleet.entry_title')} lead={t('fleet.entry_subtitle')} titleRef={title}>
       {left && <div className={styles.pageNotice}><FormMessage tone="success">{t('fleet.left_done')}</FormMessage></div>}
@@ -54,7 +63,7 @@ function AccountFleet({ userId }: { userId: string | null }) {
       {view.kind === 'error' && (
         <WebErrorState title={t('fleet.load_error_title')} description={t('fleet.load_error_body')} onRetry={fleet.retry} retrying={fleet.busy} />
       )}
-      {ready && fleet.stale && <div className={styles.pageNotice}><FormMessage tone="error">{t('business_shipments.stale')}</FormMessage></div>}
+      {ready && fleet.stale && !fleet.sent && <div className={styles.pageNotice}><FormMessage tone="error">{t('business_shipments.stale')}</FormMessage></div>}
 
       {ready && ready.memberships.length > 0 && (
         <Memberships
@@ -66,17 +75,24 @@ function AccountFleet({ userId }: { userId: string | null }) {
           }}
         />
       )}
-      {canStartOwnFleet(view) && !ownForm && (
+      {canStartOwnFleet(view) && !ownForm && !request.started && !fleet.sent && (
         <div className={styles.pageEnd}>
           <Button wide onClick={() => { setLeft(false); setOwnForm(true); }}>{t('fleet.start_own_fleet')}</Button>
         </div>
       )}
 
-      {ready?.ownerFleet && (
-        <OwnedFleet owned={ready.ownerFleet} sends={fleet.sends} readAgain={fleet.reloadFleet} changeDrivers={fleet.changeDrivers} />
+      {fleet.sent === 'reading' && !ownerFleet && <WebSkeletonRows count={3} />}
+      {fleet.sent === 'unread' && !ownerFleet && (
+        <StateMessage tone="error" icon="warning" title={t('corporate_request.result_title_pending')} description={t('corporate_request.result_status_unavailable')}>
+          <Button busy={fleet.busy} onClick={fleet.retry}>{t('corporate_request.result_refresh')}</Button>
+        </StateMessage>
+      )}
+      <ShownFleet fleet={ownerFleet?.fleet ?? null} />
+      {ownerFleet && (
+        <OwnedFleet key={ownerFleet.fleet.id} owned={ownerFleet} sends={fleet.sends} readAgain={fleet.reloadFleet} changeDrivers={fleet.changeDrivers} />
       )}
 
-      {rejected && (
+      {rejected && !fleet.sent && (
         <Group title={t('fleet.rejected_title')}>
           <Card padded>
             <p className={styles.textStrong}>{rejected.fleet.name}</p>
@@ -88,17 +104,33 @@ function AccountFleet({ userId }: { userId: string | null }) {
       {showForm && userId && (ownerPhone.data === undefined ? <WebSkeletonRows count={2} /> : (
         <div className={rejected || ready.memberships.length > 0 ? styles.pageEnd : undefined}>
           <FleetRequest
+            key={request.key}
             userId={userId}
             ownerPhone={ownerPhone.data}
-            onSending={setSending}
-            onSent={() => {
-              fleet.requested();
-              setOwnForm(false);
-              title.current?.focus();
+            owned={ready.ownerFleet}
+            started={request.started}
+            onStart={() => setRequest((now) => (now.started ? now : { ...now, started: true }))}
+            onSent={(companyId) => {
+              fleet.requested(companyId);
+              closeRequest();
             }}
+            onDiscard={closeRequest}
           />
         </div>
       ))}
     </AccountPage>
   );
+}
+
+/**
+ * An owner with two fleets sees the one that counts most, and a review can
+ * change which. Nothing typed for the one before is taken to the other, and
+ * it is said: that form was on the page a moment ago.
+ */
+function ShownFleet({ fleet }: { fleet: DriverFleet | null }) {
+  const { t } = useTranslation('web');
+  const [seen, setSeen] = useState({ fleet, before: null as DriverFleet | null });
+  if (seen.fleet?.id !== fleet?.id) setSeen({ fleet, before: fleet && seen.fleet });
+  if (!fleet || !seen.before) return null;
+  return <div className={styles.pageNotice}><FormMessage tone="error">{t('fleet_page.switched', { from: seen.before.name, to: fleet.name })}</FormMessage></div>;
 }
