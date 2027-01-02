@@ -13,7 +13,7 @@ export const ALL_NUMBERS = 'todos los números';
  */
 export function numbersOn(routes: SmsRoutes | null, provider: string, which: 'only' | 'first'): string {
   const table: Record<string, readonly string[]> = { default: DEFAULT_CHAIN, ...routes };
-  const hit = (key: string) => which === 'only' ? table[key].every((p) => p === provider) : table[key][0] === provider;
+  const hit = (key: string) => which === 'only' ? table[key].length > 0 && table[key].every((p) => p === provider) : table[key][0] === provider;
   const prefixes = Object.keys(table).filter((key) => key !== 'default').sort();
   const above = (key: string, among: string[]) =>
     among.filter((p) => p !== key && key.startsWith(p)).sort((a, b) => a.length - b.length);

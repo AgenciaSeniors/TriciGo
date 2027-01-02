@@ -206,6 +206,8 @@ describe('check-digits-balance (TG-37)', () => {
     [{ default: ['digits', 'd7'], '+535': ['digits'] }, 'Digits manda <b>todos</b> los SMS.', '<b>los +535 y +536</b> no tienen otro proveedor que les llegue'],
     [{ default: ['digits'], '+535': ['digits', 'd7'] }, 'Digits manda <b>todos</b> los SMS.', '<b>todos los números, salvo los +535</b> no tienen otro proveedor'],
     [{ default: ['digits', 'd7'], '+535': ['digits', 'd7'], '535': ['digits'] }, 'Digits manda <b>todos</b> los SMS.', 'nadie con un +536 puede entrar'],
+    // Without D7, the +536 have nobody: they do not wait for Digits, and only the +5363 do.
+    [{ default: ['digits', 'd7'], '+536': ['d7'], '+5363': ['digits'] }, 'Digits manda primero los SMS de <b>todos los números, salvo los +536, salvo los +5363</b>.', '<b>los +5363</b> no tienen otro proveedor que les llegue'],
   ])('a prefix that goes another way: %j', async (routes, sends, left) => {
     db.config.set('sms_digits_balance_status', 'ok');
     db.config.set('sms_routes', routes);

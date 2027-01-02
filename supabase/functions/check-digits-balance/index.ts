@@ -86,6 +86,8 @@ const D7_CANNOT = 'los +536';
 
 /** Who is left without SMS when Digits has no balance. */
 function withoutDigits(routes: SmsRoutes | null): string {
+  // Without a table that can be read, the email of 00730: it was written for them.
+  if (!routes) return D7_CANNOT;
   const reach: SmsRoutes = { ...routes, '+536': resolveSmsChain(routes, '+536') };
   for (const key of Object.keys(reach)) if (key.startsWith('+536')) reach[key] = reach[key].filter((p) => p !== 'd7');
   return numbersOn(reach, 'digits', 'only');
