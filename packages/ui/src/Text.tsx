@@ -1,5 +1,6 @@
 import React from 'react';
 import { PixelRatio, Platform, Text as RNText, StyleSheet, type TextProps as RNTextProps } from 'react-native';
+import { useIosTextSize } from './PlainText';
 
 export interface TextProps extends RNTextProps {
   variant?:
@@ -91,6 +92,7 @@ export function Text({
   children,
   ...props
 }: TextProps & { className?: string }) {
+  const textSize = useIosTextSize();
   // iOS clips glyphs taller than the line box (Android lets them overflow),
   // so an inline fontSize that outgrows the variant's Tailwind line-height —
   // e.g. style={{ fontSize: 28 }} over the default body's 24px box — renders
@@ -123,6 +125,7 @@ export function Text({
 
   return (
     <RNText
+      key={textSize}
       className={`
         ${variantClasses[variant]}
         ${colorClasses[color]}

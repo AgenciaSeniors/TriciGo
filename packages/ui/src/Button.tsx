@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Text,
   View,
   ActivityIndicator,
   type PressableProps,
@@ -8,6 +7,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { PlainText as Text } from './PlainText';
 import { useColorScheme } from 'nativewind';
 import { colors, cubanDark } from '@tricigo/theme';
 import { PressSink } from './motion';

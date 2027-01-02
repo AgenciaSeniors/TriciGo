@@ -113,6 +113,7 @@ export {
   scoreSearchResult,
   rankSearchResults,
   capSearchResults,
+  placeWrittenByName,
   searchResultEmoji,
   searchResultA11yLabel,
   shouldEnrichResult,
@@ -142,7 +143,7 @@ export {
   nearText,
   withoutNearText,
 } from './addressText';
-export { addChatMessage, isRideChatOpen, pendingChatBubble, RIDE_CHAT_OPEN_STATUSES, settlePendingBubble, shouldRefreshRideChatStatus, withPendingBubbles } from './rideChat';
+export { addChatMessage, chatMessageKey, isRideChatOpen, pendingChatBubble, RIDE_CHAT_OPEN_STATUSES, settlePendingBubble, shouldRefreshRideChatStatus, withPendingBubbles } from './rideChat';
 export type { PendingChatBubble } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';

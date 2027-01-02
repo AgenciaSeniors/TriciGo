@@ -18,7 +18,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, cubanDark, midnightEmberScreen } from '@tricigo/theme';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
-import { getQuickRepliesForRole, cubaTimeZone, havanaMidnightUtc } from '@tricigo/utils';
+import { chatMessageKey, getQuickRepliesForRole, cubaTimeZone, havanaMidnightUtc } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { usePhoneScheme } from '@/stores/theme.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -53,7 +53,8 @@ export default function ChatScreen() {
   // Realtime presence on the chat channel: does the rider have THIS chat open?
   const riderInChat = useChatStore((s) => s.remotePresent);
   const flatListRef = useRef<FlatList<any>>(null);
-  const lastMessageInView = useLastMessageInView(flatListRef);
+  const lastMessage = messages[messages.length - 1];
+  const lastMessageInView = useLastMessageInView(flatListRef, lastMessage && chatMessageKey(lastMessage));
 
   const history = useChatInit(rideId!);
   const { sendMessage, notifyTyping } = useChatActions(rideId!);

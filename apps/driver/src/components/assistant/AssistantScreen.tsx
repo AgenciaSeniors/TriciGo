@@ -316,8 +316,9 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
   // it stays, and goes again as the same one, until the server refuses it or the driver leaves it aside.
   const [card, setCard] = useState<'open' | 'confirmed' | 'refused'>('open');
   const [cardEnded, setCardEnded] = useState(false);
-  // The ticket of an answer that did not help, left aside: the way to a person stays, without asking again.
-  const [declined, setDeclined] = useState(false);
+  // The ticket offered to one that it did not help: once it was sent or left aside, its question is answered.
+  // Left aside, the way to a person stays.
+  const [personEnded, setPersonEnded] = useState<'sent' | 'cancelled' | null>(null);
   // An answer that did not help ends in a ticket, unless something of the driver's is on its way.
   const toPerson = helped === false && card !== 'confirmed';
   // What the answer says about its button goes with the button: the card ended, or another one takes its place.
@@ -371,10 +372,12 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
     }
     if (offered.type !== 'review' && registering) return <Choice primary title={t('assistant.go_ticket')} onPress={() => { outcome('confirmed'); onPerson(question); }} testID="assistant-person" />;
     const step = (now: CardStep) => {
-      if (!ofTheAnswer && now === 'cancelled') setDeclined(true);
       if (ofTheAnswer) setCard(now === 'cancelled' ? 'open' : now === 'refused' ? now : 'confirmed');
       if (ofTheAnswer && now !== 'sending') setCardEnded(true);
-      if (now === 'sent' || now === 'cancelled') outcome(now === 'sent' ? 'confirmed' : now);
+      if (now === 'sent' || now === 'cancelled') {
+        outcome(now === 'sent' ? 'confirmed' : now);
+        if (!ofTheAnswer) setPersonEnded(now);
+      }
     };
     return <ActionCard action={offered} facts={answer.facts} message={message} onMessage={setMessage} userId={userId} onStep={step} onSeeTicket={registering ? undefined : openTicket} />;
   };
@@ -408,15 +411,16 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Choice title={t('assistant.helped')} onPress={() => rate(true)} testID="assistant-helped" /></View>
           <View style={{ flexGrow: 1, flexBasis: 130 }}><Choice title={t('assistant.not_helped')} onPress={() => rate(false)} testID="assistant-not-helped" /></View>
         </View>
-      ) : toPerson && !declined ? (
+      ) : toPerson && personEnded !== 'cancelled' ? (
         <>
-          <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text>
+          {/* The question goes with its buttons: without them nobody could answer it. */}
+          {personEnded === null ? <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text> : null}
           {offer({ type: 'ticket' })}
         </>
       ) : (
         <>
           <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.secondary }}>{t('assistant.helped_thanks')}</Text>
-          {toPerson ? <Choice title={t('assistant.go_ticket')} onPress={() => setDeclined(false)} testID="assistant-person" /> : null}
+          {toPerson ? <Choice title={t('assistant.go_ticket')} onPress={() => setPersonEnded(null)} testID="assistant-person" /> : null}
         </>
       )}
     </>

@@ -7,6 +7,8 @@ const NEAR_END = 60;
 const SETTLED_MS = 350;
 /** A glide whose end is never told does not stop the chat from following the keyboard. */
 const GLIDE_MS = 3000;
+/** What a new message has to change the size of the list. Later than that, its row is not one that the list draws yet. */
+const ROWS_MS = 100;
 
 /**
  * Keeps the last message of a chat on screen: when one arrives, and when the keyboard
@@ -15,9 +17,15 @@ const GLIDE_MS = 3000;
  * FlatList only tells of a new content size, and opening the keyboard does not change
  * it: the last messages stayed behind the input bar. Somebody who went up to read older
  * ones is not moved by the keyboard, only by a new message, as before.
+ *
+ * `lastId` names the last message, and stays the same while that message is saved
+ * (`chatMessageKey`). The content also changes its size when the rows above are drawn:
+ * in a long chat, going up drew them and took the person back to the end.
  */
-export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>) {
+export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>, lastId: string | undefined) {
   const readingOlder = useRef(false);
+  /** The last message that the list was taken to. */
+  const shown = useRef<string | undefined>(undefined);
   /** The scroll in progress was started by a finger: it is on the list, or the list still glides after it. */
   const byHand = useRef(false);
   const finger = useRef(false);
@@ -61,12 +69,29 @@ export function useLastMessageInView(listRef: RefObject<FlatList<any> | null>) {
     waiting.current = false;
   };
 
+  /** The list, or what is in it, changed its height, and nobody wrote: whoever was at the end stays there. */
+  const follow = (animated: boolean) => {
+    if (finger.current || gliding.current) waiting.current = true;
+    else if (!readingOlder.current) toEnd(animated);
+  };
+
+  const newMessage = () => {
+    shown.current = lastId;
+    readingOlder.current = false;
+    toEnd(true);
+  };
+  // Far above the end of a long chat, the list does not draw the new row and keeps its size: nothing happened until the
+  // next drag, which drew some rows and threw the person to the end (iPhone, 150 messages). A list that has not shown its
+  // first messages yet tells of its size when it does.
+  useEffect(() => {
+    const late = setTimeout(() => { if (shown.current !== undefined && lastId !== shown.current) newMessage(); }, ROWS_MS);
+    return () => clearTimeout(late);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new last message; the rest are refs.
+  }, [lastId]);
+
   return {
-    onContentSizeChange: () => { readingOlder.current = false; toEnd(true); },
-    onLayout: () => {
-      if (finger.current || gliding.current) waiting.current = true;
-      else if (!readingOlder.current) toEnd(false);
-    },
+    onContentSizeChange: () => { if (lastId === shown.current) follow(true); else newMessage(); },
+    onLayout: () => follow(false),
     // A finger on the list wins over the second scroll, and over a change of its height.
     onScrollBeginDrag: () => { finger.current = true; byHand.current = true; gliding.current = false; stop(); },
     onScrollEndDrag: (event: NativeSyntheticEvent<NativeScrollEvent>) => { finger.current = false; settle(event); },

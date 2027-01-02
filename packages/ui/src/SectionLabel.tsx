@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text as RNText, type TextProps } from 'react-native';
+import { type TextProps } from 'react-native';
+import { PlainText as RNText } from './PlainText';
 import { useColorScheme } from 'nativewind';
 import { cubanDark, cubanLight, sectionLabelText } from '@tricigo/theme';
 

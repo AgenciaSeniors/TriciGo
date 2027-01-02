@@ -14,7 +14,8 @@
  * history is light.
  */
 import React from 'react';
-import { View, Text as RNText, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
+import { PlainText as RNText } from '@tricigo/ui/PlainText';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { formatCUP, formatTRC, sayFigure, type DriverFareMoney } from '@tricigo/utils';

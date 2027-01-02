@@ -625,6 +625,28 @@ describe('the cards', () => {
       await AsyncStorage.clear();
     }
   });
+  // Seen on the emulator: after "No me sirvió" and "Ahora no" the question stayed with nothing to answer it.
+  it.each([
+    ['is sent', 'assistant-card-confirm', false], ['is left aside', 'assistant-card-cancel', true],
+  ] as const)('the question of one that did not help goes when its ticket %s', async (_how, button, thanked) => {
+    await answered(null as never);
+    await press(byId('assistant-not-helped')!);
+    expect(screenText()).toContain(tr('assistant.not_helped_person'));
+    await press(byId(button)!);
+    await waitFor(() => expect(byId('assistant-card')).toBeNull());
+    expect(screenText()).not.toContain(tr('assistant.not_helped_person'));
+    expect(screenText().includes(tr('assistant.helped_thanks'))).toBe(thanked);
+    // What was sent stays on the screen, with its ticket.
+    expect(byId('assistant-card-sent') === null).toBe(thanked);
+  });
+  it('the question of one that did not help stays while its ticket could not be sent', async () => {
+    backend.onPath(CARDS.ticket, () => json({ code: '42501', message: 'permission denied' }, { status: 403 }));
+    await answered(null as never);
+    await press(byId('assistant-not-helped')!);
+    await press(byId('assistant-card-confirm')!);
+    await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+    expect(screenText()).toContain(tr('assistant.not_helped_person'));
+  });
   it.each([['is sent', 'assistant-card-confirm'], ['is left aside', 'assistant-card-cancel']])('when the card %s, what the answer said about its button goes too', async (_how, button) => {
     const about = { text: 'Lo ve una persona. Toca el botón de abajo.', withoutButton: 'Lo ve una persona.' };
     const screen = await answered({ type: 'ticket' }, about);

@@ -13,7 +13,8 @@
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Platform, Text, TouchableOpacity, useWindowDimensions, View, type LayoutChangeEvent, type ViewProps } from 'react-native';
+import { Animated, Platform, TouchableOpacity, useWindowDimensions, View, type LayoutChangeEvent, type ViewProps } from 'react-native';
+import { PlainText as Text } from '@tricigo/ui/PlainText';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';

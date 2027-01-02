@@ -99,6 +99,32 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+// The cards kept the layout of the text size the list was opened with: changed from the phone's
+// settings with the app open, the date went in five lines beside its status.
+it('a card follows a text size that changes with the list on the screen', async () => {
+  const window = { width: 360, height: 800, fontScale: 1, scale: 2 };
+  const listeners = new Set<(sizes: { window: typeof window }) => void>();
+  const get = vi.spyOn(Dimensions, 'get').mockImplementation(() => window);
+  const listen = vi.spyOn(Dimensions, 'addEventListener').mockImplementation(((_name: string, listener: never) => {
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) };
+  }) as never);
+  try {
+    replies.push(json([ride(31, 'completed')]));
+    await renderScreen(RidesScreen);
+    const header = () => getButton(/Origen de prueba 31/).firstElementChild as HTMLElement;
+    await waitFor(() => expect(header().style.flexWrap).not.toBe('wrap'));
+    const large = { ...window, fontScale: 2 };
+    get.mockImplementation(() => large);
+    await act(async () => { listeners.forEach((listener) => listener({ window: large })); });
+    expect(header().style.flexWrap).toBe('wrap');
+    expect(parseFloat((header().firstElementChild as HTMLElement).style.minWidth)).toBeGreaterThanOrEqual(200);
+  } finally {
+    get.mockRestore();
+    listen.mockRestore();
+  }
+});
+
 beforeEach(() => {
   useAuthStore.getState().setUser(rider);
   backend = installFakeSupabase();

@@ -10,7 +10,8 @@
  * the screen reader still says the words, and the sheet below shows them.
  */
 import React, { useEffect, useRef } from 'react';
-import { AccessibilityInfo, View, Image, StyleSheet, Platform, Text as RNText, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, View, Image, StyleSheet, Platform, useWindowDimensions } from 'react-native';
+import { PlainText as RNText } from '@tricigo/ui/PlainText';
 import { useTranslation } from '@tricigo/i18n';
 import { Ionicons } from '@expo/vector-icons';
 import { midnightEmber } from '@tricigo/theme';

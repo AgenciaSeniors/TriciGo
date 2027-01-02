@@ -68,6 +68,21 @@ const UNDER_THE_FIELD = 124;
 let backend: FakeSupabase;
 let keyboard: FakeKeyboard;
 
+/** A ride paid in TriciCoin, which offers a tip, with the field of another amount open. */
+async function typeATip() {
+  const byWallet = { ...RIDE, payment_method: 'tricicoin' };
+  useRideStore.getState().setActiveRide(byWallet as never);
+  useRideStore.getState().setRideWithDriver({ ...byWallet, ...DRIVER } as never);
+  await renderScreen(RideCompleteView);
+  await press(getButton(t('ride.tip_custom')));
+  return getField(t('ride.tip_custom_placeholder'));
+}
+/** Where "Dar propina" ends on the screen, once there is an amount. */
+function layOutTheButton(amount: string, bottom: number) {
+  const button = getButton(`${t('ride.tip_confirm')} · ${amount} TriciCoin`).parentElement as HTMLElement & { measureInWindow: unknown };
+  button.measureInWindow = (cb: (...n: number[]) => void) => cb(16, bottom - 60, 328, 60);
+}
+
 const endOfTheView = () => parseFloat(document.querySelector<HTMLElement>('[data-testid="ride-complete-content"]')!.style.paddingBottom);
 
 /** The summary with three stars, which open the comment. */
@@ -133,8 +148,35 @@ it.each(['viewport-first', 'fare-first'])('shows the whole total above Listo wit
     expect(fare.textContent).toBe('1,544 CUP');
     expect(endOfTheView()).toBe(END);
     expect(list.contains(getButton('Listo'))).toBe(false);
+    // On a first ride the greeting arrives a second later, over the total, and pushed it behind the actions (Android).
     await act(async () => { await layoutView(fare, { y: 400, height: 120, width: 280 }); });
-    expect(scrollTo).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(scrollTo.mock.calls.slice(1)).toEqual([[{ y: 268, animated: false }]]));
+    // Nothing that arrives moves a list that the rider touched.
+    await act(async () => { list.dispatchEvent(new Event('touchstart', { bubbles: true })); });
+    await act(async () => { await layoutView(fare, { y: 450, height: 120, width: 280 }); });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+  } finally { dimensions.mockRestore(); }
+});
+
+it('the line that names the stars does not cover the total that large text brought up', async () => {
+  keyboard = fakeKeyboard();
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await renderScreen(RideCompleteView);
+    const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    const list = find('ride-complete-scroll');
+    const scrollTo = vi.fn();
+    (list as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    await act(async () => {
+      await layoutView(list, { y: 24, height: 300, width: 280 });
+      await layoutView(find('ride-complete-fare'), { y: 350, height: 120, width: 280 });
+      await layoutView(document.querySelector('[role="radiogroup"]')!, { y: 900, height: 44, width: 280 });
+    });
+    await waitFor(() => expect(scrollTo.mock.calls).toEqual([[{ y: 218, animated: false }]]));
+    await act(async () => { await layoutView(find('ride-complete-stars-below'), { y: 232, height: 68, width: 280 }); });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(2));
+    // The total ends 16 points over the line.
+    expect(32 + 350 + 120 - scrollTo.mock.calls[1]![0].y).toBe(300 - 68 - 16);
   } finally { dimensions.mockRestore(); }
 });
 
@@ -238,10 +280,65 @@ describe('Android', { timeout: 30_000 }, () => {
     expect(actions.style.flexDirection).not.toBe('row');
   });
 
+  // At 200 % "Dar propina · 500 TriciCoin" takes two lines, and the second one stayed under "Listo".
+  it('with large text the whole button is brought up, not the height it has with the usual letter', async () => {
+    const field = await typeATip();
+    const scrollTo = layOutField(field, { ...LIST, top: 500, height: 48 });
+    await keyboard.open(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    await typeInto(field, '500');
+    scrollTo.mockClear();
+    const end = LIST.listTop + START + 500 + 48 + 190;
+    layOutTheButton('500', end);
+    await layoutChanged(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    expect(scrollTo.mock.calls).toEqual([[{ y: end + 12 - LIST.listTop - LIST.listHeight, animated: true }]]);
+  });
+
   it('the keyboard of a window over the summary moves nothing', async () => {
     await rate();
     await keyboard.open(document.body.appendChild(document.createElement('input')));
     expect(endOfTheView()).toBe(END);
+  });
+});
+
+// Seen on an iPhone 17 on 2027-01-01: the amount was over the keyboard, and "Dar propina", which
+// appears under it with the first digit, was cut until the list was scrolled by hand.
+describe('iPhone', { timeout: 30_000 }, () => {
+  /** The list goes on behind the keyboard, which starts at 477 (fakeKeyboard). */
+  const IPHONE = { listTop: 24, listHeight: 640 };
+  const FIELD = { top: 360, height: 44 };
+  const FIELD_END = IPHONE.listTop + START + FIELD.top + FIELD.height;
+
+  it('"Dar propina" comes up whole when it appears under the amount', async () => {
+    keyboard = fakeKeyboard('ios');
+    const field = await typeATip();
+    const scrollTo = layOutField(field, { ...IPHONE, ...FIELD });
+    await keyboard.open(field);
+    // The amount, 12 points over the keyboard, is already in view.
+    expect(FIELD_END + 12).toBeLessThanOrEqual(477);
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    await typeInto(field, '500');
+    layOutTheButton('500', FIELD_END + 111);
+    await layoutChanged(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    expect(scrollTo.mock.calls).toEqual([[{ y: FIELD_END + 111 + 12 - 477, animated: true }]]);
+  });
+
+  it('once the keyboard closes, what changes there moves nothing', async () => {
+    keyboard = fakeKeyboard('ios');
+    const field = await typeATip();
+    const scrollTo = layOutField(field, { ...IPHONE, ...FIELD });
+    await typeInto(field, '500');
+    layOutTheButton('500', FIELD_END + 111);
+    await layoutChanged(field);
+    await keyboard.open(field);
+    await keyboard.close();
+    scrollTo.mockClear();
+    await layoutChanged(field);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 

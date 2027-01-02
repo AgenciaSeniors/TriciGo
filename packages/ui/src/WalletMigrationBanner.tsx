@@ -6,7 +6,8 @@
 // ============================================================
 
 import React from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Pressable } from 'react-native';
+import { PlainText as Text } from './PlainText';
 import { useTranslation } from '@tricigo/i18n';
 
 export interface WalletMigrationBannerProps {
