@@ -181,13 +181,13 @@ Driver 1.8.1, base `7eba0610`, made-up backend that answers as the server of tod
 
 | Where | What was wrong | Status |
 |---|---|---|
-| Notice of «Llegué» | It gave the straight line (260 m) next to the title's 338 m | Fixed, device pending |
-| Trip sheet | No way to call the passenger from the wait | Fixed, device pending |
-| Notice of the yes | Lost when the app coming back was the first to read it | Fixed with 00783, device pending |
-| Trip sheet | With the yes, nothing on the sheet and the step button stayed outlined | Fixed with 00783, device pending |
-| Trip sheet, seen on the emulator (3 of 3) | Once the passenger confirmed, the sheet went down to the button and stayed there | Fixed, to see again on the emulator |
+| Notice of «Llegué» | It gave the straight line (260 m) next to the title's 338 m | Verified on Android (TG-43) |
+| Trip sheet | No way to call the passenger from the wait | Verified on Android (TG-43) |
+| Notice of the yes | Lost when the app coming back was the first to read it | Verified on Android (TG-43), 00783 simulated |
+| Trip sheet | With the yes, nothing on the sheet and the step button stayed outlined | Verified on Android (TG-43), 00783 simulated |
+| Trip sheet, seen on the emulator (3 of 3) | Once the passenger confirmed, the sheet went down to the button and stayed there | Verified on Android (TG-43) |
 | Server of today | A yes at the pickup opens the destination for 5 minutes; after that, nobody asks the passenger again | Server, closed by 00783 |
-| Distance | «40 m» with the pin 195 m past the end of the road, and the arrival still held | Fixed, device pending |
+| Distance | «40 m» with the pin 195 m past the end of the road, and the arrival still held | Verified on Android (TG-43) |
 
 - **Retest, server of today.** With test accounts, tap «Llegué al destino» 100 to 500 m from the pin. The wait shows over the
   button, which does not move; the title and the wait give the same distance; «Llamar al pasajero» opens the
@@ -195,6 +195,11 @@ Driver 1.8.1, base `7eba0610`, made-up backend that answers as the server of tod
 - **Retest, with 00783 and 2.0.0 on both phones.** Confirm with the driver's app in the background, and open it: the
   notice comes once, the sheet says it and the button leads again.
 - Captures: [states](arrival-wait/states.png), [whole screens](arrival-wait/screens.png).
+- **Verified on 2027-01-01 (TG-43)** on the Android 14 emulator, 360 × 800, normal text, driver with `master` `a158b75f4`,
+  simulated ride and server answers. 260 m from the pin, the title and the wait both say 690 m, which is the route. With the
+  pin out at sea, both say 494 m. «Llamar al pasajero» opens the dialer with the number. As the server of today, with the app
+  in front, the notice comes once and the wait goes. As 00783, with the app coming back from the background, the notice
+  comes once, the sheet says it and the button is filled. Not tested against the real 00783 or with two phones.
 
 ## Before round A · Rider rating · TG-13 item 7 (2026-12-18)
 
@@ -1156,22 +1161,27 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 | Where | What was wrong | Status |
 |---|---|---|
-| Acerca de, Blog | A white strip of 14 dp on each side of the cream page | Fixed, device pending |
-| Acerca de | On a 320 dp phone at 200 % text the app name took two lines aligned to the left | Fixed, device pending |
-| Términos, Privacidad | The text started 3.5 dp to the right of the title | Fixed, device pending |
-| Términos, Privacidad | In the dark theme «Reintentar» was white on orange, 3.2:1 | Fixed, device pending |
-| Blog | A card without a summary kept an empty line; in the dark theme the title was almost white on white | Fixed, device pending |
-| Missing page (404) | Grey page with a small button, whatever the theme | Fixed, device pending |
+| Acerca de, Blog | A white strip of 14 dp on each side of the cream page | Verified on Android (TG-43) |
+| Acerca de | On a 320 dp phone at 200 % text the app name took two lines aligned to the left | Verified on Android (TG-43) |
+| Términos, Privacidad | The text started 3.5 dp to the right of the title | Verified on Android (TG-43) |
+| Términos, Privacidad | In the dark theme «Reintentar» was white on orange, 3.2:1 | No longer applies: the driver app is always light (TG-358) |
+| Blog | A card without a summary kept an empty line; in the dark theme the title was almost white on white | Verified on Android (TG-43) in light; dark no longer applies (TG-358) |
+| Missing page (404) | Grey page with a small button, whatever the theme | Verified on Android (TG-43) |
 
 Before and after: [pages](driver-round/pages.png), [large text and dark theme](driver-round/large-text-and-dark.png).
 The same white strips are in 12 more driver pages (vehicles, trusted contacts, documents, gift,
 settings, safety, referral, help, edit profile, edit vehicle, devices, cargo settings): not fixed here.
 
+**Verified on 2027-01-01 (TG-43)** on the Android 14 emulator, driver with `master` `a158b75f4`, simulated session, articles
+and legal text. 360 × 800 with normal text, plus Acerca de and the 404 page at 320 dp and 200 %. The legal text starts at the
+page margin, 20 dp. Without internet, Términos shows «Reintentar» in black on orange, and the button loads the document once
+the connection is back. A dark theme saved on the phone leaves the pages light.
+
 ## Before round A · Driver legal document contrast · TG-12, item 13 (2026-12-19)
 
 | ID | App | Where | Reproduction | Status |
 |---|---|---|---|---|
-| [TG-322](https://edua56621636.atlassian.net/browse/TG-322) | Driver | Terms and Privacy | Open a document with dark mode saved. Paragraph contrast was 2.54:1 on navy. Expected at least 4.5:1. | Fixed locally, device pending |
+| [TG-322](https://edua56621636.atlassian.net/browse/TG-322) | Driver | Terms and Privacy | Open a document with dark mode saved. Paragraph contrast was 2.54:1 on navy. Expected at least 4.5:1. | No longer applies: the driver app is always light (TG-358). Seen with a saved dark theme on Android (TG-43) |
 
 Medium severity. Driver 1.8.1, simulated screens on `d9899c48`, 03:09 UTC.
 [Reproduction, measurements and device checks](../superpowers/plans/2026-12-19-tg322-driver-legal-contrast.md).
@@ -1490,7 +1500,7 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 
 | Jira | Trigger | Observed | Expected | Status |
 | --- | --- | --- | --- | --- |
-| [TG-231](https://edua56621636.atlassian.net/browse/TG-231) | Fail the first read or a refresh | Empty blog or silent failure | Offer retry and keep confirmed posts | Fixed locally, device pending |
+| [TG-231](https://edua56621636.atlassian.net/browse/TG-231) | Fail the first read or a refresh | Empty blog or silent failure | Offer retry and keep confirmed posts | Failed refresh verified on Android (TG-43); failed first read pending |
 | [TG-232](https://edua56621636.atlassian.net/browse/TG-232) | Deliver an old result last or return to the screen | An outdated article replaces or outlives the latest list | Refresh on focus and use only the latest response | Fixed locally, device pending |
 
 ### [TG-411](https://edua56621636.atlassian.net/browse/TG-411) · Partially translated driver articles
@@ -1506,7 +1516,7 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 
 | ID | App | Where | Reproduction | Status |
 |---|---|---|---|---|
-| [TG-347](https://edua56621636.atlassian.net/browse/TG-347) | Rider and driver | Missing route | Open an unmatched local route. The only home link has no minimum touch height. In light mode its rider contrast is 3.33 to 1. | Fix proposed, device checks pending |
+| [TG-347](https://edua56621636.atlassian.net/browse/TG-347) | Rider and driver | Missing route | Open an unmatched local route. The only home link has no minimum touch height. In light mode its rider contrast is 3.33 to 1. | Verified on Android (TG-43), both apps in Spanish; iPhone pending |
 
 - **Low severity.** Both apps at 1.8.1 on `513b6b3a`, 05:25 UTC. [Screen checks, measured colors and device steps](../superpowers/plans/2026-12-19-tg347-not-found-links.md).
 - **Retest.** On Android and iPhone check a 44 point minimum, translated link names, normal text contrast of at least 4.5 to 1 and a working return to Home. Capture the result with normal and enlarged text.
