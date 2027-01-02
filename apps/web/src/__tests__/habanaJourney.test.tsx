@@ -20,11 +20,12 @@ describe('Havana story', () => {
     expect(host.querySelector('audio[src], video, img[src$="viajeros.webp"]')).toBeNull();
   });
 
-  it('leaves the existing home independent of the new scenes', () => {
+  it('uses the short Malecón opening without mounting the scroll journey', () => {
     const markup = renderToStaticMarkup(<HomeClient />);
     expect(markup).not.toContain('data-journey');
-    expect(markup).not.toContain('viajeros.webp');
-    expect(markup).toContain('ride-intro');
+    expect(markup).toContain('data-coast');
+    expect(markup).toContain('viajeros-lite.webp');
+    expect(markup).not.toContain('ventanilla.webp');
   });
 
   it('only opts in on the local development server', async () => {

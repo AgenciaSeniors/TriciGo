@@ -44,14 +44,19 @@ it.each(drivers)('lets %s brake, greet the passenger and lower the arm before mo
   expect(gestureAt(name, 4.48).angle).toBeCloseTo(gestureAt(name, 0).angle);
 });
 
-it('shows the street pickup without guided controls and keeps the links usable before hydration', () => {
+it('renders the Malecón and keeps booking and store links usable before hydration', () => {
   const page = document.createElement('main');
   page.innerHTML = renderToStaticMarkup(<HomeClient />);
-  expect(page.querySelector('h1')?.textContent).toBeTruthy();
-  expect(page.querySelector('a[href="/book"]')).toBeTruthy();
-  expect(page.querySelector('.hero figure img[src$="piquera.webp"]')).toBeTruthy();
-  expect(page.querySelector('.hero figure img[src$="recogida.webp"]')).toBeTruthy();
-  expect(page.querySelector('.hero figure :is(button, select, ol, [data-journey])')).toBeNull();
+  const hero = page.querySelector('[data-coast]')!;
+  expect(page.querySelectorAll('h1')).toHaveLength(1);
+  expect(hero.querySelector('h1 em')?.textContent).toBeTruthy();
+  expect(hero.querySelector('a[href="/book"]')).toBeTruthy();
+  expect(hero.querySelectorAll('a[target="_blank"]')).toHaveLength(2);
+  expect(hero.querySelector('img[src$="viajeros-lite.webp"]')).toBeTruthy();
+  expect(hero.querySelector('img[src$="bahia-lite.webp"]')).toBeTruthy();
+  expect(hero.querySelector('img[src$="muro-lite.webp"]')).toBeTruthy();
+  expect(hero.querySelectorAll('button[aria-haspopup="dialog"] img')).toHaveLength(2);
+  expect(hero.querySelector('audio, video, select, [data-journey]')).toBeNull();
   expect(page.querySelectorAll('[data-how] ol button')).toHaveLength(4);
   expect(page.querySelectorAll('[data-how] ol p')).toHaveLength(4);
   expect(page.querySelector('[data-how] [data-step="1"] img')?.getAttribute('src')).toContain('yoel-habla.webp');

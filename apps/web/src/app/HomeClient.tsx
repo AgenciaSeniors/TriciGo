@@ -5,7 +5,7 @@ import s from './home-close.module.css';
 import { useState, type ReactNode } from 'react';
 import { HowItWorks } from '@/components/HowItWorks';
 import { Explore } from '@/components/Explore';
-import { StreetPickup } from '@/components/StreetPickup';
+import { CoastHero } from '@/components/coast/CoastHero';
 import { StreetScene } from '@/components/StreetScene';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -26,31 +26,7 @@ export default function HomeClient({ opening }: { opening?: ReactNode } = {}) {
   return (
     <>
       {/* ── Hero ── */}
-      {opening ?? (
-        <section className="section ride-intro">
-          <div className="container">
-            <div className="hero">
-              <div>
-                <h1>
-                  {t('home.hero_title_1')}
-                  <br />
-                  <span style={{ color: 'var(--primary-display)' }}>{t('home.hero_title_2')}</span>
-                </h1>
-                <p>{t('home.hero_subtitle')}</p>
-                <div className="hero__buttons">
-                  <Link href="/book" prefetch={false} className="btn-base btn-primary-solid">
-                    {t('home.hero_cta')}
-                  </Link>
-                </div>
-                <div className="hero__store-buttons">
-                  <StoreLinks className="btn-store" />
-                </div>
-              </div>
-              <StreetPickup />
-            </div>
-          </div>
-        </section>
-      )}
+      {opening ?? <CoastHero />}
 
       <HowItWorks />
 
