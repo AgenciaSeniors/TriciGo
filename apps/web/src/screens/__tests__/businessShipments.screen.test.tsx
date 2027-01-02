@@ -8,10 +8,10 @@
 // ============================================================
 
 import { act, type AnchorHTMLAttributes } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18next from 'i18next';
 import { cleanupScreens, flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { formatTRC } from '@tricigo/utils';
 
@@ -57,12 +57,27 @@ const onItsWay = (n: number, change: Partial<Shipment> = {}) => shipment(n, {
   driver: { name: 'Jorge V.', phone: '+5355550142', vehicle_make: 'Suzuki', vehicle_model: 'GN', vehicle_color: 'rojo', vehicle_plate: 'P000001' }, ...change,
 });
 
+/** A parcel that was picked up and could not be delivered, as get_business_parcel answers it. */
+const parcelOf = (n: number, change: Record<string, unknown> = {}) => ({
+  ride_id: uuid(7_000 + n), kind: 'delivery', outbound_ride_id: null as string | null, state: 'waiting', reason: 'nobody_there', note: null, instructions: null, reported_at: '2026-12-30T15:00:00Z',
+  state_since: '2026-12-30T15:00:00Z', wait_left_s: 1_265 as number | null, failed_contacts: 2, return: null as null | Record<string, unknown> & { ride_id: string | null }, ...change,
+});
+const withDriver = (n: number, change: Partial<Shipment> = {}) => onItsWay(n, { status: 'in_progress', can_cancel: false, ...change });
+const moved = (change: Record<string, unknown> = {}) => ({ status: 'moved', basis: 'shop', authorized_at: '2026-12-30T15:10:00Z', ride_id: uuid(7_002), fare_cup: 1_700, covered_cup: 1_200, code: '7733', failure: null, ...change });
+const NO_DEBT = { owed_cup: 0, committed_cup: 0, limit_cup: 5_000, blocked: false, lines: [] };
+const DEBT = { owed_cup: 5_200, committed_cup: 0, limit_cup: 5_000, blocked: true, lines: [{ ride_id: uuid(7_001), kind: 'wait', amount_cup: 1_000, paid_cup: 300, created_at: '2026-12-29T15:00:00Z' }, { ride_id: uuid(7_002), kind: 'return', amount_cup: 4_500, paid_cup: 0, created_at: '2026-12-30T15:00:00Z' }] };
+const p = (key: string, options?: Record<string, unknown>) => tr(`business_parcel.${key}`, { ns: 'web', ...options });
+const d = (key: string, options?: Record<string, unknown>) => tr(`business_debt.${key}`, { ns: 'web', ...options });
+
 let backend: FakeSupabase;
 let businesses: (typeof AZUL)[];
 let all: Shipment[];
 let refusal: string | null;
 /** While it is a list, each page waits there for the test to let it go. */
 let held: (() => void)[] | null;
+let parcels: Map<string, ReturnType<typeof parcelOf>>;
+let returnQuote: Record<string, number>;
+let debt: Record<string, unknown>;
 let files: { name: string; bytes: Uint8Array }[];
 
 const bodies = (fn: string) => backend.requests.filter((req) => req.path.startsWith(`/rest/v1/rpc/${fn}`) && !req.path.startsWith(`/rest/v1/rpc/${fn}s`)).map((req) => req.body as Record<string, unknown>);
@@ -81,6 +96,9 @@ beforeEach(async () => {
   all = [shipment(1)];
   refusal = null;
   held = null;
+  parcels = new Map();
+  returnQuote = { fare_cup: 1_700, surge_multiplier: 1, available_cup: 9_000, covered_cup: 1_700, uncovered_cup: 0, owed_cup: 0, committed_cup: 0, limit_cup: 5_000, missing_cup: 0 };
+  debt = NO_DEBT;
   files = [];
   const blobs = new Map<string, Blob>();
   URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => { blobs.set(`blob:${blobs.size}`, blob as Blob); return `blob:${blobs.size - 1}`; });
@@ -96,6 +114,13 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_business_parcel', (req) => json(parcels.get((req.body as { p_ride_id: string }).p_ride_id) ?? null));
+  backend.onPath('/rest/v1/rpc/get_business_parcel_states', (req) => json((req.body as { p_ride_ids: string[] }).p_ride_ids.flatMap((id) => {
+    const found = parcels.get(id);
+    return found ? [{ ride_id: id, kind: found.kind, state: found.state, outbound_ride_id: found.outbound_ride_id, return_ride_id: found.return?.ride_id ?? null }] : [];
+  })));
+  backend.onPath('/rest/v1/rpc/get_business_return_quote', () => json(returnQuote));
+  backend.onPath('/rest/v1/rpc/get_business_pending', () => json(debt));
   backend.onPath('/rest/v1/rpc/get_my_businesses', () => json(businesses));
   backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([{ main_street: 'Reina', cross_streets: ['Águila', 'Ángeles'], municipality: 'Centro Habana' }]));
   backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json([{ vehicle_type: 'moto', max_weight_kg: 20, max_length_cm: 100, max_width_cm: 100, max_height_cm: 100, accepted_categories: ['fragil'], available_count: 3 }]));
@@ -651,5 +676,359 @@ describe('one shipment', { timeout: 30_000 }, () => {
     await openOne('Cliente 1');
     expect(screenText()).toContain(t('repeat_later'));
     expect(queryAllButtons(t('repeat'))).toEqual([]);
+  });
+});
+
+describe('a parcel that could not be delivered', { timeout: 30_000 }, () => {
+  it('the list and the file never call it delivered', async () => {
+    all = [shipment(1), shipment(2), shipment(3, { pickup_id: null as never, pickup_name: null, fare_cup: 400 })];
+    parcels = new Map([[uuid(7_001), parcelOf(1, { state: 'returned', return: moved() })], [uuid(7_003), parcelOf(3, { kind: 'return', state: 'returned', reason: null, outbound_ride_id: uuid(7_001) })]]);
+    await openList();
+    const row = (n: number) => getByText(`Cliente ${n}`).closest('li')!.textContent;
+    expect(row(1)).toContain(p('returned'));
+    expect(row(2)).toContain(one('delivered'));
+    // Of a return the list has what was reserved, and not its price.
+    expect(row(3)).not.toContain('TriciCoin');
+    await press(getButton(t('save')));
+    const lines = (await table()).split('\r\n');
+    expect(lines[1]).toContain(`;${p('returned')};`);
+    expect(lines[2]).toContain(`;${one('delivered')};`);
+    expect(lines[3]).not.toContain('400');
+  });
+
+  it('when the parcels cannot be read, it does not say that they were delivered, and there is no file', async () => {
+    backend.onPath('/rest/v1/rpc/get_business_parcel_states', () => json({ code: 'XX000', message: 'x' }, { status: 500 }));
+    await openList();
+    expect(rowsShown()[0]!.textContent).toContain(p('finished'));
+    expect(rowsShown()[0]!.textContent).not.toContain(one('delivered'));
+    await press(getButton(t('save')));
+    await waitFor(() => expect(screenText()).toContain(t('not_saved')), 8_000);
+    expect(files).toEqual([]);
+  });
+
+  it('before the server has any of this, a shipment goes as always and the list does not guess', async () => {
+    const missing = () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 });
+    for (const fn of ['get_business_parcel', 'get_business_parcel_states', 'get_business_pending']) backend.onPath(`/rest/v1/rpc/${fn}`, missing);
+    await openList();
+    expect(rowsShown()[0]!.textContent).toContain(p('finished'));
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain(one('delivered')), 8_000);
+    expect(screenText()).not.toContain(p('title'));
+    expect(screenText()).not.toContain(p('failed'));
+  });
+
+  it('says what happened and how long there is, and brings it back at the price that was confirmed', async () => {
+    all = [withDriver(1)];
+    parcels = new Map([[uuid(7_001), parcelOf(1)]]);
+    backend.onPath('/rest/v1/rpc/authorize_business_return', () => {
+      parcels.set(uuid(7_001), parcelOf(1, { return: { ...moved(), status: 'authorized', ride_id: null, code: null } }));
+      return json({ return_id: 'r1', status: 'authorized', fare_cup: 1_700, covered_cup: 1_700, return_ride_id: null, repeated: false });
+    });
+    await openList();
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain(p('waiting_text', { minutes: 22 })), 8_000);
+    for (const text of [p('waiting'), p('reason_nobody_there'), p('calls', { calls: 2 }), formatTRC(1_700)]) expect(screenText()).toContain(text);
+    await press(getButton(p('ask')));
+    await answer(p('ask_no'));
+    expect(bodies('authorize_business_return')).toEqual([]);
+    await press(getButton(p('ask')));
+    await answer(p('ask_yes'));
+    await waitFor(() => expect(screenText()).toContain(p('return_soon')), 8_000);
+    expect(bodies('authorize_business_return')).toEqual([{ p_ride_id: uuid(7_001), p_expected_fare_cup: 1_700, p_reason: null, p_shop_agreed: false }]);
+    expect(queryAllButtons(p('ask'))).toEqual([]);
+  });
+
+  it('another price asks for another yes', async () => {
+    all = [withDriver(1)];
+    parcels = new Map([[uuid(7_001), parcelOf(1, { state: 'support', wait_left_s: null })]]);
+    backend.onPath('/rest/v1/rpc/authorize_business_return', () => { returnQuote = { ...returnQuote, fare_cup: 2_100 }; return refused('return_price_changed', '2100'); });
+    await openList();
+    await openOne('Cliente 1');
+    await waitFor(() => expect(queryAllButtons(p('ask'))).toHaveLength(1), 8_000);
+    await press(getButton(p('ask')));
+    await answer(p('ask_yes'));
+    await waitFor(() => expect(screenText()).toContain(p('error_price')), 8_000);
+    expect(screenText()).toContain(formatTRC(2_100));
+    expect(bodies('authorize_business_return')).toHaveLength(1);
+  });
+
+  it('a yes whose answer is lost shows what the parcel says', async () => {
+    all = [withDriver(1)];
+    parcels = new Map([[uuid(7_001), parcelOf(1)]]);
+    backend.onPath('/rest/v1/rpc/authorize_business_return', () => {
+      parcels.set(uuid(7_001), parcelOf(1, { return: { ...moved(), status: 'authorized', ride_id: null, code: null } }));
+      throw new TypeError('Failed to fetch');
+    });
+    await openList();
+    await openOne('Cliente 1');
+    await waitFor(() => expect(queryAllButtons(p('ask'))).toHaveLength(1), 8_000);
+    await press(getButton(p('ask')));
+    await answer(p('ask_yes'));
+    await waitFor(() => expect(screenText()).toContain(p('return_soon')), 8_000);
+    expect(screenText()).not.toContain(one('error.network'));
+  });
+
+  it('one that does not fit says how much is missing, and cannot be asked for', async () => {
+    all = [withDriver(1)];
+    parcels = new Map([[uuid(7_001), parcelOf(1, { state: 'held', wait_left_s: null })]]);
+    returnQuote = { ...returnQuote, covered_cup: 200, uncovered_cup: 1_500, owed_cup: 4_000, missing_cup: 500 };
+    await openList();
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain(p('missing', { amount: formatTRC(500) })), 8_000);
+    expect(queryAllButtons(p('ask'))).toEqual([]);
+    // Support keeps it: the code of the recipient does not work.
+    expect(screenText()).not.toContain('4821');
+  });
+
+  it('an employee reads what happened, without amounts or the button', async () => {
+    businesses = [{ ...AZUL, role: 'employee' }];
+    debt = DEBT;
+    all = [withDriver(1)];
+    parcels = new Map([[uuid(7_001), parcelOf(1)]]);
+    await openList();
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain(p('ask_admin')), 8_000);
+    expect(queryAllButtons(p('ask'))).toEqual([]);
+    for (const fn of ['get_business_return_quote', 'get_business_pending']) expect(bodies(fn)).toEqual([]);
+  });
+
+  it('on its way back it gives the code to receive it, and goes to the other shipment', async () => {
+    all = [shipment(1), withDriver(2, { pickup_id: null as never, recipient_name: 'Taller Azul' })];
+    parcels = new Map([
+      [uuid(7_001), parcelOf(1, { state: 'return_authorized', wait_left_s: null, return: moved() })],
+      [uuid(7_002), parcelOf(2, { kind: 'return', state: 'on_board', reason: null, wait_left_s: null, outbound_ride_id: uuid(7_001) })],
+    ]);
+    await openList();
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain('7733'), 8_000);
+    for (const text of [p('coming_back'), formatTRC(1_700), formatTRC(500)]) expect(screenText()).toContain(text);
+    // Not over: nothing to repeat.
+    expect(queryAllButtons(t('repeat'))).toEqual([]);
+    await press(getButton(p('see_return')));
+    await waitFor(() => expect(queryAllButtons(p('see_outbound'))).toHaveLength(1), 8_000);
+    expect(screenText()).toContain('#00000000');
+    // Who receives it is the shop: there is no link to send.
+    expect(screenText()).not.toContain(t('link_note'));
+    await waitFor(() => expect(screenText()).toContain(p('code_text')), 8_000);
+    expect(screenText()).toContain('7733');
+    await press(getButton(p('see_outbound')));
+    await waitFor(() => expect(screenText()).toContain('7733'), 8_000);
+  });
+});
+
+/** Every answer of `fn` takes `ms` of the clock of the page. Says how many were on their way at once, at most. */
+function slowly(path: string, ms: number, answer: (req: FakeRequest) => Response) {
+  const seen = { now: 0, most: 0 };
+  backend.onPath(path, async (req) => {
+    seen.now += 1;
+    seen.most = Math.max(seen.most, seen.now);
+    await new Promise<void>((go) => { const timer = setInterval(() => { clearInterval(timer); go(); }, ms); });
+    seen.now -= 1;
+    return answer(req);
+  });
+  return seen;
+}
+const pass = async (seconds: number) => {
+  for (let n = 0; n < seconds; n += 1) { await act(async () => { vi.advanceTimersByTime(1_000); }); await flush(); }
+};
+
+describe('a line slower than the page', { timeout: 30_000 }, () => {
+  const broken = () => json({ code: 'XX000', message: 'x' }, { status: 500 });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([11_000, 16_000])('with answers of %i ms, the one that is open still says what happened', async (ms) => {
+    all = [withDriver(1)];
+    await openList();
+    const seen = slowly('/rest/v1/rpc/get_business_parcel', ms, () => json(parcelOf(1)));
+    // The list goes on behind it, with its own question.
+    backend.onPath('/rest/v1/rpc/get_business_parcel_states', () => json([]));
+    await openOne('Cliente 1');
+    await pass(50);
+    expect(screenText()).toContain(p('reason_nobody_there'));
+    expect(seen.most).toBe(1);
+  });
+
+  it('a parcel that could not be read is asked for until it is known, also with the ride over', async () => {
+    await openList();
+    backend.onPath('/rest/v1/rpc/get_business_parcel', broken);
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain(p('failed')), 8_000);
+    backend.onPath('/rest/v1/rpc/get_business_parcel', () => json(parcelOf(1, { state: 'returned', wait_left_s: null, return: moved() })));
+    await pass(16);
+    await waitFor(() => expect(screenText()).toContain(p('returned_text')), 8_000);
+    expect(screenText()).not.toContain(p('failed'));
+  });
+
+  it('the list says that it does not know of them, and learns it by itself', async () => {
+    const states = (answer: () => Response) => backend.onPath('/rest/v1/rpc/get_business_parcel_states', answer);
+    states(broken);
+    await openList();
+    expect(screenText()).toContain(p('list_failed'));
+    states(() => json([]));
+    await pass(31);
+    await waitFor(() => expect(rowsShown()[0]!.textContent).toContain(one('delivered')), 8_000);
+    expect(screenText()).not.toContain(p('list_failed'));
+  });
+
+  it('the code of a return that could not be read is asked for until it comes', async () => {
+    all = [shipment(1), withDriver(2, { pickup_id: null as never })];
+    parcels = new Map([[uuid(7_002), parcelOf(2, { kind: 'return', state: 'on_board', reason: null, wait_left_s: null, outbound_ride_id: uuid(7_001) })]]);
+    let known = false;
+    backend.onPath('/rest/v1/rpc/get_business_parcel', (req) => {
+      if ((req.body as { p_ride_id: string }).p_ride_id === uuid(7_002)) return json(parcels.get(uuid(7_002)));
+      return known ? json(parcelOf(1, { state: 'return_authorized', return: moved() })) : broken();
+    });
+    await openList();
+    await openOne('Cliente 2');
+    await waitFor(() => expect(screenText()).toContain(p('code_failed')), 8_000);
+    known = true;
+    await pass(16);
+    await waitFor(() => expect(screenText()).toContain('7733'), 8_000);
+    expect(screenText()).not.toContain(p('code_failed'));
+  });
+});
+
+describe('a parcel that changed since it was read', { timeout: 30_000 }, () => {
+  it('one that was delivered in the end says nothing of the return that failed', async () => {
+    parcels = new Map([[uuid(7_001), parcelOf(1, { state: 'delivered', wait_left_s: null, return: moved({ status: 'failed', ride_id: null, code: null }) })]]);
+    await openList();
+    await openOne('Cliente 1');
+    await waitFor(() => expect(screenText()).toContain(one('delivered')), 8_000);
+    expect(screenText()).not.toContain(p('title'));
+    expect(screenText()).not.toContain(p('support_text'));
+  });
+
+  it.each(['on_board', 'waiting'])('%s, of a ride that is over, is old: not delivered, nothing to ask for, and read again', async (state) => {
+    parcels = new Map([[uuid(7_001), parcelOf(1, { state })]]);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await openList();
+      await openOne('Cliente 1');
+      await waitFor(() => expect(bodies('get_business_parcel').length).toBeGreaterThan(0), 8_000);
+      await waitFor(() => expect(screenText()).toContain(p('finished')), 8_000);
+      expect(screenText()).not.toContain(one('delivered'));
+      expect(queryAllButtons(p('ask'))).toEqual([]);
+      expect(queryAllButtons(t('repeat'))).toEqual([]);
+      parcels.set(uuid(7_001), parcelOf(1, { state: 'returned', wait_left_s: null, return: moved() }));
+      await act(async () => { vi.advanceTimersByTime(16_000); });
+      await waitFor(() => expect(screenText()).toContain(p('returned_text')), 8_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('what the business has not paid', { timeout: 30_000 }, () => {
+  it('at the limit, a key that was left here without an answer can still be asked about', async () => {
+    debt = { ...DEBT };
+    sessionStorage.setItem('tricigo_business_request_keys', JSON.stringify([{ userId: ANA.id, businessId: AZUL.id, key: uuid(8_100) }]));
+    backend.onPath('/rest/v1/rpc/settle_business_request', () => { throw new TypeError('Failed to fetch'); });
+    await renderScreen(BusinessShipmentsPage);
+    const shownNow = () => getByText(one('parked_text')).closest('[hidden]');
+    await waitFor(() => expect(shownNow()).toBeNull(), 8_000);
+    await flush();
+    expect(shownNow()).toBeNull();
+    backend.onPath('/rest/v1/rpc/settle_business_request', () => json({ result: 'closed' }));
+    await press(getButton(one('check')));
+    await waitFor(() => expect(screenText()).not.toContain(one('parked_text')), 8_000);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('at the limit there is no form, and paying all of it brings it back', async () => {
+    debt = DEBT;
+    backend.onPath('/rest/v1/rpc/pay_business_pending', () => { debt = NO_DEBT; return json({ ...NO_DEBT, paid_cup: 5_200, repeated: false }); });
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(d('blocked')), 8_000);
+    expect(getField(one('recipient')).closest('[hidden]')).not.toBeNull();
+    for (const text of [d('owed', { amount: formatTRC(5_200) }), d('line_wait'), formatTRC(700), d('line_return'), formatTRC(4_500)]) expect(screenText()).toContain(text);
+    await press(getButton(d('pay', { amount: formatTRC(5_200) })));
+    await answer(d('pay_yes'));
+    await waitFor(() => expect(getField(one('recipient')).closest('[hidden]')).toBeNull(), 8_000);
+    expect(bodies('pay_business_pending')).toEqual([{ p_account_id: AZUL.id, p_amount_cup: 5_200, p_request_key: expect.any(String) }]);
+    // It says so there, and the focus is not lost with the button.
+    expect(document.activeElement?.textContent).toBe(d('paid'));
+  });
+
+  it('a debt that cannot be read says so, and can be tried again', async () => {
+    backend.onPath('/rest/v1/rpc/get_business_pending', () => json({ code: 'XX000', message: 'x' }, { status: 500 }));
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(d('failed')), 8_000);
+  });
+
+  it('a business with nothing owed and no room is not told of a shipment under way', async () => {
+    debt = { ...NO_DEBT, limit_cup: 0, blocked: true };
+    await openList();
+    await waitFor(() => expect(screenText()).toContain(d('blocked_limit')), 8_000);
+    expect(screenText()).not.toContain(d('blocked_committed'));
+  });
+
+  it('a return that fills the limit by itself closes the form, and nobody is asked to pay 0', async () => {
+    debt = { ...NO_DEBT, limit_cup: 5_000, committed_cup: 5_000, blocked: true };
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(d('blocked_committed')), 8_000);
+    expect(getField(one('recipient')).closest('[hidden]')).not.toBeNull();
+    expect(screenText()).toContain(d('committed', { amount: formatTRC(5_000) }));
+    expect(screenText()).not.toContain(d('blocked'));
+    expect(screenText()).not.toContain(d('owed', { amount: formatTRC(0) }));
+    expect(queryAllButtons(d('pay', { amount: formatTRC(0) }))).toEqual([]);
+  });
+
+  it('a driver who waits at the shop can fill it meanwhile: it is read on the way back, and what was written stays', async () => {
+    debt = { ...NO_DEBT, limit_cup: 5_000 };
+    await renderScreen(BusinessShipmentsPage);
+    await waitFor(() => expect(screenText()).toContain(one('step_parcel')), 8_000);
+    await typeInto(getField(one('recipient')), 'Rosa Prueba');
+    const back = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    debt = { ...NO_DEBT, limit_cup: 5_000, committed_cup: 5_000, blocked: true };
+    await back();
+    await waitFor(() => expect(screenText()).toContain(d('blocked_committed')), 8_000);
+    expect(getField(one('recipient')).closest('[hidden]')).not.toBeNull();
+    debt = { ...NO_DEBT, limit_cup: 5_000 };
+    await back();
+    await waitFor(() => expect(getField(one('recipient')).closest('[hidden]')).toBeNull(), 8_000);
+    expect(getField(one('recipient')).value).toBe('Rosa Prueba');
+  });
+
+  it('a payment without an answer goes again with its key', async () => {
+    debt = DEBT;
+    let lost = true;
+    backend.onPath('/rest/v1/rpc/pay_business_pending', () => {
+      if (lost) { lost = false; throw new TypeError('Failed to fetch'); }
+      debt = NO_DEBT;
+      return json({ ...NO_DEBT, paid_cup: 5_200, repeated: true });
+    });
+    await openList();
+    await waitFor(() => expect(screenText()).toContain(d('blocked')), 8_000);
+    const pay = async () => { await press(getButton(d('pay', { amount: formatTRC(5_200) }))); await answer(d('pay_yes')); };
+    await pay();
+    await waitFor(() => expect(screenText()).toContain(d('no_answer')), 8_000);
+    await pay();
+    await waitFor(() => expect(screenText()).toContain(d('paid')), 8_000);
+    const sent = bodies('pay_business_pending');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it('one that was done without an answer is not asked for again', async () => {
+    debt = DEBT;
+    backend.onPath('/rest/v1/rpc/pay_business_pending', () => { debt = NO_DEBT; throw new TypeError('Failed to fetch'); });
+    await openList();
+    await waitFor(() => expect(screenText()).toContain(d('blocked')), 8_000);
+    await press(getButton(d('pay', { amount: formatTRC(5_200) })));
+    await answer(d('pay_yes'));
+    await waitFor(() => expect(screenText()).toContain(d('paid')), 8_000);
+    expect(screenText()).not.toContain(d('no_answer'));
+  });
+
+  it('with a balance that does not reach, it says so and nothing is paid', async () => {
+    debt = { ...DEBT, blocked: false };
+    backend.onPath('/rest/v1/rpc/pay_business_pending', () => refused('business_insufficient_funds'));
+    await openList();
+    await waitFor(() => expect(screenText()).toContain(d('owed', { amount: formatTRC(5_200) })), 8_000);
+    await press(getButton(d('pay', { amount: formatTRC(5_200) })));
+    await answer(d('pay_yes'));
+    await waitFor(() => expect(screenText()).toContain(d('error_funds')), 8_000);
+    expect(document.querySelector('a[href="/profile/corporate"]')).not.toBeNull();
   });
 });

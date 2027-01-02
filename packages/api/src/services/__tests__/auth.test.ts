@@ -194,6 +194,25 @@ describe('authService', () => {
     });
   });
 
+  // ==================== getConfirmedPhone ====================
+  describe('getConfirmedPhone', () => {
+    const PROVED = '2026-10-01T00:00:00Z';
+    it.each([
+      ['proved with a code', { id: 'u-1', phone: '12025550140', phone_confirmed_at: PROVED }, '+12025550140'],
+      ['nobody proved', { id: 'u-1', phone: '12025550140', phone_confirmed_at: null }, null],
+      ['without the mark', { id: 'u-1', phone: '12025550140' }, null],
+      ['that is empty', { id: 'u-1', phone: '', phone_confirmed_at: PROVED }, null],
+      ['of another account', { id: 'u-2', phone: '12025550140', phone_confirmed_at: PROVED }, null],
+    ])('of a phone %s', async (_label, user, phone) => {
+      mockAuth.getSession.mockResolvedValue({ data: { session: { access_token: 'tok', user } }, error: null });
+      expect(await authService.getConfirmedPhone('u-1')).toBe(phone);
+    });
+    it('is null with no session', async () => {
+      mockAuth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+      expect(await authService.getConfirmedPhone('u-1')).toBeNull();
+    });
+  });
+
   // ==================== getCurrentUser ====================
   describe('getCurrentUser', () => {
     it('returns user profile from users table when authenticated', async () => {
@@ -482,6 +501,31 @@ describe('authService', () => {
       mockAuth.signOut.mockResolvedValue({ error: err });
 
       await expect(authService.signOutAllDevices()).rejects.toEqual(err);
+    });
+  });
+
+  describe('onSessionChange', () => {
+    it('tells of a change after GoTrue is done with it, and of none once it was stopped', () => {
+      vi.useFakeTimers();
+      try {
+        const unsubscribe = vi.fn();
+        mockAuth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe } } });
+        const changed = vi.fn();
+        const stop = authService.onSessionChange(changed);
+        const gotrue = mockAuth.onAuthStateChange.mock.calls.at(-1)![0] as () => void;
+        gotrue();
+        expect(changed).not.toHaveBeenCalled();
+        vi.runAllTimers();
+        expect(changed).toHaveBeenCalledTimes(1);
+        // Said just before it stops: it was on its way.
+        gotrue();
+        stop();
+        vi.runAllTimers();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        expect(changed).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

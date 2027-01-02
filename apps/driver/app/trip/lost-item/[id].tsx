@@ -415,7 +415,8 @@ function LostItemDetail({ rideId }: { rideId: string }) {
             placeholder="0"
             placeholderTextColor="#666"
             value={returnFee}
-            onChangeText={setReturnFee}
+            // Whole CUP, as in a gift: "1,500" was read as 1.
+            onChangeText={(v) => setReturnFee(v.replace(/[^0-9]/g, ''))}
             keyboardType="numeric"
           />
 

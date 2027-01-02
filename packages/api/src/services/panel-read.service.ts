@@ -96,6 +96,11 @@ export interface PanelRide {
   customer_is_test?: boolean;
   /** 00777: the driver is a test account (marked, but the ride counts if the customer is real). */
   driver_is_test?: boolean;
+  /**
+   * 00880: the province of the pickup (ISO code, CU-04 is Matanzas), or PICKUP_PROVINCE_UNKNOWN
+   * outside the 16. Absent before 00880.
+   */
+  pickup_province?: string;
 }
 
 /** One row of panel_driver_profiles. */
@@ -146,8 +151,12 @@ export interface PanelDriverListItem extends PanelDriverRow {
 /** The list filter of TG-143: 'hide' leaves out test accounts (needs 00777). */
 export type TestAccountsFilter = 'hide';
 
-/** The rides-list filters, the same as the admin list's, plus the test-account filter. */
-export type PanelRideFilters = RideListFilters & { tests?: TestAccountsFilter };
+/** The rides-list filters, the same as the admin list's, plus the two that only the panel views have. */
+export type PanelRideFilters = RideListFilters & {
+  tests?: TestAccountsFilter;
+  /** Province of the pickup: an ISO code or PICKUP_PROVINCE_UNKNOWN (needs 00880). */
+  province?: string;
+};
 
 /** Whether the driver has the app connected: now, in the last 7 days, or not for 7 days. */
 export type DriverConnectionFilter = 'online' | 'active_7d' | 'inactive_7d';
@@ -333,8 +342,8 @@ export function parseProductFailures(raw: unknown): ProductFailures {
 
 /**
  * Every PanelRide field, in panel_rides' order: what a panel_ride_search GET selects, so the four
- * search columns (passenger_name/phone, driver_name/phone) never reach the response. The last two
- * (TG-143) exist on panel_ride_search from 00784 on.
+ * search columns (passenger_name/phone, driver_name/phone) never reach the response. The test marks
+ * (TG-143) exist on panel_ride_search from 00784 on, and pickup_province (TG-33) from 00880 on.
  */
 const PANEL_RIDE_FIELDS = [
   'id', 'created_at', 'status', 'customer_id', 'driver_id', 'service_type', 'city_id',
@@ -347,15 +356,18 @@ const PANEL_RIDE_FIELDS = [
   'passenger_count', 'shared_ride', 'is_split', 'corporate_account_id', 'partner_place_id',
   'partner_discount_cup', 'tip_amount', 'surge_multiplier', 'driver_gps_status', 'searching_seen_at',
   'last_dispatched_at', 'payment_status', 'customer_is_test', 'driver_is_test',
+  'pickup_province',
 ] as const satisfies readonly (keyof PanelRide)[];
 // tsc fails here when PanelRide gains a field the list above does not have.
 type MissingRideField = Exclude<keyof PanelRide, (typeof PANEL_RIDE_FIELDS)[number]>;
 const PANEL_RIDE_FIELDS_COMPLETE: [MissingRideField] extends [never] ? true : MissingRideField = true;
 void PANEL_RIDE_FIELDS_COMPLETE;
-const TEST_MARK_FIELDS: readonly string[] = ['customer_is_test', 'driver_is_test'];
-const PANEL_RIDE_COLUMNS = PANEL_RIDE_FIELDS.join(',');
-/** panel_ride_search before 00784: everything but the two test-account marks. */
-const PANEL_RIDE_COLUMNS_WITHOUT_TEST_MARKS = PANEL_RIDE_FIELDS.filter(f => !TEST_MARK_FIELDS.includes(f)).join(',');
+const without = (...missing: string[]) => PANEL_RIDE_FIELDS.filter(f => !missing.includes(f)).join(',');
+const PANEL_RIDE_COLUMNS = without();
+/** panel_ride_search before 00880: everything but the province of the pickup. */
+const PANEL_RIDE_COLUMNS_WITHOUT_PROVINCE = without('pickup_province');
+/** panel_ride_search before 00784: nor the two test-account marks. */
+const PANEL_RIDE_COLUMNS_WITHOUT_TEST_MARKS = without('pickup_province', 'customer_is_test', 'driver_is_test');
 
 const RIDE_SORT_KEYS = ['created_at', 'status', 'estimated_fare_cup'] as const;
 
@@ -364,24 +376,29 @@ function usesRideSearchView(filters: PanelRideFilters): boolean {
   return panelRideSearch(filters.search).kind === 'text';
 }
 
-/** The TG-143 list filter, applied here and not in applyRideListFilters (it also serves the rides table). */
-function hideTests<Q extends { eq(column: string, value: boolean): Q }>(query: Q, filters: PanelRideFilters): Q {
-  return filters.tests === 'hide' ? query.eq('customer_is_test', false) : query;
+/** True when the province of the pickup is not in the panel views yet (00880 not applied). */
+function missingProvinceColumn(error: { code?: string; message?: string } | null | undefined): boolean {
+  return (error?.code === '42703' || error?.code === 'PGRST204') && (error.message ?? '').includes('pickup_province');
+}
+
+/** The filters on columns that only the panel views have: applyRideListFilters also serves the rides table. */
+function panelFilters<Q extends { eq(column: string, value: boolean | string): Q }>(query: Q, filters: PanelRideFilters): Q {
+  const shown = filters.tests === 'hide' ? query.eq('customer_is_test', false) : query;
+  return filters.province ? shown.eq('pickup_province', filters.province) : shown;
 }
 
 /** panel_rides with a blank search or an explicit #code; 'legacy' is the address/code fallback. */
 function ridesQuery(filters: PanelRideFilters, head = false, mode: 'legacy' | 'panel' = 'panel') {
   const table = getSupabaseClient().from('panel_rides');
-  if (head) return hideTests(applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters, mode), filters);
-  return hideTests(applyRideListFilters(table.select<string, PanelRide>('*'), filters, mode), filters);
+  if (head) return panelFilters(applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters, mode), filters);
+  return panelFilters(applyRideListFilters(table.select<string, PanelRide>('*'), filters, mode), filters);
 }
 
 /** panel_ride_search (00776): the same rows as panel_rides, searchable by either party. */
-function rideSearchQuery(filters: PanelRideFilters, head = false, withTestMarks = true) {
+function rideSearchQuery(filters: PanelRideFilters, head = false, columns = PANEL_RIDE_COLUMNS) {
   const table = getSupabaseClient().from('panel_ride_search');
-  if (head) return hideTests(applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters, 'panel'), filters);
-  const columns = withTestMarks ? PANEL_RIDE_COLUMNS : PANEL_RIDE_COLUMNS_WITHOUT_TEST_MARKS;
-  return hideTests(applyRideListFilters(table.select<string, PanelRide>(columns), filters, 'panel'), filters);
+  if (head) return panelFilters(applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters, 'panel'), filters);
+  return panelFilters(applyRideListFilters(table.select<string, PanelRide>(columns), filters, 'panel'), filters);
 }
 
 /** Only the new relation missing (00776 not applied yet, or the schema cache not reloaded). */
@@ -454,6 +471,7 @@ export const panelReadService = {
    * A text search reads panel_ride_search. While 00776 is missing it reads panel_rides by address
    * or code once more and says so (limitedSearch): its count stays unknown. While 00784 is missing
    * the view has no test-account marks: results come without them, and tests=hide is unavailable.
+   * While 00880 is missing results come without the province, and filtering by it is an error.
    */
   async getRidesPage(options: PanelPageOptions<PanelRideFilters>): Promise<PanelPageResult<PanelRide>> {
     const filters = options.filters ?? {};
@@ -463,7 +481,10 @@ export const panelReadService = {
     } catch (error) {
       if (missingTestAccountColumn(error as { code?: string; message?: string })) {
         if (filters.tests === 'hide') throw testFilterUnavailable();
-        return readPage<PanelRide>(rideSearchQuery(filters, false, false), options, RIDE_SORT_KEYS);
+        return readPage<PanelRide>(rideSearchQuery(filters, false, PANEL_RIDE_COLUMNS_WITHOUT_TEST_MARKS), options, RIDE_SORT_KEYS);
+      }
+      if (!filters.province && missingProvinceColumn(error as { code?: string; message?: string })) {
+        return withTestFilter(readPage<PanelRide>(rideSearchQuery(filters, false, PANEL_RIDE_COLUMNS_WITHOUT_PROVINCE), options, RIDE_SORT_KEYS));
       }
       if (!isMissingRideSearchView(error)) throw error;
       const page = await withTestFilter(readPage<PanelRide>(ridesQuery(filters, false, 'legacy'), options, RIDE_SORT_KEYS));
@@ -480,14 +501,17 @@ export const panelReadService = {
     return testAccountsExcluded(signal);
   },
 
-  /** The rides list: panel_rides, with the admin list's filters. */
+  /**
+   * The latest rides, for the home: panel_rides, with the admin list's filters. Without the province,
+   * which the home does not show and the base would work out for every ride, every 30 seconds.
+   */
   async getRides(filters: PanelRideFilters = {}, page = 0, pageSize = 20): Promise<PanelRide[]> {
     const supabase = getSupabaseClient();
     const from = page * pageSize;
     const query = applyRideListFilters(
       supabase
         .from('panel_rides')
-        .select('*')
+        .select(PANEL_RIDE_COLUMNS_WITHOUT_PROVINCE)
         .order('created_at', { ascending: false })
         .range(from, from + pageSize - 1),
       filters,
@@ -495,7 +519,7 @@ export const panelReadService = {
 
     const { data, error } = await query;
     if (error) throw error;
-    return data as PanelRide[];
+    return data as unknown as PanelRide[];
   },
 
   /** The drivers list: panel_driver_profiles, with the admin list's filters. */

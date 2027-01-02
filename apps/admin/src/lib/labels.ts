@@ -514,17 +514,30 @@ export function provinceLabel(t: TFunction, value: string | null | undefined): s
 
 /** The 16 provinces as a pickup stores them (the ISO code), then «Desconocida» (00798). */
 export function pickupProvinceOptions(t: TFunction): Array<{ value: string; label: string }> {
-  return [
-    ...CUBA_PROVINCES.map((p) => ({ value: provinceIsoFromValue(p.value)!, label: p.label })),
-    { value: PICKUP_PROVINCE_UNKNOWN, label: pickupProvinceLabel(t, PICKUP_PROVINCE_UNKNOWN) },
-  ];
+  return provinceOptions((iso) => pickupProvinceLabel(t, iso));
 }
 
+/** The same options for a list of rides, where the last one is «Sin provincia» (00880). */
+export function rideProvinceOptions(t: TFunction): Array<{ value: string; label: string }> {
+  return provinceOptions((iso) => rideProvinceLabel(t, iso));
+}
+
+function provinceOptions(label: (iso: string) => string): Array<{ value: string; label: string }> {
+  return [...CUBA_PROVINCES.map((p) => provinceIsoFromValue(p.value)!), PICKUP_PROVINCE_UNKNOWN]
+    .map((value) => ({ value, label: label(value) }));
+}
+
+/** The province of a person's last pickup: unknown also means that they never asked for a ride. */
 export function pickupProvinceLabel(t: TFunction, iso: string | null | undefined): string {
   if (!iso) return '—';
   if (iso === PICKUP_PROVINCE_UNKNOWN) return t('campaigns.province_unknown', { defaultValue: 'Desconocida (sin pedidos)' });
   const value = provinceValueFromIso(iso);
   return value ? provinceLabel(t, value) : otherLabel(t);
+}
+
+/** The province of a ride: unknown is a pickup outside the 16. «—» when the base does not say it yet. */
+export function rideProvinceLabel(t: TFunction, iso: string | null | undefined): string {
+  return iso === PICKUP_PROVINCE_UNKNOWN ? t('rides.province_none', { defaultValue: 'Sin provincia' }) : pickupProvinceLabel(t, iso);
 }
 
 export function municipalityLabel(t: TFunction, value: string | null | undefined): string {

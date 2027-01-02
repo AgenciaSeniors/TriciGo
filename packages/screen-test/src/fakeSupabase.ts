@@ -59,8 +59,8 @@ export interface FakeSupabase {
    * unsigned access token for `userId` (valid for an hour) and /auth/v1/user
    * answers with that user.
    */
-  /** Signs in as this user. The token carries a `session_id` claim, like GoTrue's (a new one per call unless given). `providers` are the ways it can sign in, as in `app_metadata.providers`. */
-  signIn(user: { id: string; phone?: string | null; email?: string | null; sessionId?: string; providers?: string[] }): Promise<void>;
+  /** Signs in as this user. The token carries a `session_id` claim, like GoTrue's (a new one per call unless given). `providers` are the ways it can sign in, as in `app_metadata.providers`. Its phone was confirmed with a code unless `phoneConfirmed` is false. */
+  signIn(user: { id: string; phone?: string | null; phoneConfirmed?: boolean; email?: string | null; sessionId?: string; providers?: string[] }): Promise<void>;
 }
 
 function base64url(value: unknown): string {
@@ -264,6 +264,7 @@ export function installFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupa
         aud: 'authenticated',
         role: 'authenticated',
         phone: (user.phone ?? '').replace(/^\+/, ''),
+        ...(user.phone && user.phoneConfirmed !== false ? { phone_confirmed_at: new Date(0).toISOString() } : {}),
         email: user.email ?? '',
         app_metadata: { provider: 'phone', ...(user.providers ? { providers: user.providers } : {}) },
         user_metadata: {},

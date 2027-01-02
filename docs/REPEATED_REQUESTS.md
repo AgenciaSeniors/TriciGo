@@ -98,10 +98,10 @@ only then given back. A row that another table points to is not touched either.
 
 ### Found on the way, outside the two apps
 
-In the panel, `admin_adjust_wallet` and `admin_send_gift` have no key (the second makes a random one inside).
-A browser also sends a POST again when an open connection breaks, and then the money moves twice; the panel
-cannot take back a gift of the platform. They need a key per attempt, like `send_gift`. The same goes for
-`admin_refund_ride_commission`, which no screen calls today.
+In the panel, `admin_adjust_wallet` and `admin_send_gift` took every call as a new one. A browser also sends a
+POST again when an open connection breaks, and then the money moved twice. Fixed apart, in TG-500 (00864):
+each window sends a key per attempt, and the server does each key once. `admin_refund_ride_commission_keyed`
+is ready for the screen that uses it; none does today.
 
 ## Turning the retry off in the app
 

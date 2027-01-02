@@ -240,6 +240,35 @@ export const authService = {
   },
 
   /**
+   * The phone this account proved with a code, with its "+", or null. It is read from the session
+   * and not from `users.phone`, which can hold a number nobody confirmed (00599), and only while the
+   * session is still the one of that account.
+   */
+  async getConfirmedPhone(accountId: string): Promise<string | null> {
+    const { data } = await getSupabaseClient().auth.getSession();
+    const user = data.session?.user;
+    // GoTrue keeps it without its "+".
+    const digits = (user?.phone ?? '').replace(/\D/g, '');
+    return user?.id === accountId && user.phone_confirmed_at && digits ? `+${digits}` : null;
+  },
+
+  /**
+   * Calls back after every change of the session: another account, another phone, one that was
+   * confirmed or a renewed token. Later and not inside GoTrue's own call, where reading the session
+   * waits for itself. Returns how to stop: a change that was on its way is not told after that.
+   */
+  onSessionChange(changed: () => void): () => void {
+    let stopped = false;
+    const { data } = getSupabaseClient().auth.onAuthStateChange(() => {
+      setTimeout(() => { if (!stopped) changed(); }, 0);
+    });
+    return () => {
+      stopped = true;
+      data.subscription.unsubscribe();
+    };
+  },
+
+  /**
    * Get the current user profile from the users table.
    * Uses getUser() to verify the token with the server, then fetches the DB profile.
    */
