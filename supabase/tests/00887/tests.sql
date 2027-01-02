@@ -272,7 +272,8 @@ BEGIN
   -- Nothing in a day: it does not know, and sends nothing.
   PERFORM rehearsal.forget();
   PERFORM rehearsal.seen('d7', 'un_delivered', 9, '25 hours');
-  IF rehearsal.watch() <> '' OR (SELECT value #>> '{}' FROM public.platform_config WHERE key = 'sms_delivery_status') IS DISTINCT FROM 'unknown' THEN
+  v_mail := rehearsal.watch();  -- apart: one expression does not see what a function of it has just written
+  IF v_mail <> '' OR (SELECT value #>> '{}' FROM public.platform_config WHERE key = 'sms_delivery_status') IS DISTINCT FROM 'unknown' THEN
     PERFORM pg_temp.fail('F14 with nothing in a day it does not know');
   END IF;
   PERFORM rehearsal.forget();
