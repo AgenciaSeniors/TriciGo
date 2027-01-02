@@ -13,13 +13,18 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
-    rpc: async (fn: string, args: Record<string, unknown>) => {
-      if (fn !== 'apply_digits_sms_receipt') throw new Error(`unexpected ${fn}`);
-      db.calls.push(args);
-      if (db.apply) return db.apply(args.p_message_id as string);
-      const answer = db.answers.shift() ?? { data: { outcome: 'advanced', status: 'delivered' }, error: null };
-      if (answer === 'throws') throw new TypeError('the client broke');
-      return answer;
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      const answer = async () => {
+        // What happens with a code that could not be delivered is in rescue.test.ts.
+        if (fn === 'claim_login_code_rescue') return { data: { claimed: false, reason: 'not_a_failed_code' }, error: null };
+        if (fn !== 'apply_digits_sms_receipt') throw new Error(`unexpected ${fn}`);
+        db.calls.push(args);
+        if (db.apply) return db.apply(args.p_message_id as string);
+        const next = db.answers.shift() ?? { data: { outcome: 'advanced', status: 'delivered' }, error: null };
+        if (next === 'throws') throw new TypeError('the client broke');
+        return next;
+      };
+      return { abortSignal: answer };
     },
   }),
 }));

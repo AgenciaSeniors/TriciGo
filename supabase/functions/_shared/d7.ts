@@ -15,6 +15,7 @@
 // delivered / un_delivered.
 // ============================================================
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { recordSms } from './sms-delivery-row.ts';
 
 export interface D7SendResult {
   ok: boolean;
@@ -52,6 +53,8 @@ export async function sendSmsViaD7(
     eventType?: string;
     dataCoding?: 'text' | 'unicode';
     signal?: AbortSignal;
+    /** Which otp_codes row the SMS carries: sms_deliveries.code_ref (00887). D7's receipt replaces raw_dlr. */
+    codeRef?: { id: string; expires_at: string };
     /** Called as soon as D7 accepted, before the sms_deliveries row is written (sms.ts stops its clock here). */
     onAccepted?: (result: D7SendResult) => void;
   },
@@ -112,24 +115,15 @@ export async function sendSmsViaD7(
 
   // Best-effort delivery tracking — process-sms-dlr updates the status later.
   if (accepted && opts?.tracker) {
-    try {
-      // supabase-js answers a failed insert with { error } instead of throwing.
-      const tracked = await opts.tracker.from('sms_deliveries').insert({
-        request_id: requestId,
-        recipient: phone,
-        originator: sender,
-        provider: 'd7',
-        status: 'sent',
-        sent_at: new Date().toISOString(),
-        raw_dlr: { initial_send_response: result, event_type: opts?.eventType ?? null },
-      });
-      const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;
-      if (trackError) {
-        console.error('[d7] sms_deliveries insert failed (non-fatal):', trackError.code ?? '', trackError.message ?? '');
-      }
-    } catch (trackErr) {
-      console.error('[d7] sms_deliveries insert failed (non-fatal):', (trackErr as Error).message);
-    }
+    await recordSms(opts.tracker, {
+      request_id: requestId,
+      recipient: phone,
+      originator: sender,
+      provider: 'd7',
+      status: 'sent',
+      sent_at: new Date().toISOString(),
+      raw_dlr: { initial_send_response: result, event_type: opts?.eventType ?? null },
+    }, opts.codeRef, '[d7]');
   }
 
   return { ok: accepted, status: res.status, requestId, error: accepted ? undefined : (errors ?? result) };
