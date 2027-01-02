@@ -179,13 +179,21 @@ describe('a place written by its whole name, from Havana', () => {
   }));
 
   it.each([0, 1, 2])('stays in the list with %i matching recents', async (count) => {
-    backend.onFunction('search-places-google', () => json({ data: GOOGLE }));
-    backend.onPath(`${RPC}search_pois_smart`, () => json(OURS));
+    backend.onFunction('search-places-google', () => (connected ? json({ data: GOOGLE }) : noInternet()));
+    backend.onPath(`${RPC}search_pois_smart`, () => (connected ? json(OURS) : noInternet()));
     await openSearch({ recentAddresses: recents.slice(0, count) });
     await search('reparto bahia');
     await waitFor(() => getByText('Hostal Morro_Bahia'), 4000);
     expect(queryAllByText('Reparto Bahía')).toHaveLength(1);
     for (const { address } of recents.slice(0, count)) expect(screenText()).toContain(address.split(',')[0]);
+
+    // And in the rows saved from that search, without a connection.
+    connected = false;
+    clearPoiCaches();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'reparto bahia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(queryAllByText('Reparto Bahía')).toHaveLength(1);
   });
 });
 

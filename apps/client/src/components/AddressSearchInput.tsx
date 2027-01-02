@@ -670,8 +670,12 @@ function AddressSearchInputInner({
         if (cached.length === 0 && kept.length === 0 && sameCategory(failedSearch?.text, text)) return;
         // An older version did not save who found a row. Until those expire (7 days) they count as
         // Google's, which must be named wherever a place of theirs is shown.
-        setResults(cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept);
-        setNationalResults(!searchOriginInCuba(userLocation));
+        const shown = cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept;
+        setResults(shown);
+        // The saved rows do not say which of them was kept on purpose: the place written by its name is told by its name.
+        const names = shown.map((r) => ({ place_name: r.displayName, latitude: r.latitude, longitude: r.longitude }));
+        const named = placeWrittenByName(names, names, text);
+        setHistoryApart(!searchOriginInCuba(userLocation) || (!!named && names.indexOf(named) >= names.length - HISTORY_SLOTS));
         setFailedSearch(cached.length > 0
           ? { text, askedFrom: saved?.origin ?? null, kept, keptFrom: userLocation }
           : { text, askedFrom: userLocation, kept: [], keptFrom: null });
