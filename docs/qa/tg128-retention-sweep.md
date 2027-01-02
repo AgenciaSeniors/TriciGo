@@ -30,6 +30,10 @@ ledger are never touched. A second run clears 0 (rehearsal: `supabase/tests/0079
 | `delivery_details` (00014…00505) | always | `pickup_description`, `dropoff_description`, `notes`, `special_instructions`, `package_description`, `recipient_name`, `recipient_phone`, `delivery_otp` | NULL |
 | `ride_disputes` (00038, 00104) | `resolved_rider`, `resolved_driver`, `closed` | `description` | `'ANONYMIZED'` (NOT NULL) |
 | | | `respondent_message`, `resolution_notes`, `admin_notes` | NULL |
+| `business_claims` (00875), by 00879 | `resolved`, `rejected` | `description`, `answer` | `'ANONYMIZED'` (NOT NULL, 10..2000 letters; a closed claim has an answer by CHECK) |
+| `business_corrections` (00875), by 00879 | always | `reason` | `'ANONYMIZED'` (NOT NULL). A correction that comes from a dispute has a copy of its `resolution_notes` |
+| `ride_dispute_escalations` (00673), by 00879 | not `pending`, and its dispute is closed | `reason` | `'ANONYMIZED'` (NOT NULL, 5..1000 letters). It becomes the `resolution_notes` of the dispute |
+| `admin_actions`, by 00879: only the copies of the notes above | its dispute or its claim is closed; a correction, always | `reason` of `business_correction`, and of everything about a `business_claim` or a `ride_dispute` | NULL. Who, when, what and the amounts stay |
 | `lost_items` (00041) | `returned`, `closed` (the statuses outside the active-item index) | `description` | `'ANONYMIZED'` (NOT NULL) |
 | | | `driver_response`, `return_location`, `return_notes`, `admin_notes` | NULL |
 | `incident_reports` (00001) | `resolved`, `dismissed` | `description` | `'ANONYMIZED'` (NOT NULL) |
@@ -116,7 +120,13 @@ the app fallbacks does not change.
 - The photo URLs (deliveries, disputes, lost items) keep images that can show a door or a person.
   Deleting them needs a Storage job; to decide with the owner.
 - Tables that hold a ride id without a foreign key (for example `rpc_attempt_log.target_id`,
-  `admin_actions.target_id`) are outside this sweep.
+  `admin_actions.target_id`) are outside this sweep, but for the three kinds of `admin_actions` above.
+  Its `reason` still copies other notes that this routine clears where they were written: the
+  incidents and the lost items (00673), the cancellation of a ride by an admin (00485) and the review
+  of a driver's cancellation (00726).
+- An undelivered parcel (00873) keeps free text that is written nowhere else: `business_parcels.note`
+  (the driver) and `instructions` (support), and `business_returns.reason`. `admin_actions` copies what
+  support writes. Its events (`business_parcel_events.data`) go a year after the parcel ended.
 - Columns whose every producer in the code writes a code, but with no catalog in the database:
   `ride_disputes.reason` (the apps send `DisputeReason`; no CHECK), `ride_disputes.resolution`
   (`process_dispute_refund`, 00187, maps unknown values to `'closed'` and stores them; admin only),
