@@ -27,9 +27,9 @@ import { rescueProviderFor, sendSms } from './sms.ts';
 
 const DB_TIMEOUT_MS = 5_000;
 /**
- * When to look again for the code of a failure that came before its SMS was written down (00810 makes that
- * row with what the receipt says). The send adds the code when it finds the row (_shared/sms-delivery-row.ts):
- * it takes 0.1 s, and 4 s at most in the 414 notices of 120 days.
+ * When to look again for a failure that came before its SMS was written down (not_written_yet). The send
+ * writes the row as soon as the provider takes the SMS, or adds the code to the one that an early receipt
+ * made (_shared/sms-delivery-row.ts).
  */
 const EARLY_WAITS_MS = [2_000, 5_000, 10_000];
 
@@ -48,12 +48,9 @@ interface Claim {
   expires_at: string;
 }
 
-/**
- * Starts the rescue and returns at once: the webhook answers its provider without waiting for an SMS.
- * `early`: this receipt made the row of the SMS, so which code it carried is still to come.
- */
-export function rescueInBackground(db: SupabaseClient, requestId: string, label: string, early = false): void {
-  const rescue = rescueWhenKnown(db, requestId, early ? EARLY_WAITS_MS : []).then(
+/** Starts the rescue and returns at once: the webhook answers its provider without waiting for an SMS. */
+export function rescueInBackground(db: SupabaseClient, requestId: string, label: string): void {
+  const rescue = rescueWhenWritten(db, requestId).then(
     (outcome) => {
       // Any other SMS that failed: nothing to say.
       if (outcome !== 'not_a_failed_code') console.log(`${label} rescue of its code: ${outcome}`);
@@ -63,10 +60,10 @@ export function rescueInBackground(db: SupabaseClient, requestId: string, label:
   if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(rescue);
 }
 
-async function rescueWhenKnown(db: SupabaseClient, requestId: string, waits: readonly number[]): Promise<string> {
+async function rescueWhenWritten(db: SupabaseClient, requestId: string): Promise<string> {
   let outcome = await rescueLoginCode(db, requestId);
-  for (const ms of waits) {
-    if (outcome !== 'not_a_failed_code') break;
+  for (const ms of EARLY_WAITS_MS) {
+    if (outcome !== 'not_written_yet') break;
     await new Promise((resolve) => setTimeout(resolve, ms));
     outcome = await rescueLoginCode(db, requestId);
   }
@@ -110,9 +107,10 @@ async function sendAgain(
     took.push([key, token.source]);
   }
 
+  // The text says the minutes that are left. asText: the template of Digits always says ten.
   const minutes = Math.floor((Date.parse(expires_at) - Date.now()) / 60_000);
   const result = await sendSms(
-    { phone, body: loginCodeText(code, minutes), code, codeRef: { id, expires_at }, eventType: 'otp' },
+    { phone, body: loginCodeText(code, minutes), code, asText: true, codeRef: { id, expires_at }, eventType: 'otp' },
     { db, chain: [provider] },
   );
   if (!result.ok) await giveBack();

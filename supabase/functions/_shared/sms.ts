@@ -98,6 +98,8 @@ export interface SmsMessage {
   body: string;
   /** The login code inside `body`, for a provider that takes the code itself (a verification API). */
   code?: string;
+  /** Send `body` as it is although there is a code: the template of Digits says that it lasts ten minutes. */
+  asText?: boolean;
   /** The otp_codes row of `code` and the expiry this send gave it: the sms_deliveries row keeps it (00887). */
   codeRef?: { id: string; expires_at: string };
   eventType?: string;
@@ -194,7 +196,7 @@ export const digitsProvider: SmsProvider = {
   sendTimeoutMs: DIGITS_SEND_TIMEOUT_MS,
   send: (message, db, signal, onAccepted) =>
     sendSmsViaDigits(
-      { phone: message.phone, body: message.body, code: message.code, codeRef: message.codeRef, eventType: message.eventType },
+      { phone: message.phone, body: message.body, code: message.code, asText: message.asText, codeRef: message.codeRef, eventType: message.eventType },
       { tracker: db, signal, ...(onAccepted ? { onAccepted } : {}) },
     ),
 };

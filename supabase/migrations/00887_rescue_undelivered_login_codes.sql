@@ -68,9 +68,14 @@ BEGIN
   RETURNING d.recipient, d.provider, (d.code_ref ->> 'id')::uuid AS code_id, (d.code_ref ->> 'expires_at')::timestamptz AS expires_at
     INTO v_sms;
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('claimed', false, 'reason',
-      CASE WHEN EXISTS (SELECT 1 FROM public.sms_deliveries d WHERE d.request_id = p_request_id AND d.code_ref ? 'failed_at')
-           THEN 'repeated' ELSE 'not_a_failed_code' END);
+    -- A receipt of D7 can come before its SMS is written down, and makes the row without its code (00810). The
+    -- send adds it a moment later, maybe since the UPDATE above: the webhook looks again. Ten seconds are
+    -- plenty: the send writes the row as soon as the provider takes the SMS.
+    RETURN jsonb_build_object('claimed', false, 'reason', COALESCE((
+      SELECT CASE WHEN d.code_ref ? 'failed_at' THEN 'repeated'
+                  WHEN public._d7_receipt_rank(d.status) = public._d7_receipt_rank('failed')
+                       AND (d.code_ref IS NOT NULL OR d.sent_at > now() - interval '10 seconds') THEN 'not_written_yet' END
+        FROM public.sms_deliveries d WHERE d.request_id = p_request_id), 'not_a_failed_code'));
   END IF;
 
   -- A receipt and a resend at once: the second waits for the row and sees what it says then.
@@ -103,7 +108,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.claim_login_code_rescue(text) IS
-  '00887: the login code that this failed SMS carried, to send it again through another provider. Only for the first failure of the code, and if it is the last one of its number, alive, not used and with no later SMS. Answers {claimed, provider, id, phone, code, expires_at} or {claimed: false, reason}. Called by process-digits-dlr and process-sms-dlr with the service role.';
+  '00887: the login code that this failed SMS carried, to send it again through another provider. Only for the first failure of the code, and if it is the last one of its number, alive, not used and with no later SMS. Answers {claimed, provider, id, phone, code, expires_at} or {claimed: false, reason}; not_written_yet asks to look again in a moment. Called by process-digits-dlr and process-sms-dlr with the service role.';
 
 -- ── C. What happened ──────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.record_login_code_rescue(p_request_id text, p_outcome text, p_provider text DEFAULT NULL)

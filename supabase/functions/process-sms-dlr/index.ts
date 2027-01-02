@@ -175,7 +175,7 @@ Deno.serve(async (req) => {
     );
   }
   if (stored.outcome !== 'other_provider' && receiptRank(stored.status) === receiptRank('failed')) {
-    rescueInBackground(supabase, requestId, `[process-sms-dlr] ${ridForLog}`, stored.outcome === 'created');
+    rescueInBackground(supabase, requestId, `[process-sms-dlr] ${ridForLog}`);
   }
   return new Response('OK', { status: 200 });
 });

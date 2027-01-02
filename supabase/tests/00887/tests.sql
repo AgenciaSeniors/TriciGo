@@ -175,31 +175,39 @@ BEGIN
   END IF;
 
   -- H: a receipt of D7 comes before its SMS is written down, and makes the row itself (00810). The INSERT of the
-  -- SMS then finds it there, and _shared/sms-delivery-row.ts adds only what it carried.
-  FOR v_case IN SELECT * FROM (VALUES ('sent'), ('un_delivered')) AS c(first) LOOP
-    v_phone := CASE v_case.first WHEN 'sent' THEN '+5355510011' ELSE '+5355510012' END;
-    v_code := rehearsal.texted('h-' || v_case.first, v_phone, 'd7');
-    DELETE FROM public.sms_deliveries WHERE request_id = 'h-' || v_case.first;
-    PERFORM public.apply_d7_sms_receipt('h-' || v_case.first, v_case.first, jsonb_build_object('status', v_case.first, 'n', 'first'));
-    IF (public.claim_login_code_rescue('h-' || v_case.first) ->> 'claimed')::boolean THEN
-      PERFORM pg_temp.fail('H1 nobody knows yet which code it carried', v_case.first);
+  -- SMS then finds it there, and _shared/sms-delivery-row.ts adds only what it carried. Before that the SMS may
+  -- have failed already, with its first receipt or with the second one.
+  FOR v_case IN SELECT * FROM (VALUES ('h1', 'sent', 'after', '+5355510011'), ('h2', 'sent', 'before', '+5355510012'),
+                                      ('h3', 'un_delivered', 'before', '+5355510013')) AS c(name, first, fails, phone) LOOP
+    v_code := rehearsal.texted(v_case.name, v_case.phone, 'd7', '2 seconds');
+    DELETE FROM public.sms_deliveries WHERE request_id = v_case.name;
+    PERFORM public.apply_d7_sms_receipt(v_case.name, v_case.first, jsonb_build_object('status', v_case.first));
+    IF v_case.fails = 'before' THEN PERFORM rehearsal.failed(v_case.name); END IF;
+    v_got := public.claim_login_code_rescue(v_case.name);
+    IF v_got ->> 'reason' IS DISTINCT FROM CASE v_case.fails WHEN 'before' THEN 'not_written_yet' ELSE 'not_a_failed_code' END THEN
+      PERFORM pg_temp.fail('H1 nobody knows yet which code it carried', v_case.name || ' ' || v_got::text);
     END IF;
+    SELECT d.status, d.raw_dlr INTO v_row FROM public.sms_deliveries d WHERE d.request_id = v_case.name;
     BEGIN
-      PERFORM rehearsal.sms('h-' || v_case.first, v_code, 'd7');
-      PERFORM pg_temp.fail('H2 the INSERT finds the row of the receipt', v_case.first);
+      PERFORM rehearsal.sms(v_case.name, v_code, 'd7');
+      PERFORM pg_temp.fail('H2 the INSERT finds the row of the receipt', v_case.name);
     EXCEPTION WHEN unique_violation THEN
       UPDATE public.sms_deliveries d
          SET recipient = c.phone, code_ref = jsonb_build_object('id', c.id, 'expires_at', to_char(c.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
-        FROM public.otp_codes c WHERE d.request_id = 'h-' || v_case.first AND d.code_ref IS NULL AND c.id = v_code;
+        FROM public.otp_codes c WHERE d.request_id = v_case.name AND d.code_ref IS NULL AND c.id = v_code;
     END;
-    SELECT d.status, d.raw_dlr ->> 'n' AS n INTO v_row FROM public.sms_deliveries d WHERE d.request_id = 'h-' || v_case.first;
-    IF v_row.status <> v_case.first OR v_row.n IS DISTINCT FROM 'first' THEN PERFORM pg_temp.fail('H3 what the receipt wrote stays', v_case.first); END IF;
-    IF v_case.first = 'sent' THEN PERFORM rehearsal.failed('h-sent'); END IF;
-    v_got := public.claim_login_code_rescue('h-' || v_case.first);
-    IF NOT (v_got ->> 'claimed')::boolean OR (public.claim_login_code_rescue('h-' || v_case.first) ->> 'claimed')::boolean THEN
-      PERFORM pg_temp.fail('H4 and its failure gives the code, once', v_case.first || ' ' || v_got::text);
+    IF NOT EXISTS (SELECT 1 FROM public.sms_deliveries d WHERE d.request_id = v_case.name AND d.status = v_row.status AND d.raw_dlr = v_row.raw_dlr) THEN
+      PERFORM pg_temp.fail('H3 what the receipt wrote stays', v_case.name);
     END IF;
+    IF v_case.fails = 'after' THEN PERFORM rehearsal.failed(v_case.name); END IF;
+    v_got := public.claim_login_code_rescue(v_case.name);
+    IF NOT (v_got ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('H4 its failure gives the code', v_case.name || ' ' || v_got::text); END IF;
+    v_got := public.claim_login_code_rescue(v_case.name);
+    IF v_got ->> 'reason' IS DISTINCT FROM 'repeated' THEN PERFORM pg_temp.fail('H5 and only once', v_case.name || ' ' || v_got::text); END IF;
   END LOOP;
+  -- An SMS that is not a code stops being looked for.
+  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at) VALUES ('h4', '+5355510014', 'd7', 'un_delivered', now() - interval '11 seconds');
+  IF public.claim_login_code_rescue('h4') ->> 'reason' IS DISTINCT FROM 'not_a_failed_code' THEN PERFORM pg_temp.fail('H6 ten seconds later it was not a code'); END IF;
 
   -- D7 can say later that it did arrive, and its receipt replaces raw_dlr: what happened stays.
   PERFORM public.apply_d7_sms_receipt('a-d7', 'delivered', '{"status": "delivered"}');

@@ -194,9 +194,19 @@ describe('a login code that D7 could not deliver', () => {
     expect(await d7Receipt(status)).toBe(200);
     await settled();
     expect(calls('claim_login_code_rescue')).toEqual([{ p_request_id: ID }]);
-    expect(sentTo()).toEqual([expect.objectContaining({ url: 'https://api.totp.digits-cloud.com/api/Otp/Send', phone: PHONE, code: '246802' })]);
+    expect(sentTo()).toEqual([expect.objectContaining({ phone: PHONE, text: 'Tu código TriciGo es 246802. Vence en 9 min. No lo compartas.' })]);
     expect(recorded()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits' }]);
     expect(db.inserted).toEqual([expect.objectContaining({ request_id: 'digits-1', provider: 'digits', code_ref: expect.objectContaining({ id: CODE_ID }) })]);
+  });
+
+  // Digits writes the text of a code that goes to /api/Otp/Send, and says that it lasts ten minutes.
+  it('says the minutes that it has left, not those of the template of Digits', async () => {
+    db.claim = { ...(db.claim as object), expires_at: new Date(Date.now() + 330_000).toISOString() };
+    await d7Receipt('un_delivered'); await settled();
+    expect(sentTo()).toEqual([{
+      url: 'https://api.totp.digits-cloud.com/api/Message/Send', phone: PHONE, reference: expect.stringMatching(/^tg-/),
+      text: 'Tu código TriciGo es 246802. Vence en 5 min. No lo compartas.',
+    }]);
   });
 
   it('goes out through Digits also for a +536 number, which Digits does reach', async () => {
@@ -212,37 +222,41 @@ describe('a login code that D7 could not deliver', () => {
   });
 
   describe('and whose receipt came before the SMS was written down', () => {
-    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); db.stored = 'created'; });
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
     afterEach(() => { vi.useRealTimers(); });
-    const unknown = { claimed: false, reason: 'not_a_failed_code' };
+    const notYet = { claimed: false, reason: 'not_written_yet' };
 
-    it('goes out once, as soon as its row says which code it carried', async () => {
-      db.claim = [unknown, unknown, db.claim];
+    // What the receipt did with the row does not matter: one that said 'sent' may have made it before.
+    it.each(['created', 'advanced'])('goes out once, as soon as its row says which code it carried (%s)', async (stored) => {
+      db.stored = stored;
+      db.claim = [notYet, notYet, db.claim];
       expect(await d7Receipt('un_delivered')).toBe(200);
-      await vi.advanceTimersByTimeAsync(20_000); await settled();
+      await vi.advanceTimersByTimeAsync(7_000); await settled();
       expect(calls('claim_login_code_rescue')).toHaveLength(3);
       expect(sentTo()).toHaveLength(1);
       expect(recorded()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits' }]);
     });
 
-    it('is not looked for again once the database has answered', async () => {
-      db.claim = [unknown, { claimed: false, reason: 'sent_again' }];
+    it('goes out once although its receipt comes twice', async () => {
+      db.claim = [notYet, notYet, db.claim, { claimed: false, reason: 'repeated' }];
+      expect(await Promise.all([d7Receipt('un_delivered'), d7Receipt('un_delivered')])).toEqual([200, 200]);
+      await vi.advanceTimersByTimeAsync(2_000); await settled();
+      expect(calls('claim_login_code_rescue')).toHaveLength(4);
+      expect(sentTo()).toHaveLength(1);
+    });
+
+    it.each([['the database has answered', 'sent_again', 2], ['a few tries', 'not_written_yet', 4]])('is not looked for again after %s', async (_what, reason, times) => {
+      db.claim = [notYet, ...Array(5).fill({ claimed: false, reason })];
       await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
-      expect(calls('claim_login_code_rescue')).toHaveLength(2);
+      expect(calls('claim_login_code_rescue')).toHaveLength(times);
       expect(sentTo()).toEqual([]);
     });
 
-    it('is given up after a few tries: it was not a code', async () => {
-      db.claim = unknown;
-      await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
-      expect(calls('claim_login_code_rescue')).toHaveLength(4);
-      expect(logs.join('\n')).not.toContain('rescue of its code');
-    });
-
-    it('an SMS that had its row is looked for once', async () => {
-      db.stored = 'advanced'; db.claim = unknown;
+    it('any other SMS that fails is looked for once, and the log says nothing', async () => {
+      db.stored = 'created'; db.claim = { claimed: false, reason: 'not_a_failed_code' };
       await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
       expect(calls('claim_login_code_rescue')).toHaveLength(1);
+      expect(logs.join('\n')).not.toContain('rescue of its code');
     });
   });
 
