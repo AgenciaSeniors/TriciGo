@@ -19,7 +19,8 @@
  * just hide and the headline cards keep working from the snapshot.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, ScrollView, ActivityIndicator, StyleSheet, Text as RNText } from 'react-native';
+import { View, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
+import { PlainText as RNText } from '@tricigo/ui/PlainText';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';

@@ -8,7 +8,8 @@
  * Reference: docs/DESIGN_CLIENT_HOME.md §4
  */
 import React from 'react';
-import { View, Text as RNText, Image, StyleSheet, Platform } from 'react-native';
+import { View, Image, StyleSheet, Platform } from 'react-native';
+import { PlainText as RNText } from './PlainText';
 import type { ImageSourcePropType } from 'react-native';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 import { PressSink } from './motion';

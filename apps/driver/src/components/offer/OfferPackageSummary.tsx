@@ -10,7 +10,8 @@
  * the card works as before.
  */
 import React, { useEffect, useState } from 'react';
-import { View, Text as RNText } from 'react-native';
+import { View } from 'react-native';
+import { PlainText as RNText } from '@tricigo/ui/PlainText';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { deliveryService, type OfferPackage } from '@tricigo/api';

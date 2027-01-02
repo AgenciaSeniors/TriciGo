@@ -2,10 +2,10 @@ import React, { forwardRef, useEffect, useId, useImperativeHandle, useRef } from
 import {
   View,
   TextInput,
-  Text,
   Platform,
   type TextInputProps,
 } from 'react-native';
+import { PlainText as Text } from './PlainText';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 import { hasOwnCountryCode } from '@tricigo/utils';

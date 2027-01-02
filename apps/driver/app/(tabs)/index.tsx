@@ -10,9 +10,9 @@ import {
   StyleSheet,
   Platform,
   Linking,
-  Text as RNText,
   type LayoutChangeEvent,
 } from 'react-native';
+import { PlainText as RNText } from '@tricigo/ui/PlainText';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { router, useFocusEffect } from 'expo-router';

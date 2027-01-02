@@ -31,11 +31,11 @@ import {
   type LayoutChangeEvent,
   Platform,
   StyleSheet,
-  Text as RNText,
   useWindowDimensions,
   useColorScheme,
   type GestureResponderEvent,
 } from 'react-native';
+import { PlainText as RNText } from '@tricigo/ui/PlainText';
 import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
