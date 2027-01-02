@@ -200,6 +200,7 @@ export function classifyWalletMovement(
   if (metaKind === 'gift') return 'gift';
   if (referenceType === 'tip') return 'tip';
   if (referenceType === 'cancellation_penalty') return 'penalty';
+  if (referenceType === 'recharge_shortfall') return 'recharge_recovery'; // 00860
   if (type === 'recharge' || type === 'quota_recharge') return 'recharge';
   if (type === 'ride_payment' || type === 'ride_hold' || type === 'ride_hold_release' || type === 'redemption') return 'ride';
   if (type === 'commission') return 'commission';
@@ -216,7 +217,8 @@ export function classifyWalletMovement(
 export function walletMovementGroup(kind: WalletMovementKind): Exclude<WalletMovementFilter, 'all'> | null {
   switch (kind) {
     case 'ride': return 'rides';
-    case 'recharge': return 'recharges';
+    case 'recharge':
+    case 'recharge_recovery': return 'recharges';
     case 'gift':
     case 'gift_reversal': return 'gifts';
     case 'bonus': return 'bonuses';

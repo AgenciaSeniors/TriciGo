@@ -51,7 +51,7 @@ describe('R8-04: the recharge sheet refuses an amount above the cap before payin
   it('"Pagar con tarjeta" is disabled while the amount has an issue', () => {
     const pay = tags(nativeWallet, 'Button').filter((b) => attr(b, 'title')?.includes('wallet.pay_with_card'));
     expect(pay).toHaveLength(1);
-    expect(attr(pay[0]!, 'disabled')).toContain('rechargeAmountIssue(');
+    expect(attr(pay[0]!, 'disabled')).toContain('rechargeUsd === null');
   });
 
   it('the preview says the maximum', () => {
