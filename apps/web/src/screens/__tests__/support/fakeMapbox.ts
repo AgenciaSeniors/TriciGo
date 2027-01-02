@@ -14,6 +14,8 @@
 //  - the padding of a move stays on the map for the ones after it, and getCenter() is
 //    the middle of what the padding leaves, not of the box. With `retainPadding: false`
 //    the move frames the same and the map keeps the padding it had;
+//  - with `maxBounds` it never shows more than them: a box taller or wider than they are
+//    brings the map closer, whatever zoom was asked for;
 //  - once removed, asking it for a source, a layer or an image throws;
 //  - a gesture, a key or a zoom button bring `originalEvent`; our moves do not.
 //
@@ -102,6 +104,7 @@ export class FakeMap {
   private center: LngLat;
   private zoom: number;
   private padding = NO_PADDING;
+  maxBounds: Bounds | null = null;
   private size: { width: number; height: number };
   private readonly onWindow = (event: Event) => this.resize({ originalEvent: event });
   bearing = 0;
@@ -113,6 +116,7 @@ export class FakeMap {
     this.center = lngLat(options.center);
     this.zoom = options.zoom;
     this.size = this.boxSize();
+    this.setMaxBounds((options.maxBounds as Bounds | undefined) ?? null);
     if (options.trackResize !== false) window.addEventListener('resize', this.onWindow);
     this.styles.push(options.style);
     this.container.classList.add('mapboxgl-map');
@@ -239,6 +243,7 @@ export class FakeMap {
     if (width === this.size.width && height === this.size.height) return this;
     this.resizes++;
     this.size = { width, height };
+    this.constrain();
     const starts = !this.moving;
     if (starts) this.fire('movestart', event);
     this.fire('move', event);
@@ -247,6 +252,26 @@ export class FakeMap {
     return this;
   }
   private boxSize() { return { width: this.container.clientWidth, height: this.container.clientHeight }; }
+  setMaxBounds(bounds: Bounds | null) {
+    this.maxBounds = bounds;
+    this.constrain();
+    return this;
+  }
+  /** `_constrain` of Mapbox's Transform. */
+  private constrain() {
+    const { width, height } = this.size;
+    if (!this.maxBounds || !width || !height) return;
+    const [[w, s], [e, n]] = this.maxBounds;
+    const [left, right, top, bottom] = [mercatorX(w), mercatorX(e), mercatorY(n), mercatorY(s)];
+    const short = Math.max(width / ((right - left) * this.scale()), height / ((bottom - top) * this.scale()));
+    if (short > 1) this.zoom += Math.log2(short);
+    const inside = (at: number, from: number, to: number, half: number) =>
+      (to - from <= 2 * half ? (from + to) / 2 : Math.min(Math.max(at, from + half), to - half));
+    const [x, y] = [mercatorX(this.center.lng), mercatorY(this.center.lat)];
+    const [inX, inY] = [inside(x, left, right, width / 2 / this.scale()), inside(y, top, bottom, height / 2 / this.scale())];
+    if (inX !== x) this.center = { ...this.center, lng: inX * 360 - 180 };
+    if (inY !== y) this.center = { ...this.center, lat: latOfMercatorY(inY) };
+  }
   private scale(zoom = this.zoom) { return TILE * 2 ** zoom; }
   /** Where the center of the camera is on the screen: the middle of what the padding leaves. */
   private centerPoint({ top, bottom, left, right } = this.padding) {
@@ -299,6 +324,7 @@ export class FakeMap {
     const middle = this.centerPoint();
     if (center) this.center = this.awayFrom(lngLat(center), middle.x - aim.x - dx, middle.y - aim.y - dy, zoom);
     this.zoom = zoom;
+    this.constrain();
     this.fire('move', event);
     if (!gl.holdMoves) this.finishMove(event);
   }

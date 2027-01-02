@@ -297,6 +297,27 @@ describe('TG-33 · opening the saved places map', () => {
     expect(map().flyTo).toHaveBeenCalledWith(expect.objectContaining(national));
   });
 
+  // Codex on #2244: with a fixed zoom, a narrow map left out both ends of the island.
+  it.each([320, 390, 960])('the national view shows all of Cuba in %i px, also once the last place is gone', async (width) => {
+    const size = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    const mercator = (lat: number) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+    const showsCuba = ({ center: [lng, lat], zoom }: { center: [number, number]; zoom: number }) => {
+      const [across, up] = [width, 260].map((px) => (px * 360) / (512 * 2 ** zoom) / 2) as [number, number];
+      // Cabo de San Antonio, Punta de Maisí, Cayo Cruz del Padre and Cabo Cruz.
+      expect([lng - across < -84.95, lng + across > -74.13]).toEqual([true, true]);
+      expect([mercator(lat) + up > mercator(23.28), mercator(lat) - up < mercator(19.83)]).toEqual([true, true]);
+    };
+    try {
+      await render(SavedMap, { locations: [], height: 260 });
+      showsCuba(map().options as never);
+      await setProps({ locations: [matanzas] });
+      await setProps({ locations: [] });
+      showsCuba(map().flyTo.mock.calls.at(-1)![0] as never);
+    } finally {
+      size.mockRestore();
+    }
+  });
+
   it('keeps the picker steady during a list refresh and theme change', async () => {
     const locations = [matanzas, havana];
     await render(SavedMap, { locations, selectMode: true });

@@ -615,6 +615,49 @@ describe('what is sent is what is on screen when it is sent', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  // Codex on #2244 (TG-33): the zoom was looked at only at the tap, and the middle of Cuba was sent as the pickup.
+  describe('the map is taken far away after the tap', () => {
+    const farAway = async () => {
+      mapStandIn.center = [CUBA_CENTER.longitude, CUBA_CENTER.latitude];
+      await moveCamera({ zoom: 7, center: mapStandIn.center });
+    };
+    const thenCloser = async (onConfirm: ReturnType<typeof vi.fn>) => {
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([tr('ride.map_come_closer', { ns: 'rider' })]);
+      expect(isDisabled(confirmButton())).toBe(true);
+      mapStandIn.center = [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude];
+      await moveCamera({ zoom: MIN_PICK_ZOOM, center: mapStandIn.center });
+      await press(confirmButton());
+      await wait(4_000);
+      expect(onConfirm.mock.calls.map(([, at]) => at)).toEqual([HOTEL_NACIONAL]);
+    };
+
+    it('while the camera settles: nothing is sent, and closer it confirms', async () => {
+      const onConfirm = vi.fn();
+      await open({ onConfirm });
+      await finishStyle();
+      await moveCamera({ zoom: 17, center: [CAPITOLIO.longitude, CAPITOLIO.latitude] });
+      await act(async () => { confirmButton().click(); });
+      await farAway();
+      await wait(4_000);
+      await thenCloser(onConfirm);
+    });
+
+    it('while its address is asked, over the same point: nothing is sent, and closer it confirms', async () => {
+      const onConfirm = vi.fn();
+      await open({ onConfirm });
+      await finishStyle();
+      await moveCamera({ zoom: 17, center: [CAPITOLIO.longitude, CAPITOLIO.latitude] });
+      await wait(1_000);
+      const answer = holdGeocoder();
+      await act(async () => { confirmButton().click(); });
+      await wait(300);
+      await moveCamera({ zoom: 7, center: [CAPITOLIO.longitude, CAPITOLIO.latitude] });
+      await answer('Calle 23 e/ L y M, Vedado');
+      await thenCloser(onConfirm);
+    });
+  });
+
   it('the address that goes with the point is the one written of it, not the one at the tap', async () => {
     const onConfirm = vi.fn();
     const [b, c] = [{ latitude: 23.0100, longitude: -82.4000 }, { latitude: 23.0101, longitude: -82.4000 }];

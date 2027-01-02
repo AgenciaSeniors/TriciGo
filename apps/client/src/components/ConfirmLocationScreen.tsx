@@ -178,6 +178,12 @@ export function ConfirmLocationScreen({
   // Opened on the whole island, or taken that far by the rider: the pin covers several blocks, and nobody is
   // picked up there (TG-33).
   const [tooFar, setTooFar] = useState(!given && !DEMO_MODE);
+  /** The same, as the camera says it now: a confirmation that is waiting reads this one, not the one of its tap. */
+  const tooFarRef = useRef(tooFar);
+  const seenFrom = useCallback((far: boolean) => {
+    tooFarRef.current = far;
+    setTooFar(far);
+  }, []);
   // Confirm button is decoupled from geocoding — see handleConfirm.
   const [confirming, setConfirming] = useState(false);
   // As tall as it really is: a long label, or large letters, take two lines, and the logo goes above.
@@ -455,12 +461,12 @@ export function ConfirmLocationScreen({
 
   /**
    * What is sent is what is on screen when it is sent: the map of the tap, drawn, with the pin at rest on that
-   * point (a camera that only passes over it is on its way somewhere else) and, for an old pickup, something to judge it by. The waits of a confirmation give all of it time to
+   * point (a camera that only passes over it is on its way somewhere else), close enough to choose it (TG-33) and, for an old pickup, something to judge it by. The waits of a confirmation give all of it time to
    * change, so it is looked at again right before sending (Codex, seventh review).
    */
   const isOnScreen = (center: GeoPoint) => {
     const shown = shownRef.current;
-    if (shown.load !== load || !shown.ready || !placedRef.current || !rest.isStill()
+    if (shown.load !== load || !shown.ready || !placedRef.current || tooFarRef.current || !rest.isStill()
       || haversineDistance(centerRef.current, center) > STILL_M) return false;
     return confirmHint !== 'old_pickup'
       || (shown.seen && (isSamePlace(streetsAtRef.current, center) || isSamePlace(knownAtRef.current, center)));
@@ -490,7 +496,7 @@ export function ConfirmLocationScreen({
       if (!center || !mountedRef.current) return;
       const isStillThere = () => {
         const there = isOnScreen(center);
-        if (!there) Toast.show({ type: 'info', text1: t('ride.map_still_moving') });
+        if (!there) Toast.show({ type: 'info', text1: t(tooFarRef.current ? 'ride.map_come_closer' : 'ride.map_still_moving') });
         return there;
       };
       const send = (address: string) => {
@@ -575,7 +581,7 @@ export function ConfirmLocationScreen({
     });
   }, [cachedFallback]);
   // That camera opens on the streets, before the map says its zoom.
-  useEffect(() => { if (opening !== FALLBACK_CENTER) setTooFar(false); }, [opening]);
+  useEffect(() => { if (opening !== FALLBACK_CENTER) seenFrom(false); }, [opening, seenFrom]);
   // A load builds the map again, and its camera opens where the pin was. Read once per camera, as Mapbox does:
   // a later render says nothing new about where it opened.
   const openedRef = useRef<{ load: number; opening: [number, number]; at: [number, number]; zoom: number }>({ load, opening, at: opening, zoom: openingZoom(opening) });
@@ -679,7 +685,7 @@ export function ConfirmLocationScreen({
           // before it are dropped (cross-review of #2074, rider-map-v4 B2, v5 B2 and B3).
           cameraMoveRef.current += 1;
           const zoom = state?.properties?.zoom;
-          if (typeof zoom === 'number') setTooFar(zoom < MIN_PICK_ZOOM);
+          if (typeof zoom === 'number') seenFrom(zoom < MIN_PICK_ZOOM);
           const point = mapPoint(state?.properties?.center);
           rest.moved(point);
           if (point) centerRef.current = point;

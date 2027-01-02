@@ -20,7 +20,7 @@
 
 import { useEffect, useRef } from 'react';
 import { MapContainer, CircleMarker, Circle, useMapEvents, useMap } from 'react-leaflet';
-import { CUBA_CENTER } from '@tricigo/utils';
+import { CUBA_BOUNDS } from '@tricigo/utils';
 import PanelTiles from '@/components/maps/PanelTiles';
 
 interface Props {
@@ -67,12 +67,12 @@ export default function PartnerPlacePicker({ latitude, longitude, radiusM, onCha
   return (
     <div className="h-64 overflow-hidden rounded-lg border border-line">
       <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-      {/* `center` is read once, on mount. That is deliberate: re-centring on
+      {/* Where it opens is read once, on mount. That is deliberate: re-centring on
           every click would fight the admin's panning. The marker below does
           follow the coordinates. */}
       <MapContainer
-        center={point ?? [CUBA_CENTER.latitude, CUBA_CENTER.longitude]}
-        zoom={point ? 16 : 6}
+        // Without a point, the whole island in the size the form has: in a narrow one, a fixed zoom cut its ends (TG-33).
+        {...(point ? { center: point, zoom: 16 } : { bounds: CUBA_BOUNDS })}
         scrollWheelZoom
         style={{ height: '100%', width: '100%' }}
       >

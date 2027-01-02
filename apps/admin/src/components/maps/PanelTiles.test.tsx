@@ -5,7 +5,6 @@ import L from 'leaflet';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
-import { CUBA_CENTER } from '@tricigo/utils';
 import PartnerPlacePicker from '@/components/PartnerPlacePicker';
 import { ThemeProvider, useTheme } from '@/components/layout/ThemeProvider';
 
@@ -211,12 +210,20 @@ describe('the ground of the maps of the panel', () => {
 
 // TG-33: the form of a new business opened on La Habana, with a pin already there.
 describe('a business without a point yet', () => {
-  it('opens on all of Cuba without a pin, and the first tap says where it is', async () => {
+  // Codex on #2244: a fixed zoom cut both ends of the island in a narrow form. 256 is the height of the box.
+  it.each([320, 390, 960])('opens on all of Cuba without a pin in %i px, and the first tap says where it is', async (width) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(256);
     await renderScreen(() => (
       <ThemeProvider><PartnerPlacePicker latitude={null} longitude={null} radiusM={80} onChange={onChange} /></ThemeProvider>
     ));
-    expect([map.getCenter().lat, map.getCenter().lng]).toEqual([CUBA_CENTER.latitude, CUBA_CENTER.longitude]);
-    expect(map.getZoom()).toBeLessThan(8);
+    expect(map.getSize()).toMatchObject({ x: width, y: 256 });
+    for (const [place, at] of [
+      ['Cabo de San Antonio', [21.87, -84.95]], ['Punta de Maisí', [20.24, -74.13]],
+      ['Cayo Cruz del Padre', [23.28, -80.9]], ['Cabo Cruz', [19.83, -77.73]],
+    ] as [string, [number, number]][]) expect(map.getBounds().contains(at), place).toBe(true);
+    // And as close as that allows, not the whole world.
+    expect(map.getZoom()).toBe(width === 960 ? 6 : 5);
     expect(document.querySelectorAll('path.leaflet-interactive')).toHaveLength(0);
     await clickAt(document.querySelector('.leaflet-container')!);
     expect(onChange).toHaveBeenCalledTimes(1);

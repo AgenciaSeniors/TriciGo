@@ -70,6 +70,11 @@ const MOVE_MS = 800;
 /** How far from the middle a chosen end is left, so the pin of the other one is not on top of it. */
 const ASIDE_PX = 88;
 
+/** Up close, the map does not leave the country. */
+const CUBA_EDGES: [[number, number], [number, number]] = [[-85.5, 19.5], [-73.5, 23.8]];
+/** From far away, the same width and room above and below: Mapbox comes closer until the bounds fill the box, and in the one of a phone, taller than the island, that left both ends of Cuba out (TG-33). */
+const CUBA_FROM_FAR: [[number, number], [number, number]] = [[-85.5, 0], [-73.5, 40]];
+
 /** Two map centers are the same point up to floating-point roundoff. */
 function samePoint(a: GeoPoint, b: GeoPoint): boolean {
   return Math.abs(a.latitude - b.latitude) < 1e-9 && Math.abs(a.longitude - b.longitude) < 1e-9;
@@ -111,9 +116,11 @@ export default function BookingMap({
   // Review round 1 (B06): a center is published only once the camera is still.
   const publishCenter = useCallback((map: mapboxgl.Map) => {
     if (map.isMoving()) return;
+    const far = map.getZoom() < MIN_PICK_ZOOM;
+    // Before asking for the center: these bounds may move it.
+    if (!DEMO_MODE) map.setMaxBounds(far ? CUBA_FROM_FAR : CUBA_EDGES);
     const { lat, lng } = map.getCenter();
     const point = { latitude: lat, longitude: lng };
-    const far = map.getZoom() < MIN_PICK_ZOOM;
     setSettledCenter(point);
     setTooFar(far);
     latest.current.onMapCenterChange?.(point, far);
@@ -136,7 +143,7 @@ export default function BookingMap({
       // Cuba bounds only in production. Demo mode disables the bound so
       // the map can pan to São Paulo / Rio / Brasília / etc. without
       // snapping back into the Cuban rectangle.
-      maxBounds: DEMO_MODE ? undefined : [[-85.5, 19.5], [-73.5, 23.8]],
+      maxBounds: DEMO_MODE ? undefined : CUBA_FROM_FAR,
     }),
     ownSources: [ROUTE_SOURCE, NEARBY_SOURCE],
     onCreate: (next) => {

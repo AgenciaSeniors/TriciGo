@@ -217,6 +217,21 @@ describe('choosing an end (TG-8)', () => {
     expect(isDisabled(confirm())).toBe(false);
   });
 
+  // Codex on #2244: its bounds were lower than a phone is tall, and Mapbox came closer until they filled it.
+  it.each([[320, 420], [390, 420], [668, 1000]])('shows both ends of Cuba in %i × %i, and up close it does not leave the country', async (width, height) => {
+    Object.assign(mapSize, { width, height });
+    await open(CHOOSING);
+    expect(inView([-84.95, 21.87]), 'Cabo de San Antonio').toBe(true);
+    expect(inView([-74.13, 20.24]), 'Punta de Maisí').toBe(true);
+
+    const miami = { lng: -80.19, lat: 25.77 };
+    await act(async () => theMap().moveByHand({ center: miami, zoom: 15 }));
+    expect(theMap().getCenter().lat).toBeLessThan(23.8);
+    await act(async () => theMap().moveByHand({ zoom: 4 }));
+    await act(async () => theMap().moveByHand({ zoom: 4 }));
+    expect(inView([-84.95, 21.87]) && inView([-74.13, 20.24]), 'all of it again, from up close').toBe(true);
+  });
+
   it('a window that changes size is not the hand of the rider', async () => {
     const onUserMove = vi.fn();
     await open({ ...CHOOSING, onUserMove });
