@@ -3,10 +3,10 @@
 // where, to where and when, in the passenger's words; the app finds the places with them, works out the
 // price as the booking does, and one tap opens that booking with the trip already in it.
 // ============================================================
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Dimensions, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import type { RiderAssistantAction, User } from '@tricigo/types';
@@ -411,12 +411,48 @@ describe('for another day', { timeout: 30_000 }, () => {
     await press(await vehicle('Triciclo', `${price} CUP`));
     expect(useRideStore.getState().draft.scheduledAt?.getTime()).toBe(at);
   });
-  it('beyond the days that can be scheduled there is a price and nothing to tap', async () => {
-    weather = { multiplier: 1, source: 'none' };
-    await quote({ when: cuba(now + 20 * DAY) });
-    await waitFor(() => expect(screenText()).toContain('1,250 CUP'));
+  // The row of the hour says there that it is too far, and nothing of the forecast.
+  it.each([
+    ['no forecast', { multiplier: 1, source: 'none' }, () => note('forecast_none'), '1,250', 20],
+    ['rain in the forecast', { multiplier: 1.5, source: 'forecast', pop: 0.7 }, () => note('forecast_applied', { pct: 70 }), '1,875', 21],
+  ])('beyond the days that can be scheduled there is a price and nothing to tap (%s)', async (_name, answer, expected, price, days) => {
+    weather = answer;
+    await quote({ when: cuba(now + days * DAY) });
+    await waitFor(() => expect(screenText()).toContain(`${price} CUP`));
     expect(screenText()).toContain(tr('quote_estimate'));
+    expect(screenText()).toContain(expected());
     expect(queryAllButtons(/CUP/)).toEqual([]);
+  });
+});
+
+// Seen on an iPhone 17 on 2027-01-02: the wheel came up under what the conversation shows, and a tap on the
+// day or the hour seemed to do nothing. jsdom has no layout: the test says where each view is.
+describe('the wheel of the day and the hour on an iPhone', { timeout: 30_000 }, () => {
+  const platform = Platform as { OS: string };
+  const os = platform.OS;
+  beforeEach(() => { platform.OS = 'ios'; });
+  afterEach(() => { platform.OS = os; vi.restoreAllMocks(); });
+
+  it.each([
+    ['the day', 'day', { fontScale: 1, top: 365, height: 402, fields: 745 }],
+    ['the hour', 'hour', { fontScale: 1, top: 365, height: 402, fields: 745 }],
+    ['the hour, with large text and less room than the wheel', 'hour', { fontScale: 2, top: 330, height: 190, fields: 800 }],
+  ] as const)('%s: "Listo" comes up over the field to write', async (_name, field, { fontScale, top, height, fields }) => {
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 402, height: 874, scale: 3, fontScale });
+    const card = await quote({ when: cuba(now + 2 * DAY) });
+    const list = Array.from(document.querySelectorAll<HTMLElement>('*')).find((el) => 'getScrollResponder' in el && el.contains(card))!;
+    const scrollTo = vi.fn();
+    Object.assign(list, { scrollTo });
+    await press(await waitFor(() => getButton(new RegExp(`^${note(field)}:`))));
+    const done = Array.from(card.querySelectorAll('*')).find((el) => el.textContent === text('done') && '__reactLayoutHandler' in el)!;
+    const wheel = 216;
+    const button = 36;
+    await act(async () => {
+      await layoutView(list, { y: top, height });
+      await layoutView(list.firstElementChild!, { y: top, height: 1400 });
+      await layoutView(done, { y: fields + wheel, height: button });
+    });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ y: fields + wheel + button + 20 - (top + height), animated: true }));
   });
 });
 
@@ -475,6 +511,17 @@ describe('where nothing can be scheduled', () => {
     await press(getButton(tr('quote_for_now')));
     await vehicle('Moto', '700 CUP');
     expect(screenText()).toContain(tr('quote_now'));
+    vi.useRealTimers();
+  });
+  // Seen on an iPhone on 2027-01-02: the price had the rain in it, and only the row of the hour, which is not there, says so.
+  it('says that the price has the rain of that hour', async () => {
+    flag = false;
+    weather = { multiplier: 1.5, source: 'forecast', pop: 0.7 };
+    vi.useFakeTimers({ now: Date.now() + 8 * 3_600_000, toFake: ['Date'] });
+    await quote({ when: cuba(Date.now() + DAY) });
+    await waitFor(() => expect(screenText()).toContain('1,875 CUP'));
+    expect(schedule()).toBeNull();
+    expect(screenText()).toContain(note('forecast_applied', { pct: 70 }));
     vi.useRealTimers();
   });
 });

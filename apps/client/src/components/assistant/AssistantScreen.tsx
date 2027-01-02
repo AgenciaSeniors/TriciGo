@@ -15,6 +15,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { soundsLikeRiderDanger } from '@tricigo/utils';
 import type { AssistantFact, AssistantLocale, AssistantProposalOutcome, RiderAssistantAction, RiderAssistantCharacter, RiderAssistantScreen } from '@tricigo/types';
 import { useAssistant, useRiderCharacter, type Assistant, type Exchange } from '@/hooks/useAssistant';
+import { revealSection } from '@/hooks/useRevealOnOpen';
 import { useTokens } from '@/hooks/useTokens';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useAuthStore } from '@/stores/auth.store';
@@ -110,7 +111,7 @@ function Talk({ character, chosen, onChange }: { character: RiderAssistantCharac
   const conversation = (
     <>
       <ScrollView ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingBottom: SCREEN_GUTTER, gap: 14 }}>
-        {exchange ? <ExchangeView key={exchange.id} exchange={exchange} closed={closed} waitText={t(words.waitKey)} onRetry={retry} />
+        {exchange ? <ExchangeView key={exchange.id} exchange={exchange} closed={closed} waitText={t(words.waitKey)} onRetry={retry} onWheelShown={(end) => revealSection(scroll.current, end, SCREEN_GUTTER)} />
           : closed ? <NoAnswer title={t('assistant.closed_title')} body={t('assistant.closed_body')} />
             : access === 'loading' ? <Text variant="body" style={{ color: tokens.ink.secondary }}>{t('common:loading')}</Text>
               : (
@@ -197,7 +198,7 @@ function NoAnswer({ title, body, question = '', danger = false, onRetry }: { tit
   );
 }
 
-function ExchangeView({ exchange, closed, waitText, onRetry }: { exchange: Exchange; closed: boolean; waitText: string; onRetry?: () => void }) {
+function ExchangeView({ exchange, closed, waitText, onRetry, onWheelShown }: { exchange: Exchange; closed: boolean; waitText: string; onRetry?: () => void; onWheelShown: (end: View) => void }) {
   const { t } = useTranslation('rider');
   const tokens = useTokens();
   const [sourceOpen, setSourceOpen] = useState(false);
@@ -252,7 +253,7 @@ function ExchangeView({ exchange, closed, waitText, onRetry }: { exchange: Excha
       {guided ? police : null}
       <Facts facts={answer.facts} onTrip={(rideId) => { if (answer.action?.type === 'ride') outcome('confirmed'); seeTrip(rideId); }} />
       <Offer action={answer.action} facts={answer.facts} danger={danger} onTap={() => outcome('confirmed')} />
-      {answer.action?.type === 'quote' ? <QuoteCard action={answer.action} onBook={() => outcome('confirmed')} /> : null}
+      {answer.action?.type === 'quote' ? <QuoteCard action={answer.action} onBook={() => outcome('confirmed')} onWheelShown={onWheelShown} /> : null}
       {ticket ? <TicketCard question={question} facts={answer.facts} rideId={ticket.rideId} danger={danger} onOutcome={(now) => { setCard(now); outcome(now); }} onSee={seeTicket} /> : null}
       {answer.source ? (
         <View style={{ gap: 8 }}>

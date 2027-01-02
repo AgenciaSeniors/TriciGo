@@ -8,7 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { serverNowMs } from '@tricigo/api';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { scheduledForecastMessage,
-  defaultScheduleAt, formatScheduledAt, scheduleDayToCalendar, scheduleFromPicker, scheduleLimits, scheduleProblem, scheduleToPicker,
+  defaultScheduleAt, formatScheduledDay, formatScheduledHour, scheduleDayToCalendar, scheduleFromPicker, scheduleLimits, scheduleProblem, scheduleToPicker,
   scheduleWithDay, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_PROBLEM_TEXT, triggerHaptic,
 } from '@tricigo/utils';
 import { useThemeStore } from '@/stores/theme.store';
@@ -99,9 +99,6 @@ export function ScheduleRideRow({ value, onChange, onWheelShown, estimate, forma
     </Pressable>
   );
 
-  // "vie, 11 dic, 8:30 p. m.": the hour is what follows the last comma.
-  const when = value ? formatScheduledAt(value, i18n.language) : '';
-  const cut = when.lastIndexOf(',');
   const toPicker = calendar ? scheduleDayToCalendar : scheduleToPicker;
 
   return (
@@ -139,8 +136,8 @@ export function ScheduleRideRow({ value, onChange, onWheelShown, estimate, forma
       {value && (
         <>
           <View style={{ flexDirection: largeText ? 'column' : 'row', gap: 8, marginTop: 8 }}>
-            {field('date', 'calendar-outline', when.slice(0, cut), t('schedule.day', { defaultValue: 'Día' }))}
-            {field('time', 'time-outline', when.slice(cut + 1).trim(), t('schedule.hour', { defaultValue: 'Hora' }))}
+            {field('date', 'calendar-outline', formatScheduledDay(value, i18n.language), t('schedule.day', { defaultValue: 'Día' }))}
+            {field('time', 'time-outline', formatScheduledHour(value, i18n.language), t('schedule.hour', { defaultValue: 'Hora' }))}
           </View>
           {editing && (
             <DateTimePicker

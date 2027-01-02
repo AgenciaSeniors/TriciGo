@@ -8,7 +8,7 @@ import { Text } from '@tricigo/ui/Text';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import type { FareEstimate, RiderAssistantAction, SavedLocation, ServiceTypeSlug } from '@tricigo/types';
-import { fixedPlaceNamed, formatCUP, formatScheduledAt, isLocationInCuba, quoteMoment, resolveFixedPlaces, savedPlaceLabel, scheduleProblem } from '@tricigo/utils';
+import { fixedPlaceNamed, formatCUP, formatScheduledAt, isLocationInCuba, quoteMoment, resolveFixedPlaces, savedPlaceLabel, scheduledForecastMessage, scheduleProblem } from '@tricigo/utils';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { phonePosition } from '@/hooks/usePickupFromGps';
@@ -37,7 +37,7 @@ const VEHICLES: readonly ServiceTypeSlug[] = ['moto_standard', 'triciclo_basico'
  * words: each place is one they saved or one they choose here. The price is the one of the booking
  * (getLocalFareEstimate), and a tap opens that booking, where the trip is looked at and confirmed.
  */
-export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => void }) {
+export function QuoteCard({ action, onBook, onWheelShown }: { action: Quote; onBook: () => void; onWheelShown: (end: View) => void }) {
   const { t, i18n } = useTranslation('rider');
   const tokens = useTokens();
   const { shownAddress } = useShownAddress();
@@ -162,9 +162,12 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
 
   // Never the prices of another trip: not even while the ones of this are on their way.
   const prices = key && read?.key === key ? read.prices : null;
-  const estimate = prices?.[0] ?? null;
+  // What it would cost if it rains is of one vehicle, and here there are four: it only says that it can change.
+  const estimate = prices?.[0] ? { ...prices[0], fare_if_rain_cup: undefined } : null;
   // A day that cannot be booked, or not from this phone yet: the price is only an idea.
   const idea = at !== null && (hour === 'too_far' || !canSchedule);
+  // The row of the hour says what the forecast does to the price, except on those days.
+  const forecast = idea ? scheduledForecastMessage(estimate, formatCUP) : null;
   return (
     <Box testID="assistant-quote">
       {end('from', from)}
@@ -174,8 +177,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
       {/* What was understood is always said, also when it is for now: nobody can foresee every way to say an hour. */}
       {whenAsked ? <Text variant="body" style={{ color: tokens.ink.primary }}>{t(canSchedule ? 'assistant.quote_when_unclear' : 'assistant.quote_when_now_only')}</Text>
         : <Text variant="body" accessibilityLiveRegion="polite" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{at ? t('assistant.quote_when', { when: formatScheduledAt(at, i18n.language) }) : t('assistant.quote_now')}</Text>}
-      {/* What it would cost if it rains is of one vehicle, and here there are four: it only says that it can change. */}
-      {canSchedule ? <ScheduleRideRow value={at} onChange={(next) => { setAt(next); setWhenAsked(false); }} formatPrice={formatCUP} estimate={estimate && { ...estimate, fare_if_rain_cup: undefined }} /> : null}
+      {canSchedule ? <ScheduleRideRow value={at} onChange={(next) => { setAt(next); setWhenAsked(false); }} formatPrice={formatCUP} estimate={estimate} onWheelShown={onWheelShown} /> : null}
       {whenAsked || (at && !canSchedule) ? <Button title={t('assistant.quote_for_now')} variant="outline" fullWidth onPress={() => { setAt(null); setWhenAsked(false); }} /> : null}
       {wrong ? <Text variant="body" accessibilityLiveRegion="polite" style={{ color: tokens.ink.primary }}>{wrong}</Text> : null}
       {key && !prices ? <Text variant="body" accessibilityLiveRegion="polite" style={{ color: tokens.ink.secondary }}>{t('assistant.quote_loading')}</Text> : null}
@@ -188,6 +190,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
       {estimate ? (
         <>
           {idea ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t('assistant.quote_estimate')}</Text> : null}
+          {forecast ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t(`common:${forecast.key}`, { ...forecast })}</Text> : null}
           {estimate.surge_multiplier > 1 ? (
             <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{at ? t('assistant.quote_weather') : `${t('assistant.quote_weather_now')} ${t('assistant.quote_weather')}`}</Text>
           ) : null}

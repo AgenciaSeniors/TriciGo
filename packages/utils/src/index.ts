@@ -253,6 +253,8 @@ export {
   scheduleWithDay,
   SCHEDULE_PICKER_TIME_ZONE,
   formatScheduledAt,
+  formatScheduledDay,
+  formatScheduledHour,
   isWaitingForItsTime,
   isScheduledRideLive,
   scheduledRideMayMove,

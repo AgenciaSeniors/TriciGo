@@ -66,7 +66,8 @@ follows the rule of the home's bar (`apps/client/src/lib/bookingRoom.ts`): there
 be asked for, or if the last one ended and is still open in Home; and with a trip of their own under way, where a second
 one is allowed, the new one is for somebody else. Without
 `scheduled_rides_enabled`, or for a day beyond the seven that can be scheduled, the price is shown as
-approximate and cannot be tapped.
+approximate and cannot be tapped, and the card itself says what the forecast did to it. On an iPhone the wheel of
+the day and the hour opens inside the conversation, which scrolls until its "Listo" is in view.
 
 ## Limits and data
 
