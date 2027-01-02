@@ -184,7 +184,7 @@ BEGIN
     PERFORM public.apply_d7_sms_receipt(v_case.name, v_case.first, jsonb_build_object('status', v_case.first));
     IF v_case.fails = 'before' THEN PERFORM rehearsal.failed(v_case.name); END IF;
     v_got := public.claim_login_code_rescue(v_case.name);
-    IF v_got ->> 'reason' IS DISTINCT FROM CASE v_case.fails WHEN 'before' THEN 'not_written_yet' ELSE 'not_a_failed_code' END THEN
+    IF v_got ->> 'reason' IS DISTINCT FROM (CASE v_case.fails WHEN 'before' THEN 'not_written_yet' ELSE 'not_a_failed_code' END) THEN
       PERFORM pg_temp.fail('H1 nobody knows yet which code it carried', v_case.name || ' ' || v_got::text);
     END IF;
     SELECT d.status, d.raw_dlr INTO v_row FROM public.sms_deliveries d WHERE d.request_id = v_case.name;
