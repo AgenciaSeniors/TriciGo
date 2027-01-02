@@ -106,7 +106,7 @@ Plan: `docs/superpowers/plans/2027-01-01-tg446-negocios-page.md`.
 - **Cancelar va atado al estado que mostró la pantalla,** solo antes de recoger. Quien lo pidió cancela con las reglas de `cancel_ride`; si lo hace otra persona del negocio, nadie pierde estrellas.
 - **La búsqueda de un envío no depende de la página abierta:** `cleanup_orphan_searching_rides` no lo toca y `expire_business_searches()` (cada minuto) lo cancela a los `business_search_minutes` (60), contados desde que empezó o desde que un conductor lo dejó. **Una tarea que elige filas y después las bloquea vuelve a mirar todas las condiciones con la fila bloqueada, en otra sentencia** (`_business_search_is_over`): la que toma el bloqueo lee las demás tablas como estaban antes.
 - **Un pedido sin respuesta lo cierra el servidor, por su clave:** `settle_business_request()` (`settleRequest` en `@tricigo/api`) devuelve su envío, también terminado, o cierra la clave para que una copia tardía no pida nada (`business_request_closed`). Nunca se busca en las listas: un envío que termina entre dos consultas no está en ninguna, y la página pedía otro. Las claves cerradas se borran a los 30 días (tarea `prune-business-closed-requests`, cada hora).
-- Parchea 16 funciones con verja md5 (también `book_business_delivery`); una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** sin aplicar en prod.
+- Parchea 16 funciones con verja md5 (también `book_business_delivery`); una migración que redefina una conserva sus líneas `-- 00872`. Ensayo: `supabase/tests/00872/run.sh`. **Estado:** aplicada en prod el 2027-01-01 (`20270101223607`).
 
 ### Un paquete de un negocio que se recogió y no se entregó (00873, TG-447)
 
@@ -125,7 +125,7 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **Una página de la web que se vuelve a leer sola usa `useReadEvery`** (`lib/useRead.ts`), nunca un `setInterval` con `reload()`: cada `reload()` descarta la respuesta que venía, y con una red más lenta que el reloj la tienda no veía nunca el problema. Un paquete que no se pudo leer se dice y se sigue pidiendo, también con el viaje terminado.
 - **Un problema que el conductor contó por teléfono no está en esa lista:** se pasa a soporte desde la ficha del viaje (`RideParcel`).
 - **El equipo decide en `/undelivered-parcels`** (capacidad `parcels.act`: operador y admins). Lo que debe un negocio se ve en su ficha; el límite lo cambia solo un super admin, y pagar, solo un administrador del negocio.
-- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00870 (la devolución tiene el clima de donde se recoge el paquete, no el del local) y la 00872 (quién sigue un envío y los cuerpos que deja), y va después de la 00868: ninguna de las tres puede ir después de esta. **Estado:** sin aplicar en prod.
+- Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00870 (la devolución tiene el clima de donde se recoge el paquete, no el del local) y la 00872 (quién sigue un envío y los cuerpos que deja), y va después de la 00868: ninguna de las tres puede ir después de esta. **Estado:** aplicada en prod el 2027-01-01 (`20270101232700`).
 
 ### Corregir lo que se le cobró a un negocio, sus disputas y sus reclamos (00875, TG-447)
 
