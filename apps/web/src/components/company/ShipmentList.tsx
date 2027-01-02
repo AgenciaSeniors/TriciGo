@@ -18,12 +18,12 @@ import { StateMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate } from '@/lib/profileDate';
 import { useOneAtATime } from '@/lib/useOneAtATime';
-import { useRead } from '@/lib/useRead';
+import { useRead, useReadEvery } from '@/lib/useRead';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { ShipmentDetail } from './ShipmentDetail';
 import { codeOf, NO_LONGER_ALLOWED } from './shipmentErrors';
 import { saveFile, shipmentsCsv } from './shipmentsCsv';
-import { SHIPMENT_STATES } from './shipmentStates';
+import { inList, isOld, readParcelStates, shipmentBadge } from './shopParcel';
 
 const PAGE = 50;
 /** The most the server gives at once. */
@@ -87,18 +87,18 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
       if (row.pickup_id && row.pickup_name) seen.current.places.set(row.pickup_id, row.pickup_name);
       if (row.requested_by_name) seen.current.people.set(row.requested_by, row.requested_by_name);
     }
-    return { rows, more: next !== null };
+    return { rows, parcels: await readParcelStates(rows.map((row) => row.ride_id)), more: next !== null };
   }, { refresh: true });
   const change = (next: Partial<Written>) => { before.current = null; wanted.current = PAGE; setWritten((now) => ({ ...now, ...next })); };
 
-  const { reload, busy } = list;
-  const moving = list.data?.rows.some((row) => row.state === 'active') === true;
-  // From its last answer: a slow one is not dropped for the next.
-  useEffect(() => {
-    if (!moving || busy) return;
-    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void reload(); }, READ_MS);
-    return () => clearInterval(timer);
-  }, [moving, busy, reload]);
+  const { reload } = list;
+  const unread = list.data !== undefined && list.data.rows.length > 0 && !list.data.parcels;
+  // One whose parcel is not known, or is about to go back to the shop, is not over either.
+  const moving = unread || list.data?.rows.some((row) => {
+    const parcel = inList(list.data?.parcels, row.ride_id);
+    return row.state === 'active' || parcel?.state === 'return_authorized' || isOld(row.status, parcel);
+  }) === true;
+  useReadEvery(list, moving ? READ_MS : null);
 
   const [open, setOpen] = useState<string | null>(null);
   const [from, setFrom] = useState<string | null>(null);
@@ -127,10 +127,13 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
     setNotSaved(false);
     try {
       const rows = await businessDeliveryService.allShipments(business.id, asked(written));
+      const parcels = await readParcelStates(rows.map((row) => row.ride_id));
+      // Without it the file would say «finished» of all of them.
+      if (!parcels) throw new Error('the parcels were not read');
       // Another business, or another person, is on the page by now.
       if (!here.current) return;
       const day = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
-      saveFile(`${t('business_shipments.file')}-${day}.csv`, shipmentsCsv(rows, { t, language: i18n.language, charges: manages, shownAddress }));
+      saveFile(`${t('business_shipments.file')}-${day}.csv`, shipmentsCsv(rows, { parcels, t, language: i18n.language, charges: manages, shownAddress }));
     } catch (err) {
       console.error('The shipments were not saved:', err);
       setNotSaved(true);
@@ -147,9 +150,11 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
         rideId={open}
         userId={userId}
         businessId={business.id}
+        manages={manages}
         repeat={!canRepeat ? 'no' : inProgress ? 'later' : 'yes'}
         onEnded={onEnded}
         onRepeat={onRepeat}
+        onOpen={setOpen}
         onBack={close}
       />
     );
@@ -200,6 +205,7 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
         >
           {notSaved && <FormMessage tone="error">{t('business_shipments.not_saved')}</FormMessage>}
           {list.stale && <FormMessage tone="error">{t('business_shipments.stale')}</FormMessage>}
+          {unread && <WebErrorState compact title={t('business_parcel.list_failed')} onRetry={reload} retrying={list.busy} />}
           {list.failed ? (
             <WebErrorState compact title={t('business_shipments.failed')} onRetry={reload} retrying={list.busy} />
           ) : !list.data ? (
@@ -209,7 +215,9 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
           ) : (
             <>
               <List label={t('business_shipments.title')}>
-                {rows.map((row) => (
+                {rows.map((row) => {
+                  const state = shipmentBadge(row.status, inList(list.data?.parcels, row.ride_id));
+                  return (
                   <Row
                     key={row.ride_id}
                     ref={row.ride_id === from ? landing : undefined}
@@ -222,13 +230,14 @@ export function ShipmentList({ userId, business, canRepeat, inProgress, onEnded,
                           formatProfileDate(row.requested_at, i18n.language, WITH_TIME),
                           row.pickup_name,
                           manages && (row.requested_by_name || t('business_shipments.no_name')),
-                          row.state !== 'canceled' && formatTRC(row.charged_cup ?? row.fare_cup),
+                          row.state !== 'canceled' && row.pickup_id !== null && formatTRC(row.charged_cup ?? row.fare_cup),
                         ].filter(Boolean).join(' · ')}
                       </>
                     )}
-                    state={<Badge tone={SHIPMENT_STATES[row.status]?.tone}>{t(SHIPMENT_STATES[row.status]?.textKey ?? 'business_shipments.unknown')}</Badge>}
+                    state={<Badge tone={state.tone}>{t(state.textKey)}</Badge>}
                   />
-                ))}
+                  );
+                })}
               </List>
               {list.data.more && (
                 <div className={styles.after}>
