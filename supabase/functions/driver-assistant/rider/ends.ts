@@ -9,7 +9,7 @@ const NO_PLACE = new RegExp(`^(?:${[
   'cobrar|costar|demorar|tardar|esperar|parar|pasar|dejar|entregar|mandar|enviar|comprar|comer|dormir|trabajar|montar|subir|bajar|custar|passar|deixar|trabalhar|charge|cost|wait|stop|drop|send|buy|eat|sleep|meet',
   'go|get|know|take|pay|pick|see|be|ask|book|leave|arrive|come|do|have|make|travel|ride|change|schedule',
   'que|quien|quem|donde|onde|cuando|quando|cuanto|quanto|como|cual|what|which|where|when|how|whom?|si|se|if',
-  'ti|ella|ellos|ellas|nosotros|nosotras|usted|ustedes|vos|mim|voce|voces|eles|elas|nos|me|you|him|her|them|us|it|eso|esto|isso|isto|that|lo|alguien|alguem|someone|todos?|todas?|all',
+  'ti|ella|ellos|ellas|nosotros|nosotras|usted|ustedes|mim|voce|voces|eles|elas|nos|me|you|him|her|them|us|it|eso|esto|isso|isto|that|lo|alguien|alguem|someone|todos?|todas?|all',
   'pie|menos|partir|veces|tiempo|tempo|time|lot|bit|little|favor|cada|ahora|ahorita|agora|now|luego|despues|depois|later|siempre|ya|ida|vuelta|regreso|volta|regresso|back|return|casualidad',
   'motos?|motorinas?|motocicletas?|triciclos?|tricycles?|carros?|autos?|cars?|taxis?|bicis?|bicicletas?|bikes?|motorbikes?|confort|comfort|viajes?|viagem|viagens|trips?|rides?|carreras?|envios?|paquetes?|mensajeria|servicios?|service|servico|tarifas?|fares?|pasajes?|passagem',
   'compras|shopping|visita|paseo|passeio|fiesta|festa|vacaciones|ferias|prisa|pressa|urgencia|emergencia',
