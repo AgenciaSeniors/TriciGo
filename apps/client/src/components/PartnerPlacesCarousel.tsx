@@ -132,7 +132,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
                   </Text>
                   {!!p.tagline && (
                     <Text numberOfLines={2} style={{
-                      fontFamily: 'Inter', fontSize: 12, color: metaInk,
+                      fontSize: 12, color: metaInk,
                       lineHeight: 16, marginTop: 3,
                     }}>
                       {p.tagline}

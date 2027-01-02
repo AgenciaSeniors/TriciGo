@@ -1,12 +1,23 @@
 // ============================================================
-// TriciGo — Typography System
-// Primary: Inter | Fallback: Montserrat
+// TriciGo — Typography System of the two phone apps
+//
+// Which face a person sees (docs/design-system-v2.md, "Type"):
+// - Body text has no family: `<Text>` of @tricigo/ui sets none, so it is the
+//   phone's own font, Roboto on Android and San Francisco on iPhone.
+// - Titles, figures and labels use the families below, which both apps load.
+// - The driver also loads Inter and the rider Montserrat. A style gets them by
+//   the exact name of the file ('Inter_700Bold'). The name of the family alone
+//   ('Inter') works on iPhone only: Android shows Roboto.
+// A name the app does not load shows the phone's font, with no error:
+// apps/client/src/__tests__/appFonts.test.ts looks for those.
+//
+// The `font-*` classes of tailwind-preset.js are CSS families, for the panel.
 // ============================================================
 
+/** The faces both apps load, by the exact name they are registered with. */
 export const fontFamily = {
-  sans: 'Inter',
-  sansFallback: 'Montserrat',
   mono: 'JetBrainsMono_400Regular',
+  monoSemibold: 'JetBrainsMono_600SemiBold',
   /** Bricolage Grotesque — display headings, geometric with character. */
   display: 'BricolageGrotesque_700Bold',
   displayMedium: 'BricolageGrotesque_500Medium',
@@ -192,7 +203,7 @@ export const screenTitleText = {
 } as const;
 
 export const sectionLabelText = {
-  fontFamily: 'JetBrainsMono_600SemiBold',
+  fontFamily: fontFamily.monoSemibold,
   fontSize: 10,
   lineHeight: 14,
   letterSpacing: 2,
