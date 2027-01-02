@@ -1178,7 +1178,21 @@ Android 15 emulator with the development apps, both bundled from `a36387316`. Ri
 - **Seen in `241d01bb6`, not repeated:** TG-510 and TG-511, the bell with 70 notices, the driver assistant after «No me sirvió» and «Ahora no», and the rider chat with 150 messages.
 - **Summary touched before the greeting:** with a tap or a drag first, the list stays where it was; without one, it follows the total.
 - **Approved sport motorcycle:** a new model saved in «Editar vehículo» says that the mark goes back to review.
-- **Not checked:** searching «reparto bahia» again without a connection.
+- **Address search without a connection**, later the same day, with the phone really offline (Mapbox too) and our server down: «reparto bahia» and «hotel nacional de cuba» say «No pudimos buscar. Mostramos resultados guardados.» and keep the place, in the same session and after reopening the app. Two similar recents were saved on purpose. Seen together with #2237, which marks the kept row.
+
+## Before round A · Android pass of #2229, #2234 and #2237 (2027-01-02)
+
+Same emulator, both bundles from one local union of the four pull requests (`2fdc92054`, `5b03a6061`, `854e8cbe8` and `934755d95` on `0c210e936`). Every answer that writes was simulated: no fleet, upload, SMS or payment left the phone.
+
+- **Fleets (#2229), passes.** Rider: the request with a cut, a time-out, a forced close (the same `p_request_id` in the three sends) and «ya había llegado»; the list, its six states and every action; adding a driver with and without the photo; «Tu flota cambió desde otro lugar» keeps what was written; leaving a fleet. Driver: the request, the list and that same notice.
+- **Payments (#2234), passes.** Both apps: the payment window, a payment that fails after it opens, one that does not open (502, a page of HTML, 429), in Spanish, English and Portuguese, and at 320 dp with 200 % text. Rider: the company top-up and its 403. Driver: `5`, `900` and `20abc` say why under the field.
+- **Large text and notices (#2237), passes.** «Cobraste», «Comisión», «Semana», the trend and «En línea» are whole at 320 dp and 200 %. «Marcar todo leído» and then «Todas» stays read, four times out of four. The shadow of the balance card fades above it. A 504 and a page of HTML say «Error del servidor» in the three languages.
+- **Seen, older than these pull requests and not fixed here:**
+  - The drivers of a fleet at 320 dp and 200 %: names and phones go down letter by letter, «Aprobada» leaves the card, and the longest notice loses its last word.
+  - «Agregar conductor»: the keyboard covers the last field until the form is scrolled or the keyboard closed.
+  - A company top-up that fails says only «El pago no se procesó.», without «mira si el saldo ya llegó».
+  - Under our message of a payment page that does not load, a screen reader can still find «Error loading page», in English.
+  - Driver earnings at 320 dp and 200 %: «Tu calificación» breaks in two and the hours of «Actividad por hora» are cut.
 
 ## Before round A · Driver legal fallback · TG-12, item 13 (2026-12-20)
 
