@@ -1,28 +1,76 @@
 -- ============================================================
--- 00879 — three texts of the server say what is true
+-- 00879 — the notices of the server to the team say what is true
+--
+-- Goes after 00875 (TG-447), and stops without it.
 --
 -- WHY
---   1. The team is called by push when a parcel cannot be delivered (00873), and nothing says that the shipment is of a test
---      account: five people read it as a real one. The SOS, the tickets and the disputes already start with «[Prueba]».
+--   1. The team is called by push when a parcel cannot be delivered (00873) and when a business opens a claim (00875), and
+--      nothing says that the shipment is of a test account: five people read it as a real one. The SOS, the tickets and
+--      the disputes already start with «[Prueba]».
 --   2. A money operation of the panel sent again with the same key and other data answers what the first one did
 --      (money_key_reused, 00864), in «CUP». What moves in a wallet is TriciCoin everywhere else (TG-81, TG-470).
---   3. The email about nobody getting in with the code (00710, 00712) says D7, its receipts and its balance. Since
---      2026-12-25 the codes go out through Digits Cloud first, and which one goes first is a row that changes without a
---      deploy: platform_config.sms_routes.
+--   3. Three emails about the SMS (00556, 00710, 00712) speak as if D7 were the only provider: its balance, its token, its
+--      receipts, and that without its balance nobody can sign in. Since 2026-12-25 the codes go out through Digits Cloud
+--      first, and which one goes first is a row that changes without a deploy: platform_config.sms_routes.
 --
 -- WHAT
---   1. _business_parcel_tell_team() puts «[Prueba] » first when who asked for the shipment is a test account. The three
---      callers of 00873 (the report of the driver, the half hour of the shop, a return that was not made) go through it,
---      so driver_report_parcel() is not touched. 00872 has no notice to the team.
+--   1. _business_parcel_tell_team() and open_business_claim() put «[Prueba] » first when who asked for the shipment is a
+--      test account. The three callers of 00873 (the report of the driver, the half hour of the shop, a return that was
+--      not made) go through the first one, so driver_report_parcel() is not touched. 00872 has no notice to the team.
 --   2. _admin_money_claim() says TriciCoin.
---   3. check_sms_login_flow() reads the route of every number in the order it is tried, with the receipts, the last
---      balance and the portal of each provider. Without a table that can be read it says D7, which is what the sender
---      does (_shared/sms.ts). When it sends, and to whom, is as before.
+--   3. _sms_providers() (new) reads the route, and check_sms_login_flow(), check_sms_delivery_health() and
+--      alert_sms_insufficient_credit() name what it says. The last one says that nobody can sign in only if D7 is the first.
+--      check_sms_delivery_rate() already names who sent the failures (00869), and check_sms_digits_logins() is about the
+--      +536, where what it says of D7 is true. The emails of the two balances are Edge Functions: same change, in this PR.
 --
---   Only texts: no table, no permission and no signature changes. Each body is patched from the live one with its md5.
+--   Only texts: when each notice goes out, and to whom, is as before. Each body is patched from the live one with its md5.
 --
 -- Rehearsal: supabase/tests/00879/run.sh
 -- ============================================================
+
+DO $needs$
+BEGIN
+  IF to_regprocedure('public.open_business_claim(uuid,text,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '00879: apply 00875 first';
+  END IF;
+END
+$needs$;
+
+-- Who sends the SMS, in the order they are tried: the 'default' of platform_config.sms_routes, as _shared/sms.ts reads it.
+-- Without a list that can be read, D7, which is what the sender does. Each one with what an email to the team has to say
+-- about it. A new provider is one more row of VALUES.
+CREATE OR REPLACE FUNCTION public._sms_providers()
+ RETURNS TABLE (ord integer, id text, name text, portal text, secrets text, balance text, last_hour text)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_route text[];
+BEGIN
+  BEGIN
+    SELECT ARRAY(SELECT jsonb_array_elements_text((c.value #>> '{}')::jsonb -> 'default')) INTO v_route
+      FROM public.platform_config c WHERE c.key = 'sms_routes';
+  EXCEPTION WHEN OTHERS THEN
+    v_route := NULL;  -- a broken table does not stop the email that says that something is broken
+  END;
+  IF NOT COALESCE(v_route && ARRAY['digits', 'd7'], false) THEN
+    v_route := ARRAY['d7'];
+  END IF;
+  RETURN QUERY
+  SELECT (row_number() OVER (ORDER BY r.place))::integer, p.id, p.name, p.portal, p.secrets,
+         '$' || COALESCE((SELECT c.value #>> '{}' FROM public.platform_config c WHERE c.key = p.balance_key), '?'),
+         COALESCE((SELECT string_agg(s.status || ': ' || s.n::text, ' · ' ORDER BY s.n DESC, s.status)
+                     FROM (SELECT d.status, count(*) AS n FROM public.sms_deliveries d
+                            WHERE d.provider = p.id AND d.created_at > now() - interval '1 hour' GROUP BY d.status) s), 'ninguno')
+    FROM (SELECT u.who, min(u.place) AS place FROM unnest(v_route) WITH ORDINALITY AS u(who, place) GROUP BY u.who) r
+    JOIN (VALUES ('digits'::text, 'Digits Cloud'::text, 'portal.totp.digits-cloud.com'::text, 'DIGITS_PUBLIC_KEY, DIGITS_SECRET_KEY'::text, 'sms_digits_balance_usd'::text),
+                 ('d7', 'D7', 'app.d7networks.com', 'D7_API_TOKEN', 'sms_balance_usd')) AS p(id, name, portal, secrets, balance_key) ON p.id = r.who;
+END;
+$function$;
+COMMENT ON FUNCTION public._sms_providers() IS
+  '00879: the providers of the SMS in the order of platform_config.sms_routes, with their portal, secrets, last balance and receipts of the last hour, for the emails to the team. No grants.';
+REVOKE ALL ON FUNCTION public._sms_providers() FROM PUBLIC, anon, authenticated, service_role;
 
 DO $patch$
 DECLARE
@@ -31,17 +79,27 @@ DECLARE
   v_def text;
   v_old text;
 BEGIN
+  -- Pasted from Windows, this file has carriage returns: none stays in a body.
+  v_def := pg_get_functiondef('public._sms_providers()'::regprocedure);
+  IF position(chr(13) IN v_def) > 0 THEN
+    EXECUTE replace(v_def, chr(13), '');
+  END IF;
+
   FOR r IN SELECT * FROM (VALUES
     ('public._business_parcel_tell_team(uuid,text)', '595cb6f32523a243a347a05df8585eda', 'a7a8a20e49dcaa1438a9199ff31721d9',
      ARRAY[$o$    'Paquete sin entregar · ' || left($o$, $o$  FROM public.rides r WHERE r.id = p_ride_id;$o$],
      ARRAY[$n$    CASE WHEN c.is_test THEN '[Prueba] ' ELSE '' END ||  -- 00879
     'Paquete sin entregar · ' || left($n$, $n$  FROM public.rides r LEFT JOIN public.users c ON c.id = r.customer_id WHERE r.id = p_ride_id;$n$]),
+    ('public.open_business_claim(uuid,text,text,uuid)', '9fbd25abd9a9fe583515edddcefd0b55', 'af7b9f76743c6ffbaa5b3ac7670af25c',
+     ARRAY[$o$      'Reclamo de un negocio', CASE p_kind$o$],
+     ARRAY[$n$      CASE WHEN (SELECT u.is_test FROM public.users u WHERE u.id = v_ride.customer_id) THEN '[Prueba] ' ELSE '' END ||  -- 00879
+      'Reclamo de un negocio', CASE p_kind$n$]),
     ('public._admin_money_claim(uuid,text,jsonb)', '547e7440b66159ba5ca33c778428dc48', '97a030d65f201f0c1e8fd01d19a02f93',
      ARRAY[$o$          || ' CUP',
 $o$],
      ARRAY[$n$          || ' TriciCoin',  -- 00879
 $n$]),
-    ('public.check_sms_login_flow()', '9c4f124253be31679508106a9b83ff3c', '5d06ea2744d3d53afad9385e6235bd18',
+    ('public.check_sms_login_flow()', '9c4f124253be31679508106a9b83ff3c', '7a567abd38ca07e1aee23aa873f410cf',
      ARRAY[$o$  v_dlr        text;
   v_balance    text;
 $o$, $o$      SELECT string_agg(status || ': ' || n::text, ' · ' ORDER BY n DESC) INTO v_dlr
@@ -54,38 +112,68 @@ $o$, $o$        || '<li><b>Saldo de D7</b> en <code>app.d7networks.com</code>. S
 $o$, $o$        || 'cambió o se cortó (pasó el 26-11). Eso lo arregla soporte de D7.</li>'
         || '<li><b>verify-otp</b>: si los acuses dicen <code>sent</code> y no hay errores de D7, mira los logs de la función.</li>'
 $o$],
-     ARRAY[$n$  v_route      text[];  -- 00879
-  v_order      text;
+     ARRAY[$n$  v_order      text;  -- 00879: who sends the codes, as _sms_providers() says
   v_rows       text;
   v_portals    text;
-$n$, $n$      -- 00879: who sends the codes is in the route table, in the order they are tried. Without a list that can be
-      -- read, D7, as _shared/sms.ts does. Each one has its own receipts, balance and portal.
-      BEGIN
-        SELECT ARRAY(SELECT jsonb_array_elements_text((value #>> '{}')::jsonb -> 'default')) INTO v_route
-          FROM platform_config WHERE key = 'sms_routes';
-      EXCEPTION WHEN OTHERS THEN
-        v_route := NULL;
-      END;
-      IF NOT COALESCE(v_route && ARRAY['digits', 'd7'], false) THEN
-        v_route := ARRAY['d7'];
-      END IF;
-      SELECT string_agg(p.name, ', después ' ORDER BY r.ord),
-             string_agg('<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Acuses de ' || p.name || ' en la última hora</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">'
-               || public._html_escape(COALESCE((SELECT string_agg(s.status || ': ' || s.n::text, ' · ' ORDER BY s.n DESC, s.status)
-                    FROM (SELECT d.status, count(*) AS n FROM sms_deliveries d
-                           WHERE d.provider = p.id AND d.created_at > v_now - interval '1 hour' GROUP BY d.status) s), 'ninguno')) || '</td></tr>'
-               || '<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Último saldo leído de ' || p.name || '</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">$'
-               || public._html_escape(COALESCE((SELECT c.value #>> '{}' FROM platform_config c WHERE c.key = p.balance_key), '?')) || '</td></tr>', '' ORDER BY r.ord),
-             string_agg(p.name || ' en <code>' || p.portal || '</code>', ', ' ORDER BY r.ord)
-        INTO v_order, v_rows, v_portals
-        FROM unnest(v_route) WITH ORDINALITY AS r(id, ord)
-        JOIN (VALUES ('digits', 'Digits Cloud', 'sms_digits_balance_usd', 'portal.totp.digits-cloud.com'),
-                     ('d7', 'D7', 'sms_balance_usd', 'app.d7networks.com')) AS p(id, name, balance_key, portal) ON p.id = r.id;
+$n$, $n$      SELECT string_agg(p.name, ', después ' ORDER BY p.ord),
+             string_agg('<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Acuses de ' || p.name || ' en la última hora</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">' || public._html_escape(p.last_hour) || '</td></tr>'
+               || '<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Último saldo leído de ' || p.name || '</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">' || public._html_escape(p.balance) || '</td></tr>', '' ORDER BY p.ord),
+             string_agg(p.name || ' en <code>' || p.portal || '</code>', ', ' ORDER BY p.ord)
+        INTO v_order, v_rows, v_portals FROM public._sms_providers() p;
 $n$, $n$        || '<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Los códigos salen por</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">' || v_order || '</td></tr>'
         || v_rows
 $n$, $n$        || '<li><b>El saldo</b>: ' || v_portals || '. Un proveedor sin saldo puede aceptar los mensajes y no entregarlos.</li>'
 $n$, $n$        || 'cambió o se cortó. Eso lo arregla el soporte del proveedor que mandó esos mensajes.</li>'
         || '<li><b>verify-otp</b>: si los acuses dicen <code>sent</code> y ningún proveedor da errores, mira los logs de la función.</li>'
+$n$]),
+    ('public.check_sms_delivery_health()', 'bf6f70fa0eccf6204f901585a6231ff3', '5c84fa84b71e9773476d4c49c521bc74',
+     ARRAY[$o$  v_sent           int := 0;
+BEGIN
+$o$, $o$      IF v_status = 'down' THEN
+$o$, $o$          || '<p>Las últimas <b>' || v_muestra::text || ' solicitudes de código fallaron todas</b>. '
+$o$, $o$          || '<li><b>Saldo en D7</b> (<code>app.d7networks.com</code>) — es prepago y es la causa más común. '
+          || 'A ~$0.07 por SMS a Cuba, ~140 SMS por cada $10.</li>'
+          || '<li><b>Token</b> <code>D7_API_TOKEN</code> en los secrets de Edge Functions, por si fue rotado o revocado.</li>'
+          || '<li><b>Logs de la Edge Function</b> <code>send-sms-otp</code>: la línea <code>[d7] send:</code> trae '
+          || 'el status y el payload <code>errors</code> exactos que devolvió D7.</li>'
+$o$],
+     ARRAY[$n$  v_sent           int := 0;
+  v_order          text;  -- 00879: who sends the codes, as _sms_providers() says
+  v_portals        text;
+  v_secrets        text;
+  v_logs           text;
+BEGIN
+$n$, $n$      IF v_status = 'down' THEN
+        SELECT string_agg(p.name, ', después ' ORDER BY p.ord),
+               string_agg(p.name || ' (' || public._html_escape(p.balance) || ' en la última lectura) en <code>' || p.portal || '</code>', ', ' ORDER BY p.ord),
+               string_agg(p.secrets, ', ' ORDER BY p.ord), string_agg('<code>[' || p.id || ']</code>', ', ' ORDER BY p.ord)
+          INTO v_order, v_portals, v_secrets, v_logs FROM public._sms_providers() p;
+$n$, $n$          || '<p>Las últimas <b>' || v_muestra::text || ' solicitudes de código fallaron todas</b>: ningún proveedor '
+          || 'aceptó el mensaje (' || v_order || '). '
+$n$, $n$          || '<li><b>El saldo</b>, que es prepago: ' || v_portals || '.</li>'
+          || '<li><b>Las claves</b> en los secrets de Edge Functions, por si alguna fue rotada o revocada: <code>' || v_secrets || '</code>.</li>'
+          || '<li><b>Logs de la Edge Function</b> <code>send-sms-otp</code>: las líneas ' || v_logs || ' y <code>[sms]</code> traen '
+          || 'lo que respondió cada proveedor.</li>'
+$n$]),
+    ('public.alert_sms_insufficient_credit(text,numeric)', 'ff4d0ef846e4d798e1cca57a1cbfc1ce', 'd3e42de8ececc048334f8bafb734ee81',
+     ARRAY[$o$  v_sent       int := 0;
+BEGIN
+$o$, $o$  v_subject := '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan';
+$o$, $o$    || 'no los entrega porque la cuenta no tiene saldo. Mientras dure, <b>nadie puede iniciar '
+    || 'sesión por teléfono</b>, y tampoco salen el <b>SOS</b> ni el link de viaje a contactos de confianza.</p>'
+$o$],
+     ARRAY[$n$  v_sent       int := 0;
+  v_others     text;  -- 00879: who sends the codes before D7, as _sms_providers() says. NULL: D7 is the first
+BEGIN
+$n$, $n$  SELECT string_agg(p.name, ', después ' ORDER BY p.ord) INTO v_others FROM public._sms_providers() p
+   WHERE p.ord < COALESCE((SELECT d.ord FROM public._sms_providers() d WHERE d.id = 'd7'), 99);
+  v_subject := CASE WHEN v_others IS NULL THEN '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan'
+                    ELSE '[TriciGo] D7, la reserva de los SMS, se quedó sin saldo' END;
+$n$, $n$    || 'no los entrega porque la cuenta no tiene saldo. '
+    || CASE WHEN v_others IS NULL THEN 'Mientras dure, <b>nadie puede iniciar '
+         || 'sesión por teléfono</b>, y tampoco salen el <b>SOS</b> ni el link de viaje a contactos de confianza.</p>'
+       ELSE 'Los SMS salen primero por <b>' || v_others || '</b>, así que los demás siguen llegando. Pero el que pasa a D7 '
+         || '<b>se pierde</b>, sea un código, un <b>SOS</b> o el link de viaje a un contacto de confianza.</p>' END
 $n$])
   ) AS t(fn, before_md5, after_md5, old_texts, new_texts)
   LOOP
@@ -98,7 +186,7 @@ $n$])
       RAISE EXCEPTION '00879: % has a body this migration does not know (md5 %)', r.fn, v_md5;
     END IF;
     FOR i IN 1 .. cardinality(r.old_texts) LOOP
-      v_old := replace(r.old_texts[i], chr(13), '');  -- pasted from Windows, this file has carriage returns
+      v_old := replace(r.old_texts[i], chr(13), '');
       IF (length(v_def) - length(replace(v_def, v_old, ''))) <> length(v_old) THEN
         RAISE EXCEPTION '00879: text % of % is not there exactly once', i, r.fn;
       END IF;

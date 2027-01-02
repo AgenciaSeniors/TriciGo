@@ -17,11 +17,11 @@ BEGIN
     ('a0000000-0000-4000-8000-000000000004', 'Eva', 'admin', true, false),
     ('a0000000-0000-4000-8000-000000000005', 'Gone', 'admin', false, false),
     ('a0000000-0000-4000-8000-000000000006', 'Marta', 'marketing', true, false);
-  INSERT INTO public.rides (id, customer_id, dropoff_address) VALUES
-    ('b0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Calle 10 #5'),
-    ('b0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000002', 'Calle 10 #5'),
-    ('b0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000002', NULL),
-    ('b0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-0000000000ff', 'Calle 10 #5');
+  INSERT INTO public.rides (id, customer_id, dropoff_address, pickup_at) VALUES
+    ('b0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Calle 10 #5', now()),
+    ('b0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000002', 'Calle 10 #5', now()),
+    ('b0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000002', NULL, now()),
+    ('b0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-0000000000ff', 'Calle 10 #5', now());
   TRUNCATE net.http_request_queue;
   PERFORM public._business_parcel_tell_team(r.id, 'El negocio no respondió en 30 minutos.') FROM public.rides r ORDER BY r.id;
   SELECT array_agg(q.body ->> 'title' ORDER BY q.id), (array_agg(q.body -> 'user_ids' ORDER BY q.id))[2], (array_agg(q.body ->> 'body' ORDER BY q.id))[2]
@@ -32,6 +32,24 @@ BEGIN
   PERFORM pg_temp.is_so('T4 nobody knows who asked for it: it is told all the same', v_title[4] = 'Paquete sin entregar · Calle 10 #5', v_title[4]);
   PERFORM pg_temp.is_so('T5 to the same people', jsonb_array_length(v_to) = 2 AND v_to @> '["a0000000-0000-4000-8000-000000000003", "a0000000-0000-4000-8000-000000000004"]', v_to::text);
   PERFORM pg_temp.is_so('T6 and with the same text', v_body = 'El negocio no respondió en 30 minutos. · Envío b0000000', v_body);
+END
+$t$;
+
+-- ── The claim of a business ──
+DO $t$
+DECLARE
+  v_title text[];
+  v_again jsonb;
+BEGIN
+  TRUNCATE net.http_request_queue;
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-000000000001', true);
+  PERFORM public.open_business_claim(r.id, 'damaged', 'La caja llegó rota', ('c1' || substr(r.id::text, 3))::uuid) FROM public.rides r WHERE r.id::text NOT LIKE '%3' ORDER BY r.id;
+  v_again := public.open_business_claim('b0000000-0000-4000-8000-000000000002', 'damaged', 'La caja llegó rota', 'c1000000-0000-4000-8000-000000000002');
+  SELECT array_agg((q.body ->> 'title') || ' / ' || (q.body ->> 'body') ORDER BY q.id) INTO v_title FROM net.http_request_queue q;
+  PERFORM pg_temp.is_so('C1 a real shipment: as before', v_title[1] = 'Reclamo de un negocio / Paquete dañado · Envío b0000000', v_title[1]);
+  PERFORM pg_temp.is_so('C2 one of a test account says so first', v_title[2] = '[Prueba] Reclamo de un negocio / Paquete dañado · Envío b0000000', v_title[2]);
+  PERFORM pg_temp.is_so('C3 nobody knows who asked for it: it is told all the same', v_title[3] = 'Reclamo de un negocio / Paquete dañado · Envío b0000000', v_title[3]);
+  PERFORM pg_temp.is_so('C4 sent twice: one claim and one notice', cardinality(v_title) = 3 AND v_again ->> 'repeated' = 'true', v_again::text);
 END
 $t$;
 
@@ -56,20 +74,23 @@ BEGIN
 END
 $t$;
 
--- ── Nobody gets in with the code ──
--- email ROUTES -> the email of an outage with that value of sms_routes (NULL: there is no row), and no trace of it stays.
-CREATE FUNCTION pg_temp.email(p_routes jsonb) RETURNS text LANGUAGE plpgsql AS $$
+-- ── The emails about the SMS ──
+-- email ROUTES WHICH -> the email that one of the three sends with that value of sms_routes (NULL: there is no row), and no
+-- trace of it stays.
+CREATE FUNCTION pg_temp.email(p_routes jsonb, p_which text DEFAULT 'login') RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_email text;
 BEGIN
   BEGIN
-    DELETE FROM public.platform_config WHERE key = 'sms_routes' OR (key LIKE 'sms_login_%' AND key NOT LIKE 'sms_login_watch_%');
+    DELETE FROM public.platform_config WHERE key IN ('sms_routes', 'sms_health_status', 'sms_credit_alerted_at') OR (key LIKE 'sms_login_%' AND key NOT LIKE 'sms_login_watch_%');
     INSERT INTO public.platform_config (key, value) SELECT 'sms_routes', p_routes WHERE p_routes IS NOT NULL;
     TRUNCATE public.rate_limits, public.otp_codes, net.http_request_queue, public.cron_http_calls, public.sms_deliveries;
-    INSERT INTO public.rate_limits (key, window_start, count) SELECT 'send-sms-otp:phone:+5355000' || g, now() - interval '30 minutes', 1 FROM generate_series(1, 5) g;
-    INSERT INTO public.sms_deliveries (request_id, provider, status, created_at) VALUES ('1', 'digits', 'delivered', now()), ('2', 'digits', 'delivered', now()),
-      ('3', 'digits', 'sent', now()), ('4', 'd7', 'un_delivered', now()), ('5', 'd7', 'delivered', now() - interval '2 hours');
-    PERFORM public.check_sms_login_flow();
-    SELECT string_agg(DISTINCT q.body ->> 'template', '##') INTO v_email FROM net.http_request_queue q WHERE q.url LIKE '%/send-email';
+    INSERT INTO public.rate_limits (key, window_start, count) SELECT 'send-sms-otp:phone:+5355000' || g, now() - interval '30 minutes', CASE p_which WHEN 'health' THEN 0 ELSE 1 END FROM generate_series(1, 5) g;
+    INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, created_at, sent_at) VALUES ('1', '', 'digits', 'delivered', now(), now()), ('2', '', 'digits', 'delivered', now(), now()),
+      ('3', '', 'digits', 'sent', now(), now()), ('4', '', 'd7', 'un_delivered', now(), now()), ('5', '', 'd7', 'delivered', now() - interval '2 hours', now() - interval '2 hours');
+    CASE p_which WHEN 'login' THEN PERFORM public.check_sms_login_flow();
+      WHEN 'health' THEN PERFORM public.check_sms_delivery_health();
+      ELSE PERFORM public.alert_sms_insufficient_credit('00000000-0000-4000-8000-000000000001', 0.1); END CASE;
+    SELECT string_agg(DISTINCT (q.body ->> 'subject') || (q.body ->> 'template'), '##') INTO v_email FROM net.http_request_queue q WHERE q.url LIKE '%/send-email';
     RAISE EXCEPTION USING ERRCODE = 'P0099';
   EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN v_email;
   END;
@@ -95,6 +116,23 @@ BEGIN
   PERFORM pg_temp.is_so('S9 one that nobody knows is left out', pg_temp.email('{"default": ["prelude", "digits"]}') LIKE '%>Digits Cloud</td>%');
 END
 $t$;
+DO $t$
+DECLARE
+  v_two text := pg_temp.email('{"default": ["digits", "d7"]}', 'health');
+  v_d7  text := pg_temp.email(NULL, 'health');
+BEGIN
+  PERFORM pg_temp.is_so('H1 nobody took the message, and who they are', v_two LIKE '%ningún proveedor aceptó el mensaje (Digits Cloud, después D7). %', v_two);
+  PERFORM pg_temp.is_so('H2 the balance of each one', v_two LIKE '%prepago: Digits Cloud ($42.5 en la última lectura) en <code>portal.totp.digits-cloud.com</code>, D7 ($13.473 en la última lectura) en <code>app.d7networks.com</code>.%', v_two);
+  PERFORM pg_temp.is_so('H3 the secrets and the log of each one', v_two LIKE '%<code>DIGITS_PUBLIC_KEY, DIGITS_SECRET_KEY, D7_API_TOKEN</code>%' AND v_two LIKE '%las líneas <code>[digits]</code>, <code>[d7]</code> y <code>[sms]</code>%', v_two);
+  PERFORM pg_temp.is_so('H4 only D7 without a table', v_d7 LIKE '%el mensaje (D7). %' AND v_d7 NOT LIKE '%igits%', v_d7);
+  v_two := pg_temp.email('{"default": ["digits", "d7"]}', 'credit');
+  PERFORM pg_temp.is_so('A1 D7 is the reserve: nobody is told that no one can sign in', v_two LIKE '[TriciGo] D7, la reserva de los SMS, se quedó sin saldo<%' AND v_two LIKE '%salen primero por <b>Digits Cloud</b>%' AND v_two NOT LIKE '%nadie puede iniciar%', v_two);
+  PERFORM pg_temp.is_so('A2 out of the route it is not the first either', pg_temp.email('{"default": ["digits"]}', 'credit') LIKE '%salen primero por <b>Digits Cloud</b>%');
+  v_d7 := pg_temp.email('{"default": ["d7", "digits"]}', 'credit');
+  PERFORM pg_temp.is_so('A3 D7 is the first: as before', v_d7 LIKE '[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan<%' AND v_d7 LIKE '%<b>nadie puede iniciar sesión por teléfono</b>%' AND v_d7 NOT LIKE '%igits%', v_d7);
+  PERFORM pg_temp.is_so('A4 and without a table', pg_temp.email(NULL, 'credit') = v_d7);
+END
+$t$;
 -- No receipts and no balance: the email still goes out.
 DO $t$
 DECLARE v_email text;
@@ -110,6 +148,9 @@ END
 $t$;
 
 -- ── Who may call them, as before ──
-SELECT pg_temp.is_so('G1 nobody of the apps calls ' || p.proname, NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
+SELECT pg_temp.is_so('G1 nobody of the apps calls ' || f.name, p.oid IS NOT NULL AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
   AND p.prosecdef AND position(chr(13) IN p.prosrc) = 0)
-FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_business_parcel_tell_team', '_admin_money_claim', 'check_sms_login_flow');
+FROM unnest(ARRAY['_sms_providers', '_business_parcel_tell_team', '_admin_money_claim', 'check_sms_login_flow', 'check_sms_delivery_health', 'alert_sms_insufficient_credit']) f(name)
+LEFT JOIN pg_proc p ON p.pronamespace = 'public'::regnamespace AND p.proname = f.name;
+SELECT pg_temp.is_so('G2 the shop still opens a claim', has_function_privilege('authenticated', 'public.open_business_claim(uuid,text,text,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.open_business_claim(uuid,text,text,uuid)', 'EXECUTE'));
+SELECT pg_temp.is_so('G3 not even the server calls the list of providers', NOT has_function_privilege('service_role', to_regprocedure('public._sms_providers()'), 'EXECUTE'));

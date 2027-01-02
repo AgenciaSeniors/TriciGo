@@ -167,6 +167,39 @@ describe('check-sms-balance (TG-29)', () => {
     expect(emails[0].subject).toContain('D7 se quedó sin saldo');
   });
 
+  // Digits goes first since 2026-12-25: nobody is told that people cannot sign in when only the reserve is empty.
+  for (const [what, usd, samples, subject] of [
+    ['empty', 0.03, [], '[TriciGo] D7, la reserva de los SMS, se quedó sin saldo ($0.03)'],
+    ['short', 12, [{ taken_at: at(60), balance_usd: 17 }], '[TriciGo] El saldo de D7, la reserva de los SMS, se acaba en ~2.4 h'],
+    ['low', 12, [], '[TriciGo] Saldo de D7 bajo ($12.00): es la reserva de los SMS'],
+  ] as Array<[string, number, Array<{ taken_at: string; balance_usd: number }>, string]>) {
+    it(`D7 as the reserve, ${what}: the email says that people still get in`, async () => {
+      balance = usd;
+      db.samples = samples;
+      db.config.set('sms_balance_status', 'ok');
+      db.config.set('sms_routes', { '+536': ['digits', 'd7'], default: ['digits', 'd7'] });
+      const { body } = await run();
+      expect(body.status).toBe(what);
+      expect(emails[0].subject).toBe(subject);
+      expect(emails[0].template).toContain('Los SMS salen primero por <b>Digits Cloud</b> y D7 es la reserva');
+      expect(emails[0].template).toContain('app.d7networks.com');
+      expect(emails[0].template).not.toMatch(/nadie puede iniciar|nadie podrá iniciar|recarga automática/);
+    });
+  }
+
+  it('D7 first in the table, or a table that cannot be read: the email of before', async () => {
+    for (const routes of [{ default: ['d7', 'digits'] }, '{broken', undefined]) {
+      emails = [];
+      db.config.clear();
+      db.config.set('business_notification_email', 'ops@example.com');
+      db.config.set('sms_balance_status', 'ok');
+      if (routes) db.config.set('sms_routes', routes);
+      balance = 0.03;
+      await run();
+      expect(emails[0].subject).toBe('[TriciGo] D7 se quedó sin saldo ($0.03): los códigos de entrada no llegan');
+    }
+  });
+
   it('stays quiet while short again within 2 h of the last email', async () => {
     balance = 12;
     db.samples = [{ taken_at: at(60), balance_usd: 17 }];

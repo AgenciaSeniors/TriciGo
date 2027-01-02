@@ -186,6 +186,30 @@ describe('check-digits-balance (TG-37)', () => {
     expect(emails[0].subject).toBe('[TriciGo] Digits se quedó sin saldo ($0.05): los +536 no reciben el código');
   });
 
+  // Digits goes first for every number since 2026-12-25.
+  it('Digits first, with D7 behind: who is left without SMS', async () => {
+    db.config.set('sms_digits_balance_status', 'ok');
+    db.config.set('sms_routes', '{"default": ["digits", "d7"]}');
+    balance = 0.05;
+    const { body } = await run();
+    expect(body.status).toBe('empty');
+    expect(emails[0].subject).toBe('[TriciGo] Digits, el proveedor principal de los SMS, se quedó sin saldo ($0.05)');
+    expect(emails[0].template).toContain('Digits manda <b>todos</b> los SMS.');
+    expect(emails[0].template).toContain('nadie con un +536 puede entrar por teléfono');
+    expect(emails[0].template).toContain('los demás dependen del saldo de D7');
+  });
+
+  it('Digits alone: nobody can get in', async () => {
+    db.config.set('sms_digits_balance_status', 'ok');
+    db.config.set('sms_routes', { default: ['digits'] });
+    balance = 2.9;
+    const { body } = await run();
+    expect(body.status).toBe('low');
+    expect(emails[0].subject).toBe('[TriciGo] Saldo de Digits bajo ($2.90): es el proveedor principal de los SMS');
+    expect(emails[0].template).toContain('no hay otro proveedor: <b>nadie puede entrar por teléfono</b>');
+    expect(emails[0].template).not.toContain('D7');
+  });
+
   it('stays quiet while low within the reminder interval, and reminds after it', async () => {
     db.config.set('sms_digits_balance_status', 'low');
     db.config.set('sms_digits_balance_alerted_status', 'low');

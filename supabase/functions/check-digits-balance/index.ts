@@ -9,6 +9,9 @@
 // siguiente proveedor y el código sale por D7, que no llega. Los +536 se quedan sin poder entrar
 // por teléfono, sin SOS y sin avisos de viaje, y ningún otro vigilante lo ve: D7 aceptó.
 //
+// Desde el 2026-12-25 es el primero para todos los números: el correo lo lee de platform_config.sms_routes
+// (_shared/sms.ts) y dice a quién deja sin SMS según la ruta.
+//
 // QUÉ HACE (cada 30 min, cron de 00730)
 //   • lee el saldo con _shared/digits-balance.ts (GET /api/Account/Balance, spendableCredit);
 //   • tres niveles con las funciones de _shared/sms-balance.ts: ok, low (≤ sms_digits_balance_alert_usd)
@@ -32,6 +35,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { fetchDigitsBalance } from '../_shared/digits-balance.ts';
+import { parseSmsRoutes, resolveSmsChain, SMS_PROVIDERS, SMS_ROUTES_KEY } from '../_shared/sms.ts';
 import {
   assessBalance,
   decideBalanceAlert,
@@ -82,6 +86,8 @@ function buildDigitsEmail(
   balance: number,
   thresholdUsd: number,
   nowIso: string,
+  /** The providers of platform_config.sms_routes, in the order they are tried. */
+  chain: string[],
 ): { subject: string; html: string } {
   const open = '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">';
   const foot = '<p style="color:#777;font-size:12px">Vigilante automático del saldo de Digits Cloud (check-digits-balance, 00730). '
@@ -107,6 +113,26 @@ function buildDigitsEmail(
     + '</table>';
   const what = '<p><b>Qué hacer:</b> recargar en <code>portal.totp.digits-cloud.com</code> (Saldo y recargas). '
     + 'A $0,01 por SMS a Cuba, cada $1 rinde unos 100 códigos.</p>';
+
+  if (chain[0] === 'digits') {
+    const after = chain.includes('d7')
+      ? 'salen por D7, la reserva, que no llega a los <b>+536</b>: <b>nadie con un +536 puede entrar por teléfono</b>, ni le llegan '
+        + 'el SOS ni los avisos de viaje, y los demás dependen del saldo de D7.</p>'
+      : 'no hay otro proveedor: <b>nadie puede entrar por teléfono</b>, ni salen el SOS ni los avisos de viaje.</p>';
+    const then = `Digits manda <b>todos</b> los SMS. Sin saldo los rechaza, y ${after}`;
+    const empty = level === 'empty';
+    const color = empty ? '#dc2626' : '#d97706';
+    return {
+      subject: empty
+        ? `[TriciGo] ${again}Digits, el proveedor principal de los SMS, se quedó sin saldo (${money})`
+        : `[TriciGo] ${again}Saldo de Digits bajo (${money}): es el proveedor principal de los SMS`,
+      html: open
+        + `<h2 style="color:${color};border-bottom:2px solid ${color};padding-bottom:8px">${empty ? 'Digits sin saldo' : 'Saldo de Digits bajo'}</h2>`
+        + `<p>${empty ? 'El saldo de Digits Cloud está prácticamente en cero.' : `El saldo de Digits Cloud bajó de <b>$${esc(thresholdUsd)}</b>.`} ${then}`
+        + table + what + foot,
+    };
+  }
+
   const why = 'Digits manda los códigos de entrada a los números <b>+536</b>, a los que D7 no llega. Sin saldo, '
     + 'Digits rechaza los envíos y el código sale por D7, que no se lo entrega a nadie: ';
 
@@ -160,6 +186,7 @@ Deno.serve(async (req) => {
       'sms_balance_realert_hours',
       'sms_balance_urgent_realert_hours',
       'business_notification_email',
+      SMS_ROUTES_KEY,
     ]);
   if (cfgError) {
     // Sin la configuración no hay umbrales, estado previo, último aviso ni destinatarios: decidir
@@ -175,6 +202,9 @@ Deno.serve(async (req) => {
   const realertHours = cfgNum(rows, 'sms_balance_realert_hours', 24);
   const urgentRealertHours = cfgNum(rows, 'sms_balance_urgent_realert_hours', 2);
   const prevStatus = cfgVal(rows, 'sms_digits_balance_status') ?? 'unknown';
+  // Who sends the codes, in order: the same table and the same rules as the sender (an unreadable one means D7).
+  const routes = parseSmsRoutes(rows.find((r) => r.key === SMS_ROUTES_KEY)?.value, Object.keys(SMS_PROVIDERS));
+  const chain = resolveSmsChain(routes?.routes ?? null, '');
 
   // ── Consultar el saldo a Digits ──────────────────────────────────────────────
   const publicKey = Deno.env.get('DIGITS_PUBLIC_KEY');
@@ -251,7 +281,7 @@ Deno.serve(async (req) => {
     if (!recipients.length) {
       console.log('[check-digits-balance] no business_notification_email — skip alert');
     } else {
-      const { subject, html } = buildDigitsEmail(kind, status, balance, thresholdUsd, nowIso);
+      const { subject, html } = buildDigitsEmail(kind, status, balance, thresholdUsd, nowIso, chain);
       for (const rcpt of recipients) {
         try {
           const r = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
