@@ -961,6 +961,7 @@
   },
 
   "chat": {
+    "error_title": "Error al cargar mensajes",
     "not_sent": "Puede que no se haya enviado: «{{message}}»",
     "not_sent_count_one": "Puede que no se haya enviado {{count}} mensaje",
     "not_sent_count_many": "Puede que no se hayan enviado {{count}} mensajes",
@@ -1100,9 +1101,9 @@
 
   "notifications": {
     "title": "Notificaciones",
-    "more_unread_one": "Hay {{count}} notificación sin leer más. Desliza para cargarla.",
-    "more_unread_many": "Hay {{count}} notificaciones sin leer más. Desliza para cargarlas.",
-    "more_unread_other": "Hay {{count}} notificaciones sin leer más. Desliza para cargarlas.",
+    "more_unread_one": "Hay {{count}} notificación más sin leer. Desliza para cargarla.",
+    "more_unread_many": "Hay {{count}} notificaciones más sin leer. Desliza para cargarlas.",
+    "more_unread_other": "Hay {{count}} notificaciones más sin leer. Desliza para cargarlas.",
     "empty": "Sin notificaciones",
     "empty_desc": "Aquí verás actualizaciones de viajes, ganancias y más",
     "load_error_title": "No se pudieron cargar las notificaciones",
