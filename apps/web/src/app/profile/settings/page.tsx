@@ -12,6 +12,7 @@ import { Group, List } from '@/components/ui/Group';
 import type { IconName } from '@/components/ui/Icon';
 import { SwitchRow } from '@/components/ui/Switch';
 import { WebErrorState } from '@/components/WebErrorState';
+import { WebPushGroup } from '@/components/WebPushGroup';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
 import { useLatestSave } from '@/lib/useLatestSave';
 import { useRead } from '@/lib/useRead';
@@ -83,6 +84,7 @@ export default function SettingsPage() {
         <ThemeChoices label={t('web.appearance')} />
       </Group>
       <NoticesGroup userId={userId} />
+      <WebPushGroup userId={userId} />
       <Group title={t('profile.section_account')}>
         <ButtonLink look="danger" wide href="/account/delete">{t('profile.delete_account')}</ButtonLink>
       </Group>
@@ -183,7 +185,7 @@ function ThemeChoices({ label }: { label: string }) {
   );
 }
 
-/** The site sends no push: these are the app's notifications, the SMS and the marketing emails (TG-136, TG-93). */
+/** What the account gets, on its phones and in the browsers of WebPushGroup, the SMS and the marketing emails (TG-136, TG-93). */
 function NoticesGroup({ userId }: { userId: string | null }) {
   const { t } = useTranslation();
   const notices = useRead(userId, readNotices);

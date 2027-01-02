@@ -5129,6 +5129,18 @@ SELECT status, count(*), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY dista
 FROM ride_offers GROUP BY 1;
 ```
 
+### Avisos en el navegador: Web Push (TG-18, 00878, 2027-01-01)
+
+Quien usa tricigo.com los activa en Configuración (`WebPushGroup`, `apps/web/src/lib/webPush.ts`), y `send-push` escribe a esos navegadores junto a los teléfonos, con las mismas personas, textos y categorías (`_shared/web-push.ts`). Está apagado, y la web no dice nada, hasta cargar `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY`. Encender, apagar y diagnosticar: `docs/runbooks/web-push.md`.
+- **El permiso se pide solo con un toque en ese interruptor.** Ninguna página lo pide al abrirse.
+- **Una suscripción es de una sesión en un navegador:** `session_id` apunta a `auth.sessions` con `ON DELETE CASCADE`, así que cerrar sesión desde cualquier lado o bloquear la cuenta la borra sin código nuestro. `useWebPushOwner` (en `providers.tsx`) hace además que el navegador suelte su dirección si la sesión abierta es otra. **Algo nuevo que valga mientras dure una sesión** puede usar la misma referencia.
+- **La dirección y las claves del navegador nunca van en una URL ni en un log.** Un filtro `.eq('endpoint', …)` las pondría en la URL: van por función. El mensaje de un `fetch` que falla en Deno trae la dirección: se registra solo `err.name`.
+- **Los teléfonos no esperan a los navegadores ni fallan con ellos,** y la respuesta de `send-push` cuenta solo teléfonos.
+- **Un aviso que ya salió puede llegar después de cerrar la sesión,** así que `push-sw.js` le pregunta al servidor (`is_web_push_current`) antes de mostrarlo. Sin un sí en 6 segundos muestra «Abre TriciGo para ver tus avisos.», sin nada de la persona: el navegador le quita el permiso a un sitio que recibe un aviso y no muestra ninguno. El id de una suscripción es nuevo cada vez que se activan, y por eso uno viejo nunca vale.
+- **Apagar dice qué dirección** (`unregister_web_push(p_endpoint)`), nunca «la de esta sesión»: un pedido que llega tarde borraba la que otra pestaña acababa de activar. En el navegador, las pestañas van de a una (`oneTabAtATime`, en `webPush.ts`).
+- `push-sw.js` no intercepta pedidos ni guarda páginas. No agregarle ninguna de las dos cosas. No tiene sesión ni variables: el servidor y la clave publicable le llegan en la URL con que se registra.
+- Ensayo: `supabase/tests/00878/run.sh`. **Estado:** sin aplicar en prod.
+
 ### La búsqueda NO tiene deadline en el servidor — el cartel de "no hay conductor" era mentira (verificado 2026-09-10)
 
 **`searching_abandon_seconds` NO es "cuánto busca el servidor".** Es la ventana de ABANDONO: `cleanup_orphan_searching_rides` solo cancela viajes cuyo `searching_seen_at` quedó viejo, o sea cuando la app del pasajero **dejó de mirar**. Mientras la pantalla de búsqueda está arriba, `useRideInit` late cada 30 s (`touch_searching_ride`) y esa columna nunca envejece. Y `retry_dispatch_expired_rides` (cron cada minuto) re-despacha **sin tope alguno**: cualquier viaje `searching` cuyo último despacho tenga >30 s y sin oferta viva. Igual `notify_offline_drivers_for_searching_rides`. **Conclusión: con la app abierta, la búsqueda es ilimitada.**
