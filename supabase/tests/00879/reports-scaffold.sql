@@ -12,7 +12,7 @@ SET SESSION AUTHORIZATION tricigo_owner;
 :f
 \set f `awk '/FUNCTION public.alert_sms_insufficient_credit\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { exit }' ../../migrations/00710_*.sql`
 :f
-\set f `awk '/FUNCTION public.check_sms_delivery_health\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { exit }' ../00640/scaffold.sql`
+\set f `awk '/^CREATE OR REPLACE FUNCTION public.check_sms_delivery_health\(/ { on = 1 } on { print } on && /^;/ { exit }' ../00640/scaffold.sql`
 :f
 DO $m00640$
 BEGIN
