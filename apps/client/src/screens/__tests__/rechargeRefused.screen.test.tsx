@@ -66,7 +66,7 @@ describe.each(['es', 'en', 'pt'] as const)('a payment that was refused, in %s', 
     backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: USER, status: 'failed', error_message: kept }]));
     await pays();
     await waitFor(() => expect(errors()).toHaveLength(1));
-    expect(errors()[0]).toMatchObject({ text1: SAYS[lng].title, text2: `${SAYS[lng][why]} ${SAYS[lng].check}` });
+    expect(errors()[0]).toMatchObject({ text1: SAYS[lng].title, text2: `${SAYS[lng].check} ${SAYS[lng][why]}` });
   });
 
   it('one that never opened', async () => {

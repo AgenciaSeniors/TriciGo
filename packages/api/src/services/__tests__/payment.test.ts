@@ -146,6 +146,14 @@ describe('paymentService', () => {
       expect(err.message).not.toMatch(/netopia|amount_|requests|token|limit\b|USD|html/i);
     });
 
+    // The gateway answers with a page when the function does not: "JSON Parse error: Unexpected character: <" reached the screen.
+    it.each([[502, '<html><body>502 Bad Gateway</body></html>'], [504, ''], [200, '<!doctype html>']])('a page instead of an answer (%i %j) is said in our words too', async (status, page) => {
+      answer(status, {}).mockImplementation(async () => new Response(page, { status }));
+      await expect(paymentService.createRechargeIntent(REQUEST)).rejects.toMatchObject({
+        code: 'RECHARGE_NOT_STARTED', message: 'No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.',
+      });
+    });
+
     it('for a recharge left to cover: what is owed and the rate, for the screen to say it before asking again (TG-493)', async () => {
       const fetchMock = answer(409, { ok: false, error: 'recharge_shortfall', shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 }, exchange_rate: 500, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' });
       const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);

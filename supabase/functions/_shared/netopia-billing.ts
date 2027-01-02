@@ -86,7 +86,7 @@ export function typedPhone(raw: unknown): string | null {
 
 /** What NETOPIA answered, without that phone: the text goes to the row of the payment, which the recipient reads. */
 export function withoutPhone(text: string, phone: string): string {
-  return phone ? text.split(phone).join('***').split(phone.slice(1)).join('***') : text;
+  return phone ? text.replace(new RegExp(`\\+?${phone.slice(1).split('').join('[\\s().-]*')}`, 'g'), '***') : text;
 }
 
 export function netopiaBilling(payer: {

@@ -332,7 +332,11 @@ export const paymentService = {
         }),
         signal: controller.signal,
       });
-      json = await res.json();
+      json = await res.json().catch((err: unknown) => {
+        // A page of the gateway instead of our answer: it says nothing that helps, and the error of reading it is English.
+        if ((err as Error | null)?.name === 'SyntaxError') return {};
+        throw err;
+      });
     } catch (err) {
       // An aborted fetch throws a terse AbortError ("Aborted"); translate our
       // own timeout into the friendly Spanish message instead of leaking it.

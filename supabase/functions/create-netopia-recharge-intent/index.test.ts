@@ -182,14 +182,15 @@ describe('create-netopia-recharge-intent handler', () => {
   });
   it.each([
     ['an error', () => Response.json({ error: { code: '99', message: 'Invalid phone +13055550123' } })],
+    ['an error, written another way', () => Response.json({ error: { code: '99', message: 'Invalid phone +1 (305) 555-0123' } })],
     ['a text that is not JSON', () => new Response('<p>13055550123 is not valid</p>', { status: 500 })],
   ])('does not store the phone when NETOPIA repeats it in %s', async (_what, answer) => {
     net.mockResolvedValueOnce(answer());
     const res = await call({ payer_phone: '+13055550123' });
     expect(res.status).toBe(502);
-    expect(await res.text()).not.toContain('3055550123');
+    expect(await res.text()).not.toMatch(/0123/);
     expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: expect.stringContaining('***') });
-    expect(JSON.stringify(db.tables.payment_intents)).not.toContain('3055550123');
+    expect(JSON.stringify(db.tables.payment_intents)).not.toMatch(/0123/);
   });
   // TG-491: the number on the form is of the person who receives.
   it('never takes the country from the recipient\'s phone', async () => {

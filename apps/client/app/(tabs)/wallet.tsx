@@ -393,7 +393,7 @@ function WebWalletScreen() {
         Toast.show({
           type: 'error',
           text1: t('wallet.recharge_failed', { defaultValue: 'El pago no se completó' }),
-          text2: `${translateNetopiaError(intent.error_message, t)} ${t('wallet.before_paying_again')}`,
+          text2: `${t('wallet.before_paying_again')} ${translateNetopiaError(intent.error_message, t)}`, // the end is what large text cuts
         });
       } else if (intent?.status === 'refunded') {
         await clearPendingRecharge();
@@ -1369,7 +1369,7 @@ function NativeWalletScreen() {
         Toast.show({
           type: 'error',
           text1: t('wallet.recharge_failed', { defaultValue: 'El pago no se completó' }),
-          text2: `${translateNetopiaError(final.error_message, t)} ${t('wallet.before_paying_again')}`,
+          text2: `${t('wallet.before_paying_again')} ${translateNetopiaError(final.error_message, t)}`, // the end is what large text cuts
         });
       } else {
         // status='pending' / 'created' / 'processing' — webhook still in
