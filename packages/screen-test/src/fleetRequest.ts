@@ -281,7 +281,7 @@ export function fleetRequestCases(
   });
 
   const names = () => server.drivers.map((d) => d.driver_name);
-  const readOnly = () => [...document.querySelectorAll<HTMLInputElement>('input')].map((input) => input.readOnly);
+  const readOnly = () => Array.from(document.querySelectorAll<HTMLInputElement>('input')).map((input) => input.readOnly);
   const lineIsBack = () => { server.offline = false; };
 
   describe('what it confirms is what the server has (TG-18, second round of the cross-review)', () => {
