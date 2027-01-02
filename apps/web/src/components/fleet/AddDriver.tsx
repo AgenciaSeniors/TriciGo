@@ -100,7 +100,7 @@ export function AddDriver({ fleet, members, onCancel, onFailed, onAdded }: {
       let licenseFailure: string | null = null;
       if (license) {
         try {
-          await fleetService.uploadMemberLicense({ fleet_member_id: saved.id, corporate_account_id: fleet.corporate_account_id, ...license.photo });
+          await fleetService.uploadMemberLicense({ fleet_id: fleet.id, fleet_member_id: saved.id, corporate_account_id: fleet.corporate_account_id, ...license.photo });
         } catch (err) {
           console.error('Licence not uploaded:', err);
           licenseFailure = t(fleetFailure(err, 'fleet.add_driver_license_failed').textKey);

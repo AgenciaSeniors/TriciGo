@@ -22,6 +22,49 @@ $function$;
 \ir ../../migrations/00791_submit_corporate_client_request.sql
 \ir ../../migrations/00793_submit_corporate_client_request_keyed.sql
 \ir ../../migrations/00796_corporate_request_details.sql
+-- leave_fleet of 00676, the only function of production that 00885 replaces.
+CREATE OR REPLACE FUNCTION public.leave_fleet(p_member_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_me      uuid := auth.uid();
+  v_fleet   uuid;
+  v_driver  uuid;
+  v_status  text;
+  v_trusted text;
+BEGIN
+  IF v_me IS NULL THEN
+    RETURN jsonb_build_object('error', 'forbidden');
+  END IF;
+
+  SELECT fm.fleet_id, fm.driver_id, fm.status INTO v_fleet, v_driver, v_status
+  FROM public.fleet_members fm
+  WHERE fm.id = p_member_id
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('error', 'not_found');
+  END IF;
+  IF v_driver IS DISTINCT FROM v_me THEN
+    RETURN jsonb_build_object('error', 'forbidden');
+  END IF;
+  IF v_status NOT IN ('active', 'approved', 'pending_signup', 'inactive') THEN
+    RETURN jsonb_build_object('error', 'not_active');
+  END IF;
+
+  v_trusted := current_setting('app.trusted_fleet_update', true);
+  PERFORM set_config('app.trusted_fleet_update', '1', true);
+  UPDATE public.fleet_members SET status = 'inactive'
+  WHERE fleet_id = v_fleet AND driver_id = v_me AND status IN ('active', 'approved', 'pending_signup');
+  PERFORM set_config('app.trusted_fleet_update', COALESCE(v_trusted, ''), true);
+
+  RETURN jsonb_build_object('success', true);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.leave_fleet(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.leave_fleet(uuid) TO authenticated, service_role;
 RESET ROLE;
 
 -- Four people who have nothing yet. handle_new_user makes their row in public.users.

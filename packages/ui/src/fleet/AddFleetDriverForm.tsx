@@ -116,9 +116,11 @@ export function AddFleetDriverForm({
         ? t('fleet.add_driver_exists', { defaultValue: 'Ese teléfono ya está en tu flota.' })
         : kind === 'reviewed'
           ? t('fleet.error_reviewed')
-          : t('fleet.add_driver_failed', {
-              defaultValue: 'No se pudo agregar al conductor. Revisa tu conexión e inténtalo de nuevo.',
-            });
+          : kind === 'changed'
+            ? t('fleet.error_changed')
+            : t('fleet.add_driver_failed', {
+                defaultValue: 'No se pudo agregar al conductor. Revisa tu conexión e inténtalo de nuevo.',
+              });
       setSubmitError(message);
       announce(message);
       setSubmitting(false);
@@ -129,6 +131,7 @@ export function AddFleetDriverForm({
     if (license) {
       try {
         await fleetService.uploadMemberLicenseFromUri({
+          fleet_id: fleetId,
           fleet_member_id: saved.id,
           corporate_account_id: corporateAccountId,
           uri: license.uri,

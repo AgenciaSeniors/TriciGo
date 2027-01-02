@@ -12,7 +12,7 @@
 //
 // F01 to F10 are the findings of the cross-review of PR #2229, and R2 and R4 the
 // ones of its second and fourth rounds: what the page confirms is what the
-// server has. A request and an invitation are saved whole or not at all (00885).
+// server has. A request, and every change of the owner, are saved whole, once and in order (00885).
 // ============================================================
 
 import { act, type AnchorHTMLAttributes } from 'react';
@@ -22,7 +22,7 @@ import { buildFleetRequest, createFleetRequestSubmission, webLocks } from '@tric
 import type { DriverFleet, FleetInviteSend, FleetMember, FleetMembership } from '@tricigo/types';
 import { cleanupScreens, flush, getButton, getField, inAct, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { inviteFleetDriver, submitFleetRequest, type FleetTables } from '@tricigo/screen-test/fleetServer';
+import { changeFleet, submitFleetRequest, type FleetTables } from '@tricigo/screen-test/fleetServer';
 import { tr } from '@tricigo/screen-test/i18n';
 import { removeWebLocks } from '@tricigo/screen-test/web-locks';
 
@@ -50,7 +50,7 @@ const account = (more: Partial<Account> = {}): Account => ({
 const fleetRow = (more: Partial<DriverFleet> = {}): DriverFleet => ({
   id: FLEET, corporate_account_id: ACCOUNT, name: 'TaxiHabana', city: 'La Habana', vehicle_count_estimate: 12, vehicle_types: ['moto_standard'],
   operating_zones: ['Vedado', 'Miramar'], estimated_rides_per_day_per_vehicle: 8, operating_hours_start: '06:00:00', operating_hours_end: '22:00:00',
-  notes: 'Responsable: Ana', created_at: '2026-12-01T12:00:00Z', updated_at: '2026-12-01T12:00:00Z', ...more,
+  notes: 'Responsable: Ana', created_at: '2026-12-01T12:00:00Z', updated_at: '2026-12-01T12:00:00Z', last_change: crypto.randomUUID(), ...more,
 });
 const driver = (n: number, name: string, more: Partial<FleetMember> = {}): FleetMember => ({
   id: uuid(n), fleet_id: FLEET, driver_id: null, driver_name: name, driver_phone: `+535555${String(n).padStart(4, '0')}`, driver_email: null,
@@ -62,7 +62,7 @@ const membership = (n: number, more: Partial<FleetMembership> = {}): FleetMember
 });
 
 const SUBMIT = 'submit_fleet_request';
-const INVITE = 'invite_fleet_driver';
+const CHANGE = 'change_fleet';
 const text = (key: string, options?: Record<string, unknown>) => tr(`fleet.${key}`, { ns: 'web', ...options });
 const page = (key: string, options?: Record<string, unknown>) => tr(`fleet_page.${key}`, { ns: 'web', ...options });
 const sentUnread = () => tr('corporate_request.result_status_unavailable', { ns: 'web' });
@@ -81,7 +81,6 @@ let instead: Record<string, (req: FakeRequest) => Response | Promise<Response | 
 let lost: Record<string, number>;
 /** The requests the server knows. */
 let receipts: FleetTables['receipts'];
-let made = 0;
 /** The tables above, for the two functions of 00885. */
 const tables = {
   get companies() { return accounts; }, set companies(rows) { accounts = rows; },
@@ -100,6 +99,8 @@ const query = (req: FakeRequest) => new URL(req.path, 'https://screen-test.inval
 const caller = (req: FakeRequest) => (JSON.parse(Buffer.from(req.headers['authorization']!.split('.')[1]!, 'base64url').toString()) as { sub: string }).sub;
 const requests = (method: string, name: string) => backend.requests.filter((r) => r.method === method && new RegExp(`/${name}(\\?|$)`).test(r.path));
 
+const changes = (kind: string) => requests('POST', CHANGE).filter((r) => (r.body as { p_kind: string }).p_kind === kind);
+
 /** The eq. and in.() filters of PostgREST. */
 function matching<T extends object>(req: FakeRequest, rows: T[]): T[] {
   return rows.filter((row) => [...query(req)].every(([column, filter]) => {
@@ -111,31 +112,11 @@ function matching<T extends object>(req: FakeRequest, rows: T[]): T[] {
   }));
 }
 
-/** A table as PostgREST serves it: reads, inserts, upserts, updates and deletes of what the filters match. */
-function table<T extends { id: string }>(
-  name: string, rows: () => T[], set: (rows: T[]) => void, same: (a: T, b: T) => boolean,
-  /** What an update leaves, when a trigger has a say. */
-  saved = (row: T, change: Partial<T>): T => ({ ...row, ...change }),
-) {
+/** A table as PostgREST serves it. The page writes none: its two functions do (00885). */
+function table(name: string, rows: () => object[]) {
   backend.onPath(`/rest/v1/${name}`, async (req) => {
     const other = await instead[`${req.method} ${name}`]?.(req);
-    if (other) return other;
-    if (req.method === 'POST') {
-      const fresh = ([req.body].flat() as T[]).map((row) => ({ ...row, id: uuid(5000 + made++), added_at: '2026-12-20T12:00:00Z' }));
-      const known = (row: T) => rows().find((r) => same(r, row));
-      const ignore = (req.headers['prefer'] ?? '').includes('ignore-duplicates');
-      const answer = fresh.map((row) => (known(row) ? { ...known(row)!, ...(ignore ? {} : { ...row, id: known(row)!.id }) } : row));
-      set([...rows().filter((r) => !answer.some((row) => row.id === r.id)), ...answer]);
-      return arrives(`POST ${name}`, restRowsResponse(req, answer));
-    }
-    let hit = matching(req, rows());
-    if (req.method === 'PATCH') {
-      const after = new Map(hit.map((row) => [row, saved(row, req.body as Partial<T>)]));
-      set(rows().map((row) => after.get(row) ?? row));
-      hit = [...after.values()];
-    }
-    if (req.method === 'DELETE') set(rows().filter((row) => !hit.includes(row)));
-    return arrives(`${req.method} ${name}`, restRowsResponse(req, hit));
+    return other ?? (req.method === 'GET' ? restRowsResponse(req, matching(req, rows())) : failed());
   });
 }
 
@@ -164,15 +145,13 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ phone: query(req).get('id') === `eq.${ANA.id}` ? ANA.phone : null }]));
-  table('corporate_accounts', () => accounts, (rows) => { accounts = rows; }, () => false);
-  table('driver_fleets', () => fleets, (rows) => { fleets = rows; }, (a, b) => a.corporate_account_id === b.corporate_account_id);
-  table('fleet_members', () => drivers, (rows) => { drivers = rows; }, (a, b) => a.fleet_id === b.fleet_id && a.driver_phone === b.driver_phone,
-    // 00600: what TriciGo reviewed stays as it was reviewed, and the update answers OK.
-    (row, change) => (row.status === 'pending_review' ? { ...row, ...change } : row));
-  table('fleet_invite_sends', () => sends as unknown as { id: string }[], () => {}, () => false);
+  table('corporate_accounts', () => accounts);
+  table('driver_fleets', () => fleets);
+  table('fleet_members', () => drivers);
+  table('fleet_invite_sends', () => sends);
   rpc('get_my_fleet_memberships', (req) => memberships[caller(req)] ?? []);
   rpc(SUBMIT, (req) => submitFleetRequest(tables, caller(req), req.body));
-  rpc(INVITE, (req) => inviteFleetDriver(tables, req.body));
+  rpc(CHANGE, (req) => changeFleet(tables, caller(req), req.body));
   rpc('leave_fleet', (req) => {
     const left = (req.body as { p_member_id: string }).p_member_id;
     memberships = { ...memberships, [caller(req)]: (memberships[caller(req)] ?? []).filter((m) => m.member_id !== left) };
@@ -736,7 +715,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
     owns();
     await open(text('members_empty'));
     await fillDriver();
-    lost[`POST ${INVITE}`] = 1;
+    lost[`POST ${CHANGE}`] = 1;
     await press(getButton(text('add_driver')));
     await waitFor(() => expect(screenText()).toContain(text('add_driver_done')));
     await waitFor(() => expect(row('Luis Gómez')).toBeTruthy());
@@ -747,7 +726,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
     owns();
     await open(text('members_empty'));
     await fillDriver();
-    lost[`POST ${INVITE}`] = 2;
+    lost[`POST ${CHANGE}`] = 2;
     // The list cannot be read either, so nobody sees that it arrived.
     instead['GET fleet_members'] = failed;
     await press(getButton(text('add_driver')));
@@ -767,7 +746,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
     await open(text('members_empty'));
     await fillDriver();
     if (photo === 'with a photo') await pickPhoto(document.querySelector('form input[type="file"]')!);
-    lost[`POST ${INVITE}`] = 2;
+    lost[`POST ${CHANGE}`] = 2;
     await press(getButton(text('add_driver')));
     await waitFor(() => expect(screenText()).toContain(text(photo === 'with a photo' ? 'add_driver_license_failed' : 'add_driver_done')));
     expect(field('fleet-new-driver-name')).toBeNull();
@@ -779,7 +758,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
     owns();
     await open(text('members_empty'));
     await fillDriver();
-    lost[`POST ${INVITE}`] = 2;
+    lost[`POST ${CHANGE}`] = 2;
     instead['GET fleet_members'] = failed;
     await press(getButton(text('add_driver')));
     await waitFor(() => expect(screenText()).toContain(text('add_driver_failed')));
@@ -798,7 +777,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
     owns();
     await open(text('members_empty'));
     await fillDriver();
-    lost[`POST ${INVITE}`] = 2;
+    lost[`POST ${CHANGE}`] = 2;
     instead['GET fleet_members'] = failed;
     await press(getButton(text('add_driver')));
     await waitFor(() => expect(screenText()).toContain(text('add_driver_failed')));
@@ -813,13 +792,13 @@ describe('/profile/fleet, the drivers of its owner', () => {
     const marta = driver(12, 'Marta Ruiz', { status: 'rejected', rejected_reason: 'La licencia está vencida' });
     owns([marta]);
     await open('Marta Ruiz');
-    instead[`POST ${INVITE}`] = failed;
+    instead[`POST ${CHANGE}`] = failed;
     const again = () => inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))!;
     await press(again());
     await waitFor(() => expect(row('Marta Ruiz').textContent).toContain(text('error_action_failed')));
     expect(drivers).toEqual([marta]);
 
-    delete instead[`POST ${INVITE}`];
+    delete instead[`POST ${CHANGE}`];
     await press(again());
     await waitFor(() => expect(row('Marta Ruiz').textContent).toContain(text('member_status.pending_review')));
     expect(document.querySelectorAll('li')).toHaveLength(1);
@@ -828,7 +807,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
   it('with an invitation that had arrived sent again, the list says that the number has a place', async () => {
     owns([driver(12, 'Marta Ruiz', { status: 'rejected' })]);
     await open('Marta Ruiz');
-    lost[`POST ${INVITE}`] = 2;
+    lost[`POST ${CHANGE}`] = 2;
     // The list cannot be read either: the old row stays, with its button.
     instead['GET fleet_members'] = failed;
     await press(inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))!);
@@ -843,7 +822,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
   it('with the answer of an invitation lost, the list says that the driver is in review', async () => {
     owns([driver(12, 'Marta Ruiz', { status: 'rejected', rejected_reason: 'La licencia está vencida' })]);
     await open('Marta Ruiz');
-    lost[`POST ${INVITE}`] = 1;
+    lost[`POST ${CHANGE}`] = 1;
     await press(inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))!);
     await waitFor(() => expect(row('Marta Ruiz').textContent).toContain(text('member_status.pending_review')));
     expect(inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))).toBeUndefined();
@@ -865,7 +844,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
     await pickPhoto(row('Luis Gómez').querySelector('input[type="file"]')!);
     await waitFor(() => expect(row('Luis Gómez').textContent).toContain(text('license_done')));
     expect(row('Luis Gómez').textContent).toContain(text('license_attached'));
-    expect(requests('POST', INVITE)).toHaveLength(1);
+    expect(changes('invite')).toHaveLength(1);
   });
 
   async function fillDriver(name = 'Luis Gómez', phone = '51234567') {
@@ -937,7 +916,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
     expect(screenText()).not.toContain(text('add_driver_license_failed'));
     await waitFor(() => expect(row('Luis Gómez').textContent).toContain(text('member_status.approved')));
     expect(row('Luis Gómez').querySelector('input[type="file"]')).toBeNull();
-    expect(requests('POST', INVITE)).toHaveLength(1);
+    expect(changes('invite')).toHaveLength(1);
   });
 
   // F04: 00600 answers OK and keeps the licence that was reviewed.
@@ -996,7 +975,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
     await press(inRow('Luis Gómez', text('action.remove_for', { name: 'Luis Gómez' }))!);
     expect(screenText()).toContain(text('remove_confirm_body_active', { name: 'Luis Gómez' }));
     await press(inDialog(tr('cancel')));
-    expect(requests('DELETE', 'fleet_members')).toHaveLength(0);
+    expect(changes('remove')).toHaveLength(0);
 
     await press(inRow('Luis Gómez', text('action.remove_for', { name: 'Luis Gómez' }))!);
     await press(inDialog(text('action.remove')));
@@ -1009,7 +988,7 @@ describe('/profile/fleet, the drivers of its owner', () => {
 
   it('a driver the server did not take out is said, never a silent success', async () => {
     owns([driver(11, 'Luis Gómez')]);
-    instead['DELETE fleet_members'] = () => json([]);
+    instead[`POST ${CHANGE}`] = () => json({ error: 'gone' });
     await open('Luis Gómez');
     await press(inRow('Luis Gómez', text('action.remove_for', { name: 'Luis Gómez' }))!);
     await press(inDialog(text('action.remove')));
@@ -1065,10 +1044,10 @@ describe('/profile/fleet, the data of the fleet', () => {
     await press(getButton(text('edit_save')));
     expect(document.getElementById('fleet-edit-city-error')!.textContent).toBe(text('edit_city_required'));
     expect(document.activeElement).toBe(field('fleet-edit-city'));
-    expect(requests('PATCH', 'driver_fleets')).toHaveLength(0);
+    expect(changes('details')).toHaveLength(0);
 
     await typeInto(field('fleet-edit-city'), 'Matanzas');
-    instead['PATCH driver_fleets'] = failed;
+    instead[`POST ${CHANGE}`] = failed;
     await press(getButton(text('edit_save')));
     await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
     // A read meanwhile does not write over it.
@@ -1078,74 +1057,156 @@ describe('/profile/fleet, the data of the fleet', () => {
   });
 });
 
-// F05
-describe('/profile/fleet, a new name that was saved in one place only', () => {
-  it.each(['corporate_accounts', 'driver_fleets'])('with %s failed, the next try saves both before it says so', async (where) => {
-    owns();
-    await open(text('members_empty'));
-    await press(getButton(text('edit_fleet')));
-    await typeInto(field('fleet-edit-name'), 'TaxiHabana Este');
-    instead[`PATCH ${where}`] = failed;
-    await press(getButton(text('edit_save')));
-    await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
-    expect(screenText()).not.toContain(text('edit_done'));
-
-    delete instead[`PATCH ${where}`];
-    await press(getButton(text('edit_save')));
-    await waitFor(() => expect(screenText()).toContain(text('edit_done')));
-    expect([accounts[0]!.name, fleets[0]!.name]).toEqual(['TaxiHabana Este', 'TaxiHabana Este']);
-  });
-});
-
-describe('/profile/fleet, a rename that stopped half way (R2, F01)', () => {
+// F05, and F01 of the second round: the name of the fleet and the one of its company were two writes.
+describe('/profile/fleet, a new name is saved in both places or in none', () => {
   const rename = async (to: string) => {
     await typeInto(field('fleet-edit-name'), to);
     await press(getButton(text('edit_save')));
   };
+  const names = () => [accounts[0]!.name, fleets[0]!.name];
 
-  it.each((['corporate_accounts', 'driver_fleets'] as const).flatMap((where) => (['failed', 'lost'] as const).map((how) => [where, how] as const)),
-  )('with %s %s, going back to the name of before leaves it in both', async (where, how) => {
-    owns();
-    await open(text('members_empty'));
-    await press(getButton(text('edit_fleet')));
-    if (how === 'failed') instead[`PATCH ${where}`] = failed;
-    else lost[`PATCH ${where}`] = 1;
-    await rename('TaxiHabana Este');
-    await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
+  it.each(['failed', 'lost'].flatMap((how) => ['TaxiHabana Este', 'TaxiHabana', 'Otro'].map((then) => [how, then] as const)))(
+    'with the first try %s, saving «%s» leaves it in both', async (how, then) => {
+      owns();
+      await open(text('members_empty'));
+      await press(getButton(text('edit_fleet')));
+      if (how === 'failed') instead[`POST ${CHANGE}`] = failed;
+      else lost[`POST ${CHANGE}`] = 2;
+      await rename('TaxiHabana Este');
+      await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
+      expect(screenText()).not.toContain(text('edit_done'));
 
-    delete instead[`PATCH ${where}`];
-    await rename('TaxiHabana');
-    await waitFor(() => expect(screenText()).toContain(text('edit_done')));
-    expect([accounts[0]!.name, fleets[0]!.name]).toEqual(['TaxiHabana', 'TaxiHabana']);
-  });
-
-  it('left there, the next change of anything leaves the same name in both', async () => {
-    owns();
-    await open(text('members_empty'));
-    await press(getButton(text('edit_fleet')));
-    instead['PATCH driver_fleets'] = failed;
-    await rename('TaxiHabana Este');
-    await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
-    await press(getButton(tr('cancel')));
-    delete instead['PATCH driver_fleets'];
-
-    await press(getButton(text('edit_fleet')));
-    expect(field('fleet-edit-name').value).toBe('TaxiHabana');
-    await typeInto(field('fleet-edit-city'), 'Matanzas');
-    await press(getButton(text('edit_save')));
-    await waitFor(() => expect(screenText()).toContain(text('edit_done')));
-    expect([accounts[0]!.name, fleets[0]!.name]).toEqual(['TaxiHabana', 'TaxiHabana']);
-  });
+      delete instead[`POST ${CHANGE}`];
+      await rename(then);
+      await waitFor(() => expect(screenText()).toContain(text('edit_done')));
+      expect(names()).toEqual([then, then]);
+    });
 
   it('with the answer lost, the page shows the fleet as it is now, and the form what was typed', async () => {
     owns();
     await open(text('members_empty'));
     await press(getButton(text('edit_fleet')));
-    lost['PATCH driver_fleets'] = 1;
+    lost[`POST ${CHANGE}`] = 2;
     await rename('TaxiHabana Este');
     await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
     await waitFor(() => expect(document.querySelector('h2')!.textContent).toBe('TaxiHabana Este'));
     expect(field('fleet-edit-name').value).toBe('TaxiHabana Este');
+  });
+});
+
+// Fifth round, R1-01, and the same for everything else the owner does.
+describe('/profile/fleet, a change that arrives late', () => {
+  const inList = (name: string, action: string) => press(inRow(name, text(`action.${action}_for`, { name }))!);
+  const takeOut = async (name: string) => {
+    await inList(name, 'remove');
+    await press(inDialog(text('action.remove')));
+  };
+  const save = async (id: string, value: string) => {
+    await typeInto(field(id), value);
+    await press(getButton(text('edit_save')));
+  };
+  const says = (what: string) => waitFor(() => expect(screenText()).toContain(what));
+  const photo = (name: string) => pickPhoto(row('Luis Gómez').querySelector('input[type="file"]')!, new File([name], `${name}.png`, { type: 'image/png' }));
+
+  it.each<[string, FleetMember[], () => Promise<unknown>, () => Promise<unknown>]>([
+    ['an invitation, after its correction', [driver(9, 'Raúl Soto')], async () => {
+      await press(getButton(text('add_driver')));
+      await typeInto(field('fleet-new-driver-name'), 'Luis Gómez');
+      await typeInto(field('fleet-new-driver-phone'), '51234567');
+      // The list cannot be read either, so the form stays to be corrected.
+      instead['GET fleet_members'] = failed;
+      await press(getButton(text('add_driver')));
+      await says(text('add_driver_failed'));
+      delete instead['GET fleet_members'];
+    }, async () => {
+      await typeInto(field('fleet-new-driver-name'), 'Rosa Díaz');
+      await typeInto(field('fleet-new-driver-phone'), '52223333');
+      await press(getButton(text('add_driver')));
+      await says(text('add_driver_done'));
+    }],
+    ['an invitation made again, after the driver was taken out', [driver(12, 'Marta Ruiz', { status: 'rejected' })], async () => {
+      await inList('Marta Ruiz', 'reinvite');
+      await waitFor(() => expect(row('Marta Ruiz').textContent).toContain(text('member_status.pending_review')));
+    }, async () => {
+      await takeOut('Marta Ruiz');
+      await says(text('removed_done'));
+    }],
+    ['the data of the fleet, after other data', [driver(9, 'Raúl Soto')], async () => {
+      await press(getButton(text('edit_fleet')));
+      await save('fleet-edit-city', 'Matanzas');
+      await says(text('edit_failed'));
+    }, async () => {
+      await save('fleet-edit-city', 'Cienfuegos');
+      await says(text('edit_done'));
+    }],
+    ['the photo of a licence, after another one', [driver(11, 'Luis Gómez')], async () => {
+      await photo('uno');
+      await says(text('error_license_failed'));
+    }, async () => {
+      await photo('dos');
+      await says(text('license_done'));
+    }],
+  ])('%s, changes nothing', async (_what, list, first, then) => {
+    owns(list);
+    await open(list[0]!.driver_name);
+    // The first copy is held up on its way. The service sends it again: that one arrives, and its answer does not.
+    let late: unknown;
+    instead[`POST ${CHANGE}`] = (req) => {
+      late = req.body;
+      delete instead[`POST ${CHANGE}`];
+      return json({ message: 'The upstream server is timing out' }, { status: 504 });
+    };
+    lost[`POST ${CHANGE}`] = 1;
+    await first();
+    expect(requests('POST', CHANGE).map((r) => r.body)).toEqual([late, late]);
+
+    await then();
+    const now = structuredClone([accounts, fleets, drivers]);
+    expect(changeFleet(tables, ANA.id, late)).toEqual({ error: 'changed', last_change: fleets[0]!.last_change });
+    expect([accounts, fleets, drivers]).toEqual(now);
+  });
+
+  it('a form that stayed open does not write over what the phone changed without saying so', async () => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('edit_fleet')));
+    fleets = [fleetRow({ city: 'Matanzas' })];
+    // Reading it again is not showing it in the form.
+    await tabComesBack();
+    await flush();
+    await save('fleet-edit-name', 'TaxiHabana Este');
+    await says(text('error_changed'));
+    expect(fleets[0]).toMatchObject({ name: 'TaxiHabana', city: 'Matanzas' });
+    // Told of it, the owner saves theirs.
+    await press(getButton(text('edit_save')));
+    await says(text('edit_done'));
+    expect(fleets[0]).toMatchObject({ name: 'TaxiHabana Este', city: 'La Habana' });
+  });
+
+  it('a driver the phone changed is not taken out before the owner sees the list as it is', async () => {
+    owns([driver(11, 'Luis Gómez')]);
+    await open('Luis Gómez');
+    drivers = [driver(11, 'Rosa Díaz')];
+    fleets = [fleetRow()];
+    await takeOut('Luis Gómez');
+    await says(text('error_changed'));
+    expect(row('Rosa Díaz')).toBeTruthy();
+    await takeOut('Rosa Díaz');
+    await says(text('removed_done'));
+    expect(drivers).toEqual([]);
+  });
+
+  it('the photos of two drivers sent at once are both saved', async () => {
+    owns([driver(11, 'Luis Gómez'), driver(12, 'Marta Ruiz')]);
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onFunction('storage-upload', async () => { await held; return json({ ok: true }); });
+    await open('Luis Gómez');
+    for (const name of ['Luis Gómez', 'Marta Ruiz']) await pickPhoto(row(name).querySelector('input[type="file"]')!);
+    expect(changes('license')).toHaveLength(0);
+    await inAct(() => answer());
+    await waitFor(() => expect(drivers.map((d) => d.license_doc_path !== null)).toEqual([true, true]));
+    await waitFor(() => expect([...document.querySelectorAll('li')].filter((li) => li.textContent!.includes(text('license_done')))).toHaveLength(2));
   });
 });
 
@@ -1190,7 +1251,7 @@ describe('/profile/fleet, an owner with two fleets (F01)', () => {
     expect(field('fleet-new-driver-name')).toBeNull();
     await press(getButton(text('add_driver')));
     expect(field('fleet-new-driver-name').value).toBe('');
-    expect(requests('POST', INVITE)).toHaveLength(0);
+    expect(changes('invite')).toHaveLength(0);
   });
 });
 

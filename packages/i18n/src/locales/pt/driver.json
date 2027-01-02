@@ -1670,6 +1670,7 @@
     "error_too_soon": "Enviamos o convite há pouco. Tente de novo em algumas horas.",
     "error_limit": "O limite de reenvios foi atingido. Tente mais tarde.",
     "error_invite_failed": "Não foi possível reenviar o convite. Tente de novo.",
+    "error_changed": "Sua frota mudou em outro lugar. Veja como ficou e tente de novo.",
     "error_reviewed": "A TriciGo já analisou este motorista e isso já não pode ser alterado. Remova-o e convide-o de novo se precisar.",
     "error_not_removed": "Não foi possível remover o motorista. Atualizamos a lista; tente de novo.",
     "error_license_failed": "Não foi possível enviar a carteira. Verifique sua conexão e tente de novo.",

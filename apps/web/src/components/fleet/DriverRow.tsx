@@ -18,7 +18,7 @@ import { readLicensePhoto } from './licensePhoto';
 import { TONES } from './tones';
 
 /** The server answered that the list on the page is old: it is read again before saying so. */
-const OLD_LIST: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', 'exists'];
+const OLD_LIST: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', 'exists', 'changed'];
 
 /** What a message says and how: `error` is read out at once. */
 export interface Said { tone: 'success' | 'error'; text: string }
@@ -55,7 +55,7 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
       const read = readAgain();
       if (OLD_LIST.includes(kind)) await read;
       // With these the row may have left the list: an invitation that was sent again took its place.
-      if (kind === 'not_removed' || kind === 'exists') onSaid(failed);
+      if (kind === 'not_removed' || kind === 'exists' || kind === 'changed') onSaid(failed);
       else setSaid(failed);
     } finally {
       setRunning(null);
@@ -71,7 +71,7 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
     });
     if (!sure) return;
     await run('remove', async () => {
-      await fleetService.removeMember(member.id);
+      await fleetService.removeMember(member);
       onGone();
       onSaid({ tone: 'success', text: t('fleet.removed_done') });
     });
@@ -96,7 +96,7 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
       setSaid({ tone: 'error', text: t('account.photo_unreadable') });
       return;
     }
-    const { storage_path } = await fleetService.uploadMemberLicense({ fleet_member_id: member.id, corporate_account_id: account.id, ...photo });
+    const { storage_path } = await fleetService.uploadMemberLicense({ fleet_id: member.fleet_id, fleet_member_id: member.id, corporate_account_id: account.id, ...photo });
     onLicense(storage_path);
     setSaid({ tone: 'success', text: t('fleet.license_done') });
   }, 'fleet.error_license_failed');

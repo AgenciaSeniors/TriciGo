@@ -9,9 +9,10 @@
 import type { ComponentType } from 'react';
 import { Alert, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fleetService } from '@tricigo/api';
 import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from './dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from './fakeSupabase';
-import { inviteFleetDriver, submitFleetRequest, type FakeCompany, type FakeDriver, type FakeFleet, type FleetTables } from './fleetServer';
+import { changeFleet, submitFleetRequest, type FakeCompany, type FakeDriver, type FakeFleet, type FleetTables } from './fleetServer';
 import { tr } from './i18n';
 import AsyncStorage from './stubs/async-storage';
 import { refocusScreens, router, setSearchParams } from './stubs/expo-router';
@@ -22,9 +23,9 @@ const OWNER = '00000000-0000-4000-8000-0000000f1ee7';
 const PHONE = '+5351234567';
 const STORED = `tricigo:fleet-request:${OWNER}`;
 const SUBMIT = '/rest/v1/rpc/submit_fleet_request';
-const INVITE = '/rest/v1/rpc/invite_fleet_driver';
+const CHANGE = '/rest/v1/rpc/change_fleet';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-type Asked = 'request' | 'invitation' | 'fleet' | 'insert';
+type Asked = 'request' | 'change';
 
 const fleet = (key: string, options?: Record<string, unknown>) => tr(`fleet.${key}`, { ns: 'driver', ...options });
 const timedOut = () => json({ message: 'The upstream server is timing out' }, { status: 504 });
@@ -66,31 +67,13 @@ function fleetServer() {
     server.storedAtSend.push(await AsyncStorage.getItem(STORED).catch(() => null));
     return answer('request', () => submitFleetRequest(server, OWNER, req.body));
   });
-  backend.onPath(INVITE, (req) => answer('invitation', () => inviteFleetDriver(server, req.body)));
-  backend.onPath('/rest/v1/corporate_accounts', (req) => {
-    const hit = matching(req, server.companies, ['id']);
-    if (req.method === 'PATCH') server.companies = server.companies.map((c) => (hit.includes(c) ? { ...c, ...(req.body as Partial<FakeCompany>) } : c));
-    return restRowsResponse(req, matching(req, server.companies, ['id']));
-  });
-  backend.onPath('/rest/v1/driver_fleets', (req) => answer('fleet', () => {
-    const hit = matching(req, server.fleets, ['id', 'corporate_account_id']);
-    if (req.method === 'PATCH') server.fleets = server.fleets.map((f) => (hit.includes(f) ? { ...f, ...(req.body as Partial<FakeFleet>) } : f));
-    return restRowsResponse(req, matching(req, server.fleets, ['id', 'corporate_account_id']));
-  }));
-  backend.onPath('/rest/v1/fleet_members', (req) => {
-    const hit = matching(req, server.drivers, ['id', 'fleet_id']);
-    if (req.method === 'GET') return restRowsResponse(req, hit);
-    if (req.method === 'DELETE') {
-      server.drivers = server.drivers.filter((d) => !hit.includes(d));
-      return restRowsResponse(req, hit);
-    }
-    // An insert of its own, as the apps did before 00885.
-    return answer('insert', () => {
-      const fresh = ([req.body].flat() as FakeDriver[]).map((row) => ({ ...row, id: crypto.randomUUID() }));
-      server.drivers = [...server.drivers, ...fresh];
-      return restRowsResponse(req, fresh);
-    });
-  });
+  backend.onPath(CHANGE, (req) => answer('change', () => changeFleet(server, OWNER, req.body)));
+  // Everything is written by the two functions above: the tables are only read.
+  const read = <T extends object>(table: string, rows: () => T[], columns: (keyof T & string)[]) =>
+    backend.onPath(`/rest/v1/${table}`, (req) => (req.method === 'GET' ? restRowsResponse(req, matching(req, rows(), columns)) : refused()));
+  read('corporate_accounts', () => server.companies, ['id']);
+  read('driver_fleets', () => server.fleets, ['id', 'corporate_account_id']);
+  read('fleet_members', () => server.drivers, ['id', 'fleet_id']);
   return server;
 }
 
@@ -292,17 +275,18 @@ export function fleetRequestCases(
 
     beforeEach(() => {
       server.companies = [company(COMPANY, 'TaxiHabana', 'approved')];
-      server.fleets = [{ id: 'fleet-1', corporate_account_id: COMPANY, name: 'TaxiHabana', city: 'La Habana', vehicle_types: ['moto_standard'], operating_zones: [] } as FakeFleet];
+      server.fleets = [{ id: 'fleet-1', corporate_account_id: COMPANY, name: 'TaxiHabana', city: 'La Habana', vehicle_types: ['moto_standard'], operating_zones: [], last_change: crypto.randomUUID() } as FakeFleet];
     });
 
-    it('a rename that stopped half way, and then goes back to the name of before, leaves that one in both', async () => {
+    it.each(['failed', 'lost'])('a rename that failed, or whose answer was lost, and then goes back to the name of before, leaves that one in both (%s)', async (how) => {
       const save = async (name: string) => {
         await typeInto(getField(fleet('request_fleet_name')), name);
         await press(getButton(fleet('edit_save')));
       };
       await renderScreen(EditFleet);
       await waitFor(() => getField(fleet('request_fleet_name')));
-      server.fail.add('fleet');
+      if (how === 'failed') server.fail.add('change');
+      else server.lose.change = 2;
       await save('TaxiHabana Este');
       await waitFor(() => expect(screenText()).toContain(fleet('edit_failed')));
       await save('TaxiHabana');
@@ -310,14 +294,25 @@ export function fleetRequestCases(
       expect([server.companies[0]!.name, server.fleets[0]!.name]).toEqual(['TaxiHabana', 'TaxiHabana']);
     });
 
-    /** Neither the invitation nor an insert of its own can be saved. */
-    const cannotInvite = () => { server.fail.add('invitation').add('insert'); };
+    it('a form that stayed open does not write over what was changed from somewhere else without saying so', async () => {
+      await renderScreen(EditFleet);
+      await waitFor(() => getField(fleet('request_fleet_name')));
+      server.fleets = server.fleets.map((f) => ({ ...f, city: 'Matanzas', last_change: crypto.randomUUID() }));
+      await typeInto(getField(fleet('request_fleet_name')), 'TaxiHabana Este');
+      await press(getButton(fleet('edit_save')));
+      await waitFor(() => expect(screenText()).toContain(fleet('error_changed')));
+      expect(server.fleets[0]).toMatchObject({ name: 'TaxiHabana', city: 'Matanzas' });
+      // Told of it, the owner saves theirs.
+      await press(getButton(fleet('edit_save')));
+      await waitFor(() => expect(router.back).toHaveBeenCalled());
+      expect(server.fleets[0]).toMatchObject({ name: 'TaxiHabana Este', city: 'La Habana' });
+    });
 
     it('inviting a rejected one again changes nothing when it fails, and then it can be done', async () => {
       server.drivers = [MARTA];
       await renderScreen(Screen);
       await waitFor(again);
-      cannotInvite();
+      server.fail.add('change');
       await press(again());
       await waitFor(() => expect(Toast.show).toHaveBeenCalledWith({ type: 'error', text1: fleet('error_action_failed') }));
       expect(server.drivers).toEqual([MARTA]);
@@ -330,11 +325,11 @@ export function fleetRequestCases(
     // Fourth round of the cross-review, R1-02.
     it('who could not be invited again in one fleet is not taken to another one', async () => {
       server.companies = [company(COMPANY, 'TaxiHabana', 'approved'), company(OTHER, 'Habana Motos', 'pending')];
-      server.fleets = [...server.fleets, { id: 'fleet-2', corporate_account_id: OTHER, name: 'Habana Motos' }];
+      server.fleets = [...server.fleets, { id: 'fleet-2', corporate_account_id: OTHER, name: 'Habana Motos', last_change: crypto.randomUUID() }];
       server.drivers = [MARTA, { id: 'driver-other', fleet_id: 'fleet-2', driver_name: 'Raúl Soto', driver_phone: '+5355556666', status: 'pending_review' }];
       await renderScreen(Screen);
       await waitFor(again);
-      cannotInvite();
+      server.fail.add('change');
       await press(again());
       await waitFor(() => expect(Toast.show).toHaveBeenCalledWith({ type: 'error', text1: fleet('error_action_failed') }));
 
@@ -349,7 +344,9 @@ export function fleetRequestCases(
 
     it('an invitation is one, however many times it is sent and with what corrections', async () => {
       setSearchParams({ fleetId: 'fleet-1', corporateAccountId: COMPANY });
-      server.lose.invitation = 2;
+      // The owner comes from the list, which reads the fleet.
+      await fleetService.getFleetByOwner(OWNER);
+      server.lose.change = 2;
       await renderScreen(AddDriver);
       await typeInto(getField(fleet('add_driver_name')), 'Yoel Pérez');
       await typeInto(getField(fleet('add_driver_phone')), '52345678');

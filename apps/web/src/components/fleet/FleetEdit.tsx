@@ -37,7 +37,9 @@ export function FleetEdit({ fleet, onCancel, onFailed, onSaved }: {
   onSaved: () => Promise<void>;
 }) {
   const { t } = useTranslation('web');
-  const [form, setForm] = useState<FleetEditFormValues>(() => fleetEditFormFromFleet(fleet));
+  // What the owner is correcting: what changed after it is not written over without saying so.
+  const [shown] = useState(fleet);
+  const [form, setForm] = useState<FleetEditFormValues>(() => fleetEditFormFromFleet(shown));
   const [errors, setErrors] = useState<FleetEditFormErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -64,7 +66,7 @@ export function FleetEdit({ fleet, onCancel, onFailed, onSaved }: {
       setFailure(null);
       setSaving(true);
       try {
-        await fleetService.updateFleet(fleet, parsed.patch);
+        await fleetService.updateFleet(shown, parsed.patch);
         await onSaved();
       } catch (err) {
         console.error('Fleet not saved:', err);

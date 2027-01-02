@@ -28,8 +28,19 @@ RETURNS jsonb LANGUAGE sql AS $$
                        'operating_zones', jsonb_build_array('Vedado', 'Miramar'), 'operating_hours_start', '06:00') || p_fleet,
     p_drivers))
 $$;
+CREATE FUNCTION rehearsal.change(p_uid uuid, p_fleet uuid, p_change uuid, p_seen uuid[], p_kind text, p_member uuid, p_data jsonb) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT rehearsal.as_user(p_uid, format('SELECT public.change_fleet(%L, %L, %L::uuid[], %L, %L, %L)', p_fleet, p_change, p_seen, p_kind, p_member, p_data)) $$;
+-- Dynamic, because without the migration there is no version to read.
+CREATE FUNCTION rehearsal.version(p_fleet uuid) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v uuid; BEGIN EXECUTE 'SELECT last_change FROM public.driver_fleets WHERE id = $1' INTO v USING p_fleet; RETURN v; EXCEPTION WHEN undefined_column THEN RETURN NULL; END $$;
+-- An invitation made on the fleet as it is now.
 CREATE FUNCTION rehearsal.invite(p_uid uuid, p_fleet uuid, p_member uuid, p_driver jsonb) RETURNS jsonb LANGUAGE sql AS
-$$ SELECT rehearsal.as_user(p_uid, format('SELECT public.invite_fleet_driver(%L, %L, %L)', p_fleet, p_member, p_driver)) $$;
+$$ SELECT rehearsal.change(p_uid, p_fleet, gen_random_uuid(), ARRAY[rehearsal.version(p_fleet)], 'invite', p_member, p_driver) $$;
+-- All the owner can see of a fleet, its version included.
+CREATE FUNCTION rehearsal.state(p_fleet uuid) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('company', ca.name, 'fleet', to_jsonb(df) - 'updated_at',
+           'drivers', (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.fleet_members m WHERE m.fleet_id = df.id))
+    FROM public.driver_fleets df JOIN public.corporate_accounts ca ON ca.id = df.corporate_account_id WHERE df.id = p_fleet $$;
 
 -- All a person has: companies, fleets and drivers, in one line.
 CREATE FUNCTION rehearsal.has(p_uid uuid) RETURNS text LANGUAGE sql AS $$
@@ -49,12 +60,13 @@ SELECT rehearsal.ok('S0 ' || f.name || ' is the one of production', (SELECT md5(
   FROM (VALUES ('submit_corporate_client_request', '19ee56e33878da1507a5fbc819f10fc4'), ('_normalize_cuban_phone', '9f5227a3c108fa42f6aacdf01fb0ad86'),
                ('tg_corporate_accounts_protect_insert', '16d3e41267fd99172c562f62e4e968fd'), ('tg_driver_fleets_protect', '8ba548f4638ca9c1f8fcb8899a942890'),
                ('tg_fleet_members_protect', '9604aabd771340db647705c0cba33d58'), ('tg_fleet_members_set_driver_on_approval', 'e04640ae43a47d6de37a2095cce1dbc5')) AS f(name, md5);
+-- leave_fleet has the body of 00676 before 00885, which compares it (scaffold.sql).
 
 -- ── Who can call them ────────────────────────────────────────
 DO $t$
 DECLARE v text;
 BEGIN
-  FOREACH v IN ARRAY ARRAY['submit_fleet_request(uuid,uuid,jsonb,jsonb,jsonb)', 'invite_fleet_driver(uuid,uuid,jsonb)'] LOOP
+  FOREACH v IN ARRAY ARRAY['submit_fleet_request(uuid,uuid,jsonb,jsonb,jsonb)', 'change_fleet(uuid,uuid,uuid[],text,uuid,jsonb)'] LOOP
     PERFORM rehearsal.ok('P1 ' || v || ' is for signed-in people only',
       to_regprocedure('public.' || v) IS NOT NULL AND has_function_privilege('authenticated', to_regprocedure('public.' || v), 'EXECUTE')
       AND NOT has_function_privilege('anon', to_regprocedure('public.' || v), 'EXECUTE'));
@@ -218,4 +230,97 @@ BEGIN
   PERFORM rehearsal.ok('I13 a driver needs a name and a number', rehearsal.invite(ana, v_fleet, m2, '{"driver_name": "Sin número"}') = '{"error": "invalid"}'
     AND rehearsal.invite(ana, v_fleet, m2, '[]') = '{"error": "invalid"}' AND rehearsal.invite(ana, v_fleet, NULL, rehearsal.driver('Sin id', '55556666')) = '{"error": "invalid"}');
   PERFORM rehearsal.ok('I14 and nothing of that was saved', (SELECT count(*) FROM public.fleet_members WHERE fleet_id = v_fleet) = 2);
+END $t$;
+
+\ir late.sql
+
+-- ── What the version moves with, and the rest of the answers ─
+DO $t$
+DECLARE
+  ana  constant uuid := 'a8850000-0000-4000-8000-000000000001';
+  beto constant uuid := 'a8850000-0000-4000-8000-000000000002';
+  m1   constant uuid := '44444444-4444-4444-8444-000000000001';
+  v_fleet uuid; v uuid; w text; a jsonb; v_before jsonb;
+BEGIN
+  SELECT df.id INTO v_fleet FROM public.driver_fleets df JOIN public.corporate_accounts co ON co.id = df.corporate_account_id WHERE co.created_by = ana;
+  PERFORM rehearsal.ok('V0 there is a fleet', v_fleet IS NOT NULL);
+  IF v_fleet IS NULL THEN RETURN; END IF;
+  DELETE FROM public.fleet_members WHERE fleet_id = v_fleet;
+  -- The installed apps write the tables directly, as the owner: a change made before that is not written over it.
+  FOREACH w IN ARRAY ARRAY[
+    format('UPDATE public.driver_fleets SET city = ''Camagüey'' WHERE id = %L RETURNING to_jsonb(id)', v_fleet),
+    format('INSERT INTO public.fleet_members (id, fleet_id, driver_name, driver_phone, status) VALUES (%L, %L, ''Luis'', ''+5351112222'', ''pending_review'') RETURNING to_jsonb(id)', m1, v_fleet),
+    format('UPDATE public.fleet_members SET license_doc_path = ''fleet-docs/x.jpg'' WHERE id = %L RETURNING to_jsonb(id)', m1),
+    format('DELETE FROM public.fleet_members WHERE id = %L RETURNING to_jsonb(id)', m1)] LOOP
+    v := rehearsal.version(v_fleet);
+    a := rehearsal.as_user(ana, w);
+    PERFORM rehearsal.ok('V1 written directly it has another version: ' || left(w, 40), jsonb_typeof(a) = 'string' AND rehearsal.version(v_fleet) <> v, a::text);
+    a := rehearsal.change(ana, v_fleet, gen_random_uuid(), ARRAY[v], 'details', NULL, '{"city": "Holguín"}');
+    PERFORM rehearsal.ok('V1 and a change made before that is not written', a ->> 'error' = 'changed' AND rehearsal.state(v_fleet) #>> '{fleet,city}' = 'Camagüey', a::text);
+  END LOOP;
+
+  INSERT INTO public.fleet_members (id, fleet_id, driver_name, driver_phone, status) VALUES (m1, v_fleet, 'Luis', '+5351112222', 'pending_review');
+  v := rehearsal.version(v_fleet);
+  UPDATE public.fleet_members SET status = 'rejected', rejected_reason = 'x', reviewed_at = now() WHERE id = m1;
+  PERFORM rehearsal.ok('V2 a review is not a change of the owner', rehearsal.version(v_fleet) = v);
+  a := rehearsal.change(ana, v_fleet, gen_random_uuid(), ARRAY[v], 'license', m1, '{"license_doc_path": "fleet-docs/y.jpg"}');
+  PERFORM rehearsal.ok('V3 nor is a photo saved for somebody already reviewed', a = '{"error": "reviewed"}' AND rehearsal.version(v_fleet) = v, a::text);
+
+  a := rehearsal.change(ana, v_fleet, gen_random_uuid(), ARRAY[v], 'details', NULL, jsonb_build_object('city', 'Holguín', 'id', m1, 'corporate_account_id', m1, 'last_change', m1));
+  PERFORM rehearsal.ok('V4 of the data only what the form has is written, and the rest stays', a ->> 'success' = 'true'
+    AND rehearsal.state(v_fleet) ->> 'company' = 'Flota del Este' AND rehearsal.state(v_fleet) #>> '{fleet,city}' = 'Holguín' AND rehearsal.state(v_fleet) #>> '{fleet,name}' = 'Flota del Este'
+    AND rehearsal.state(v_fleet) #>> '{fleet,id}' = v_fleet::text AND rehearsal.version(v_fleet) NOT IN (m1, v), a::text);
+
+  v_before := rehearsal.state(v_fleet);
+  v := rehearsal.version(v_fleet);
+  FOR w, a IN SELECT x.expected, rehearsal.change(x.who, v_fleet, x.change, x.seen, x.kind, x.member, x.data) FROM (VALUES
+      ('changed',   ana,  gen_random_uuid(), NULL::uuid[], 'remove', m1, '{}'::jsonb),
+      ('changed',   ana,  gen_random_uuid(), '{}',         'remove', m1, '{}'),
+      ('invalid',   ana,  NULL,              ARRAY[v],     'remove', m1, '{}'),
+      ('invalid',   ana,  gen_random_uuid(), ARRAY[v],     'remove', NULL, '{}'),
+      ('invalid',   ana,  gen_random_uuid(), ARRAY[v],     'other',  m1, '{}'),
+      ('invalid',   ana,  gen_random_uuid(), ARRAY[v],     NULL,     m1, '{}'),
+      ('invalid',   ana,  gen_random_uuid(), ARRAY[v],     'license', m1, '{}'),
+      ('invalid',   ana,  gen_random_uuid(), ARRAY[v],     'details', NULL, '{"name": " "}'),
+      ('gone',      ana,  gen_random_uuid(), ARRAY[v],     'remove', gen_random_uuid(), '{}'),
+      ('gone',      ana,  gen_random_uuid(), ARRAY[v],     'license', gen_random_uuid(), '{"license_doc_path": "x"}'),
+      ('forbidden', beto, gen_random_uuid(), ARRAY[v],     'details', NULL, '{"city": "Intrusa"}'),
+      ('forbidden', beto, v,                 ARRAY[v],     'remove', m1, '{}')) AS x(expected, who, change, seen, kind, member, data) LOOP
+    PERFORM rehearsal.ok('V5 answers ' || w || ' and writes nothing', a ->> 'error' = w AND rehearsal.state(v_fleet) = v_before, a::text);
+  END LOOP;
+  a := rehearsal.change(ana, v_fleet, gen_random_uuid(), ARRAY[v], 'details', NULL, jsonb_build_object('name', 'Otra', 'city', repeat('x', 121)));
+  PERFORM rehearsal.ok('V6 what cannot be saved leaves the company with the name it had', a ->> 'sqlstate' = '23514' AND rehearsal.state(v_fleet) = v_before, a::text);
+END $t$;
+
+-- ── A driver who leaves ──────────────────────────────────────
+DO $t$
+DECLARE
+  ana  constant uuid := 'a8850000-0000-4000-8000-000000000001';
+  beto constant uuid := 'a8850000-0000-4000-8000-000000000002';
+  eva  constant uuid := 'a8850000-0000-4000-8000-000000000005';
+  m1   constant uuid := '55555555-5555-4555-8555-000000000001';
+  m2   constant uuid := '55555555-5555-4555-8555-000000000002';
+  m3   constant uuid := '55555555-5555-4555-8555-000000000003';
+  v_fleet uuid; a jsonb; v_try integer;
+BEGIN
+  SELECT df.id INTO v_fleet FROM public.driver_fleets df JOIN public.corporate_accounts co ON co.id = df.corporate_account_id WHERE co.created_by = ana;
+  PERFORM rehearsal.ok('E0 there is a fleet', v_fleet IS NOT NULL);
+  IF v_fleet IS NULL THEN RETURN; END IF;
+  DELETE FROM public.fleet_members WHERE fleet_id = v_fleet;
+  INSERT INTO public.fleet_members (id, fleet_id, driver_id, driver_name, driver_phone, status) VALUES
+    (m1, v_fleet, eva, 'Eva', '+5351112222', 'active'), (m3, v_fleet, eva, 'Eva', '+5351110000', 'rejected');
+  a := rehearsal.as_user(beto, format('SELECT public.leave_fleet(%L)', m1));
+  PERFORM rehearsal.ok('E1 nobody leaves for another person', a ->> 'error' = 'forbidden', a::text);
+  FOR v_try IN 1..2 LOOP
+    a := rehearsal.as_user(eva, format('SELECT public.leave_fleet(%L)', m1));
+    PERFORM rehearsal.ok('E2 she leaves, and with the answer lost she has left, try ' || v_try, a = '{"success": true}' AND (SELECT status FROM public.fleet_members WHERE id = m1) = 'inactive', a::text);
+  END LOOP;
+  -- The owner invited her again with another number, and TriciGo approved it.
+  INSERT INTO public.fleet_members (id, fleet_id, driver_id, driver_name, driver_phone, status) VALUES (m2, v_fleet, eva, 'Eva', '+5353334444', 'active');
+  a := rehearsal.as_user(eva, format('SELECT public.leave_fleet(%L)', m1));
+  PERFORM rehearsal.ok('E3 a late copy of the first one does not take her out of the new one', a = '{"success": true}' AND (SELECT status FROM public.fleet_members WHERE id = m2) = 'active', a::text);
+  a := rehearsal.as_user(eva, format('SELECT public.leave_fleet(%L)', m2));
+  PERFORM rehearsal.ok('E4 which she can leave too', a = '{"success": true}' AND (SELECT status FROM public.fleet_members WHERE id = m2) = 'inactive', a::text);
+  a := rehearsal.as_user(eva, format('SELECT public.leave_fleet(%L)', m3));
+  PERFORM rehearsal.ok('E5 and one she was never in is not left', a ->> 'error' = 'not_active', a::text);
 END $t$;

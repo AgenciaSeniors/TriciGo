@@ -273,7 +273,7 @@ const FLEET: DriverFleet = {
   operating_hours_end: '22:00:00',
   notes: null,
   created_at: '2026-12-01T12:00:00Z',
-  updated_at: '2026-12-01T12:00:00Z',
+  updated_at: '2026-12-01T12:00:00Z', last_change: 'v1',
 };
 
 function renderFleetEdit() {

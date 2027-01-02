@@ -1,18 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // uploadMemberLicense sends the file to the storage-upload Edge Function and
-// then points fleet_members.license_doc_path at it. The EF refuses to replace
+// then points the driver at it with change_fleet (00885). The EF refuses to replace
 // anything under fleet-docs/ (supabase/functions/_shared/fleet-docs.ts), so
 // each upload has to land on a name of its own. The browser's upload gives the
 // same errors as the phone's, so the web says why a licence was not taken (TG-18).
 const invoke = vi.fn();
-const eq = vi.fn();
-const select = vi.fn();
-const update = vi.fn();
+const rpc = vi.fn();
 const from = vi.fn();
 
 vi.mock('../../client', () => ({
-  getSupabaseClient: () => ({ from, functions: { invoke } }),
+  getSupabaseClient: () => ({ from, rpc, functions: { invoke } }),
 }));
 
 // Import after the mock is set up.
@@ -20,9 +18,11 @@ import { fleetService } from '../fleet.service';
 
 const CORP = '00000000-0000-4000-8000-0000000000c1';
 const MEMBER = '00000000-0000-4000-8000-000000000201';
+const FLEET = '00000000-0000-4000-8000-0000000001a1';
 
 function upload() {
   return fleetService.uploadMemberLicense({
+    fleet_id: FLEET,
     fleet_member_id: MEMBER,
     corporate_account_id: CORP,
     file: new Blob(['licence scan'], { type: 'image/jpeg' }),
@@ -43,11 +43,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-09-27T12:00:00.000Z'));
   invoke.mockResolvedValue({ data: { ok: true }, error: null });
-  // The row as the server left it.
-  select.mockImplementation(async () => ({ data: [{ id: MEMBER, status: 'pending_review', ...update.mock.lastCall![0] }], error: null }));
-  eq.mockReturnValue({ select });
-  update.mockReturnValue({ eq });
-  from.mockReturnValue({ update });
+  rpc.mockResolvedValue({ data: { success: true, id: MEMBER }, error: null, status: 200 });
+  const fleet = { select: () => fleet, eq: () => fleet, maybeSingle: async () => ({ data: { id: FLEET, last_change: 'v1' }, error: null }) };
+  from.mockReturnValue(fleet);
 });
 
 afterEach(() => {
@@ -55,6 +53,8 @@ afterEach(() => {
 });
 
 describe('fleetService.uploadMemberLicense', () => {
+  const saved = (path: string) => ({ p_fleet_id: FLEET, p_kind: 'license', p_member_id: MEMBER, p_data: { license_doc_path: path } });
+
   it('never asks storage-upload to replace an existing file', async () => {
     await upload();
     expect(sentForm().get('upsert')).toBe('false');
@@ -73,6 +73,7 @@ describe('fleetService.uploadMemberLicense', () => {
 
   it("cleans the picker's name in the key (TG-25: storage-upload refuses a key the URL rewrites)", async () => {
     const { storage_path } = await fleetService.uploadMemberLicense({
+      fleet_id: FLEET,
       fleet_member_id: MEMBER,
       corporate_account_id: CORP,
       file: new Blob(['licence scan'], { type: 'image/jpeg' }),
@@ -85,9 +86,7 @@ describe('fleetService.uploadMemberLicense', () => {
 
   it('points license_doc_path at the file it just uploaded', async () => {
     const { storage_path } = await upload();
-    expect(from).toHaveBeenCalledWith('fleet_members');
-    expect(update).toHaveBeenCalledWith({ license_doc_path: storage_path });
-    expect(eq).toHaveBeenCalledWith('id', MEMBER);
+    expect(rpc).toHaveBeenCalledWith('change_fleet', expect.objectContaining(saved(storage_path)));
   });
 
   it('leaves license_doc_path alone when storage-upload refuses the file', async () => {
@@ -96,7 +95,7 @@ describe('fleetService.uploadMemberLicense', () => {
       error: new Error('Edge Function returned a non-2xx status code'),
     });
     await expect(upload()).rejects.toMatchObject({ code: 'UPLOAD_FAILED' });
-    expect(update).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('sends the file with its name and its type', async () => {
@@ -112,29 +111,18 @@ describe('fleetService.uploadMemberLicense', () => {
     invoke.mockResolvedValueOnce({ data: null, error: Object.assign(new Error('non-2xx'), { name: 'FunctionsHttpError', context }) });
     await expect(upload()).rejects.toMatchObject({ code: 'FLEET_MEMBER_REVIEWED' });
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(update).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('a retry that finds the file of the first try is a success', async () => {
     const context = new Response(JSON.stringify({ error: 'upload_failed', reason: 'The resource already exists' }), { status: 409 });
     invoke.mockResolvedValueOnce({ data: null, error: Object.assign(new Error('non-2xx'), { name: 'FunctionsHttpError', context }) });
     const { storage_path } = await upload();
-    expect(update).toHaveBeenCalledWith({ license_doc_path: storage_path });
+    expect(rpc).toHaveBeenCalledWith('change_fleet', expect.objectContaining(saved(storage_path)));
   });
 
-  // 00600 puts the reviewed licence back and answers OK: the review landed after the upload.
-  it.each([null, 'fleet-docs/a/b/before.jpg'])('is not saved when the row kept %s because TriciGo reviewed the driver meanwhile', async (kept) => {
-    select.mockResolvedValueOnce({ data: [{ id: MEMBER, status: 'approved', license_doc_path: kept }], error: null });
-    await expect(upload()).rejects.toMatchObject({ code: 'FLEET_MEMBER_REVIEWED' });
-  });
-
-  it('is an error when a driver still in review kept another path', async () => {
-    select.mockResolvedValueOnce({ data: [{ id: MEMBER, status: 'pending_review', license_doc_path: null }], error: null });
-    await expect(upload()).rejects.toMatchObject({ code: 'FLEET_LICENSE_NOT_SAVED' });
-  });
-
-  it('is an error when no row took the path, never a silent success', async () => {
-    select.mockResolvedValueOnce({ data: [], error: null });
-    await expect(upload()).rejects.toMatchObject({ code: 'FLEET_LICENSE_NOT_SAVED' });
+  it.each([['reviewed', 'FLEET_MEMBER_REVIEWED'], ['gone', 'FLEET_LICENSE_NOT_SAVED']])('is not saved when the server answers %s, and says so', async (error, code) => {
+    rpc.mockResolvedValueOnce({ data: { error }, error: null, status: 200 });
+    await expect(upload()).rejects.toMatchObject({ code });
   });
 });

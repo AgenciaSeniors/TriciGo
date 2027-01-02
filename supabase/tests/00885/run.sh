@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Rehearsal of migration 00885, with the two-connection race of 00793 (section C) on submit_fleet_request.
+# Rehearsal of migration 00885, with the two-connection race of 00793 (section C) on submit_fleet_request and
+# on change_fleet (D), and the proof that the cases of late.sql find what they are for (N).
 # Rehearsal of one migration. Copy this folder to supabase/tests/<number>/ and fill scaffold.sql
 # (the live objects the migration touches, copied from production) and tests.sql (checks that
 # record what does not hold in rehearsal._t_fail, a schema of its own so the table never counts as
@@ -56,11 +57,14 @@ run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 # Each call of the race prints the account id it got (or ERR) to a file.
 RACE="$(mktemp -d)"
 HOLD=5 # seconds session 1 keeps its transaction open after the request
-race_call() { # $1 owner uuid, $2 request id, $3 "commit"|"rollback", $4 sleep seconds, $5 out file, $6 application_name
+submit() { # $1 owner uuid, $2 request id
+  echo "SELECT coalesce((public.submit_fleet_request('$1'::uuid, '$2'::uuid, '{\"name\":\"Carrera\",\"contact_phone\":\"+5351111111\"}', '{\"name\":\"Carrera\"}', '[{\"driver_name\":\"Yoel\",\"driver_phone\":\"52345678\"}]'))->>'account_id', 'NOID')"
+}
+race_call() { # $1 owner uuid, $2 its query, $3 "commit"|"rollback", $4 sleep seconds, $5 out file, $6 application_name
   PGAPPNAME="$6" db -c "BEGIN;
          SET LOCAL ROLE authenticated;
          SELECT set_config('request.jwt.claim.sub', '$1', true);
-         SELECT coalesce((public.submit_fleet_request('$1'::uuid, '$2'::uuid, '{\"name\":\"Carrera\",\"contact_phone\":\"+5351111111\"}', '{\"name\":\"Carrera\"}', '[{\"driver_name\":\"Yoel\",\"driver_phone\":\"52345678\"}]'))->>'account_id', 'NOID');
+         $2;
          SELECT pg_sleep($4);
          $3;" > "$5" 2>/dev/null || echo ERR > "$5"
 }
@@ -74,14 +78,14 @@ wait_for() {
   done
   return 1
 }
-race_pair() { # $1 owner, $2 request id, $3 first session ends with commit|rollback, $4 label
+race_pair() { # $1 owner, $2 query, $3 first session ends with commit|rollback, $4 label, $5 query of the second one ($2)
   race_call "$1" "$2" "$3" "$HOLD" "$RACE/a" "race_a_$4" &
   local a=$!
   # Session 1 holds the lock once it is sleeping (the request came before the sleep).
   local a_ready=no
   wait_for "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'race_a_$4' AND wait_event = 'PgSleep'" 1 && a_ready=yes
   if [ "${RACE_SEQUENTIAL:-0}" = 1 ]; then wait "$a"; fi
-  race_call "$1" "$2" commit 0 "$RACE/b" "race_b_$4" &
+  race_call "$1" "${5:-$2}" commit 0 "$RACE/b" "race_b_$4" &
   local b=$!
   # Proof of concurrency: session 2 waits on a lock that session 1 holds.
   local blocked=no
@@ -98,7 +102,7 @@ check_sync() { # $1 label, $2 check name
 record() { db -c "INSERT INTO rehearsal._t_fail VALUES ($(printf "%s" "$1" | sed "s/'/''/g; s/.*/'&'/"), $(printf "%s" "$2" | sed "s/'/''/g; s/.*/'&'/"))" >/dev/null; }
 
 # Two people of the scaffold who have nothing else.
-race_pair a8850000-0000-4000-8000-000000000004 11111111-1111-4111-8111-111111111111 commit c
+race_pair a8850000-0000-4000-8000-000000000004 "$(submit a8850000-0000-4000-8000-000000000004 11111111-1111-4111-8111-111111111111)" commit c
 check_sync c "C0 the commit race ran concurrently: the second session waited on the first one's lock"
 a=$(grep -Eo '[0-9a-f-]{36}|ERR|NOID' "$RACE/a" | tail -1); b=$(grep -Eo '[0-9a-f-]{36}|ERR|NOID' "$RACE/b" | tail -1)
 [ -n "$a" ] && [ "$a" != ERR ] && [ "$a" != NOID ] || record "C1 the first racing session registered an account" "got ${a:-nothing}"
@@ -108,7 +112,7 @@ n=$(db -c "SELECT count(*) FROM public.corporate_accounts WHERE created_by = 'a8
 d=$(db -c "SELECT count(*) FROM public.fleet_members fm JOIN public.driver_fleets df ON df.id = fm.fleet_id JOIN public.corporate_accounts ca ON ca.id = df.corporate_account_id WHERE ca.created_by = 'a8850000-0000-4000-8000-000000000004'") || d=?
 [ "$d" = 1 ] || record "C3 with its driver once" "got $d"
 
-race_pair a8850000-0000-4000-8000-000000000005 22222222-2222-4222-8222-222222222222 rollback r
+race_pair a8850000-0000-4000-8000-000000000005 "$(submit a8850000-0000-4000-8000-000000000005 22222222-2222-4222-8222-222222222222)" rollback r
 check_sync r "C0 the rollback race ran concurrently: the second session waited on the first one's lock"
 b=$(grep -Eo '[0-9a-f-]{36}|ERR|NOID' "$RACE/b" | tail -1)
 [ -n "$b" ] && [ "$b" != ERR ] && [ "$b" != NOID ] || record "C4 after the first session rolled back, the second registered" "got ${b:-nothing}"
@@ -117,6 +121,32 @@ n=$(db -c "SELECT count(*) FROM public.corporate_accounts WHERE created_by = 'a8
 r=$(db -c "SELECT count(*) FROM public.corporate_request_receipts r JOIN public.corporate_accounts a ON a.id = r.account_id
            WHERE r.owner_id = 'a8850000-0000-4000-8000-000000000005' AND r.request_id = '22222222-2222-4222-8222-222222222222'" 2>/dev/null) || r=0
 [ "$r" = 1 ] || record "C6 the surviving receipt points at that account" "got $r"
+
+if [ "$MIG" != none ]; then
+  # D. two changes of one fleet on the same version, at the same time. The second one waits for the first, and
+  # then it is on an old version: it writes nothing.
+  fleet=$(db -c "SELECT df.id FROM public.driver_fleets df JOIN public.corporate_accounts ca ON ca.id = df.corporate_account_id WHERE ca.created_by = 'a8850000-0000-4000-8000-000000000004'")
+  seen=$(db -c "SELECT last_change FROM public.driver_fleets WHERE id = '$fleet'")
+  city() { echo "SELECT coalesce(r ->> 'error', 'done') FROM public.change_fleet('$fleet', gen_random_uuid(), ARRAY['$seen']::uuid[], 'details', NULL, '{\"city\":\"$1\"}') r"; }
+  race_pair a8850000-0000-4000-8000-000000000004 "$(city Primera)" commit d "$(city Segunda)"
+  check_sync d "D0 the race of two changes ran concurrently: the second waited on the first one's lock"
+  a=$(grep -Eo 'done|changed|ERR' "$RACE/a" | tail -1); b=$(grep -Eo 'done|changed|ERR' "$RACE/b" | tail -1)
+  c=$(db -c "SELECT city FROM public.driver_fleets WHERE id = '$fleet'") || c=?
+  [ "$a $b $c" = "done changed Primera" ] || record "D1 of two changes at once on one version only the first is written" "got ${a:-nothing}, ${b:-nothing}, $c"
+
+  # N. without the comparison of versions, the late copy undoes what came after it: late.sql has to see it.
+  before=$(db -c "SELECT count(*) FROM rehearsal._t_fail") || { echo "could not read rehearsal._t_fail"; exit 2; }
+  if [ "$before" = 0 ]; then
+    db -c "DO \$n\$ DECLARE d text := pg_get_functiondef('public.change_fleet(uuid,uuid,uuid[],text,uuid,jsonb)'::regprocedure);
+             g constant text := 'IF (v_fleet.last_change = ANY (p_seen)) IS NOT TRUE THEN';
+           BEGIN ASSERT length(d) - length(replace(d, g, '')) = length(g), 'the comparison is not there once'; EXECUTE replace(d, g, 'IF false THEN'); END \$n\$" >/dev/null || { echo "could not take the comparison out"; exit 2; }
+    db -f "$DIR/late.sql" >/dev/null || { echo "could not run late.sql without the comparison"; exit 2; }
+    saw=$(db -c "SELECT string_agg(DISTINCT left(name, 2), ' ' ORDER BY left(name, 2)) FROM rehearsal._t_fail WHERE name LIKE '%A arrives the last and B stays%'") || saw=?
+    db -c "TRUNCATE rehearsal._t_fail" >/dev/null
+    # L7 and L8 are safe by themselves too: who was taken out is not there any more.
+    [ "$saw" = "L1 L2 L3 L4 L5 L6" ] || record "N1 without the comparison of versions the late copy is written" "seen in: ${saw:-nothing}"
+  fi
+fi
 rm -rf "$RACE"
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }

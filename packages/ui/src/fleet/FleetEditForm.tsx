@@ -88,7 +88,9 @@ function FleetEditFields({
   const isDark = useColorScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
-  const [form, setForm] = useState<FleetEditFormValues>(() => fleetEditFormFromFleet(fleet));
+  // What the owner is correcting: what changed after it is not written over without saying so.
+  const [shown] = useState(fleet);
+  const [form, setForm] = useState<FleetEditFormValues>(() => fleetEditFormFromFleet(shown));
   const [errors, setErrors] = useState<FleetEditFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -124,11 +126,13 @@ function FleetEditFields({
     setSubmitError(null);
     setSaving(true);
     try {
-      await fleetService.updateFleet(fleet, parsed.patch);
+      await fleetService.updateFleet(shown, parsed.patch);
       onSaved();
     } catch (err) {
-      const message =
-        fleetActionFailure(err) === 'not_updated'
+      const kind = fleetActionFailure(err);
+      const message = kind === 'changed'
+        ? t('fleet.error_changed')
+        : kind === 'not_updated'
           ? t('fleet.edit_not_updated', {
               defaultValue: 'No se pudieron guardar los cambios. Vuelve a la lista, actualízala e inténtalo de nuevo.',
             })

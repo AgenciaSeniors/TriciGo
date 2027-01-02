@@ -64,7 +64,7 @@ const STATUS_LABELS: Record<string, { labelKey: string; defaultLabel: string }> 
 
 // What to do after a failure, besides telling the owner: the list or the
 // sends the owner saw were out of date.
-const FAILURES_THAT_RELOAD: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', 'exists'];
+const FAILURES_THAT_RELOAD: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', 'exists', 'changed'];
 
 function ActionButton({
   label,
@@ -146,6 +146,8 @@ export function FleetMembersList({
         return t('fleet.error_not_removed', {
           defaultValue: 'No se pudo quitar al conductor. Actualizamos la lista; inténtalo de nuevo.',
         });
+      case 'changed':
+        return t('fleet.error_changed');
       case 'exists':
         return t('fleet.add_driver_exists', { defaultValue: 'Ese teléfono ya está en tu flota.' });
       default:
@@ -203,7 +205,7 @@ export function FleetMembersList({
           style: 'destructive',
           onPress: () => {
             void run(member, async () => {
-              await fleetService.removeMember(member.id);
+              await fleetService.removeMember(member);
               return t('fleet.removed_done', { defaultValue: 'Conductor quitado' });
             });
           },
@@ -239,6 +241,7 @@ export function FleetMembersList({
             const picked = await onPickLicense();
             if (!picked) return null;
             await fleetService.uploadMemberLicenseFromUri({
+              fleet_id: member.fleet_id,
               fleet_member_id: member.id,
               corporate_account_id: corporateAccountId,
               uri: picked.uri,

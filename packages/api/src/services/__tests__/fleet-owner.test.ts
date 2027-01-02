@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { DriverFleet, FleetMember } from '@tricigo/types';
 
@@ -50,8 +51,6 @@ let db: Record<Table, Row[]> = {
 let failures: Partial<Record<Table, QueryError>> = {};
 // Fails only the writes on a table, so a test can read and then lose a race.
 let writeFailures: Partial<Record<Table, QueryError>> = {};
-/** The next write of that table is done, and its answer does not arrive. */
-let lostAnswers: Partial<Record<Table, QueryError>> = {};
 let generatedIds = 0;
 
 function rowsOf(table: string): Row[] {
@@ -165,11 +164,6 @@ function query(table: string) {
       const writeFailure = writeFailures[table as Table];
       if (writeFailure) return { data: null, error: writeFailure };
       const written = write();
-      const lost = lostAnswers[table as Table];
-      if (lost) {
-        delete lostAnswers[table as Table];
-        return { data: null, error: lost };
-      }
       // An update or a delete without select() resolves data null: no rows to project.
       if (written.error || written.data === null) return written;
       if ((writeKind === 'update' || writeKind === 'delete') && !selected) return { data: null, error: null };
@@ -350,6 +344,7 @@ function fleet(overrides: Partial<DriverFleet>): DriverFleet {
     notes: null,
     created_at: '2026-09-20T14:00:01+00:00',
     updated_at: '2026-09-20T14:00:01+00:00',
+    last_change: randomUUID(),
     ...overrides,
   };
 }
@@ -391,7 +386,6 @@ beforeEach(() => {
   uploadFileFromUri.mockReset();
   failures = {};
   writeFailures = {};
-  lostAnswers = {};
   generatedIds = 0;
 });
 
@@ -402,12 +396,13 @@ describe('fleetService.getFleetByOwner', () => {
 
   it('finds the fleet of a request sent from the app, which is never flagged is_fleet_owner', async () => {
     const m = member({});
+    const f = fleet({});
     seed('corporate_accounts', account({}));
-    seed('driver_fleets', fleet({}));
+    seed('driver_fleets', f);
     seed('fleet_members', m);
 
     expect(await fleetService.getFleetByOwner(OWNER)).toEqual({
-      fleet: fleet({}),
+      fleet: f,
       members: [m],
       account: { id: ACCOUNT_A, name: 'TaxiHabana', status: 'pending', commission_percent: null, suspended_reason: null },
     });
@@ -617,60 +612,144 @@ describe('fleetService.submitFleetRequest (00885)', () => {
   });
 });
 
-describe('fleetService.addMember (00885)', () => {
+describe('a change of the owner of a fleet (change_fleet, 00885)', () => {
   const ID = '22222222-2222-4222-8222-222222222222';
   const newDriver = { driver_name: 'Ana Díaz', driver_phone: '52345678' };
-  const sentIds = () => rpcCalls.map(({ args }) => (args as { p_member_id: string }).p_member_id);
+  const license = { corporate_account_id: ACCOUNT_A, uri: 'file:///licencia.jpg', file_name: 'licencia.jpg', mime_type: 'image/jpeg' };
+  interface Change { p_fleet_id: string; p_change: string; p_seen: string[]; p_kind: string; p_member_id: string | null; p_data: object }
+  const sent = () => rpcCalls.map(({ args }) => args as Change);
+  const done = says({ success: true, id: ID });
+  /** A fleet of its own: what the service knows of one lasts as long as the app. */
+  let shown: DriverFleet;
+  const remove = () => fleetService.removeMember({ id: 'm1', fleet_id: shown.id });
+  /** Another device changed it. */
+  const changedTo = (version: string) => { db.driver_fleets = [{ ...shown, last_change: version }]; };
 
-  it('invites the driver in one call, with the number in full and the id of the form', async () => {
-    rpcResults.invite_fleet_driver = says({ success: true, id: ID });
-    expect(await fleetService.addMember(FLEET_A, { ...newDriver, driver_email: 'ana@example.com' }, ID)).toEqual({ id: ID });
-    expect(rpcCalls).toEqual([{
-      fn: 'invite_fleet_driver',
-      args: {
-        p_fleet_id: FLEET_A,
-        p_member_id: ID,
-        p_driver: { driver_name: 'Ana Díaz', driver_phone: '+5352345678', driver_email: 'ana@example.com', driver_license_number: null, driver_id_number: null },
-      },
-    }]);
+  beforeEach(() => {
+    shown = fleet({ id: randomUUID() });
+    seed('corporate_accounts', account({}));
+    seed('driver_fleets', shown);
+    rpcResults.change_fleet = done;
+    uploadFileFromUri.mockResolvedValue(undefined);
+  });
+  const read = () => fleetService.getFleetByOwner(OWNER);
+
+  it.each<[string, (id: string) => Promise<unknown>, Omit<Change, 'p_fleet_id' | 'p_change' | 'p_seen'>]>([
+    ['an invitation, with the number in full and the id of the form', (id) => fleetService.addMember(id, { ...newDriver, driver_email: 'ana@example.com' }, ID),
+      { p_kind: 'invite', p_member_id: ID, p_data: { driver_name: 'Ana Díaz', driver_phone: '+5352345678', driver_email: 'ana@example.com', driver_license_number: null, driver_id_number: null } }],
+    ['a rejected driver invited again, as a new invitation', (id) => fleetService.reinviteMember(member({ id: 'm1', fleet_id: id, status: 'rejected', driver_email: 'yoel@example.com', driver_license_number: 'L-1', driver_id_number: '90010112345' })),
+      { p_kind: 'invite', p_member_id: expect.not.stringMatching(/^m1$/), p_data: { driver_name: 'Yoel Pérez', driver_phone: '+5351234567', driver_email: 'yoel@example.com', driver_license_number: 'L-1', driver_id_number: '90010112345' } }],
+    ['a driver taken out', (id) => fleetService.removeMember({ id: 'm1', fleet_id: id }), { p_kind: 'remove', p_member_id: 'm1', p_data: {} }],
+    ['the data of the fleet', () => fleetService.updateFleet(shown, { name: 'Otra', city: 'Santiago' }), { p_kind: 'details', p_member_id: null, p_data: { name: 'Otra', city: 'Santiago' } }],
+    ['the photo of a licence', (id) => fleetService.uploadMemberLicenseFromUri({ ...license, fleet_id: id, fleet_member_id: 'm1' }),
+      { p_kind: 'license', p_member_id: 'm1', p_data: { license_doc_path: expect.stringMatching(new RegExp(`^fleet-docs/${ACCOUNT_A}/m1/`)) } }],
+  ])('%s goes in one call, on the version that was read, and writes no table', async (_what, act, asked) => {
+    await read();
+    await act(shown.id);
+    expect(sent()).toEqual([{ p_fleet_id: shown.id, p_change: expect.stringMatching(/^[0-9a-f-]{36}$/), p_seen: [shown.last_change], ...asked }]);
+    expect(db.driver_fleets).toEqual([shown]);
     expect(db.fleet_members).toEqual([]);
   });
 
-  it('with the answer lost asks again for the same invitation', async () => {
-    rpcResults.invite_fleet_driver = [NO_ANSWER, says({ success: true, id: ID })];
-    expect(await fleetService.addMember(FLEET_A, newDriver)).toEqual({ id: ID });
-    expect(sentIds()).toHaveLength(2);
-    expect(new Set(sentIds()).size).toBe(1);
-  });
-
-  it.each([
-    ['exists', 'FLEET_MEMBER_EXISTS'],
-    ['reviewed', 'FLEET_MEMBER_REVIEWED'],
-    ['forbidden', 'FLEET_MEMBER_NOT_ADDED'],
-    ['invalid', 'FLEET_MEMBER_NOT_ADDED'],
-  ])('turns %s into %s', async (error, code) => {
-    rpcResults.invite_fleet_driver = says({ error });
-    await expect(fleetService.addMember(FLEET_A, newDriver)).rejects.toMatchObject({ code });
-  });
-
-  it('fails when nobody answers, and when the server could not save it', async () => {
-    rpcResults.invite_fleet_driver = NO_ANSWER;
-    await expect(fleetService.addMember(FLEET_A, newDriver)).rejects.toMatchObject({ name: 'NetworkError' });
-    rpcResults.invite_fleet_driver = { data: null, error: CONNECTION_LOST, status: 400 };
-    await expect(fleetService.addMember(FLEET_A, newDriver)).rejects.toMatchObject({ code: '08006' });
-  });
-
-  it('reinviteMember sends the data of that row as a new invitation to its fleet, and takes nothing out itself', async () => {
-    rpcResults.invite_fleet_driver = says({ success: true, id: ID });
-    const rejected = member({ id: 'm1', status: 'rejected', driver_email: 'yoel@example.com', driver_license_number: 'L-1', driver_id_number: '90010112345' });
-    seed('fleet_members', rejected);
-    expect(await fleetService.reinviteMember(rejected)).toEqual({ id: ID });
-    expect(rpcCalls[0]!.args).toEqual({
-      p_fleet_id: FLEET_A,
-      p_member_id: expect.not.stringMatching(/^m1$/),
-      p_driver: { driver_name: 'Yoel Pérez', driver_phone: '+5351234567', driver_email: 'yoel@example.com', driver_license_number: 'L-1', driver_id_number: '90010112345' },
+  it.each([['no answer', NO_ANSWER], ['a gateway that gave up', GATEWAY_TIMEOUT]])(
+    'with %s the same change is asked again, and the next one says that it may have arrived', async (_what, lost) => {
+      await read();
+      rpcResults.change_fleet = [lost, NO_ANSWER, done];
+      await expect(fleetService.addMember(shown.id, newDriver, ID)).rejects.toMatchObject({ name: 'NetworkError' });
+      await fleetService.addMember(shown.id, { ...newDriver, driver_name: 'Ana María Díaz' }, ID);
+      const [first, again, corrected] = sent();
+      expect(again).toEqual(first);
+      // What makes the late copy of the first one old: it never knew the correction.
+      expect(first!.p_seen).toEqual([shown.last_change]);
+      expect(corrected!.p_seen).toEqual([shown.last_change, first!.p_change]);
+      expect(corrected!.p_change).not.toBe(first!.p_change);
     });
-    expect(db.fleet_members).toEqual([rejected]);
+
+  it('two at once go one after the other, and one that fails does not stop the next', async () => {
+    await read();
+    rpcResults.change_fleet = [{ data: null, error: CONNECTION_LOST, status: 400 }, done, done];
+    const all = await Promise.allSettled([remove(), fleetService.addMember(shown.id, newDriver, ID), remove()]);
+    expect(all.map((r) => r.status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);
+    const [a, b, c] = sent();
+    expect([b!.p_seen, c!.p_seen]).toEqual([[shown.last_change, a!.p_change], [shown.last_change, a!.p_change, b!.p_change]]);
+  });
+
+  it('reading the fleet again keeps what this app sent, and starts over with what somebody else changed', async () => {
+    await read();
+    await remove();
+    const own = sent()[0]!.p_change;
+    changedTo(own);
+    await read();
+    await remove();
+    expect(sent()[1]!.p_seen).toEqual([shown.last_change, own]);
+    changedTo('another device');
+    await read();
+    await remove();
+    expect(sent()[2]!.p_seen).toEqual(['another device']);
+  });
+
+  it('a read that failed before the drivers is not what the person sees', async () => {
+    await read();
+    changedTo('another device');
+    failures.fleet_members = CONNECTION_LOST;
+    await expect(read()).rejects.toThrow('connection failure');
+    await remove();
+    expect(sent()[0]!.p_seen).toEqual([shown.last_change]);
+  });
+
+  it('a screen opened by its address reads the version first, once', async () => {
+    await fleetService.addMember(shown.id, newDriver, ID);
+    changedTo('another device');
+    await remove();
+    expect(sent().map((c) => c.p_seen[0])).toEqual([shown.last_change, shown.last_change]);
+  });
+
+  it('with a fleet that is not there, or that cannot be read, nothing is sent', async () => {
+    await expect(fleetService.addMember(randomUUID(), newDriver)).rejects.toMatchObject({ code: 'FLEET_MEMBER_NOT_ADDED' });
+    failures.driver_fleets = CONNECTION_LOST;
+    await expect(remove()).rejects.toMatchObject({ code: '08006' });
+    failures.driver_fleets = NO_ANSWER.error!;
+    await expect(remove()).rejects.toMatchObject({ name: 'NetworkError' });
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('changed from somewhere else: it says so, and the next try is made on the version there is', async () => {
+    await read();
+    rpcResults.change_fleet = [says({ error: 'changed', last_change: 'another device' }), done];
+    await expect(remove()).rejects.toMatchObject({ code: 'FLEET_CHANGED' });
+    await remove();
+    expect(sent()[1]!.p_seen).toEqual(['another device']);
+  });
+
+  it('the data of a form is saved on the version the form shows, until the person is told that there is another', async () => {
+    await read();
+    changedTo('another device');
+    await read();
+    rpcResults.change_fleet = [says({ error: 'changed', last_change: 'another device' }), done];
+    await expect(fleetService.updateFleet(shown, { city: 'Santiago' })).rejects.toMatchObject({ code: 'FLEET_CHANGED' });
+    await fleetService.updateFleet(shown, { city: 'Santiago' });
+    expect(sent().map((c) => c.p_seen)).toEqual([[shown.last_change], [shown.last_change, 'another device']]);
+  });
+
+  it.each<[string, string, () => Promise<unknown>]>([
+    ['exists', 'FLEET_MEMBER_EXISTS', () => fleetService.addMember(shown.id, newDriver)],
+    ['reviewed', 'FLEET_MEMBER_REVIEWED', () => fleetService.addMember(shown.id, newDriver)],
+    ['forbidden', 'FLEET_MEMBER_NOT_ADDED', () => fleetService.addMember(shown.id, newDriver)],
+    ['invalid', 'FLEET_MEMBER_NOT_ADDED', () => fleetService.addMember(shown.id, newDriver)],
+    ['gone', 'FLEET_MEMBER_NOT_REMOVED', () => remove()],
+    ['forbidden', 'FLEET_MEMBER_NOT_REMOVED', () => remove()],
+    ['forbidden', 'FLEET_NOT_UPDATED', () => fleetService.updateFleet(shown, { city: 'Santiago' })],
+    ['reviewed', 'FLEET_MEMBER_REVIEWED', () => fleetService.uploadMemberLicenseFromUri({ ...license, fleet_id: shown.id, fleet_member_id: 'm1' })],
+    ['gone', 'FLEET_LICENSE_NOT_SAVED', () => fleetService.uploadMemberLicenseFromUri({ ...license, fleet_id: shown.id, fleet_member_id: 'm1' })],
+  ])('turns %s into %s', async (error, code, act) => {
+    rpcResults.change_fleet = says({ error });
+    await expect(act()).rejects.toMatchObject({ code });
+  });
+
+  it('without 00885 it writes nothing and fails', async () => {
+    delete rpcResults.change_fleet;
+    await expect(remove()).rejects.toMatchObject({ code: 'PGRST202' });
+    expect(db.driver_fleets).toEqual([shown]);
   });
 });
 
@@ -904,124 +983,21 @@ describe('corporateService.getRequestStatus', () => {
   });
 });
 
-describe('fleetService.removeMember', () => {
-  it('deletes the invitation', async () => {
-    seed('fleet_members', member({ id: 'm1' }));
-
-    await fleetService.removeMember('m1');
-
-    expect(db.fleet_members).toEqual([]);
-  });
-
-  it('throws FLEET_MEMBER_NOT_REMOVED when RLS hid the row and nothing was deleted', async () => {
-    await expect(fleetService.removeMember('m-gone')).rejects.toMatchObject({ code: 'FLEET_MEMBER_NOT_REMOVED' });
-  });
-
-  it('throws when the delete fails', async () => {
-    seed('fleet_members', member({ id: 'm1' }));
-    writeFailures.fleet_members = CONNECTION_LOST;
-
-    await expect(fleetService.removeMember('m1')).rejects.toThrow('connection failure');
-  });
-});
-
-describe('fleetService.updateFleet', () => {
-  const target = { id: FLEET_A, corporate_account_id: ACCOUNT_A };
-
-  beforeEach(() => {
-    seed('corporate_accounts', account({ name: 'Razón social' }));
-    seed('driver_fleets', fleet({ name: 'TaxiHabana' }));
-  });
-
-  it('writes the details to driver_fleets', async () => {
-    await fleetService.updateFleet(target, { city: 'Santiago', vehicle_count_estimate: 20, notes: 'Turnos de noche' });
-
-    expect(db.driver_fleets[0]).toMatchObject({ city: 'Santiago', vehicle_count_estimate: 20, notes: 'Turnos de noche' });
-  });
-
-  it('never writes the id or the corporate account of the fleet', async () => {
-    await fleetService.updateFleet(target, {
-      city: 'Santiago',
-      id: 'other',
-      corporate_account_id: ACCOUNT_B,
-    } as never);
-
-    expect(db.driver_fleets[0]).toMatchObject({ id: FLEET_A, corporate_account_id: ACCOUNT_A });
-  });
-
-  it('renames the corporate account too when the name changed', async () => {
-    await fleetService.updateFleet(target, { name: 'Taxis del Vedado' });
-
-    expect(db.driver_fleets[0]).toMatchObject({ name: 'Taxis del Vedado' });
-    expect(db.corporate_accounts[0]).toMatchObject({ name: 'Taxis del Vedado' });
-  });
-
-  // The cross-review of PR #2229 (F05, and F01 of its second round): what a try saved half way
-  // was confirmed as saved by the next one, with the same name or back to the one of before.
-  it.each((['corporate_accounts', 'driver_fleets'] as const).flatMap((table) =>
-    (['failed', 'lost'] as const).flatMap((how) =>
-      ['Taxis del Vedado', 'TaxiHabana', 'Otro'].map((then) => ({ table, how, then })))),
-  )('with the write of $table $how, saving «$then» leaves that name in both', async ({ table, how, then }) => {
-    db.corporate_accounts[0]!.name = 'TaxiHabana';
-    (how === 'failed' ? writeFailures : lostAnswers)[table] = CONNECTION_LOST;
-    await expect(fleetService.updateFleet(target, { name: 'Taxis del Vedado' })).rejects.toThrow('connection failure');
-
-    writeFailures = {};
-    await fleetService.updateFleet(target, { name: then });
-    expect([db.corporate_accounts[0]!.name, db.driver_fleets[0]!.name]).toEqual([then, then]);
-  });
-
-  it('leaves the company alone when the name is not in the patch', async () => {
-    await fleetService.updateFleet(target, { notes: 'x' });
-    expect(db.corporate_accounts[0]).toMatchObject({ name: 'Razón social' });
-  });
-
-  it('does not write a company that already has that name', async () => {
-    db.corporate_accounts[0]!.name = 'TaxiHabana';
-    writeFailures.corporate_accounts = CONNECTION_LOST;
-    await fleetService.updateFleet(target, { name: 'TaxiHabana', city: 'Santiago' });
-    expect(db.driver_fleets[0]).toMatchObject({ city: 'Santiago' });
-  });
-
-  it('throws FLEET_NOT_UPDATED when RLS hid the fleet and 0 rows changed', async () => {
-    await expect(
-      fleetService.updateFleet({ id: 'fleet-of-someone-else', corporate_account_id: ACCOUNT_B }, { city: 'Santiago' }),
-    ).rejects.toMatchObject({ code: 'FLEET_NOT_UPDATED' });
-  });
-
-  it('throws FLEET_NOT_UPDATED when the account rename changed 0 rows', async () => {
-    db.corporate_accounts = [];
-
-    await expect(fleetService.updateFleet(target, { name: 'Taxis del Vedado' })).rejects.toMatchObject({
-      code: 'FLEET_NOT_UPDATED',
-    });
-  });
-
-  it('throws when the fleet write fails', async () => {
-    writeFailures.driver_fleets = CONNECTION_LOST;
-
-    await expect(fleetService.updateFleet(target, { city: 'Santiago' })).rejects.toThrow('connection failure');
-  });
-
-  it('throws when the current fleet cannot be read', async () => {
-    for (const table of ['driver_fleets', 'corporate_accounts'] as const) {
-      failures = { [table]: CONNECTION_LOST };
-      await expect(fleetService.updateFleet(target, { name: 'Otro' })).rejects.toThrow('connection failure');
-    }
-  });
-});
-
 describe('fleetService.uploadMemberLicenseFromUri', () => {
   const params = {
+    fleet_id: FLEET_A,
     fleet_member_id: 'm1',
     corporate_account_id: ACCOUNT_A,
     uri: 'file:///cache/licencia.jpg',
     file_name: 'licencia.jpg',
     mime_type: 'image/jpeg',
   };
+  /** The path saved with the driver, if any was. */
+  const saved = () => rpcCalls.map(({ args }) => (args as { p_data: { license_doc_path: string } }).p_data.license_doc_path);
 
   beforeEach(() => {
-    seed('fleet_members', member({ id: 'm1' }));
+    seed('driver_fleets', fleet({}));
+    rpcResults.change_fleet = says({ success: true, id: 'm1' });
     vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
   });
   afterEach(() => vi.restoreAllMocks());
@@ -1038,7 +1014,7 @@ describe('fleetService.uploadMemberLicenseFromUri', () => {
       mimeType: 'image/jpeg',
       upsert: false,
     });
-    expect(db.fleet_members[0]).toMatchObject({ license_doc_path: PATH });
+    expect(saved()).toEqual([PATH]);
   });
 
   it("cleans the picker's name in the key and keeps it whole for the upload (TG-25)", async () => {
@@ -1056,7 +1032,7 @@ describe('fleetService.uploadMemberLicenseFromUri', () => {
     uploadFileFromUri.mockRejectedValue(new Error('upload_failed: The resource already exists'));
 
     expect(await fleetService.uploadMemberLicenseFromUri(params)).toEqual({ storage_path: PATH });
-    expect(db.fleet_members[0]).toMatchObject({ license_doc_path: PATH });
+    expect(saved()).toEqual([PATH]);
   });
 
   it('turns member_reviewed (also a 409) into FLEET_MEMBER_REVIEWED and saves nothing', async () => {
@@ -1065,30 +1041,14 @@ describe('fleetService.uploadMemberLicenseFromUri', () => {
     await expect(fleetService.uploadMemberLicenseFromUri(params)).rejects.toMatchObject({
       code: 'FLEET_MEMBER_REVIEWED',
     });
-    expect(db.fleet_members[0]).toMatchObject({ license_doc_path: null });
+    expect(saved()).toEqual([]);
   });
 
   it('rethrows any other upload failure', async () => {
     uploadFileFromUri.mockRejectedValue(new Error('forbidden'));
 
     await expect(fleetService.uploadMemberLicenseFromUri(params)).rejects.toThrow('forbidden');
-    expect(db.fleet_members[0]).toMatchObject({ license_doc_path: null });
-  });
-
-  it('throws when saving the path changed 0 rows, so it is not taken for a success', async () => {
-    uploadFileFromUri.mockResolvedValue(undefined);
-    db.fleet_members = [];
-
-    await expect(fleetService.uploadMemberLicenseFromUri(params)).rejects.toMatchObject({
-      code: 'FLEET_LICENSE_NOT_SAVED',
-    });
-  });
-
-  it('throws when saving the path fails', async () => {
-    uploadFileFromUri.mockResolvedValue(undefined);
-    writeFailures.fleet_members = CONNECTION_LOST;
-
-    await expect(fleetService.uploadMemberLicenseFromUri(params)).rejects.toThrow('connection failure');
+    expect(saved()).toEqual([]);
   });
 });
 

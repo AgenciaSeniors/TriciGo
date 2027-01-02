@@ -78,6 +78,57 @@ async function askUntilAnswered<T>(fn: string, args: Record<string, unknown>): P
   return answer.data as T;
 }
 
+type FleetChange = 'details' | 'invite' | 'license' | 'remove';
+type FleetChangeAnswer = { success?: true; error?: 'changed' | 'exists' | 'reviewed' | 'gone' | 'forbidden' | 'invalid'; last_change?: string };
+
+/**
+ * The versions of each fleet on which this app can still write: the one it read, and every change it
+ * has sent since, whatever its answer was. Somebody else's change starts another list.
+ */
+const versions = new Map<string, string[]>();
+/** One change at a time: the next one says that it knows the one before. */
+let lastChange: Promise<unknown> = Promise.resolve();
+
+function readFleetVersion({ id, last_change: version }: Pick<DriverFleet, 'id' | 'last_change'>): void {
+  if (!versions.get(id)?.includes(version)) versions.set(id, [version]);
+}
+
+/**
+ * One change of the owner of a fleet (change_fleet, 00885). It goes with an id of its own and the
+ * versions of the fleet it was made on, and the server writes it only on one of them. So a copy that
+ * arrives late never undoes what was done after it, and a page that is behind writes over nothing.
+ * `shown` is the version behind what the person is changing, where that matters.
+ *
+ * Throws AppError FLEET_CHANGED when the fleet was changed from somewhere else. The next try is made on
+ * the version there is now, because the person was told.
+ */
+function changeFleet(fleetId: string, kind: FleetChange, memberId: string | null, data: object, shown?: string): Promise<FleetChangeAnswer['error']> {
+  const turn = lastChange.then(async () => {
+    if (!versions.has(fleetId)) {
+      // A screen opened by its address: nothing of the fleet was read before.
+      const { data: fleet, error } = await getSupabaseClient().from('driver_fleets').select('id, last_change').eq('id', fleetId).maybeSingle();
+      if (isPostgrestTransportError(error)) throw new NetworkError();
+      if (error) throw error;
+      if (!fleet) return 'forbidden';
+      readFleetVersion(fleet as Pick<DriverFleet, 'id' | 'last_change'>);
+    }
+    const known = versions.get(fleetId)!;
+    const seen = shown === undefined || known.includes(shown) ? [...known] : [shown];
+    const change = newCorporateRequestId();
+    known.push(change);
+    const answer = await askUntilAnswered<FleetChangeAnswer>('change_fleet', {
+      p_fleet_id: fleetId, p_change: change, p_seen: seen, p_kind: kind, p_member_id: memberId, p_data: data,
+    });
+    if (answer.error === 'changed') {
+      versions.set(fleetId, [...(shown === undefined ? [] : [shown]), answer.last_change!]);
+      throw new AppError('Tu flota cambió desde otro lugar. Mira cómo quedó y vuelve a intentarlo.', 'FLEET_CHANGED', 409);
+    }
+    return answer.error;
+  });
+  lastChange = turn.catch(() => {});
+  return turn;
+}
+
 const driverFields = (driver: FleetMemberInput) => ({
   driver_name: driver.driver_name,
   driver_phone: normalizeCubanPhone(driver.driver_phone),
@@ -85,19 +136,6 @@ const driverFields = (driver: FleetMemberInput) => ({
   driver_license_number: driver.driver_license_number ?? null,
   driver_id_number: driver.driver_id_number ?? null,
 });
-
-/** The driver_fleets columns updateFleet writes. Never id or corporate_account_id (00609). */
-const FLEET_DETAIL_COLUMNS = [
-  'name',
-  'city',
-  'vehicle_count_estimate',
-  'vehicle_types',
-  'operating_zones',
-  'estimated_rides_per_day_per_vehicle',
-  'operating_hours_start',
-  'operating_hours_end',
-  'notes',
-] as const satisfies readonly (keyof FleetDetailsPatch)[];
 
 /** A name of its own per upload: the Edge Function never replaces a file under fleet-docs/. */
 function memberLicensePath(p: { corporate_account_id: string; fleet_member_id: string; file_name: string }): string {
@@ -111,13 +149,11 @@ function memberLicensePath(p: { corporate_account_id: string; fleet_member_id: s
  * first attempt did land comes back as Storage's 409 (upload_failed: The
  * resource already exists), and that one case is a success: the file is there.
  * member_reviewed (also a 409) is not: the owner can no longer add a license,
- * and it becomes AppError FLEET_MEMBER_REVIEWED. Saving license_doc_path asks
- * for the touched row, and 0 rows is an error. So is a row that kept another
- * path: once TriciGo reviewed the driver the server puts the old one back and
- * answers OK (00600), and the review can land between the upload and this.
+ * and it becomes AppError FLEET_MEMBER_REVIEWED, like a review that lands
+ * between the upload and the save.
  */
 async function saveMemberLicense(
-  fleetMemberId: string,
+  member: { fleet_id: string; fleet_member_id: string },
   path: string,
   upload: () => Promise<void>,
 ): Promise<{ storage_path: string }> {
@@ -128,18 +164,9 @@ async function saveMemberLicense(
     if (message === 'member_reviewed') throw memberReviewed();
     if (!/^upload_failed\b.*already exists/i.test(message)) throw err;
   }
-
-  const { data, error } = await getSupabaseClient()
-    .from('fleet_members')
-    .update({ license_doc_path: path })
-    .eq('id', fleetMemberId)
-    .select('id, status, license_doc_path');
-  if (error) throw new Error(`Updating license_doc_path failed: ${error.message}`);
-  const saved = (data as Pick<FleetMember, 'status' | 'license_doc_path'>[] | null)?.[0];
-  if (saved && saved.license_doc_path !== path && saved.status !== 'pending_review') throw memberReviewed();
-  if (saved?.license_doc_path !== path) {
-    throw new AppError('No se pudo guardar la licencia. Inténtalo de nuevo.', 'FLEET_LICENSE_NOT_SAVED');
-  }
+  const error = await changeFleet(member.fleet_id, 'license', member.fleet_member_id, { license_doc_path: path });
+  if (error === 'reviewed') throw memberReviewed();
+  if (error) throw new AppError('No se pudo guardar la licencia. Inténtalo de nuevo.', 'FLEET_LICENSE_NOT_SAVED', 400, { reason: error });
   return { storage_path: path };
 }
 
@@ -202,7 +229,7 @@ export const fleetService = {
 
   /**
    * Invites a driver to a fleet already sent, to be reviewed by TriciGo
-   * (invite_fleet_driver, 00885). `invitationId` is the invitation: sent again
+   * (change_fleet, 00885). `invitationId` is the invitation: sent again
    * with it, also with another name or number, it is the same one corrected
    * while nobody reviewed it. So a form keeps one id and can always be sent
    * again. A rejected or inactive invitation of the same number leaves in the
@@ -213,28 +240,22 @@ export const fleetService = {
    * meanwhile with FLEET_MEMBER_REVIEWED.
    */
   async addMember(fleetId: string, member: FleetMemberInput, invitationId: string = newCorporateRequestId()): Promise<{ id: string }> {
-    const answer = await askUntilAnswered<{ id?: string; error?: string } | null>('invite_fleet_driver', {
-      p_fleet_id: fleetId,
-      p_member_id: invitationId,
-      p_driver: driverFields(member),
-    });
-    if (answer?.error === 'exists') throw new AppError('Ese teléfono ya está en tu flota.', 'FLEET_MEMBER_EXISTS');
-    if (answer?.error === 'reviewed') throw memberReviewed();
-    if (!answer?.id) throw new AppError('No se pudo agregar al conductor.', 'FLEET_MEMBER_NOT_ADDED', 400, { reason: answer?.error });
-    return { id: answer.id };
+    const error = await changeFleet(fleetId, 'invite', invitationId, driverFields(member));
+    if (error === 'exists') throw new AppError('Ese teléfono ya está en tu flota.', 'FLEET_MEMBER_EXISTS');
+    if (error === 'reviewed') throw memberReviewed();
+    if (error) throw new AppError('No se pudo agregar al conductor.', 'FLEET_MEMBER_NOT_ADDED', 400, { reason: error });
+    return { id: invitationId };
   },
 
   /**
-   * Take an invitation off the fleet. RLS answers OK with 0 rows to a caller
-   * who cannot delete it (or when it is already gone), so the delete asks for
-   * the removed rows and 0 is an error, never a silent success.
+   * Take a driver off the fleet (change_fleet, 00885). One that is not there, or
+   * that this person cannot take out, is AppError FLEET_MEMBER_NOT_REMOVED, never
+   * a silent success.
    */
-  async removeMember(memberId: string): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase.from('fleet_members').delete().eq('id', memberId).select('id');
-    if (error) throw new Error(`Fleet member removal failed: ${error.message}`);
-    if (!data || data.length === 0) {
-      throw new AppError('No se pudo quitar al conductor. Actualiza la lista e inténtalo de nuevo.', 'FLEET_MEMBER_NOT_REMOVED');
+  async removeMember(member: Pick<FleetMember, 'id' | 'fleet_id'>): Promise<void> {
+    const error = await changeFleet(member.fleet_id, 'remove', member.id, {});
+    if (error) {
+      throw new AppError('No se pudo quitar al conductor. Actualiza la lista e inténtalo de nuevo.', 'FLEET_MEMBER_NOT_REMOVED', 400, { reason: error });
     }
   },
 
@@ -253,68 +274,18 @@ export const fleetService = {
   },
 
   /**
-   * Edit the details of the fleet. Writes driver_fleets and, when the patch
-   * carries a name, leaves its corporate account with that name too:
-   * tg_corporate_accounts_protect_admin_fields does not revert `name`, and the
-   * company shows under it in the panel. Both writes ask for the touched rows:
-   * RLS answers OK with 0 rows, and 0 is an error (AppError FLEET_NOT_UPDATED),
-   * never a silent success. The id and the account of the fleet are never
-   * written (00609 freezes them).
-   *
-   * Two writes can stop half way, so what the company is called now decides
-   * whether it is written, never the name of the fleet: with that, a rename
-   * that failed and was put back left the company with the name nobody wanted.
-   * No screen gives a company another name than its fleet's.
+   * Edit the details of the fleet, and the name of its company with its own
+   * (change_fleet, 00885): both or none. `fleet` is the one the person was
+   * shown when they started to write, so a form that stayed open writes nothing
+   * over what changed since (AppError FLEET_CHANGED). The id and the account of
+   * the fleet are never written (00609 freezes them). What the server did not
+   * save is AppError FLEET_NOT_UPDATED, never a silent success.
    */
-  async updateFleet(
-    fleet: Pick<DriverFleet, 'id' | 'corporate_account_id'>,
-    patch: FleetDetailsPatch,
-  ): Promise<void> {
-    const supabase = getSupabaseClient();
-    const notUpdated = () =>
-      new AppError('No se pudieron guardar los cambios de la flota. Actualiza e inténtalo de nuevo.', 'FLEET_NOT_UPDATED');
-
-    const values: Record<string, unknown> = {};
-    for (const column of FLEET_DETAIL_COLUMNS) {
-      if (patch[column] !== undefined) values[column] = patch[column];
+  async updateFleet(fleet: Pick<DriverFleet, 'id' | 'last_change'>, patch: FleetDetailsPatch): Promise<void> {
+    const error = await changeFleet(fleet.id, 'details', null, patch, fleet.last_change);
+    if (error) {
+      throw new AppError('No se pudieron guardar los cambios de la flota. Actualiza e inténtalo de nuevo.', 'FLEET_NOT_UPDATED', 400, { reason: error });
     }
-    if (Object.keys(values).length === 0) return;
-
-    // Ids are primary keys, so maybeSingle() can only see 0 or 1 rows.
-    const { data: current, error: readErr } = await supabase
-      .from('driver_fleets')
-      .select('id')
-      .eq('id', fleet.id)
-      .maybeSingle();
-    if (readErr) throw new Error(`Fleet lookup failed: ${readErr.message}`);
-    if (!current) throw notUpdated();
-
-    if (patch.name !== undefined) {
-      const { data: company, error: companyErr } = await supabase
-        .from('corporate_accounts')
-        .select('name')
-        .eq('id', fleet.corporate_account_id)
-        .maybeSingle();
-      if (companyErr) throw new Error(`Company lookup failed: ${companyErr.message}`);
-      if (!company) throw notUpdated();
-      if ((company as { name: string }).name !== patch.name) {
-        const { data: renamed, error: renameErr } = await supabase
-          .from('corporate_accounts')
-          .update({ name: patch.name })
-          .eq('id', fleet.corporate_account_id)
-          .select('id');
-        if (renameErr) throw new Error(`Company rename failed: ${renameErr.message}`);
-        if (!renamed || renamed.length === 0) throw notUpdated();
-      }
-    }
-
-    const { data: updated, error: updateErr } = await supabase
-      .from('driver_fleets')
-      .update(values)
-      .eq('id', fleet.id)
-      .select('id');
-    if (updateErr) throw new Error(`Fleet update failed: ${updateErr.message}`);
-    if (!updated || updated.length === 0) throw notUpdated();
   },
 
   /**
@@ -479,6 +450,8 @@ export const fleetService = {
       .order('added_at', { ascending: true });
     if (membersErr) throw new Error(`Fleet members lookup failed: ${membersErr.message}`);
 
+    // Only now: the version is of what the person is going to see, drivers included.
+    readFleetVersion(owned.fleet);
     return {
       fleet: owned.fleet,
       members: (members ?? []) as FleetMember[],
@@ -602,6 +575,7 @@ export const fleetService = {
    * invite again. The errors are those of saveMemberLicense.
    */
   async uploadMemberLicense(params: {
+    fleet_id: string;
     fleet_member_id: string;
     corporate_account_id: string;
     file: Blob | File;
@@ -613,7 +587,7 @@ export const fleetService = {
     // storage-upload EF does it (gotrue auth + per-path authz + service-role
     // upload), like every other upload.
     const path = memberLicensePath(params);
-    return saveMemberLicense(params.fleet_member_id, path, () =>
+    return saveMemberLicense(params, path, () =>
       uploadFileFromBlob('driver-documents', path, params.file, {
         fileName: params.file_name,
         mimeType: params.mime_type,
@@ -627,6 +601,7 @@ export const fleetService = {
    * URI), through the same storage-upload Edge Function and the same path rules.
    */
   async uploadMemberLicenseFromUri(params: {
+    fleet_id: string;
     fleet_member_id: string;
     corporate_account_id: string;
     uri: string;
@@ -634,7 +609,7 @@ export const fleetService = {
     mime_type: string;
   }): Promise<{ storage_path: string }> {
     const path = memberLicensePath(params);
-    return saveMemberLicense(params.fleet_member_id, path, () =>
+    return saveMemberLicense(params, path, () =>
       uploadFileFromUri('driver-documents', path, params.uri, {
         fileName: params.file_name,
         mimeType: params.mime_type,
