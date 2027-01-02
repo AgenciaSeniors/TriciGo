@@ -1,10 +1,11 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse, refundRateLimit, type RateLimitSource } from '../_shared/rate-limiter.ts';
 import { resolveDemoOtp } from '../_shared/demo-otp.ts';
-import { sendSms, smsChainFor } from '../_shared/sms.ts';
+import { ROUTES_READ_TIMEOUT_MS, sendSms, smsChainFor } from '../_shared/sms.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { configFlag } from '../_shared/fx-sync-outcome.ts';
 import {
+  CODE_REPEAT_MAX_AGE_MS,
   OTP_DAY_MS,
   OTP_REPEAT_ATTEMPTS_BELOW,
   OTP_RESEND_COOLDOWN_MS,
@@ -110,6 +111,31 @@ async function latestActiveCode(supabase: ServiceClient, phone: string): Promise
   } catch (e) {
     console.warn('[send-sms-otp] could not read the current code, sending:', e instanceof Error ? e.message : String(e));
     return null;
+  }
+}
+
+// Who sent the last SMS to this number while its code could be alive (TG-152). Its sms_deliveries row
+// says it, whatever it says of the delivery: the person is asking again. Not by event_type, which D7's
+// receipt erases. Unknown, unreadable or slow → undefined, and the SMS goes out in the table's order.
+async function lastSmsProvider(supabase: ServiceClient, phone: string): Promise<string | undefined> {
+  try {
+    const { data, error } = await supabase
+      .from('sms_deliveries')
+      .select('provider')
+      .eq('recipient', phone)
+      .gt('sent_at', new Date(Date.now() - CODE_REPEAT_MAX_AGE_MS - OTP_TTL_MS).toISOString())
+      .order('sent_at', { ascending: false })
+      .limit(1)
+      .abortSignal(AbortSignal.timeout(ROUTES_READ_TIMEOUT_MS))
+      .maybeSingle();
+    if (error) {
+      console.warn('[send-sms-otp] could not read who sent the last SMS:', error.message);
+      return undefined;
+    }
+    return (data as { provider?: string } | null)?.provider;
+  } catch (e) {
+    console.warn('[send-sms-otp] could not read who sent the last SMS:', e instanceof Error ? e.message : String(e));
+    return undefined;
   }
 }
 
@@ -392,7 +418,13 @@ Deno.serve(async (req) => {
     }
 
     // ── The providers for this number (_shared/sms.ts, platform_config.sms_routes) ──
-    const smsChain = await smsChainFor(normalizedPhone, { db: supabase });
+    // A live code means that this is a resend: whoever asks again probably did not get the SMS, so
+    // the provider that sent it is tried after the others.
+    const lastProvider = current ? await lastSmsProvider(supabase, normalizedPhone) : undefined;
+    const smsChain = await smsChainFor(normalizedPhone, { db: supabase, lastProvider });
+    if (lastProvider) {
+      console.log(`[send-sms-otp] resend: the last SMS went out through ${lastProvider}, now ${smsChain[0]?.name} goes first`);
+    }
     if (!smsChain.some((p) => p.configured())) {
       console.error('[send-sms-otp] no SMS provider of this number is configured');
       await refundOtpBudget();

@@ -20,8 +20,9 @@
 // (PROVIDER_SEND_TIMEOUT_MS; Digits has its own, DIGITS_SEND_TIMEOUT_MS) and tries D7 last while
 // platform_config.sms_balance_status says its balance is empty: D7 accepts
 // sends with no credit and fails them later (25-11), so a refusal never
-// moves on by itself. Delivery 3 moves to the next provider on a failed
-// DLR and on a resend.
+// moves on by itself. A resend of a login code goes through the provider
+// that did not send the last one (TG-152, `lastProvider`): an accepted SMS
+// that never arrives does not move on by itself either (Digits, 2027-01-01).
 // Plans: docs/superpowers/plans/2026-11-29-sms-routes-tg37-delivery-1.md
 //        docs/superpowers/plans/2026-12-05-sms-digits-tg37-delivery-2.md
 // ============================================================
@@ -219,6 +220,12 @@ function configText(value: unknown): string | null {
   return typeof value === 'string' ? value.trim().replace(/^"+|"+$/g, '') : null;
 }
 
+/**
+ * Numbers that D7 accepts and never delivers to (TG-37). A resend does not move to it: it would be
+ * one more SMS that does not arrive.
+ */
+export const D7_DOES_NOT_DELIVER: readonly string[] = ['+536'];
+
 type ConfigRead = { data: unknown; error: unknown };
 
 /**
@@ -237,11 +244,13 @@ export function isD7BalanceEmpty(status: ConfigRead, at: ConfigRead, nowMs: numb
  * slower than `timeoutMs` (the queries are aborted) or not a table. While D7's balance is empty
  * (isD7BalanceEmpty), D7 is moved to the end of every list (demoteProvider). The balance rows are
  * read in parallel under the same limit; when they fail or come late, the table is used as it is.
+ * `lastProvider` is moved to the end too, before D7 is: an empty D7 stays last, whoever sent before.
  */
 export async function loadSmsRoutes(
   db: SupabaseClient | undefined,
   known: readonly string[] = Object.keys(SMS_PROVIDERS),
   timeoutMs: number = ROUTES_READ_TIMEOUT_MS,
+  lastProvider?: string,
 ): Promise<SmsRoutes | null> {
   if (!db) return null;
   const controller = new AbortController();
@@ -277,13 +286,14 @@ export async function loadSmsRoutes(
     }
     // A count only: the keys and names are free text from the panel.
     if (parsed.ignored > 0) console.warn(`[sms] sms_routes: dropped ${parsed.ignored} invalid entries`);
+    const routes = lastProvider ? demoteProvider(parsed.routes, lastProvider) : parsed.routes;
     // Within the same limit: a balance read still running when it passes counts as "not known".
     const empty = await Promise.race([balanceRead, late.then(() => false)]);
     if (empty) {
       console.warn('[sms] the D7 balance is empty (sms_balance_status), trying D7 last');
-      return demoteProvider(parsed.routes, 'd7');
+      return demoteProvider(routes, 'd7');
     }
-    return parsed.routes;
+    return routes;
   } catch (e) {
     console.warn('[sms] could not read sms_routes, using the default:', e instanceof Error ? e.message : String(e));
     return null;
@@ -301,12 +311,20 @@ export interface SmsChainOptions {
   routes?: SmsRoutes | null;
   /** The registry. Tests pass their own. */
   providers?: Readonly<Record<string, SmsProvider>>;
+  /**
+   * A resend: the provider the last SMS to this number went out through. The others are tried before
+   * it, except for the numbers of D7_DOES_NOT_DELIVER. Only with the table read from `db`.
+   */
+  lastProvider?: string;
 }
 
 /** The providers that will be tried for `phone`, in order. */
 export async function smsChainFor(phone: string, opts: SmsChainOptions = {}): Promise<SmsProvider[]> {
   const registry = opts.providers ?? SMS_PROVIDERS;
-  const routes = opts.routes !== undefined ? opts.routes : await loadSmsRoutes(opts.db, Object.keys(registry));
+  const last = D7_DOES_NOT_DELIVER.some((prefix) => phone.startsWith(prefix)) ? undefined : opts.lastProvider;
+  const routes = opts.routes !== undefined
+    ? opts.routes
+    : await loadSmsRoutes(opts.db, Object.keys(registry), ROUTES_READ_TIMEOUT_MS, last);
   return resolveSmsChain(routes, phone)
     .map((name) => registry[name])
     .filter((p): p is SmsProvider => p !== undefined);
