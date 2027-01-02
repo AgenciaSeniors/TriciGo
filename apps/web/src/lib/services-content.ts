@@ -10,90 +10,146 @@ import type { ServiceContent } from './services';
 
 export const SERVICE_CONTENT: Record<string, ServiceContent> = {
   triciclo: {
-    metaTitle: 'Triciclo en Cuba: pídelo en la app',
+    metaTitle: 'App para pedir un triciclo en Cuba',
     metaDescription:
-      'Pide un triciclo en Cuba con TriciGo. Ves el precio estimado en CUP antes de confirmar y sigues a tu conductor en el mapa.',
+      'Pide un triciclo en Cuba con TriciGo. Consulta precios por horario, revisa el estimado en CUP y elige entre efectivo y TriciCoin antes de confirmar.',
     h1: 'Pide un triciclo en Cuba',
     intro:
-      'Con TriciGo pides un triciclo desde el celular para moverte por la ciudad. Ves el precio estimado en CUP antes de confirmar y sigues a tu conductor en el mapa hasta que llega.',
+      'Marca dónde te recogemos y adónde vas. La app de TriciGo te muestra el precio estimado en CUP antes de confirmar.',
     faqs: [
       {
-        q: '¿Cómo pido un triciclo con TriciGo?',
-        a: 'Abre la app, marca tu punto de recogida y tu destino, elige Triciclo y confirma. Antes de confirmar ves el precio estimado en CUP, y cuando un conductor acepta lo sigues en el mapa.',
+        q: '¿Puedo pedir un triciclo desde la web?',
+        a: 'Sí. Pulsa «Pedir un viaje» al inicio de esta página. Se abrirá la reserva con Triciclo seleccionado. Indica la recogida y el destino para consultar tu recorrido.',
       },
       {
         q: '¿De qué depende el precio del triciclo?',
-        a: 'De la hora, la distancia y la duración del viaje. En la app ves el estimado de tu viaje antes de confirmar. El precio puede subir si la espera supera el tiempo sin costo o si hay mal tiempo.',
+        a: 'Influyen la hora, la distancia y la duración del recorrido. La app te muestra el estimado antes de confirmar. El mal tiempo y la espera que supere los minutos sin costo pueden aumentar el importe.',
       },
       {
-        q: '¿Hay triciclos en mi zona?',
-        a: 'Depende de la zona y de la hora. Abre la app y marca tu punto de recogida para ver si hay conductores disponibles antes de salir.',
+        q: '¿Qué hago si no aparece un triciclo cerca?',
+        a: 'Comprueba que el punto de recogida esté en la calle correcta. La disponibilidad cambia según la zona y la hora. Puedes volver a intentarlo más tarde o consultar el estimado de otro vehículo para el mismo trayecto.',
+      },
+      {
+        q: '¿Cómo pago el viaje en triciclo?',
+        a: 'Puedes pagar en efectivo al conductor o usar el saldo de tu billetera TriciCoin. Si eliges TriciCoin, revisa el saldo en la app antes de pedir el viaje.',
+      },
+      {
+        q: '¿Cómo reconozco a mi conductor?',
+        a: 'Cuando acepte el viaje, sigue su llegada en el mapa. Antes de subir, compara los datos del conductor y del vehículo con los que aparecen en la app. Si algo no coincide, evita subir y contacta con soporte.',
+      },
+      {
+        q: '¿Puedo compartir el recorrido con mi familia?',
+        a: 'Sí. Durante el viaje, usa la opción de compartir en la app y envía el enlace a alguien de confianza para que pueda seguir tu recorrido en el mapa.',
       },
     ],
   },
   moto: {
-    metaTitle: 'Moto en Cuba: pide tu motorina en la app',
+    metaTitle: 'Mototaxi en La Habana: pide tu moto en la app',
     metaDescription:
-      'Pide una moto en Cuba con TriciGo. Ves el precio estimado en CUP antes de confirmar y sigues a tu conductor en el mapa.',
-    h1: 'Pide una moto en Cuba',
+      'Pide un mototaxi en La Habana con TriciGo. Consulta el precio estimado en CUP, elige cómo pagar y descubre cómo pedir una motorina en otras zonas de Cuba.',
+    h1: 'Mototaxi en La Habana',
     intro:
-      'La moto es la opción para moverte rápido cuando vas solo y con poca carga. Con TriciGo la pides desde el celular, ves el precio estimado en CUP antes de confirmar y sigues a tu conductor en el mapa.',
+      '¿Vas solo y con poco equipaje? Elige Moto en TriciGo y revisa el precio estimado en CUP antes de confirmar tu viaje.',
     faqs: [
       {
-        q: '¿Cómo pido una moto con TriciGo?',
-        a: 'Abre la app, marca tu punto de recogida y tu destino, elige Moto y confirma. Antes de confirmar ves el precio estimado en CUP, y cuando un conductor acepta lo sigues en el mapa.',
+        q: '¿Cómo pido una motorina desde la web?',
+        a: 'Pulsa «Pedir un viaje» al inicio de esta página. La reserva se abre con Moto seleccionada. Indica dónde estás y adónde vas. Antes de confirmar, revisa el recorrido y el precio estimado.',
       },
       {
         q: '¿De qué depende el precio de la moto?',
-        a: 'De la hora, la distancia y la duración del viaje. En la app ves el estimado de tu viaje antes de confirmar. El precio puede subir si la espera supera el tiempo sin costo o si hay mal tiempo.',
+        a: 'Cada horario tiene un precio mínimo. El estimado que ves antes de confirmar también tiene en cuenta la distancia y la duración del trayecto. El mal tiempo y la espera que supere los minutos sin costo pueden aumentar el importe.',
       },
       {
-        q: '¿Hay motos en mi zona?',
-        a: 'Depende de la zona y de la hora. Abre la app y marca tu punto de recogida para ver si hay conductores disponibles antes de salir.',
+        q: '¿Podemos viajar dos pasajeros en la misma moto?',
+        a: 'La moto lleva a un pasajero además del conductor. Si vas con otra persona, consulta las opciones de auto para viajar juntos.',
+      },
+      {
+        q: '¿Cómo pago el mototaxi?',
+        a: 'Puedes pagar en efectivo al conductor o usar TriciCoin. Si prefieres pagar con la billetera, comprueba tu saldo y revisa el método de pago elegido antes de confirmar.',
+      },
+      {
+        q: '¿Qué hago si no hay motos cerca?',
+        a: 'Revisa que el punto de recogida esté en la calle correcta. Si no hay conductores cerca, puedes consultar el estimado de otro vehículo para la misma ruta o intentarlo más tarde.',
+      },
+      {
+        q: '¿Qué reviso antes de subir a la moto?',
+        a: 'Compara los datos del conductor y la chapa de la moto con los que aparecen en la app. Si no coinciden, evita subir y contacta con soporte. Comprueba también que tengas un casco que puedas ajustar y abrochar.',
+      },
+      {
+        q: '¿Puedo compartir mi viaje con otra persona?',
+        a: 'Sí. Abre el viaje en curso en la app y usa la opción de compartir. Envía el enlace a alguien de confianza para que pueda seguir tu recorrido en el mapa.',
       },
     ],
   },
   auto: {
-    metaTitle: 'Auto por app en Cuba: el almendrón sin regateo',
+    metaTitle: 'App para pedir un auto en Cuba: Auto y Confort',
     metaDescription:
-      'Pide un auto en Cuba con TriciGo. Ves el precio estimado en CUP antes de confirmar, sin regatear en la calle, y sigues el viaje en el mapa.',
+      'Pide un auto en Cuba con TriciGo. Compara Auto y Confort, consulta el precio estimado en CUP y elige dónde esperar tu carro en La Habana y otras ciudades.',
     h1: 'Pide un auto en Cuba',
     intro:
-      'Con TriciGo pides un auto o un auto Confort desde el celular, sin regatear en la esquina. Ves el precio estimado en CUP antes de confirmar y sigues el viaje en el mapa.',
+      '¿Viajas con alguien o llevas maletas? Compara Auto y Confort en TriciGo y revisa el precio estimado en CUP antes de confirmar.',
     faqs: [
       {
-        q: '¿En qué se diferencia del almendrón de siempre?',
-        a: 'En que el precio no se arregla de palabra en la calle. Pides el auto desde la app, ves el estimado en CUP antes de confirmar y sigues el viaje en el mapa.',
+        q: '¿Cómo pido un carro en La Habana desde la web?',
+        a: 'Pulsa «Pedir un viaje». La reserva se abre con Auto seleccionado. Marca la recogida y el destino en el mapa, revisa el estimado en CUP y confirma cuando estés listo.',
       },
       {
         q: '¿De qué depende el precio del auto?',
-        a: 'De la hora, la distancia y la duración del viaje. En la app ves el estimado de tu viaje antes de confirmar. El precio puede subir si la espera supera el tiempo sin costo o si hay mal tiempo.',
+        a: 'Influyen la categoría, la hora en Cuba, la distancia y la duración del recorrido. La app muestra el estimado antes de confirmar. El mal tiempo y la espera que supere los minutos sin costo pueden aumentar el importe.',
       },
       {
-        q: '¿Puedo pagar en efectivo?',
-        a: 'Sí. Pagas en efectivo al terminar el viaje o con tu saldo TriciCoin en la app, sin tarjeta.',
+        q: '¿Puedo elegir un almendrón al reservar?',
+        a: 'Al reservar eliges Auto o Confort. El modelo del carro depende del conductor que acepte el viaje. Elegir una categoría no garantiza un auto clásico.',
+      },
+      {
+        q: '¿Qué hago si llevo varias maletas?',
+        a: 'Ten en cuenta cuántas personas viajan y el tamaño de las maletas. El espacio del maletero varía de un carro a otro. Cuando un conductor acepte, confirma con él si cabe todo antes de salir.',
+      },
+      {
+        q: '¿Cómo pago el viaje?',
+        a: 'Puedes pagar al conductor en efectivo al terminar el recorrido o usar el saldo de tu billetera TriciCoin. Revisa el método de pago antes de confirmar.',
+      },
+      {
+        q: '¿Cómo identifico el auto que viene a buscarme?',
+        a: 'Sigue la llegada en el mapa y compara la chapa y los datos del conductor con los que ves en la app. Si no coinciden, evita subir y contacta con soporte.',
+      },
+      {
+        q: '¿Qué hago si no encuentro un auto cerca?',
+        a: 'Comprueba que la recogida esté en la calle correcta. Si una categoría no tiene conductores cerca, consulta la otra para el mismo trayecto o vuelve a intentarlo más tarde.',
       },
     ],
   },
   mensajeria: {
-    metaTitle: 'Mensajería en Cuba: envía un paquete en la app',
+    metaTitle: 'Mensajería en La Habana: envía paquetes en la app',
     metaDescription:
-      'Envía un paquete dentro de tu ciudad en Cuba con TriciGo. Ves el precio estimado en CUP antes de confirmar y sigues el envío en el mapa.',
-    h1: 'Envía un paquete',
+      'Envía documentos o paquetes en La Habana con TriciGo. Consulta el precio estimado en CUP y sigue la entrega en el mapa. Revisa la cobertura en tu zona de Cuba.',
+    h1: 'Envía un paquete en La Habana',
     intro:
-      'Con la mensajería de TriciGo mandas un paquete, un sobre o un encargo de un punto a otro de tu ciudad. Ves el precio estimado en CUP antes de confirmar y sigues el envío en el mapa hasta que se entrega.',
+      'Para pedir mensajería en La Habana, marca dónde recoger y entregar el paquete. Consulta la disponibilidad en tu zona y el precio estimado en CUP antes de confirmar.',
     faqs: [
       {
         q: '¿Qué puedo enviar?',
-        a: 'Paquetes, documentos y encargos dentro de la misma ciudad. Para pedir el envío, describe qué mandas e indica el nombre y el teléfono del destinatario. El peso y las medidas son opcionales. Elige un vehículo que pueda llevar tu paquete.',
+        a: 'Puedes mandar documentos, compras y paquetes dentro de tu ciudad. Describe qué mandas e indica el nombre y el teléfono del destinatario. El peso y las medidas son opcionales.',
+      },
+      {
+        q: '¿Cómo elijo el vehículo para mi envío?',
+        a: 'Ten en cuenta el tamaño y la forma del paquete. Para un sobre puedes consultar la opción de moto. Si llevas una caja voluminosa, revisa las otras opciones de mensajería y confirma que quepa en el vehículo.',
+      },
+      {
+        q: '¿Cómo indico dónde entregar el paquete?',
+        a: 'Si envías una compra de Centro Habana a El Vedado, marca primero el comercio y después la entrada donde la recibirá el destinatario. Comprueba el municipio y la esquina de cada punto para evitar confusiones.',
       },
       {
         q: '¿De qué depende el precio del envío?',
-        a: 'Del vehículo, la hora, la distancia y la duración. En la app ves el estimado de tu envío antes de confirmar. El precio puede subir si la espera supera el tiempo sin costo o si hay mal tiempo.',
+        a: 'Del vehículo, la hora, la distancia y la duración del recorrido. Ves el estimado en CUP antes de confirmar. El precio puede aumentar por mal tiempo o si la espera supera los minutos sin costo.',
       },
       {
         q: '¿Cómo sé que el paquete llegó?',
-        a: 'Quien recibe el paquete da un código de entrega al mensajero, y el mensajero toma una foto al entregarlo. Durante el trayecto sigues el envío en el mapa.',
+        a: 'Puedes seguir el envío en el mapa. Al recibir el paquete, el destinatario da el código de entrega al mensajero y este toma una foto de la entrega.',
+      },
+      {
+        q: '¿Puedo pedir mensajería fuera de La Habana?',
+        a: 'Marca ambos puntos en tu ciudad y consulta si hay mensajeros cerca. La disponibilidad cambia según la zona y el horario.',
       },
     ],
   },
