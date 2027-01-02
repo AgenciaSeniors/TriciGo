@@ -186,8 +186,12 @@ export function noticePath(category: string | undefined, data: Record<string, un
 /** A push service takes 4096 bytes, with the 103 of the encryption. */
 const MAX_TEXT_BYTES = 3_000;
 
-/** Title, text and the page it opens, and nothing else. A text that does not fit is cut. */
-export function noticeText(title: string, body: string, path: string): string {
+/**
+ * Title, text, the page it opens and the id of the subscription, with which the worker asks whether that
+ * sign-in still gets the notices before it shows them (is_web_push_current, 00878). A text that does not
+ * fit is cut.
+ */
+export function noticeText(title: string, body: string, path: string, id: string): string {
   const letters = [...body];
   let keep = letters.length;
   for (;;) {
@@ -195,6 +199,7 @@ export function noticeText(title: string, body: string, path: string): string {
       title: [...title].slice(0, 200).join(''),
       body: keep < letters.length ? `${letters.slice(0, keep).join('')}…` : body,
       path,
+      id,
     });
     if (keep === 0 || utf8(text).length <= MAX_TEXT_BYTES) return text;
     keep = Math.floor(keep * 0.8);
@@ -232,6 +237,12 @@ interface Subscription {
   auth: string;
 }
 
+/** Signing out deletes the row, and turning the notices on again makes another one. Without an answer, no. */
+async function isStillThere(db: SupabaseClient, id: string): Promise<boolean> {
+  const { data, error } = await db.from('web_push_subscriptions').select('id').eq('id', id).maybeSingle();
+  return !error && data !== null;
+}
+
 /**
  * Writes to every browser of these people. Never rejects: whatever happens here, the phone pushes and
  * the answer of send-push are the same. A browser that no longer exists for its push service (404,
@@ -254,16 +265,22 @@ export async function sendToBrowsers(
     const browsers = ((data ?? []) as Subscription[]).filter((b) => isPushServiceUrl(b.endpoint));
     if (browsers.length === 0) return;
 
-    const text = noticeText(notice.title, notice.body, noticePath(notice.category, notice.data));
+    const path = noticePath(notice.category, notice.data);
     const aboutNow = ABOUT_NOW.has(notice.category ?? '');
     const gone: string[] = [];
     const failures: string[] = [];
     await Promise.all(browsers.map(async (browser) => {
       try {
+        const text = noticeText(notice.title, notice.body, path, browser.id);
         let status = await post(vapid, browser, text, aboutNow);
-        // Busy or down: once more. Shown twice, the second one takes the place of the first (push-sw.js).
+        // Busy or down: once more, unless the person signed out meanwhile. Shown twice, the second one
+        // takes the place of the first (push-sw.js).
         if (status === 429 || status >= 500) {
           await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+          if (!(await isStillThere(db, browser.id))) {
+            failures.push('ended');
+            return;
+          }
           status = await post(vapid, browser, text, aboutNow);
         }
         if (status === 404 || status === 410) gone.push(browser.id);

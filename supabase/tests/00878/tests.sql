@@ -31,10 +31,21 @@ CREATE FUNCTION rehearsal.address(p_name text) RETURNS text LANGUAGE sql AS $f$
 CREATE FUNCTION rehearsal.turn_on(p_who text, p_browser text, p_point text DEFAULT 'B' || repeat('x', 86), p_sixteen text DEFAULT repeat('y', 22), p_role text DEFAULT 'authenticated')
 RETURNS text LANGUAGE sql AS $f$
   SELECT rehearsal.ask(p_who, format('SELECT '''' FROM public.register_web_push(%L, %L, %L)', rehearsal.address(p_browser), p_point, p_sixteen), p_role) $f$;
-CREATE FUNCTION rehearsal.turn_off(p_who text, p_role text DEFAULT 'authenticated') RETURNS text LANGUAGE sql AS $f$
-  SELECT rehearsal.ask(p_who, 'SELECT '''' FROM public.unregister_web_push()', p_role) $f$;
+CREATE FUNCTION rehearsal.turn_off(p_who text, p_browser text, p_role text DEFAULT 'authenticated') RETURNS text LANGUAGE sql AS $f$
+  SELECT rehearsal.ask(p_who, format('SELECT '''' FROM public.unregister_web_push(%L)', rehearsal.address(p_browser)), p_role) $f$;
 CREATE FUNCTION rehearsal.is_on(p_who text, p_browser text, p_role text DEFAULT 'authenticated') RETURNS text LANGUAGE sql AS $f$
   SELECT rehearsal.ask(p_who, format('SELECT public.is_web_push_on(%L)::text', rehearsal.address(p_browser)), p_role) $f$;
+-- What the worker asks, with no session: p_id is what a notice carries.
+CREATE FUNCTION rehearsal.is_current(p_id uuid) RETURNS text LANGUAGE sql AS $f$
+  SELECT rehearsal.ask('', format('SELECT public.is_web_push_current(%L)::text', p_id), 'anon') $f$;
+CREATE FUNCTION rehearsal.id_of(p_browser text) RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE v_id uuid;
+BEGIN
+  EXECUTE 'SELECT id FROM public.web_push_subscriptions WHERE endpoint = $1' INTO v_id USING rehearsal.address(p_browser);
+  RETURN v_id;
+EXCEPTION WHEN undefined_table THEN RETURN NULL;
+END
+$f$;
 -- Who gets notices and where: 'Ana:one Beto:two'.
 CREATE FUNCTION rehearsal.browsers() RETURNS text LANGUAGE plpgsql AS $f$
 DECLARE v_out text;
@@ -61,15 +72,24 @@ SELECT rehearsal.chk('T6 the old one is not kept', rehearsal.browsers() = 'Ana:o
 SELECT rehearsal.chk('T7 Beto turns them on where Ana had them', rehearsal.turn_on('b1', 'one-again') = '');
 SELECT rehearsal.chk('T8 that browser is only his', rehearsal.browsers() = 'Beto:one-again', rehearsal.browsers());
 SELECT rehearsal.chk('T9 Ana on two browsers', rehearsal.turn_on('a1', 'desk') = '' AND rehearsal.turn_on('a2', 'phone') = '');
-SELECT rehearsal.chk('T10 turning them off on one', rehearsal.turn_off('a1') = '', rehearsal.turn_off('a1'));
+SELECT rehearsal.chk('T29 a request to turn off an address that was left behind, or of somebody else',
+  rehearsal.turn_off('a1', 'one') = '' AND rehearsal.turn_off('a1', 'phone') = '' AND rehearsal.turn_off('a1', 'one-again') = '');
+SELECT rehearsal.chk('T30 turns nothing off', rehearsal.browsers() = 'Ana:desk Ana:phone Beto:one-again', rehearsal.browsers());
+SELECT rehearsal.chk('T10 turning them off on one', rehearsal.turn_off('a1', 'desk') = '', rehearsal.turn_off('a1', 'desk'));
 SELECT rehearsal.chk('T11 leaves the other one and the other person', rehearsal.browsers() = 'Ana:phone Beto:one-again', rehearsal.browsers());
 
 -- Signing out, as GoTrue does it: it deletes the session and knows nothing of this table.
 SELECT rehearsal.chk('T12 Ana has both again', rehearsal.turn_on('a1', 'desk') = '');
+CREATE TABLE rehearsal.sent AS SELECT rehearsal.id_of('desk') AS desk, rehearsal.id_of('phone') AS phone;
+SELECT rehearsal.chk('T31 a notice on its way to either may be shown', rehearsal.is_current(desk) = 'true' AND rehearsal.is_current(phone) = 'true', rehearsal.is_current(desk)) FROM rehearsal.sent;
 SET ROLE supabase_auth_admin;
 DELETE FROM auth.sessions WHERE id = '10000000-0000-0000-0000-0000000000a1';
 RESET ROLE;
 SELECT rehearsal.chk('T13 signing out takes the browser with it, and only that one', rehearsal.browsers() = 'Ana:phone Beto:one-again', rehearsal.browsers());
+SELECT rehearsal.chk('T32 the one to the browser she signed out of may not any more, and the other one may',
+  rehearsal.is_current(desk) = 'false' AND rehearsal.is_current(phone) = 'true', rehearsal.is_current(desk)) FROM rehearsal.sent;
+SELECT rehearsal.chk('T33 turning them on again on that browser', rehearsal.turn_on('a2', 'phone') = '');
+SELECT rehearsal.chk('T34 does not bring back what was sent before', rehearsal.is_current(phone) = 'false' AND rehearsal.is_current(rehearsal.id_of('phone')) = 'true') FROM rehearsal.sent;
 SELECT rehearsal.chk('T14 a token that outlived its session turns nothing on', rehearsal.turn_on('a1', 'late') LIKE 'P0001 %web_push_no_session', rehearsal.turn_on('a1', 'late'));
 SELECT rehearsal.chk('T15 and changes nothing', rehearsal.browsers() = 'Ana:phone Beto:one-again', rehearsal.browsers());
 SELECT rehearsal.chk('T16 not even the browser of somebody else', rehearsal.turn_on('a1', 'one-again') LIKE 'P0001 %web_push_no_session');
@@ -91,7 +111,7 @@ SELECT rehearsal.chk('T21 nor any other kind of key', rehearsal.turn_on('c1', 'x
 
 -- Who may do what.
 SELECT rehearsal.chk('T22 without signing in there is nothing to call', rehearsal.turn_on('', 'x', p_role => 'anon') LIKE '42501 %'
-  AND rehearsal.turn_off('', 'anon') LIKE '42501 %' AND rehearsal.is_on('', 'x', 'anon') LIKE '42501 %');
+  AND rehearsal.turn_off('', 'x', 'anon') LIKE '42501 %' AND rehearsal.is_on('', 'x', 'anon') LIKE '42501 %');
 SELECT rehearsal.chk('T23 a person does not touch the table', bool_and(rehearsal.ask('b1', q, r) LIKE '42501 %'), string_agg(r || ' ' || rehearsal.ask('b1', q, r), ' | '))
   FROM unnest(ARRAY['anon', 'authenticated']) AS r, unnest(ARRAY[
     'SELECT endpoint FROM public.web_push_subscriptions LIMIT 1',

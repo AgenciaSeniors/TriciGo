@@ -11,7 +11,6 @@ const INBOX = '/notifications';
  */
 function internalPath(raw) {
   if (typeof raw !== 'string' || !raw.startsWith('/')) return INBOX;
-  // eslint-disable-next-line no-control-regex
   if (/[\\\u0000-\u001f\u007f]/.test(raw)) return INBOX;
   try {
     const url = new URL(raw, self.location.origin);
@@ -25,20 +24,47 @@ function internalPath(raw) {
 // A new version works at once: there is no page that depends on the old one.
 self.addEventListener('install', () => { self.skipWaiting(); });
 
-self.addEventListener('push', (event) => {
+/** How long the server has to answer. A browser takes the permission away from a site that shows nothing. */
+const ASK_MS = 6000;
+
+/** Nothing of anybody: for a notice that cannot be confirmed. The inbox asks who is signed in. */
+const UNCONFIRMED = { title: 'TriciGo', body: 'Abre TriciGo para ver tus avisos.', path: INBOX };
+
+/**
+ * Whether the sign-in that this notice was sent to still gets them. A push service can hand over a notice
+ * minutes after somebody signed out on another device, with no page open here to give up the address.
+ */
+async function askServer(id) {
+  // The address of the server and its public key, as src/lib/webPush.ts registers this file.
+  const server = new URL(self.location.href).searchParams;
+  const answer = await fetch(new URL('/rest/v1/rpc/is_web_push_current', server.get('api')).href, {
+    method: 'POST',
+    headers: { apikey: server.get('key'), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_id: id }),
+  });
+  return answer.ok && (await answer.json()) === true;
+}
+
+/** Anything but a yes in time is a no. */
+function isCurrent(id) {
+  const late = new Promise((resolve) => { setTimeout(() => resolve(false), ASK_MS); });
+  return Promise.race([askServer(id).catch(() => false), late]);
+}
+
+async function show(data) {
   let notice = null;
-  try { notice = event.data && event.data.json(); } catch { /* A browser takes the permission away from a site that shows nothing. */ }
-  const title = (notice && notice.title) || 'TriciGo';
-  const body = (notice && notice.body) || '';
-  const path = internalPath(notice && notice.path);
-  event.waitUntil(self.registration.showNotification(title, {
+  try { notice = data && data.json(); } catch { /* Not one of ours. */ }
+  const { title, body, path } = notice && notice.title && await isCurrent(notice.id) ? notice : UNCONFIRMED;
+  await self.registration.showNotification(title, {
     body,
     icon: '/icon-192.png',
     // The same notice twice takes the place of the first one.
     tag: [title, body, path].join('\n'),
-    data: { path },
-  }));
-});
+    data: { path: internalPath(path) },
+  });
+}
+
+self.addEventListener('push', (event) => { event.waitUntil(show(event.data)); });
 
 async function open(path) {
   const url = new URL(path, self.location.origin).href;

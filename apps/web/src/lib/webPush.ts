@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { getSupabaseClient } from '@tricigo/api';
+import { getSupabaseClient, webLocks } from '@tricigo/api';
 
 /**
  * The notices of TriciGo in this browser (TG-18): the ones the apps get, for somebody who uses the
@@ -29,10 +29,17 @@ export interface WebPush {
   serverKey: string;
 }
 
-const WORKER = '/push-sw.js';
+/** The worker has no session and no configuration: it is told here which server to ask. Both are public. */
+const WORKER = `/push-sw.js?${new URLSearchParams({
+  api: (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim(),
+  key: (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim(),
+})}`;
 /** The session this browser's address belongs to. */
 const OWNER_KEY = 'tricigo_push_session';
 const WORKER_TIMEOUT_MS = 20_000;
+
+/** Every tab shares the address and its note: what one does with them ends before another starts. */
+const oneTabAtATime = <T>(work: () => Promise<T>): Promise<T> => webLocks().run('tricigo-push', work);
 
 function bytes(base64url: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(base64url.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -123,7 +130,11 @@ export async function turnOnWebPush(serverKey: string): Promise<'on' | 'blocked'
   if (permission !== 'granted') return permission === 'denied' ? 'blocked' : 'dismissed';
   const owner = await currentSessionId();
   if (!owner) throw new Error('nobody is signed in');
+  await oneTabAtATime(() => subscribe(serverKey, owner));
+  return 'on';
+}
 
+async function subscribe(serverKey: string, owner: string): Promise<void> {
   await navigator.serviceWorker.register(WORKER, { scope: '/' });
   // It never says that the worker failed to start.
   const registration = await Promise.race([
@@ -140,7 +151,6 @@ export async function turnOnWebPush(serverKey: string): Promise<'on' | 'blocked'
     await call('register_web_push', { p_endpoint: endpoint, p_p256dh: keys?.p256dh, p_auth: keys?.auth });
     // Another account signed in from another tab meanwhile: nobody asked for its notices.
     if (await currentSessionId() !== owner) throw new Error('the session changed');
-    return 'on';
   } catch (err) {
     await forget().catch(() => {});
     throw err;
@@ -149,8 +159,23 @@ export async function turnOnWebPush(serverKey: string): Promise<'on' | 'blocked'
 
 /** Off when either side let go: without the address the server has nowhere to write, and without the row it does not know it. */
 export async function turnOffWebPush(): Promise<void> {
-  const [here, there] = await Promise.allSettled([forget(), call('unregister_web_push')]);
-  if (here.status === 'rejected' && there.status === 'rejected') throw here.reason;
+  let there: Promise<unknown> | undefined;
+  const here = oneTabAtATime(async () => {
+    const { subscription } = await findSubscription();
+    if (subscription) {
+      // Which one, and not the one of this session: this can arrive after another tab turned them on again.
+      there = call('unregister_web_push', { p_endpoint: subscription.endpoint });
+      // Looked at below: nobody waits for the server with the turn taken.
+      there.catch(() => {});
+    }
+    await forget();
+  });
+  try {
+    await here;
+  } catch (err) {
+    if (!there) throw err;
+    await there.catch(() => { throw err; });
+  }
 }
 
 /**
@@ -165,8 +190,8 @@ export function useWebPushOwner(): void {
     const check = (session: Session | null) => {
       const owner = readOwner();
       if (!alive || !owner || owner === sessionId(session) || !isSupported()) return;
-      // Tried again on the next page when it fails: the note stays.
-      forget().catch(() => {});
+      // Tried again on the next page when it fails: the note stays. Another tab may have changed it meanwhile.
+      oneTabAtATime(async () => { if (readOwner() === owner) await forget(); }).catch(() => {});
     };
     void auth.getSession().then(({ data: { session }, error }) => {
       // A session that could not be renewed for lack of a connection is still one.

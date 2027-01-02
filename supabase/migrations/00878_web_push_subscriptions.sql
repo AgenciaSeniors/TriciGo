@@ -8,14 +8,17 @@
 --   session_id   references auth.sessions ON DELETE CASCADE. GoTrue deletes the session when somebody signs
 --                out, here or from another device, when the account is blocked (00629) or changes its
 --                password. The row goes with it, whatever page asked for it and whether or not that browser
---                is still open, so whoever signs in next on that browser never gets the notices of the last one.
+--                is still open. A notice that was already on its way is the one thing it does not stop: the
+--                worker asks is_web_push_current before it shows one, and shows no text of it without a yes.
 --                It is a reference to a primary key, the one thing Supabase says an app may depend on.
 --   user_id      ON DELETE CASCADE: the address and the keys go with the account (00657 moves only what
 --                does not cascade).
+--   id           a new one each time the notices are turned on, so an old notice is never taken for a current one.
 --   endpoint     unique: a browser that registers again, or for another account, keeps one row.
 --
 -- The address and the keys are personal data, and whoever has them can write to that browser:
---   * no client reads or writes the table. Three functions do, for the session that calls and nobody else;
+--   * no client reads or writes the table. Three functions do, for the session that calls and nobody else.
+--     A fourth one answers yes or no to an id, which only the server and that browser know;
 --   * they are never in a URL: a filter of PostgREST would put them there, a function takes them in the body;
 --   * no error has them: the functions check the values before the table does, because the detail of a
 --     failed CHECK or of a duplicate is the row.
@@ -92,15 +95,16 @@ EXCEPTION WHEN foreign_key_violation OR not_null_violation THEN
 END
 $f$;
 
--- This browser gets no more notices. Without one it does nothing.
-CREATE OR REPLACE FUNCTION public.unregister_web_push()
+-- This browser gets no more notices at this address. Which one, because the request can arrive after another
+-- tab of the same session turned them on again, with another address.
+CREATE OR REPLACE FUNCTION public.unregister_web_push(p_endpoint text)
 RETURNS void
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = ''
 AS $f$
   DELETE FROM public.web_push_subscriptions
-   WHERE user_id = auth.uid() AND session_id = NULLIF(auth.jwt() ->> 'session_id', '')::uuid
+   WHERE endpoint = p_endpoint AND user_id = auth.uid() AND session_id = NULLIF(auth.jwt() ->> 'session_id', '')::uuid
 $f$;
 
 -- Whether this browser, signed in as it is now, gets them.
@@ -116,10 +120,24 @@ AS $f$
      WHERE endpoint = p_endpoint AND user_id = auth.uid() AND session_id = NULLIF(auth.jwt() ->> 'session_id', '')::uuid)
 $f$;
 
+-- Whether a notice sent to this subscription may still be shown. Without a session on purpose: the worker of
+-- the site asks, which has none. The id is random and travels only inside the encrypted notice, and a yes or
+-- a no about it tells nothing of anybody.
+CREATE OR REPLACE FUNCTION public.is_web_push_current(p_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $f$
+  SELECT EXISTS (SELECT 1 FROM public.web_push_subscriptions WHERE id = p_id)
+$f$;
+
 REVOKE ALL ON FUNCTION public._web_push_ok(text, text, text), public.register_web_push(text, text, text),
-  public.unregister_web_push(), public.is_web_push_on(text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.register_web_push(text, text, text), public.unregister_web_push(),
+  public.unregister_web_push(text), public.is_web_push_on(text), public.is_web_push_current(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.register_web_push(text, text, text), public.unregister_web_push(text),
   public.is_web_push_on(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_web_push_current(uuid) TO anon, authenticated;
 -- service_role writes the table too, and a CHECK runs its function as whoever writes.
 GRANT EXECUTE ON FUNCTION public._web_push_ok(text, text, text) TO service_role;
 
@@ -140,11 +158,15 @@ BEGIN
       RAISE EXCEPTION '00878: % has a privilege on web_push_subscriptions', v_role;
     END IF;
   END LOOP;
-  FOREACH v_fn IN ARRAY ARRAY['public.register_web_push(text, text, text)', 'public.unregister_web_push()', 'public.is_web_push_on(text)']::regprocedure[] LOOP
+  FOREACH v_fn IN ARRAY ARRAY['public.register_web_push(text, text, text)', 'public.unregister_web_push(text)', 'public.is_web_push_on(text)']::regprocedure[] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00878: % has to be for signed-in people only', v_fn;
     END IF;
   END LOOP;
+  -- Without it every notice would be shown with no text, and nothing would say why.
+  IF NOT has_function_privilege('anon', 'public.is_web_push_current(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '00878: the worker of the site has to be able to call is_web_push_current';
+  END IF;
   -- What makes a sign-out and the deletion of an account take the address with them.
   IF (SELECT count(*) FROM pg_constraint
        WHERE conrelid = 'public.web_push_subscriptions'::regclass AND contype = 'f' AND confdeltype = 'c'

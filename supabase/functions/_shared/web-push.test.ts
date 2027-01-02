@@ -27,7 +27,7 @@ function newBrowser() {
     p256dh: pair.getPublicKey('base64url'),
     auth: shared16.toString('base64url'),
     /** RFC 8291 from the other side, with Node's own crypto. */
-    read(body: Uint8Array): { title: string; body: string; path: string } {
+    read(body: Uint8Array): { title: string; body: string; path: string; id: string } {
       const message = Buffer.from(body);
       const salt = message.subarray(0, 16);
       const sender = message.subarray(21, 21 + message[20]!);
@@ -169,16 +169,16 @@ describe('the page a notice opens', () => {
 });
 
 describe('what a notice says', () => {
-  it('the title, the text and the page, as they are', () => {
-    expect(JSON.parse(noticeText('Tu conductor llegó', 'Luis te espera 🚕', '/track/1')))
-      .toEqual({ title: 'Tu conductor llegó', body: 'Luis te espera 🚕', path: '/track/1' });
+  it('the title, the text, the page and the subscription, as they are', () => {
+    expect(JSON.parse(noticeText('Tu conductor llegó', 'Luis te espera 🚕', '/track/1', 'id-1')))
+      .toEqual({ title: 'Tu conductor llegó', body: 'Luis te espera 🚕', path: '/track/1', id: 'id-1' });
   });
 
   it.each(['á'.repeat(5000), '🚕'.repeat(5000), '"\n'.repeat(5000)])('a text that does not fit is cut, not lost', async (long) => {
-    const text = noticeText('Título', long, '/book');
+    const text = noticeText('Título', long, '/book', 'id-1');
     expect((await encryptNotice(text, newBrowser())).length).toBeLessThanOrEqual(4096);
-    const { body, path } = JSON.parse(text) as { body: string; path: string };
-    expect(path).toBe('/book');
+    const { body, path, id } = JSON.parse(text) as { body: string; path: string; id: string };
+    expect([path, id]).toEqual(['/book', 'id-1']);
     expect(body.length).toBeGreaterThan(300);
     expect(body.endsWith('…') && long.startsWith(body.slice(0, -1))).toBe(true);
   });
@@ -195,7 +195,12 @@ describe('sending', () => {
     from: (table: string) => {
       expect(table).toBe('web_push_subscriptions');
       return {
-        select: () => ({ in: async (_col: string, ids: string[]) => { reads.push(ids); return { data: readError ? null : rows, error: readError }; } }),
+        select: () => ({
+          in: async (_col: string, ids: string[]) => { reads.push(ids); return { data: readError ? null : rows, error: readError }; },
+          eq: (_col: string, id: string) => ({
+            maybeSingle: async () => ({ data: readError ? null : rows.find((row) => row.id === id) ?? null, error: readError }),
+          }),
+        }),
         delete: () => ({ in: async (_col: string, ids: string[]) => { forgotten.push(...ids); return { error: null }; } }),
       };
     },
@@ -229,8 +234,8 @@ describe('sending', () => {
     expect(reads).toEqual([[ANA]]);
     const sent = new Map(fetchMock.mock.calls.map(([url, init]) => [url, init]));
     expect(phone.read(sent.get(rows[0]!.endpoint)!.body as Uint8Array))
-      .toEqual({ title: 'Hola', body: 'Cuerpo', path: '/track/11111111-1111-4111-8111-111111111111' });
-    expect(desk.read(sent.get(rows[1]!.endpoint)!.body as Uint8Array).title).toBe('Hola');
+      .toEqual({ title: 'Hola', body: 'Cuerpo', path: '/track/11111111-1111-4111-8111-111111111111', id: 'a' });
+    expect(desk.read(sent.get(rows[1]!.endpoint)!.body as Uint8Array).id).toBe('b');
     expect(() => desk.read(sent.get(rows[0]!.endpoint)!.body as Uint8Array)).toThrow();
   });
 
@@ -300,15 +305,32 @@ describe('sending', () => {
     expect(logs()).toContain(`errors=${status}`);
   });
 
-  it.each([429, 503])('tries once more when the push service is busy (%i)', async (status) => {
+  /** The push service is busy, and `meanwhile` happens before the second try. */
+  async function busy(status: number, meanwhile: () => void = () => {}) {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     subscribed('a');
     fetchMock.mockImplementation(async () => new Response(null, { status }));
     const sending = sendToBrowsers(db, [ANA], notice);
     await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+    meanwhile();
     await vi.runAllTimersAsync();
     await sending;
+  }
+
+  it.each([429, 503])('tries once more when the push service is busy (%i)', async (status) => {
+    await busy(status);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['signed out', () => { rows = []; }],
+    ['signed in again and turned them on, which makes another subscription', () => { rows = []; subscribed('b', 'https://fcm.googleapis.com/fcm/send/a'); }],
+    ['may have signed out: the table does not answer', () => { readError = { message: 'timeout' }; }],
+  ])('not when the person %s meanwhile', async (_name, meanwhile) => {
+    await busy(429, meanwhile);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(logs()).toContain('sent=0 failed=1 gone=0 errors=ended');
+    expect(forgotten).toEqual([]);
   });
 
   it('a push service that cannot be reached takes nobody down, and no log has an address', async () => {

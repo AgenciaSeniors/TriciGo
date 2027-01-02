@@ -4,7 +4,7 @@ Somebody who uses tricigo.com can get the notices of the apps in the browser: **
 
 | Piece | Where |
 |---|---|
-| Table and the three functions of the site | `00878_web_push_subscriptions.sql` |
+| Table, the three functions of the site and the one of the worker | `00878_web_push_subscriptions.sql` |
 | Signature, encryption, sending | `supabase/functions/_shared/web-push.ts`, called by `send-push` |
 | Switch and states | `apps/web/src/components/WebPushGroup.tsx`, `src/lib/webPush.ts` |
 | Worker | `apps/web/public/push-sw.js` |
@@ -40,6 +40,8 @@ In this order. Nothing is visible to anybody until the last step.
 
 - **The permission is asked only after a press of that switch.** Nothing in the site asks for it on its own.
 - **A subscription is of one sign-in on one browser.** `session_id` references `auth.sessions` with `ON DELETE CASCADE`, so signing out, from any page or device, blocking an account and a new password delete it with no code of ours. The site also makes the browser give up its address when the open session is another one (`useWebPushOwner`, in `providers.tsx`), for a session that ended without the server knowing.
+- **The worker asks before it shows a notice.** One that had already left can arrive after a sign-out on another device. `is_web_push_current` answers yes to the id of a subscription that still exists; without that yes in 6 seconds the notice is «Abre TriciGo para ver tus avisos.», with no text and no page of the person. It has to show something: a browser takes the permission away from a site that does not.
+- **Turning off names its address.** A request that arrives late takes nothing from a tab that turned them on again.
 - **The address and the keys are personal data.** No client reads the table, they travel in the body of a request and never in its URL, and no log has them. The message of a failed `fetch` in Deno has the address: only `err.name` is logged.
 - **The server writes only to the push services of Chrome, Firefox, Safari and Edge.** The rule is in `_web_push_ok` and in `isPushServiceUrl`; `supabase/tests/00878/endpoints.psv` has the cases of both.
 - **The phones come first.** `sendToBrowsers` never rejects and nobody waits for it; the answer of `send-push` counts phones only.
@@ -59,5 +61,7 @@ In this order. Nothing is visible to anybody until the last step.
    ```
 3. In the browser: the site permission, and the notifications of the browser in the system (macOS and Windows have their own switch, and «do not disturb» hides them).
 4. iPhone and iPad: only from the icon on the home screen, with iOS 16.4 or later. That site has its own session: the person signs in again there.
+
+**Every notice says «Abre TriciGo para ver tus avisos.»:** the worker gets no yes. In the logs of the API, look for `/rest/v1/rpc/is_web_push_current`. No call: a slow or cut connection, or a page that registered the worker without `NEXT_PUBLIC_SUPABASE_URL`. A 401: the publishable key changed after that browser turned them on, and turning them off and on gives the worker the new one. A 404 or 42501: 00878 is not as the repository has it.
 
 What the browser does not promise: a computer gets a notice only while the browser is running, and a notice about a ride is dropped after 15 minutes without a connection (24 hours for the rest). All of them are in the inbox.
