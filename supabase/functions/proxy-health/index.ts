@@ -10,7 +10,8 @@
 //
 //   • POST/GET ?probe=1   (same secret, OR service-role apikey — pg_cron)
 //     ← the EF itself fetches https://tricigo.com/np-proxy/ from the Supabase
-//       edge and derives the status.
+//       edge and derives the status, and opens the payment tunnel at the address
+//       the apps use (TG-491): the only check that sees the port from outside.
 //
 // Why v2 (2026-07-21): v1 kept ONE shared state key written by two reporters
 // with different scopes (vps-watchdog: squid+npproxy; edge-probe: npproxy
@@ -22,6 +23,8 @@
 //       netopia_proxy_health_squid    ← vps-watchdog (CONNECT tunnel :13128)
 //       netopia_proxy_health_npproxy  ← vps-watchdog (nginx /np-proxy/)
 //       netopia_proxy_health_edge     ← edge-probe   (np-proxy from the edge)
+//       netopia_proxy_health_tunnel_public ← edge-probe (CONNECT tunnel from the
+//         internet; 'off' while netopia_proxy_enabled is not true)
 //     plus _since (episode start) and _alerted (down email sent) per layer.
 //     netopia_proxy_health stays as the worst-of rollup (back-compat).
 //   • Time debounce: a layer must be CONTINUOUSLY non-ok for
@@ -37,6 +40,9 @@
 //     >15 min (⇒ the whole VPS is likely down). Edge-only failures while the
 //     watchdog reports fine are recorded but never emailed (path noise
 //     between the Supabase edge and the VPS).
+//   • tunnel_public alerts on its own after the debounce, except when another
+//     layer already tells it: Supabase does not reach the VPS at all, or the
+//     vps-watchdog has squid itself as not ok. One incident, one email.
 //
 // Old watchdog payloads (no *_state fields) are tolerated (derived like v1).
 // 'info' digests (anomaly) are recorded but never emailed.
@@ -44,15 +50,16 @@
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { probeTunnel, TUNNEL_DEFAULT_HOST, TUNNEL_DEFAULT_PORT } from '../_shared/netopia-tunnel-probe.ts';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const NP_PROXY_URL = Deno.env.get('NETOPIA_NP_PROXY_URL') ?? 'https://tricigo.com/np-proxy/';
 
-type LayerName = 'squid' | 'npproxy' | 'edge';
+type LayerName = 'squid' | 'npproxy' | 'edge' | 'tunnel_public';
 type LayerState = 'ok' | 'down' | 'upstream' | 'config';
 
-const LAYERS: LayerName[] = ['squid', 'npproxy', 'edge'];
+const LAYERS: LayerName[] = ['squid', 'npproxy', 'edge', 'tunnel_public'];
 const SEVERITY: Record<LayerState, number> = { down: 3, config: 2, upstream: 1, ok: 0 };
 /** edge 'down' only alerts when the vps-watchdog has been silent this long. */
 const WATCHDOG_STALE_MS = 15 * 60 * 1000;
@@ -62,6 +69,7 @@ const LAYER_LABEL: Record<LayerName, string> = {
   squid: 'túnel squid :13128 (checkout in-app)',
   npproxy: 'nginx /np-proxy/ (server→NETOPIA)',
   edge: 'VPS visto desde internet',
+  tunnel_public: 'túnel de pagos visto desde internet (:13128)',
 };
 
 function cors(req: Request) {
@@ -94,6 +102,15 @@ function sanitizeState(s: unknown): LayerState | null {
 
 /** What the alert should say for a non-ok layer state, including what to do. */
 function explainState(layer: LayerName, state: LayerState): string {
+  if (layer === 'tunnel_public') {
+    if (state === 'upstream') {
+      return 'El túnel contesta desde internet, pero squid no llega a NETOPIA. Compara con la capa squid, que prueba lo mismo desde el VPS: si también falla, el problema es de NETOPIA. No reinicies nada.';
+    }
+    if (state === 'config') {
+      return 'El túnel contesta desde internet, pero no acepta la credencial que reciben las apps, así que el pago no abre dentro de la app. Mira «Túnel desde internet» abajo. 407: NETOPIA_PROXY_HMAC_SECRET (Supabase) y /etc/squid/hmac_secret (VPS) no son iguales, o el reloj del VPS está adelantado. 403: lo rechaza una regla de squid.conf. «-»: falta NETOPIA_PROXY_HMAC_SECRET en Supabase y la sonda ni corrió. Reiniciar squid NO lo arregla.';
+    }
+    return 'Las apps no pueden abrir el pago: el túnel no funciona desde internet. El watchdog del VPS no lo ve, porque prueba desde adentro. Mira «Túnel desde internet» abajo. 000: el puerto 13128 no abre, casi siempre porque lo cierra uno de los DOS cortafuegos del VPS (ufw y firewalld). timeout o closed: abrió, pero squid no contestó, o NETOPIA no le contesta a él. Cómo mirarlo: ops/squid/README.md, «The two firewalls».';
+  }
   if (state === 'upstream') {
     return layer === 'squid'
       ? 'NETOPIA (secure.mobilpay.ro/ui/card) no responde NI en directo desde el VPS: el problema es del lado de NETOPIA/Google Cloud, no del VPS. No reinicies nada — se recupera solo cuando NETOPIA vuelva (patrón del incidente 2026-07-20).'
@@ -116,6 +133,10 @@ function explainState(layer: LayerName, state: LayerState): string {
 }
 
 function subjectFor(layer: LayerName, state: LayerState): string {
+  if (layer === 'tunnel_public') {
+    if (state === 'upstream') return 'el túnel no llega a NETOPIA';
+    return state === 'config' ? 'el túnel rechaza la credencial de las apps' : 'el túnel no funciona desde internet';
+  }
   if (state === 'upstream') return `NETOPIA con problemas (${layer})`;
   if (state === 'config') {
     return layer === 'squid'
@@ -164,12 +185,20 @@ Deno.serve(async (req) => {
   let source = 'unknown';
   let squidHttp = '';
   let npproxyHttp = '';
+  let tunnelHttp = '';
   let extra: Record<string, unknown> = {};
   const layerReports: Partial<Record<LayerName, LayerState>> = {};
 
   if (isProbe) {
     // Synthetic probe: fetch the np-proxy reverse proxy from the Supabase edge.
     source = 'edge-probe';
+    // At the same time as the other one: each may take 12 s.
+    const tunnel = probeTunnel({
+      host: Deno.env.get('NETOPIA_PROXY_HOST') || TUNNEL_DEFAULT_HOST,
+      port: parseInt(Deno.env.get('NETOPIA_PROXY_PORT') || String(TUNNEL_DEFAULT_PORT), 10),
+      secret: Deno.env.get('NETOPIA_PROXY_HMAC_SECRET') ?? '',
+      connect: (address) => Deno.connect(address),
+    });
     const npSecret = Deno.env.get('NETOPIA_PROXY_SECRET') ?? '';
     try {
       const ctrl = new AbortController();
@@ -184,6 +213,9 @@ Deno.serve(async (req) => {
       npproxyHttp = '000';
       layerReports.edge = 'down';
     }
+    const seen = await tunnel;
+    tunnelHttp = seen.http;
+    layerReports.tunnel_public = seen.state;
   } else {
     let body: Record<string, unknown>;
     try {
@@ -220,6 +252,7 @@ Deno.serve(async (req) => {
     'netopia_proxy_alert_after_s',
     'netopia_proxy_watchdog_last_at',
     'business_notification_email',
+    'netopia_proxy_enabled',
     ...LAYERS.flatMap((l) => [
       `netopia_proxy_health_${l}`,
       `netopia_proxy_health_${l}_since`,
@@ -243,6 +276,21 @@ Deno.serve(async (req) => {
   type AlertItem = { layer: LayerName; kind: 'down' | 'recovery'; state: LayerState; sinceIso: string; prev: string };
   const upserts: Array<{ key: string; value: unknown }> = [];
   const alertItems: AlertItem[] = [];
+
+  // With the tunnel turned off the apps do not use it, and a closed port is what is expected. It starts over
+  // when somebody turns it on. If the setting cannot be read, nothing is known: the layer stays as it was.
+  const tunnelSwitch = cfgVal(rows, 'netopia_proxy_enabled');
+  const tunnelOff = tunnelSwitch !== null && tunnelSwitch !== 'true';
+  if (layerReports.tunnel_public && tunnelSwitch !== 'true') {
+    delete layerReports.tunnel_public;
+    if (tunnelOff) {
+      upserts.push(
+        { key: 'netopia_proxy_health_tunnel_public', value: 'off' },
+        { key: 'netopia_proxy_health_tunnel_public_since', value: '' },
+        { key: 'netopia_proxy_health_tunnel_public_alerted', value: 'false' },
+      );
+    }
+  }
 
   for (const layer of LAYERS) {
     const state = layerReports[layer];
@@ -276,6 +324,14 @@ Deno.serve(async (req) => {
       shouldAlert = false;
       console.log('[proxy-health] edge down suppressed (vps-watchdog fresh)', { npproxyHttp, sinceIso });
     }
+    if (layer === 'tunnel_public' && shouldAlert) {
+      const squid = sanitizeState(cfgVal(rows, 'netopia_proxy_health_squid'));
+      const squidTellsIt = watchdogFresh && squid !== null && squid !== 'ok';
+      if (npproxyHttp === '000' || squidTellsIt) {
+        shouldAlert = false;
+        console.log('[proxy-health] tunnel_public suppressed (another layer tells it)', { tunnelHttp, npproxyHttp, squid, sinceIso });
+      }
+    }
     if (shouldAlert) alertItems.push({ layer, kind: 'down', state, sinceIso, prev });
 
     upserts.push(
@@ -286,14 +342,15 @@ Deno.serve(async (req) => {
   }
 
   // ── Legacy rollup key (back-compat: docs/queries read netopia_proxy_health) ──
-  const layerNow: Record<LayerName, string> = { squid: 'unknown', npproxy: 'unknown', edge: 'unknown' };
+  const layerNow: Record<LayerName, string> = { squid: 'unknown', npproxy: 'unknown', edge: 'unknown', tunnel_public: 'unknown' };
   for (const layer of LAYERS) {
     layerNow[layer] = layerReports[layer] ?? cfgVal(rows, `netopia_proxy_health_${layer}`) ?? 'unknown';
   }
+  if (tunnelOff) layerNow.tunnel_public = 'off';
   const reported = Object.values(layerNow).filter((v): v is LayerState => sanitizeState(v) !== null);
   const rollup = reported.length ? reported.reduce((a, b) => (SEVERITY[b] > SEVERITY[a] ? b : a), 'ok' as LayerState) : 'unknown';
 
-  const detail = { source, squid_http: squidHttp, npproxy_http: npproxyHttp, layers: { ...layerReports }, at: nowIso, extra };
+  const detail = { source, squid_http: squidHttp, npproxy_http: npproxyHttp, tunnel_http: tunnelHttp, layers: { ...layerReports }, at: nowIso, extra };
   upserts.push(
     { key: 'netopia_proxy_health', value: rollup },
     { key: 'netopia_proxy_health_at', value: nowIso },
@@ -338,6 +395,7 @@ Deno.serve(async (req) => {
         <tr><td style="padding:4px 6px;border-top:1px solid #eee;color:#555">Origen</td><td style="padding:4px 6px;border-top:1px solid #eee;text-align:right">${esc(source)}</td></tr>
         <tr><td style="padding:4px 6px;color:#555">squid HTTP</td><td style="padding:4px 6px;text-align:right">${esc(squidHttp || '—')}</td></tr>
         <tr><td style="padding:4px 6px;color:#555">np-proxy HTTP</td><td style="padding:4px 6px;text-align:right">${esc(npproxyHttp || '—')}</td></tr>
+        <tr><td style="padding:4px 6px;color:#555">Túnel desde internet</td><td style="padding:4px 6px;text-align:right">${esc(tunnelHttp || '—')}</td></tr>
         <tr><td style="padding:4px 6px;color:#555">Fecha (UTC)</td><td style="padding:4px 6px;text-align:right">${esc(nowIso)}</td></tr>
       </table>
       <p style="color:#777;font-size:12px">Alerta automática del watchdog del proxy de pagos (debounce ${alertAfterS}s — netopia_proxy_alert_after_s). No responder.</p>
