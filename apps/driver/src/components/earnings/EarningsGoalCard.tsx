@@ -172,7 +172,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
           <Text
             variant="body"
             className="font-semibold"
-            style={{ color: midnightEmber.screen.text.primary }}
+            style={{ color: midnightEmber.screen.text.primary, flexShrink: 1 }}
           >
             {t('earnings.set_goal', { defaultValue: 'Establecer meta del día' })}
           </Text>
@@ -273,7 +273,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
         <Text
           variant="body"
           className="font-semibold"
-          style={{ color: midnightEmber.screen.text.primary }}
+          style={{ color: midnightEmber.screen.text.primary, flexShrink: 1 }}
         >
           🎯 {t('earnings.daily_goal', { defaultValue: 'Meta del día' })}: {formatCUP(goal)}
         </Text>
