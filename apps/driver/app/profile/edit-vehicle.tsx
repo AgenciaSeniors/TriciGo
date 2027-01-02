@@ -311,7 +311,8 @@ export default function EditVehicleScreen() {
           ? t('profile.vehicle_review_sent', {
               defaultValue: 'Enviamos el cambio a revisión. Te avisamos cuando lo aprobemos.',
             })
-          : asksForSport && updated.sport_status === 'pending'
+          // Asked now, or approved before and sent back by a new make, model or photo (00856).
+          : savedSport?.status !== 'pending' && updated.sport_status === 'pending'
             ? t('vehicles.sport_sent')
             : t('profile.vehicle_update_success', { defaultValue: 'Vehículo actualizado.' }),
         [{ text: 'OK', onPress: () => router.back() }],

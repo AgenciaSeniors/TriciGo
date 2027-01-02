@@ -2,6 +2,7 @@
 // With the largest text of an iPhone three things were cut in the driver app (seen on 2026-12-26):
 // "Desconectar" ran out of its button, the fare of a finished trip broke "TriciCoin" in two and
 // "Comisión" broke in the history of TriciCoin. On Android, with the text at 200%, the names of La Piquera too.
+// On 2027-01-01, at 194 % on an iPhone: the "70" of the bell, and "0% vs a…" on the home.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,8 +15,15 @@ import { tr } from '@tricigo/screen-test/i18n';
 
 const phone = vi.hoisted(() => ({ text: 1 }));
 vi.mock('react-native', async (original) => {
-  const real = await original<{ useWindowDimensions: () => object }>();
-  return { ...real, useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: phone.text }) };
+  const real = await original<{ useWindowDimensions: () => object; Text: React.ComponentType<Record<string, unknown>> }>();
+  return {
+    ...real,
+    useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: phone.text }),
+    // react-native-web drops these two.
+    Text: (props: Record<string, unknown>) => (
+      <real.Text {...props} dataSet={{ ...(props.dataSet as object), cap: String(props.maxFontSizeMultiplier ?? ''), shrinks: String(!!props.adjustsFontSizeToFit) }} />
+    ),
+  };
 });
 // react-native-web drops maxFontSizeMultiplier: here it stays readable.
 vi.mock('@tricigo/ui/Text', async (original) => {
@@ -28,8 +36,10 @@ vi.mock('@/components/ExcessDistanceSheet', () => ({ ExcessDistanceSheet: () => 
 
 import { StreetPicker } from '@/components/assistant/StreetPicker';
 import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
+import { NotificationBell } from '@/components/NotificationBell';
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
 import { useAuthStore } from '@/stores/auth.store';
+import { useNotificationStore } from '@/stores/notification.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
 
@@ -79,6 +89,44 @@ describe('the two buttons of the home', () => {
     expect(button.height).not.toBe('48px');
     expect(button.minHeight).toBe('48px');
   });
+});
+
+describe('the count of the bell', () => {
+  const badge = () => document.querySelector<HTMLElement>('[data-testid="bell-unread"]')!;
+  const px = (value: string) => parseFloat(value);
+
+  it.each([1, 1.3, 1.94, 3])('is whole in its box with the text at %s', async (text) => {
+    phone.text = text;
+    useNotificationStore.setState({ unreadCount: 70 });
+    await renderScreen(NotificationBell);
+    const count = badge().firstElementChild as HTMLElement;
+    expect(count.textContent).toBe('70');
+    const box = getComputedStyle(badge());
+    const letters = getComputedStyle(count);
+    const line = (px(letters.lineHeight) || px(letters.fontSize) * 1.2) * Math.min(text, Number(count.dataset.cap || 99));
+    expect(px(box.height)).toBeGreaterThanOrEqual(line);
+    // What it grows goes up, not over the bell: its lower edge stays at 14 of the 44 points.
+    expect(px(box.top) + px(box.height)).toBe(14);
+  });
+
+  it('with normal text it is as it was', async () => {
+    useNotificationStore.setState({ unreadCount: 120 });
+    await renderScreen(NotificationBell);
+    expect(badge().textContent).toBe('99+');
+    const { height, minWidth, top, right } = getComputedStyle(badge());
+    expect([height, minWidth, top, right]).toEqual(['16px', '16px', '-2px', '-2px']);
+  });
+});
+
+it('the lines of the day that have one line of room are made smaller, not cut', async () => {
+  phone.text = 1.94;
+  const line = (words: string) => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="home-summary"] [data-shrinks]')).find((el) => el.textContent === words)!;
+  const view = await renderScreen(Home, { ...home, todayEarnings: { amount: 7100, trips: 3 }, yesterdayEarnings: { amount: 7100, trips: 3 } });
+  expect(line(`→ 0% ${tr('home.compare_yesterday', D)}`).dataset.shrinks).toBe('true');
+  await view.unmount();
+  await renderScreen(Home, { ...home, todayEarnings: { amount: null, trips: 3 } });
+  expect(line(tr('earnings.amount_unread', D)).dataset.shrinks).toBe('true');
+  expect(line(tr('common.retry', D)).dataset.shrinks).toBe('true');
 });
 
 it('the fare of a finished trip stops growing before "TriciCoin" is wider than a phone', async () => {

@@ -15,7 +15,8 @@
 // ============================================================
 
 import React from 'react';
-import { View, Text } from 'react-native';
+import { View } from 'react-native';
+import { PlainText as Text } from './PlainText';
 
 export interface SourceAttributionProps {
   source: 'google' | 'mapbox' | 'mixed';

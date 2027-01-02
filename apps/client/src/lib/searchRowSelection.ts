@@ -45,12 +45,14 @@ const isHistory = (row: SearchRow) => row.priority < 4;
  * best local row (capSearchResults, QA R6-01), so the history gets slots of
  * its own there. Counted inside the same cap it pushed that row out again and
  * left only a namesake in another province. With an origin the best rows come
- * first and the list keeps its length; history alone keeps 6.
+ * first and the list keeps its length, unless one of its last rows is the place
+ * that the rider wrote by its whole name (TG-510); history alone keeps 6.
+ * `historyApart` says which of the two it is.
  */
-export function visibleRowCap(rows: readonly SearchRow[], query: string, national: boolean): number {
+export function visibleRowCap(rows: readonly SearchRow[], query: string, historyApart: boolean): number {
   const history = rows.filter(isHistory).length;
   if (history === rows.length) return 6;
-  return searchResultCap(query) + (national ? Math.min(HISTORY_SLOTS, history) : 0);
+  return searchResultCap(query) + (historyApart ? Math.min(HISTORY_SLOTS, history) : 0);
 }
 
 /**

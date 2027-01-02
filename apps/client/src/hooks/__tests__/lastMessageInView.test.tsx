@@ -1,20 +1,41 @@
 // useLastMessageInView (@tricigo/ui): a chat stays at its last message, and somebody who went up to
 // read older ones is not moved by the keyboard.
+import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useLastMessageInView } from '@tricigo/ui/useLastMessageInView';
 import { cleanupScreens, renderScreen } from '@tricigo/screen-test/dom';
 
-type Handlers = ReturnType<typeof useLastMessageInView>;
+type Handlers = ReturnType<typeof useLastMessageInView> & {
+  /** Another message is the last one, and the list grows with it. */
+  messageArrives: () => void;
+  /** Another message is the last one, too far below for the list to draw its row: its size stays. */
+  messageArrivesFarBelow: () => void;
+};
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 async function mount(list: unknown): Promise<Handlers> {
-  let handlers!: Handlers;
+  let now!: ReturnType<typeof useLastMessageInView>;
+  let write!: (next: (count: number) => number) => void;
   const ref = { current: list } as never;
-  function Probe() { handlers = useLastMessageInView(ref); return null; }
+  function Probe() {
+    const [count, setCount] = useState(0);
+    write = setCount;
+    now = useLastMessageInView(ref, `m${count}`);
+    return null;
+  }
   await renderScreen(Probe);
-  return handlers;
+  return {
+    onContentSizeChange: () => now.onContentSizeChange(),
+    onLayout: () => now.onLayout(),
+    onScrollBeginDrag: () => now.onScrollBeginDrag(),
+    onScrollEndDrag: (event) => now.onScrollEndDrag(event),
+    onMomentumScrollBegin: () => now.onMomentumScrollBegin(),
+    onMomentumScrollEnd: (event) => now.onMomentumScrollEnd(event),
+    messageArrives: () => { act(() => write((count) => count + 1)); now.onContentSizeChange(); },
+    messageArrivesFarBelow: () => { act(() => write((count) => count + 1)); },
+  };
 }
 /** Where a drag ended: `above` points over the end of a 1000-point chat seen through 400. */
 const dragEnded = (above: number) => ({
@@ -99,7 +120,7 @@ it('a finger on the list, or leaving the chat, cancels the second scroll', async
   await vi.advanceTimersByTimeAsync(1000);
   expect(scrollToEnd).toHaveBeenCalledTimes(1);
 
-  chat.onContentSizeChange();
+  chat.messageArrives();
   await cleanupScreens();
   await vi.advanceTimersByTimeAsync(1000);
   expect(scrollToEnd).toHaveBeenCalledTimes(2);
@@ -155,4 +176,67 @@ it('a glide whose end is never told does not leave the keyboard over the last me
   await vi.advanceTimersByTimeAsync(3100);
   chat.onLayout();
   expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+});
+
+it('a long chat: the rows that are drawn while somebody goes up do not take them back to the end', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onContentSizeChange();
+  await vi.advanceTimersByTimeAsync(1000);
+  scrollToEnd.mockClear();
+  chat.onScrollBeginDrag();
+  chat.onContentSizeChange();
+  chat.onScrollEndDrag(dragEnded(300));
+  chat.onMomentumScrollBegin();
+  chat.onContentSizeChange();
+  chat.onMomentumScrollEnd(dragEnded(900));
+  chat.onContentSizeChange();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  // Somebody writes: now it does go down.
+  chat.messageArrives();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+});
+
+// iPhone, 150 messages and the person at the first one: nothing moved, and the next drag threw them to the end.
+it('a long chat: a message whose row is not drawn takes the person down when it arrives, not at their next drag', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onContentSizeChange();
+  await vi.advanceTimersByTimeAsync(1000);
+  chat.onScrollBeginDrag();
+  chat.onScrollEndDrag(dragEnded(600));
+  scrollToEnd.mockClear();
+  chat.messageArrivesFarBelow();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(scrollToEnd.mock.calls[0]).toEqual([{ animated: true }]);
+  // Up again: the rows that come on screen are not news.
+  chat.onScrollBeginDrag();
+  chat.onScrollEndDrag(dragEnded(300));
+  scrollToEnd.mockClear();
+  chat.onContentSizeChange();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+it('a message whose row is drawn at once goes down once, not twice', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onContentSizeChange();
+  await vi.advanceTimersByTimeAsync(1000);
+  scrollToEnd.mockClear();
+  chat.messageArrives();
+  await vi.advanceTimersByTimeAsync(1000);
+  // The one of the message, and the second look when its rows are on screen.
+  expect(scrollToEnd.mock.calls).toEqual([[{ animated: true }], [{ animated: false }]]);
+});
+
+it('a message that grows a line at the end stays whole in view', async () => {
+  const scrollToEnd = vi.fn();
+  const chat = await mount({ getNativeScrollRef: () => ({ scrollToEnd }) });
+  chat.onContentSizeChange();
+  await vi.advanceTimersByTimeAsync(1000);
+  scrollToEnd.mockClear();
+  chat.onContentSizeChange();
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
 });

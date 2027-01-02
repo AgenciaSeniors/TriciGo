@@ -90,6 +90,17 @@ it('shows the recipient of the selected shipment, local confirmation time and dr
   expectDeliveryPhoto();
 });
 
+// TG-43, seen on Android: with the width of its words the hint read "Toca para". It takes the width of the box.
+it('the hint under the code of a shipment on its way is as wide as its box', async () => {
+  backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [{ ...ride, status: 'in_progress', completed_at: null, final_fare_cup: null }]));
+  backend.onPath(detailsPath, () => json([{ ...proof, delivery_otp: '4821', delivery_otp_validated_at: null, delivery_photo_url: null }]));
+  await renderScreen(RideDetailScreen);
+  await waitFor(() => getByText('4821'));
+  const hint = getComputedStyle(getByText(tr('delivery.tap_to_copy', { ns: 'rider' })));
+  expect(hint.alignSelf).toBe('stretch');
+  expect(hint.textAlign).toBe('center');
+});
+
 it('keeps the confirmation time and photo without inventing a recipient', async () => {
   backend.onPath(detailsPath, () => json([{ ...proof, recipient_name: null }]));
   await openDetail();

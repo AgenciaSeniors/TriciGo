@@ -28,7 +28,7 @@ import type { ChatMessage } from '@tricigo/types';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
-import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
+import { chatMessageKey, getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
 import { colors, cubanDark, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import Toast from 'react-native-toast-message';
@@ -49,7 +49,8 @@ export default function ChatScreen() {
   const driverInChat = useChatStore((s) => s.remotePresent);
   const [text, setText] = useState('');
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
-  const lastMessageInView = useLastMessageInView(flatListRef);
+  const lastMessage = messages[messages.length - 1];
+  const lastMessageInView = useLastMessageInView(flatListRef, lastMessage && chatMessageKey(lastMessage));
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
