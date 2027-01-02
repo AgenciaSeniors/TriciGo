@@ -25,6 +25,26 @@ is separate from reading a balance or a receipt.
   CSV has up to 1,000 of the latest movements.
   The export is a snapshot. The system share sheet determines save options.
 
+## Debt of a driver or a company
+
+The wallets of drivers and companies can go below zero, for example when a bank
+takes back a recharge that was already spent. `wallet_accounts.debt_cup` (00860)
+keeps what the wallet owes, in pesos. It does not change with the exchange rate,
+and what comes in afterwards pays it first. A balance below zero with no debt is
+the exchange rate of that day: the revaluation of the night corrects it. The
+wallet of a passenger stops at zero.
+
+When the bank takes back a recharge, the dollars that it brought leave the wallet.
+The ones that are not there any more are owed in pesos, at the rate of that day,
+whether they went to rides or to a debt. So a wallet never owes and has dollars at
+the same time.
+
+A gift is not taken back when it paid a debt or when one of the two people owes
+something: the panel says so and an administrator adjusts the two wallets. How
+much of a debt a gift paid is in `gift_debt_payments`, which only the server
+reads: who sends a gift sees its whole transaction, and must not learn what the
+other person owed.
+
 ## The text of a movement
 
 Under its title, a movement shows the text stored with it (00820): the
