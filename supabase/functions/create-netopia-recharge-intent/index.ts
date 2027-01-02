@@ -115,14 +115,16 @@ async function callNetopiaCardStart(args: {
   }
 
   const text = await resp.text();
+  // What is said of the answer is kept in the row. The phone goes out before the cut, or the cut leaves a piece of it.
+  const said = () => withoutPhone(text, args.billing.phone).slice(0, 500);
   let parsed: NetopiaStartResponse = {};
   try {
     parsed = text ? JSON.parse(text) as NetopiaStartResponse : {};
   } catch (_err) {
-    throw new Error(`netopia returned non-JSON response (HTTP ${resp.status}): ${text.slice(0, 500)}`);
+    throw new Error(`netopia returned non-JSON response (HTTP ${resp.status}): ${said()}`);
   }
   if (!resp.ok && !parsed.error && !parsed.payment) {
-    throw new Error(`netopia HTTP ${resp.status}: ${text.slice(0, 500)}`);
+    throw new Error(`netopia HTTP ${resp.status}: ${said()}`);
   }
   return parsed;
 }
@@ -296,7 +298,7 @@ Deno.serve(async (req) => {
         billing,
       });
     } catch (netopiaErr) {
-      const msg = withoutPhone(String(netopiaErr), billing.phone);
+      const msg = String(netopiaErr);
       await supabase.from('payment_intents')
         .update({ status: 'failed', error_message: msg, updated_at: new Date().toISOString() })
         .eq('id', intent.id);

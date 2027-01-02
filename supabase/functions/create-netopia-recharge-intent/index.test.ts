@@ -192,6 +192,19 @@ describe('create-netopia-recharge-intent handler', () => {
     expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: expect.stringContaining('***') });
     expect(JSON.stringify(db.tables.payment_intents)).not.toMatch(/0123/);
   });
+  // The answer is kept up to 500 characters: cut first, a phone over the limit left ten of its eleven digits.
+  it.each([
+    ['is not JSON', 500, (text: string) => text],
+    ['is an HTTP error with no refusal', 403, (text: string) => JSON.stringify({ note: text })],
+  ])('stores no piece of the phone wherever the cut falls, when the answer %s', async (_what, status, answer) => {
+    for (let before = 470; before <= 500; before++) {
+      db.tables.payment_intents.length = 0;
+      net.mockResolvedValueOnce(new Response(answer(`${'x'.repeat(before)}+13055550123 is not valid`), { status }));
+      const res = await call({ payer_phone: '+13055550123' });
+      expect(res.status).toBe(502);
+      expect(`${await res.text()} ${JSON.stringify(db.tables.payment_intents[0]!.error_message)}`, `${before} before`).not.toMatch(/\+|\d{4}/);
+    }
+  });
   // TG-491: the number on the form is of the person who receives.
   it('never takes the country from the recipient\'s phone', async () => {
     await rejected(422, 'billing_country_required', { billing_country: undefined });
