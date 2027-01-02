@@ -73,7 +73,7 @@ export const SERVICE_CONTENT: Record<string, ServiceContent> = {
       },
       {
         q: '¿Qué reviso antes de subir a la moto?',
-        a: 'Compara los datos del conductor y la chapa de la moto con los que aparecen en la app. Si no coinciden, evita subir y contacta con soporte. Comprueba también que tengas un casco que puedas ajustar y abrochar.',
+        a: 'Compara los datos del conductor y la chapa de la moto con los que aparecen en la app. Si no coinciden, evita subir y contacta con soporte. Antes de salir, comprueba que el casco te quede bien ajustado y abrochado.',
       },
       {
         q: '¿Puedo compartir mi viaje con otra persona?',

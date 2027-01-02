@@ -110,7 +110,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cómo consulto el precio desde El Vedado hasta otro municipio?",
-        "a": "Marca el destino exacto, por ejemplo una dirección en Miramar, y comprueba que figure en Playa. Elige el vehículo para ver el estimado en CUP antes de confirmar. Si no aparece tu opción, revisa la disponibilidad de las demás."
+        "a": "Si vas a Miramar, marca la dirección exacta y comprueba que figure en Playa. Elige el vehículo para ver el precio estimado en CUP antes de confirmar. El precio depende de la hora y del recorrido. Si la espera supera los minutos incluidos, el total puede aumentar."
       }
     ]
   },
