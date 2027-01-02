@@ -108,9 +108,10 @@ describe('what a passenger says when they are in danger', () => {
     expect(soundsLikeRiderDanger(question.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase())).toBe(true);
   });
   it.each(RIDER_ORDINARY)('not: %s', (question) => expect(soundsLikeRiderDanger(question)).toBe(false));
+  // A question has 500 characters at most. Here a hundred times more: a time that grew with its square would not fit.
   it('and at once however long the text is', () => {
     const started = performance.now();
-    for (const piece of ['no me deja ', 'el conductor ', 'me esta llevando ', 'the driver ', 'cambio la ruta y ', 'took another way and ', 'llueve y no para ', 'el conductor no para de hablar ', 'es para mi, no para ti ']) soundsLikeRiderDanger(piece.repeat(20_000));
+    for (const piece of ['no me deja ', 'el conductor ', 'me esta llevando ', 'the driver ', 'cambio la ruta y ', 'took another way and ', 'llueve y no para ', 'el conductor no para de hablar ', 'es para mi, no para ti ']) soundsLikeRiderDanger(piece.repeat(4_000));
     expect(performance.now() - started).toBeLessThan(1500);
   });
 });
