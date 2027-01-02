@@ -30,6 +30,7 @@ import {
   Animated,
   Easing,
   useColorScheme,
+  useWindowDimensions,
 } from 'react-native';
 import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
@@ -71,6 +72,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
+  const largeText = useWindowDimensions().fontScale >= 1.5;
 
   const HERO_SHADOW = {
     shadowColor: '#FF4D00',
@@ -276,8 +278,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                     // The label wraps: at 360 dp a long one pushed its amount off the card. The amount
                     // never breaks: with large text, when not even that is enough, the whole amount goes
                     // below (TG-109). A one-word label has no second line to take, so it keeps its width.
-                    <View key={label} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
-                      <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: label.includes(' ') ? '45%' : 'auto', color: palette.ink.secondary }}>{label}</Text>
+                    // On Android the row did not wrap and broke "Comisi-ón" at 320 dp and 200 %: with large text
+                    // the amount is always under its name (TG-513).
+                    <View key={label} style={largeText ? null : { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+                      <Text style={{ ...(!largeText && { flexGrow: 1, flexShrink: 1, flexBasis: label.includes(' ') ? '45%' : 'auto' }), color: palette.ink.secondary }}>{label}</Text>
                       <Text style={{ flexShrink: 0, marginLeft: 'auto', textAlign: 'right', color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
                     </View>
                   ))}
@@ -315,6 +319,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                   style={{
                     marginTop: 14,
                     alignSelf: 'flex-start',
+                    maxWidth: '100%',
                     flexDirection: 'row',
                     alignItems: 'center',
                     backgroundColor: trend.fill,
@@ -326,7 +331,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                   <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', marginRight: 4 }}>
                     {trend.symbol}
                   </Text>
-                  <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', ...TABULAR }}>
+                  <Text style={{ color: trend.ink, fontSize: 12, fontWeight: '700', flexShrink: 1, ...TABULAR }}>
                     {Math.abs(trendPct)}% {t('earnings.vs_prev_period', { defaultValue: 'vs período anterior' })}
                   </Text>
                 </View>

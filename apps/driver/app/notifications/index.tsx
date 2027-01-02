@@ -165,13 +165,20 @@ export default function NotificationsScreen() {
       .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
       .catch((err) => console.warn('Error fetching unread count:', err));
     try {
-      const offset = reset ? 0 : useNotificationStore.getState().notifications.length;
-      const data = await notificationService.getInboxNotifications(user.id, {
-        unreadOnly: filter === 'unread',
-        limit: 20,
-        offset,
-      });
-      if (!isCurrent()) return;
+      let data: AppNotification[];
+      let asked: number;
+      // Something marked read while the page was on its way comes unread in it: it is asked for again, or
+      // "Marcar todo leído" and then «Todas» showed every row unread (TG-513).
+      do {
+        asked = useNotificationStore.getState().readVersion;
+        const offset = reset ? 0 : useNotificationStore.getState().notifications.length;
+        data = await notificationService.getInboxNotifications(user.id, {
+          unreadOnly: filter === 'unread',
+          limit: 20,
+          offset,
+        });
+        if (!isCurrent()) return;
+      } while (inboxRequestCurrent(inbox) && useNotificationStore.getState().readVersion !== asked);
       const applied = reset ? setNotifications(data, inbox, view) : appendNotifications(data, inbox);
       if (applied) setHasMore(data.length === 20);
     } catch (err) {

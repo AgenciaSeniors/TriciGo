@@ -109,7 +109,7 @@ export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
         <LanguageSwitcher variant="round" />
         {notifEnabled && <NotificationBell testID="home-header-bell" />}
         <View key={connectionState} testID="home-header-status" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel}
-          style={[styles.pill, styles.status, { paddingHorizontal: spaces.statusPad, gap: spaces.dotGap }]}>
+          style={[styles.pill, styles.status, fontScale > MAX_TEXT_SCALE && styles.statusLargeText, { paddingHorizontal: spaces.statusPad, gap: spaces.dotGap }]}>
           {noSignal ? (
             <Ionicons name="cloud-offline-outline" size={NO_SIGNAL_ICON} color={midnightEmber.state.warning} />
           ) : (
@@ -169,6 +169,8 @@ const styles = StyleSheet.create({
     minWidth: HOME_HEADER_ITEM_H,
     alignItems: 'center',
   },
+  // Two lines of large text are taller than the pill, whose fixed height cut the second one (TG-513).
+  statusLargeText: { height: 'auto', minHeight: HOME_HEADER_ITEM_H },
   statusText: {
     flexShrink: 1,
     fontSize: 13,

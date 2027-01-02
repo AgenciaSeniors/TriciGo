@@ -31,7 +31,7 @@ vi.mock('react-native', async (importOriginal) => {
   return { ...RN, useWindowDimensions: () => ({ width: network.width, height: 800, scale: 2, fontScale: network.fontScale }) };
 });
 
-import { HomeHeader, homeHeaderFits } from '@/components/HomeHeader';
+import { HOME_HEADER_ITEM_H, HomeHeader, homeHeaderFits } from '@/components/HomeHeader';
 
 const D = { ns: 'driver' };
 const setNet = (up: boolean) => act(async () => {
@@ -75,6 +75,14 @@ describe('home header on narrow phones', () => {
       }
     },
   );
+
+  // TG-513: "En línea" in two lines is taller than the pill, and a fixed height cut the second one.
+  it('320 pt with the largest text: the pill grows with its words', async () => {
+    Object.assign(network, { width: 320, fontScale: 2 });
+    await renderScreen(Header, { isOnline: true });
+    const { height, minHeight } = getComputedStyle(statusPill());
+    expect([height, minHeight]).toEqual(['auto', `${HOME_HEADER_ITEM_H}px`]);
+  });
 
   it('320 pt reconnecting: an icon, with the state for a screen reader (TG-113)', async () => {
     network.width = 320;

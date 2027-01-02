@@ -13,15 +13,21 @@ function clip(message: string, max: number): string {
 
 /** PostgREST's own errors, and the SQLSTATE classes of a database that is down, full or out of time. */
 const SERVER_CODE = /^(?:PGRST\d+|(?:08|53|57|58)[0-9A-Z]{3})$/;
-/** The same in words, for a service that rethrows only the message, and Postgres refusing a query. */
-const SERVER_WORDS = /schema cache|JSON object requested|canceling statement|permission denied for |violates (?:row-level security|check constraint|foreign key|not-null|exclusion)/;
+/**
+ * The same in words, for a service that rethrows only the message, and Postgres refusing a query.
+ * `server_unavailable` is ours: the shared fetch (@tricigo/api) puts it before what a gateway says.
+ */
+const SERVER_WORDS = /server_unavailable|schema cache|JSON object requested|canceling statement|permission denied for |violates (?:row-level security|check constraint|foreign key|not-null|exclusion)/;
 
 /**
  * TG-390: technical English a person cannot use ("Could not query the database for the schema
  * cache"). What our own functions RAISE is Spanish and says what to fix: that one is shown.
  */
-function isServerText(code: unknown, message: string): boolean {
-  return (typeof code === 'string' && SERVER_CODE.test(code)) || SERVER_WORDS.test(message);
+function isServerText({ code, context }: Record<string, unknown>, message: string): boolean {
+  // An Edge Function that did not answer: supabase-js keeps the answer there, and no status.
+  const status = (context as { status?: unknown } | null | undefined)?.status;
+  return (typeof status === 'number' && status >= 500)
+    || (typeof code === 'string' && SERVER_CODE.test(code)) || SERVER_WORDS.test(message);
 }
 
 /**
@@ -156,7 +162,7 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
       if (e.message.includes('duplicate key') || e.message.includes('already exists')) {
         return t ? t('common:errors.duplicate_record') : 'Este registro ya existe.';
       }
-      if (isServerText(e.code, e.message)) {
+      if (isServerText(e, e.message)) {
         return t ? t('common:errors.server') : 'Error del servidor. Intenta más tarde.';
       }
       if (e.message.length > 0) return clip(e.message, 200);

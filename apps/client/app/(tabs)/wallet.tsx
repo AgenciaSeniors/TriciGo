@@ -1685,7 +1685,7 @@ function NativeWalletScreen() {
       >
         {/* iOS-style small title row — Inter h4 (20pt), aligned with the
             "RECIENTES" / "SERVICIOS" mono labels of the home. */}
-        <View className="flex-row items-center justify-between mb-4" style={{ paddingHorizontal: GUTTER }}>
+        <View className="flex-row items-center justify-between" style={{ paddingHorizontal: GUTTER }}>
           <View className="flex-row items-center gap-2">
             <Image source={tricoinSmall} style={{ width: 26, height: 26 }} resizeMode="contain" />
             <Text style={{ color: tokens.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
@@ -1948,7 +1948,9 @@ function NativeWalletScreen() {
             </View>
           }
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: GUTTER, paddingBottom: 24 }}
+          // The space under the title is inside the list too: outside it, the list cut the shadow of the
+          // balance card in a straight line above it (TG-514).
+          contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 16, paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
           keyExtractor={(item) => item.transaction_id}
           renderItem={renderMovement}

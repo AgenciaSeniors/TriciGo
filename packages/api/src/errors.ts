@@ -65,6 +65,10 @@ export function isPostgrestTransportError(error: { code?: string; message?: stri
   return /Network request failed|Failed to fetch|Load failed|NetworkError|AbortError|FetchError/i.test(error.message ?? '');
 }
 
+/** The gateway answers because nobody does behind it: 502 to 504, and Cloudflare's 520 to 527. */
+export const isGatewayStatus = (status: number): boolean =>
+  (status >= 502 && status <= 504) || (status >= 520 && status <= 527);
+
 /**
  * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
  * with no answer from it (502 to 504, Cloudflare's 520 to 527). Or the database stopped the call:
@@ -72,7 +76,7 @@ export function isPostgrestTransportError(error: { code?: string; message?: stri
  */
 export function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
   if (/^(PGRST00[0-3]|57014|57P\d\d|53\d{3})$/.test(error.code ?? '')) return true;
-  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
+  return status !== undefined && isGatewayStatus(status);
 }
 
 /** PostgREST did not take the token (expired, or not decoded). The caller is not known, so it refused nothing. */

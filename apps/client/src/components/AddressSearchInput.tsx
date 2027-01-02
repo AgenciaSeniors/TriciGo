@@ -552,9 +552,9 @@ function AddressSearchInputInner({
         // (R6-01, round 7).
         const national = !searchOriginInCuba(userLocation);
         const capped = capSearchResults(ranked, searchResultCap(text), poiResults, national, text);
-        const rankedResults: AddressSearchResult[] = capped.map((r) => normalize(r));
         // Same for the place written by its whole name, from Cuba (TG-510).
         const named = placeWrittenByName(ranked, poiResults, text);
+        const rankedResults: AddressSearchResult[] = capped.map((r) => (r === named ? { ...normalize(r), writtenByName: true } : normalize(r)));
         const keepsLastRows = national || (!!named && capped.indexOf(named) >= capped.length - HISTORY_SLOTS);
 
         // The resolved corner goes first (displayName === address → it is a
@@ -672,10 +672,13 @@ function AddressSearchInputInner({
         // Google's, which must be named wherever a place of theirs is shown.
         const shown = cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept;
         setResults(shown);
-        // The saved rows do not say which of them was kept on purpose: the place written by its name is told by its name.
+        // The saved row says whether it is the place written by its whole name, which a provider can name
+        // otherwise. In what an older version saved, it is told by its name.
         const names = shown.map((r) => ({ place_name: r.displayName, latitude: r.latitude, longitude: r.longitude }));
-        const named = placeWrittenByName(names, names, text);
-        setHistoryApart(!searchOriginInCuba(userLocation) || (!!named && names.indexOf(named) >= names.length - HISTORY_SLOTS));
+        const marked = shown.findIndex((r) => r.writtenByName);
+        const byName = placeWrittenByName(names, names, text);
+        const namedAt = marked >= 0 || !byName ? marked : names.indexOf(byName);
+        setHistoryApart(!searchOriginInCuba(userLocation) || (namedAt >= 0 && namedAt >= shown.length - HISTORY_SLOTS));
         setFailedSearch(cached.length > 0
           ? { text, askedFrom: saved?.origin ?? null, kept, keptFrom: userLocation }
           : { text, askedFrom: userLocation, kept: [], keptFrom: null });
