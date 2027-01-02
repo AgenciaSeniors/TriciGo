@@ -748,8 +748,11 @@ describe('/profile/fleet, the drivers of its owner', () => {
     await open(text('members_empty'));
     await fillDriver();
     lost[`POST ${INVITE}`] = 2;
+    // The list cannot be read either, so nobody sees that it arrived.
+    instead['GET fleet_members'] = failed;
     await press(getButton(text('add_driver')));
     await waitFor(() => expect(screenText()).toContain(text('add_driver_failed')));
+    delete instead['GET fleet_members'];
     expect(drivers.map((d) => d.driver_phone)).toEqual(['+5351234567']);
     await typeInto(field('fleet-new-driver-phone'), '52223344');
     await pickPhoto(document.querySelector('form input[type="file"]')!);
@@ -759,11 +762,44 @@ describe('/profile/fleet, the drivers of its owner', () => {
     expect(drivers[0]!.license_doc_path).toContain(drivers[0]!.id);
   });
 
+  it.each(['without a photo', 'with a photo'])('with both answers lost, the list tells that the driver was added, and the form closes (%s)', async (photo) => {
+    owns();
+    await open(text('members_empty'));
+    await fillDriver();
+    if (photo === 'with a photo') await pickPhoto(document.querySelector('form input[type="file"]')!);
+    lost[`POST ${INVITE}`] = 2;
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text(photo === 'with a photo' ? 'add_driver_license_failed' : 'add_driver_done')));
+    expect(field('fleet-new-driver-name')).toBeNull();
+    expect(row('Luis Gómez')).toBeTruthy();
+    expect(screenText()).not.toContain(text('add_driver_failed'));
+  });
+
+  it('who is written after the list shows the one before is another driver, never in their place', async () => {
+    owns();
+    await open(text('members_empty'));
+    await fillDriver();
+    lost[`POST ${INVITE}`] = 2;
+    instead['GET fleet_members'] = failed;
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_failed')));
+    await typeInto(field('fleet-new-driver-name'), 'Marta Ruiz');
+    delete instead['GET fleet_members'];
+    await tabComesBack();
+    await waitFor(() => expect(row('Luis Gómez')).toBeTruthy());
+    expect(field('fleet-new-driver-name').value).toBe('Marta Ruiz');
+    await typeInto(field('fleet-new-driver-phone'), '63334444');
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_done')));
+    expect(drivers.map((d) => d.driver_name)).toEqual(['Luis Gómez', 'Marta Ruiz']);
+  });
+
   it('R2: a correction that arrives after TriciGo reviewed the driver is said as such', async () => {
     owns();
     await open(text('members_empty'));
     await fillDriver();
     lost[`POST ${INVITE}`] = 2;
+    instead['GET fleet_members'] = failed;
     await press(getButton(text('add_driver')));
     await waitFor(() => expect(screenText()).toContain(text('add_driver_failed')));
     drivers = drivers.map((d) => ({ ...d, status: 'approved' as const }));

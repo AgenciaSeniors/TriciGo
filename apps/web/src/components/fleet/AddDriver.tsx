@@ -1,9 +1,9 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { fleetService, newCorporateRequestId } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import type { DriverFleet } from '@tricigo/types';
+import type { DriverFleet, FleetMember } from '@tricigo/types';
 import {
   emptyFleetMemberForm,
   fleetMemberErrorTexts,
@@ -28,10 +28,13 @@ const ID = 'fleet-new-driver';
  * is optional and goes after the driver is saved: if it fails the driver stays
  * in the list and the photo is sent again from there, never the driver. The
  * form is one invitation: sent again, also with corrections, it is the same
- * driver for the server, whatever happened to the answer before.
+ * driver for the server, whatever happened to the answer before. That ends when
+ * the list shows that it had arrived: what is written next would take the place
+ * of a driver the person is looking at.
  */
-export function AddDriver({ fleet, onCancel, onFailed, onAdded }: {
+export function AddDriver({ fleet, members, onCancel, onFailed, onAdded }: {
   fleet: DriverFleet;
+  members: FleetMember[];
   onCancel: () => void;
   /** It is not known to be saved: with the answer lost it can be in the list already. */
   onFailed: () => void;
@@ -46,11 +49,20 @@ export function AddDriver({ fleet, onCancel, onFailed, onAdded }: {
   const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [invitationId] = useState(newCorporateRequestId);
+  const [invitationId, setInvitationId] = useState(newCorporateRequestId);
+  /** What the last try said. */
+  const [sent, setSent] = useState<typeof form | null>(null);
   const oneAtATime = useOneAtATime();
   const licenseBox = useRef<HTMLDivElement>(null);
 
   const missing = !form.name.trim() ? t('fleet.add_driver_name_required') : !form.phone.trim() ? t('fleet.add_driver_phone_required') : null;
+
+  const arrived = !saving && members.some((m) => m.id === invitationId);
+  useEffect(() => {
+    if (!arrived) return;
+    if (form === sent) onAdded({ licenseFailure: license && t('fleet.add_driver_license_failed') });
+    else setInvitationId(newCorporateRequestId());
+  }, [arrived, form, sent, license, onAdded, t]);
 
   const pick = async (file: File) => {
     setReading(true);
@@ -74,6 +86,7 @@ export function AddDriver({ fleet, onCancel, onFailed, onAdded }: {
       setErrors({});
       setFailure(null);
       setSaving(true);
+      setSent(form);
       let saved: { id: string };
       try {
         saved = await fleetService.addMember(fleet.id, parsed.member, invitationId);

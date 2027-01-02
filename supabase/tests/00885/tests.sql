@@ -176,6 +176,12 @@ BEGIN
   a := rehearsal.invite(ana, v_fleet, m1, rehearsal.driver('Luis Gómez Díaz', '51112223'));
   PERFORM rehearsal.ok('I2 sent again with another name and number, it is the same invitation, corrected', a ->> 'success' = 'true'
     AND rehearsal.list(v_fleet) = '1 Luis Gómez Díaz +5351112223 pending_review', COALESCE(a::text, '-') || ' · ' || rehearsal.list(v_fleet));
+  UPDATE public.fleet_members SET license_doc_path = 'fleet-docs/luis.jpg' WHERE id = m1;
+  PERFORM rehearsal.invite(ana, v_fleet, m1, rehearsal.driver('Luis Gómez Díaz', '5111 2223', '{"driver_license_number": "L-9"}'));
+  PERFORM rehearsal.ok('I2 its licence stays while it is the same person', EXISTS (SELECT 1 FROM public.fleet_members WHERE id = m1 AND license_doc_path = 'fleet-docs/luis.jpg' AND driver_license_number = 'L-9'));
+  PERFORM rehearsal.invite(ana, v_fleet, m1, rehearsal.driver('Marta Ruiz', '51112223'));
+  PERFORM rehearsal.ok('I2 and the licence of one person is never the one of another', EXISTS (SELECT 1 FROM public.fleet_members WHERE id = m1 AND driver_name = 'Marta Ruiz' AND license_doc_path IS NULL));
+  PERFORM rehearsal.invite(ana, v_fleet, m1, rehearsal.driver('Luis Gómez Díaz', '51112223'));
   a := rehearsal.invite(ana, v_fleet, m2, rehearsal.driver('Otro', '5111 2223'));
   PERFORM rehearsal.ok('I3 a number that has a place is not invited twice', a = '{"error": "exists"}' AND rehearsal.list(v_fleet) = '1 Luis Gómez Díaz +5351112223 pending_review', a::text);
   PERFORM rehearsal.invite(ana, v_fleet, m2, rehearsal.driver('Marta Ruiz', '63334444'));
@@ -188,6 +194,11 @@ BEGIN
   PERFORM rehearsal.ok('I5 the same one, already reviewed, arrived', rehearsal.invite(ana, v_fleet, m1, rehearsal.driver('Luis Gómez Díaz', '51112223')) ->> 'success' = 'true');
   a := rehearsal.invite(ana, v_fleet, m1, rehearsal.driver('Luis', '51112223'));
   PERFORM rehearsal.ok('I6 and a correction of it is not confirmed', a = '{"error": "reviewed"}' AND rehearsal.list(v_fleet) LIKE '1 Luis Gómez Díaz +5351112223 approved%', a::text);
+
+  UPDATE public.fleet_members SET status = 'rejected' WHERE id = m1;
+  a := rehearsal.invite(ana, v_fleet, m1, rehearsal.driver('Luis Gómez Díaz', '51112223'));
+  PERFORM rehearsal.ok('I6 nor is one that was rejected meanwhile, as it was', a = '{"error": "reviewed"}' AND rehearsal.list(v_fleet) LIKE '1 Luis Gómez Díaz +5351112223 rejected%', a::text);
+  UPDATE public.fleet_members SET status = 'approved' WHERE id = m1;
 
   -- Inviting a rejected driver again is one step. The old form had saved the number as it was typed.
   UPDATE public.fleet_members SET status = 'rejected', rejected_reason = 'La foto no se lee', driver_phone = '63334444', license_doc_path = 'fleet-docs/x' WHERE id = m2;

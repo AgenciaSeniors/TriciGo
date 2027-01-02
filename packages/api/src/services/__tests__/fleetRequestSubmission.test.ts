@@ -115,6 +115,19 @@ describe('createFleetRequestSubmission', () => {
     expect(storedId()).toBe(fromTheOtherTab);
   });
 
+  it('and when that one was rejected too, it is a new one', async () => {
+    const fromTheOtherTab = '00000000-0000-4000-8000-0000000000d2';
+    api.submitFleetRequest
+      .mockImplementationOnce(async () => {
+        phone.set(AT, JSON.stringify({ id: fromTheOtherTab, status: 'pending' }));
+        return { status: 'over' };
+      })
+      .mockResolvedValueOnce({ status: 'over' });
+    expect(await openForm().submit(accountRequest, fleetRequest)).toBe(ACCOUNT_1);
+    expect(sentIds()[1]).toBe(fromTheOtherTab);
+    expect(new Set(sentIds()).size).toBe(3);
+  });
+
   it.each([
     ['cannot store it', 'CORPORATE_REQUEST_KEY_STORAGE_FAILED', { setItem: async () => { throw new Error('disk full'); } }],
     ['cannot read what it has', 'CORPORATE_REQUEST_KEY_STORAGE_FAILED', { getItem: async () => { throw new Error('unreadable'); } }],

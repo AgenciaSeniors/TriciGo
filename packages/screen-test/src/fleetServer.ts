@@ -60,11 +60,13 @@ export function inviteFleetDriver(tables: FleetTables, body: unknown): unknown {
   const { p_fleet_id: fleetId, p_member_id: id, p_driver: driver } = body as InviteBody;
   const now = tables.drivers.find((d) => d.id === id);
   if (now && now.status !== 'pending_review') {
-    return now.driver_name === driver.driver_name && now.driver_phone === driver.driver_phone ? { success: true, id } : { error: 'reviewed' };
+    const turnedDown = ['rejected', 'inactive'].includes(now.status);
+    return !turnedDown && now.driver_name === driver.driver_name && now.driver_phone === driver.driver_phone ? { success: true, id } : { error: 'reviewed' };
   }
   const same = tables.drivers.filter((d) => d.fleet_id === fleetId && d.id !== id && d.driver_phone === driver.driver_phone);
   if (same.some((d) => !['rejected', 'inactive'].includes(d.status))) return { error: 'exists' };
-  const saved = { ...inReview, ...now, ...driver, id, fleet_id: fleetId };
+  const samePerson = now?.driver_name === driver.driver_name && now.driver_phone === driver.driver_phone;
+  const saved = { ...inReview, ...now, ...driver, ...(samePerson ? {} : { license_doc_path: null }), id, fleet_id: fleetId };
   tables.drivers = [...tables.drivers.filter((d) => d.id !== id && !same.includes(d)), saved];
   return { success: true, id };
 }

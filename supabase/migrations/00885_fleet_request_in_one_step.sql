@@ -185,8 +185,8 @@ BEGIN
 
   SELECT * INTO v_now FROM public.fleet_members m WHERE m.id = p_member_id AND m.fleet_id = p_fleet_id;
   IF v_now.id IS NOT NULL AND v_now.status <> 'pending_review' THEN
-    -- It arrived, and TriciGo already reviewed what it said then.
-    IF (v_now.driver_name, public._normalize_cuban_phone(v_now.driver_phone), v_now.driver_email, v_now.driver_license_number, v_now.driver_id_number)
+    -- It arrived, and TriciGo already reviewed what it said then. Somebody it turned down was not added.
+    IF v_now.status IN ('rejected', 'inactive') OR (v_now.driver_name, public._normalize_cuban_phone(v_now.driver_phone), v_now.driver_email, v_now.driver_license_number, v_now.driver_id_number)
        IS DISTINCT FROM (v_new.driver_name, v_new.driver_phone, v_new.driver_email, v_new.driver_license_number, v_new.driver_id_number) THEN
       RETURN pg_catalog.jsonb_build_object('error', 'reviewed');
     END IF;
@@ -206,7 +206,10 @@ BEGIN
   IF v_now.id IS NOT NULL THEN
     UPDATE public.fleet_members m
        SET driver_name = v_new.driver_name, driver_phone = v_new.driver_phone, driver_email = v_new.driver_email,
-           driver_license_number = v_new.driver_license_number, driver_id_number = v_new.driver_id_number
+           driver_license_number = v_new.driver_license_number, driver_id_number = v_new.driver_id_number,
+           -- The photo is of whom it was uploaded for.
+           license_doc_path = CASE WHEN m.driver_name = v_new.driver_name
+                                    AND public._normalize_cuban_phone(m.driver_phone) = v_new.driver_phone THEN m.license_doc_path END
      WHERE m.id = p_member_id;
   ELSE
     INSERT INTO public.fleet_members

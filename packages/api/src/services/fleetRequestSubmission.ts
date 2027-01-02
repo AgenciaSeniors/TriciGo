@@ -100,7 +100,8 @@ export function createFleetRequestSubmission(store: CorporateRequestKeyStore, lo
   const send = async (account: FleetRequestCompany, fleet: FleetRequestDetails): Promise<string> => {
     requestId = await keys.claim(account.created_by, requestId);
     let answer = await fleetService.submitFleetRequest(requestId, account, fleet);
-    if (answer.status === 'over') {
+    // Twice: the id another tab stored meanwhile can be over too.
+    for (let left = 2; answer.status === 'over' && left > 0; left -= 1) {
       requestId = await keys.replace(account.created_by, requestId);
       answer = await fleetService.submitFleetRequest(requestId, account, fleet);
     }
