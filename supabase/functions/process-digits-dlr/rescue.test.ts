@@ -11,6 +11,8 @@ const db = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   claim: null as unknown,
   notice: null as unknown,
+  /** What apply_d7_sms_receipt says it did with the row. */
+  stored: 'advanced',
   /** Functions of the database that never answer, or answer an error. */
   hangs: new Set<string>(),
   fails: new Set<string>(),
@@ -33,9 +35,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       rpc: (fn: string, args: Record<string, unknown>) => abortable(async () => {
         db.calls.push({ fn, args });
         if (db.fails.has(fn)) return { data: null, error: { code: 'PGRST202', message: 'no function' } };
-        if (fn === 'apply_d7_sms_receipt') return { data: { outcome: 'advanced', status: args.p_status }, error: null };
+        if (fn === 'apply_d7_sms_receipt') return { data: { outcome: db.stored, status: args.p_status }, error: null };
         if (fn === 'apply_digits_sms_receipt') return { data: { outcome: 'advanced', status: args.p_status === 2 ? 'delivered' : args.p_status === 1 ? 'sent' : 'un_delivered' }, error: null };
-        return { data: fn === 'claim_login_code_rescue' ? db.claim : fn === 'claim_notice_rescue' ? db.notice : null, error: null };
+        const next = (answer: unknown) => (Array.isArray(answer) ? answer.shift() : answer);
+        return { data: fn === 'claim_login_code_rescue' ? next(db.claim) : fn === 'claim_notice_rescue' ? next(db.notice) : null, error: null };
       }, db.hangs.has(fn)),
       from: (table: string) => {
         let key = '';
@@ -88,7 +91,7 @@ beforeAll(async () => {
 beforeEach(() => {
   db.config = { sms_routes: { default: ['digits', 'd7'], '+536': ['digits', 'd7'] } };
   db.claim = { claimed: true, provider: 'digits', id: CODE_ID, phone: PHONE, code: '246802', expires_at: new Date(Date.now() + 580_000).toISOString() };
-  db.hangs.clear(); db.fails.clear(); db.calls = []; db.inserted = [];
+  db.stored = 'advanced'; db.hangs.clear(); db.fails.clear(); db.calls = []; db.inserted = [];
   limiter.full = ''; limiter.took = []; limiter.back = []; background.length = 0; logs.length = 0;
   fetchSpy.mockReset().mockImplementation(async () => new Response(JSON.stringify({ request_id: 'd7-1' }), { status: 200 }));
   vi.spyOn(globalThis, 'fetch').mockImplementation(fetchSpy);
@@ -210,6 +213,41 @@ describe('a login code that D7 could not deliver', () => {
     expect(calls('claim_login_code_rescue')).toEqual([]);
   });
 
+  describe('and whose receipt came before the SMS was written down', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); db.stored = 'created'; });
+    afterEach(() => { vi.useRealTimers(); });
+    const unknown = { claimed: false, reason: 'not_a_failed_code' };
+
+    it('goes out once, as soon as its row says which code it carried', async () => {
+      db.claim = [unknown, unknown, db.claim];
+      expect(await d7Receipt('un_delivered')).toBe(200);
+      await vi.advanceTimersByTimeAsync(20_000); await settled();
+      expect(calls('claim_login_code_rescue')).toHaveLength(3);
+      expect(sentTo()).toHaveLength(1);
+      expect(recorded()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits' }]);
+    });
+
+    it('is not looked for again once the database has answered', async () => {
+      db.claim = [unknown, { claimed: false, reason: 'sent_again' }];
+      await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
+      expect(calls('claim_login_code_rescue')).toHaveLength(2);
+      expect(sentTo()).toEqual([]);
+    });
+
+    it('is given up after a few tries: it was not a code', async () => {
+      db.claim = unknown;
+      await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
+      expect(calls('claim_login_code_rescue')).toHaveLength(4);
+      expect(logs.join('\n')).not.toContain('rescue of its code');
+    });
+
+    it('an SMS that had its row is looked for once', async () => {
+      db.stored = 'advanced'; db.claim = unknown;
+      await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
+      expect(calls('claim_login_code_rescue')).toHaveLength(1);
+    });
+  });
+
   it('does not make D7 wait for the other SMS', async () => {
     fetchSpy.mockImplementation(() => new Promise(() => {}));
     expect(await d7Receipt('un_delivered')).toBe(200);
@@ -326,6 +364,20 @@ describe('a notice that its provider could not deliver', () => {
       expect(texts()).toEqual([]);
       expect(written()).toEqual([]);
     });
+
+  it('whose receipt came before send-sms wrote it down goes out as soon as it is there', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      db.config.sms_routes = { default: ['d7', 'digits'] };
+      db.stored = 'created';
+      db.notice = [{ claimed: false, reason: 'not_one_of_these' }, { ...(db.notice as object), provider: 'd7' }];
+      fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ success: true, data: { id: 'digits-1' } }), { status: 200 }));
+      expect(await d7Receipt('un_delivered')).toBe(200);
+      await vi.advanceTimersByTimeAsync(60_000); await settled();
+      expect(calls('claim_notice_rescue')).toHaveLength(2);
+      expect(written()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits', p_new_request_id: 'digits-1' }]);
+    } finally { vi.useRealTimers(); }
+  });
 
   it('a login code is never looked for among the notices', async () => {
     db.claim = { claimed: false, reason: 'sent_again' };

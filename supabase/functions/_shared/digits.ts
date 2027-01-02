@@ -31,6 +31,7 @@
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { digitsSignature } from './digits-auth.ts';
 import { scrubDigitsText } from './digits-scrub.ts';
+import { recordSms } from './sms-delivery-row.ts';
 
 // The signer lives in digits-auth.ts, which the balance reader (digits-balance.ts) shares.
 export { digitsSignature };
@@ -136,34 +137,24 @@ export async function sendSmsViaDigits(
   }));
 
   if (accepted && opts.tracker) {
-    try {
-      // supabase-js answers a failed insert with { error } instead of throwing.
-      const tracked = await opts.tracker.from('sms_deliveries').insert({
-        request_id: id,
-        recipient: message.phone,
-        originator: null,
-        provider: 'digits',
-        status: 'sent',
-        sent_at: new Date().toISOString(),
-        raw_dlr: {
-          initial_send_response: {
-            reference,
-            path,
-            status: json?.data?.status ?? null,
-            segments: json?.data?.segments ?? null,
-            price: json?.data?.price ?? null,
-          },
-          event_type: message.eventType ?? null,
+    await recordSms(opts.tracker, {
+      request_id: id,
+      recipient: message.phone,
+      originator: null,
+      provider: 'digits',
+      status: 'sent',
+      sent_at: new Date().toISOString(),
+      raw_dlr: {
+        initial_send_response: {
+          reference,
+          path,
+          status: json?.data?.status ?? null,
+          segments: json?.data?.segments ?? null,
+          price: json?.data?.price ?? null,
         },
-        ...(message.codeRef ? { code_ref: message.codeRef } : {}),
-      });
-      const trackError = (tracked as { error?: { code?: string; message?: string } | null } | null | undefined)?.error;
-      if (trackError) {
-        console.error('[digits] sms_deliveries insert failed (non-fatal):', trackError.code ?? '', trackError.message ?? '');
-      }
-    } catch (trackErr) {
-      console.error('[digits] sms_deliveries insert failed (non-fatal):', (trackErr as Error).message);
-    }
+        event_type: message.eventType ?? null,
+      },
+    }, message.codeRef, '[digits]');
   }
 
   return {

@@ -91,7 +91,7 @@ if [ "$MIG" != none ]; then
   refuses "N1 refuses to end with a function open to clients" "a client can execute" "/^REVOKE ALL ON FUNCTION public.claim_login_code_rescue/d"
   refuses "N2 refuses to end without the GRANT of service_role" "service_role cannot execute" "s/^GRANT \(EXECUTE ON FUNCTION public.record_login_code_rescue.*\) TO service_role;/REVOKE \1 FROM service_role;/"
   refuses "N3 refuses to end as SECURITY DEFINER" "must not be SECURITY DEFINER" "/^CREATE OR REPLACE FUNCTION public.claim_login_code_rescue/,/^AS /s/^ LANGUAGE plpgsql/ LANGUAGE plpgsql SECURITY DEFINER/"
-  refuses "N4 refuses a rescue that can be repeated" "the rescue answered" "s/IF v_code.failed_through IS NOT NULL THEN/IF false THEN/"
+  refuses "N4 refuses a rescue that can be repeated" "the rescue answered" "s/ AND NOT d.code_ref ? 'failed_at'//"
 
   refuses "N6 refuses to replace a watch that is not the one it was written from" "start again from the live one" "s/1bb588d9c53255fc52b9623f0ebaea5f/0/"
   refuses "N7 refuses a watch that announces the same outage twice" "does not announce a provider once" "s/IF r.down AND r.provider <> ALL (v_announced) THEN/IF r.down THEN/"
