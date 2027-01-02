@@ -10,7 +10,9 @@
 // and the rules of @tricigo/utils/fleet are the real ones. It can also do what
 // it was asked and lose the answer (`lost`).
 //
-// F01 to F10 are the findings of the cross-review of PR #2229.
+// F01 to F10 are the findings of the cross-review of PR #2229, and R2 the ones
+// of its second round: what the page confirms is what the server has, also when
+// a try saved a part and the person changed something before the next one.
 // ============================================================
 
 import { act, type AnchorHTMLAttributes } from 'react';
@@ -18,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { buildFleetRequest, createFleetRequestSubmission, webLocks } from '@tricigo/api';
 import type { DriverFleet, FleetInviteSend, FleetMember, FleetMembership } from '@tricigo/types';
-import { flush, getButton, getField, inAct, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, flush, getButton, getField, inAct, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { removeWebLocks } from '@tricigo/screen-test/web-locks';
@@ -545,10 +547,14 @@ describe('/profile/fleet, the request', () => {
     });
     await act(async () => { await createFleetRequestSubmission(requestStore, webLocks()).submit(other.account, other.fleet); });
     await press(send());
-    await waitFor(() => expect(screenText()).toContain(text('owner_in_review')));
+    // R2: the two requests are not mixed. What was typed here stays, and it says what there is.
+    await waitFor(() => expect(screenText()).toContain(text('error_already_sent')));
+    await waitFor(() => expect(screenText()).toContain(page('already_owns', { name: 'TaxiHabana' })));
+    expect(field('fleet-driver-0-name').value).toBe('Luis Gómez');
     expect(accounts).toHaveLength(1);
     expect(fleets).toHaveLength(1);
-    expect(drivers.map((d) => d.driver_name).sort()).toEqual(['Luis Gómez', 'Marta Ruiz']);
+    expect(fleets[0]).toMatchObject({ operating_zones: [] });
+    expect(drivers.map((d) => d.driver_name)).toEqual(['Marta Ruiz']);
 
     // The first one that was sent whole does not take the id away from the rest.
     expect(window.localStorage.getItem(`tricigo:fleet-request:${ANA.id}`)).toContain('pending');
@@ -581,6 +587,123 @@ describe('/profile/fleet, the request', () => {
     await waitFor(() => expect(screenText()).toContain(text('owner_in_review')));
     expect(accounts.map((a) => a.status)).toEqual(['pending', 'rejected']);
     expect(fleets).toHaveLength(2);
+  });
+
+  describe('R2, F02: when the answer to the drivers is lost', () => {
+    const lostWithTheLine = () => {
+      lost['POST fleet_members'] = 1;
+      instead['GET fleet_members'] = failed;
+    };
+    const lineIsBack = () => { delete instead['GET fleet_members']; };
+    const twoDrivers = async () => {
+      await open(text('request_intro'));
+      await fillRequest();
+      await press(getButton(text('add_driver')));
+      await typeInto(field('fleet-driver-1-name'), 'Marta Ruiz');
+      await typeInto(field('fleet-driver-1-phone'), '63334444');
+    };
+
+    it('the fleet tells that they arrived, so no form is left to correct them in', async () => {
+      await twoDrivers();
+      lost['POST fleet_members'] = 1;
+      await press(send());
+      await waitFor(() => expect(screenText()).toContain(text('owner_in_review')));
+      expect(document.querySelector('form')).toBeNull();
+      await waitFor(() => expect(row('Luis Gómez')).toBeTruthy());
+      expect(row('Marta Ruiz')).toBeTruthy();
+    });
+
+    it('if nobody can tell, the form stays as it was sent, and the next try finds them there', async () => {
+      await twoDrivers();
+      lostWithTheLine();
+      await press(send());
+      await waitFor(() => expect(screenText()).toContain(text('error_unanswered')));
+      // Nothing of what was sent can be changed: it would be confirmed and not saved.
+      for (const input of document.querySelectorAll<HTMLInputElement>('form input')) expect(input.readOnly, input.id).toBe(true);
+      expect(isDisabled(getButton(`${text('request_remove_driver')} 1`))).toBe(true);
+      expect(isDisabled(getButton(text('add_driver')))).toBe(true);
+      await press(getButton(text('vehicle_type.auto_standard')));
+
+      // Still without a line: it is as unknown as before.
+      instead['GET driver_fleets'] = failed;
+      await press(send());
+      await waitFor(() => expect(isDisabled(send())).toBe(false));
+      expect(screenText()).toContain(text('error_unanswered'));
+      expect(field('fleet-driver-0-name').readOnly).toBe(true);
+
+      delete instead['GET driver_fleets'];
+      lineIsBack();
+      await press(send());
+      await waitFor(() => expect(screenText()).toContain(text('owner_in_review')));
+      expect(requests('POST', 'fleet_members')).toHaveLength(1);
+      expect(drivers.map((d) => d.driver_name)).toEqual(['Luis Gómez', 'Marta Ruiz']);
+      expect(fleets[0]!.vehicle_types).toEqual(['moto_standard']);
+    });
+
+    it('and sends them when they had not arrived', async () => {
+      await twoDrivers();
+      instead['POST fleet_members'] = failed;
+      instead['GET fleet_members'] = failed;
+      await press(send());
+      await waitFor(() => expect(screenText()).toContain(text('error_unanswered')));
+      delete instead['POST fleet_members'];
+      lineIsBack();
+      await press(send());
+      await waitFor(() => expect(screenText()).toContain(text('owner_in_review')));
+      expect(drivers.map((d) => d.driver_name)).toEqual(['Luis Gómez', 'Marta Ruiz']);
+    });
+
+    it('a reload shows the fleet as it was sent', async () => {
+      await twoDrivers();
+      lostWithTheLine();
+      await press(send());
+      await waitFor(() => expect(screenText()).toContain(text('error_unanswered')));
+      await cleanupScreens();
+      lineIsBack();
+      await open(text('owner_in_review'));
+      expect(row('Luis Gómez')).toBeTruthy();
+    });
+  });
+
+  // The server did nothing of that step, or did it and the answer was lost. Then the person corrects
+  // the name of the fleet and a driver, and takes the other one out.
+  it.each([REGISTER, 'PATCH corporate_accounts', 'POST driver_fleets', 'POST fleet_members'].flatMap((step) =>
+    (['failed', 'lost'] as const).map((how) => [step === REGISTER ? `POST ${step}` : step, how] as const)),
+  )('R2: with %s %s and the request corrected, what it confirms is what the server has', async (step, how) => {
+    await open(text('request_intro'));
+    await fillRequest();
+    await press(getButton(text('add_driver')));
+    await typeInto(field('fleet-driver-1-name'), 'Marta Ruiz');
+    await typeInto(field('fleet-driver-1-phone'), '63334444');
+    if (step === 'PATCH corporate_accounts') {
+      // Only a corrected request writes it: one try before.
+      instead['POST driver_fleets'] = failed;
+      await press(send());
+      await waitFor(() => expect(screenText()).toContain(text('error_action_failed')));
+      delete instead['POST driver_fleets'];
+      await typeInto(field('fleet-request-name'), 'Otro nombre');
+    }
+    if (how === 'failed') instead[step] = failed;
+    else lost[step] = 1;
+    await press(send());
+    await waitFor(() => expect(isDisabled(getButton(new RegExp(`^(${text('request_submit')}|${text('edit_fleet')})`)))).toBe(false));
+    delete instead[step];
+
+    if (!document.querySelector('form')) {
+      // It had arrived whole: the page shows it, and there is nothing left to correct here.
+      expect([step, how]).toEqual(['POST fleet_members', 'lost']);
+      expect(drivers.map((d) => d.driver_name)).toEqual(['Luis Gómez', 'Marta Ruiz']);
+      await waitFor(() => expect(row('Marta Ruiz')).toBeTruthy());
+      return;
+    }
+    await typeInto(field('fleet-request-name'), 'TaxiHabana Este');
+    await typeInto(field('fleet-driver-0-name'), 'Luis Corregido');
+    await press(getButton(`${text('request_remove_driver')} 2`));
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(text('owner_in_review')));
+    expect(accounts.map((a) => a.name)).toEqual(['TaxiHabana Este']);
+    expect(fleets.map((f) => f.name)).toEqual(['TaxiHabana Este']);
+    expect(drivers.map((d) => d.driver_name)).toEqual(['Luis Corregido']);
   });
 
   it('says under each field what is wrong and goes to the first one', async () => {
@@ -720,18 +843,94 @@ describe('/profile/fleet, the drivers of its owner', () => {
     await waitFor(() => expect(row('Luis Gómez').textContent).toContain(text('license_attached')));
   });
 
-  it('with the answer lost, the driver shows in the list and is not invited twice', async () => {
+  it('with the answer lost, the fleet tells that the driver was added', async () => {
     owns();
     await open(text('members_empty'));
     await fillDriver();
     lost['POST fleet_members'] = 1;
     await press(getButton(text('add_driver')));
-    await waitFor(() => expect(screenText()).toContain(text('add_driver_failed')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_done')));
     await waitFor(() => expect(row('Luis Gómez')).toBeTruthy());
-
-    await press(getButton(text('add_driver')));
-    await waitFor(() => expect(screenText()).toContain(text('add_driver_exists')));
     expect(drivers).toHaveLength(1);
+  });
+
+  it('R2: if nobody can tell, the fields stay as they were sent, and the next try does not add another one', async () => {
+    owns();
+    await open(text('members_empty'));
+    await fillDriver();
+    lost['POST fleet_members'] = 1;
+    // The line goes with the answer: until the driver is there, the fleet is read.
+    instead['GET fleet_members'] = async () => (drivers.length ? failed() : undefined);
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('error_unanswered')));
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(isDisabled(getButton(text('add_driver')))).toBe(false));
+    expect(screenText()).toContain(text('error_unanswered'));
+    expect(field('fleet-new-driver-phone').readOnly).toBe(true);
+
+    delete instead['GET fleet_members'];
+    await pickPhoto(document.querySelector('input[type="file"]')!);
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_done')));
+    expect(drivers).toHaveLength(1);
+    expect(drivers[0]!.license_doc_path).toContain(drivers[0]!.id);
+  });
+
+  it('R2: one that was not added can be corrected, and only the corrected one is there', async () => {
+    owns();
+    await open(text('members_empty'));
+    await fillDriver();
+    instead['POST fleet_members'] = failed;
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_failed')));
+    delete instead['POST fleet_members'];
+    await typeInto(field('fleet-new-driver-phone'), '52223344');
+    await press(getButton(text('add_driver')));
+    await waitFor(() => expect(screenText()).toContain(text('add_driver_done')));
+    expect(drivers.map((d) => d.driver_phone)).toEqual(['+5352223344']);
+  });
+
+  it('R2: removing one takes the new invitation off too, when it did arrive', async () => {
+    owns([driver(12, 'Marta Ruiz', { status: 'rejected' })]);
+    await open('Marta Ruiz');
+    lost['POST fleet_members'] = 1;
+    // The line goes with the answer.
+    instead['GET fleet_members'] = async () => (drivers.some((d) => d.status === 'pending_review') ? failed() : undefined);
+    await press(inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))!);
+    await waitFor(() => expect(row('Marta Ruiz').textContent).toContain(text('error_unanswered')));
+    expect(drivers).toHaveLength(1);
+
+    delete instead['GET fleet_members'];
+    await press(inRow('Marta Ruiz', text('action.remove_for', { name: 'Marta Ruiz' }))!);
+    await press(inDialog(text('action.remove')));
+    await waitFor(() => expect(screenText()).toContain(text('removed_done')));
+    expect(drivers).toHaveLength(0);
+  });
+
+  it.each(['invite', 'remove'])('R2: a driver whose new invitation failed half way stays in the list, to %s', async (then) => {
+    owns([driver(12, 'Marta Ruiz', { status: 'rejected', rejected_reason: 'La licencia está vencida' })]);
+    await open('Marta Ruiz');
+    instead['POST fleet_members'] = failed;
+    const again = () => inRow('Marta Ruiz', text('action.reinvite_for', { name: 'Marta Ruiz' }))!;
+    await press(again());
+    await waitFor(() => expect(row('Marta Ruiz').textContent).toContain(text('error_action_failed')));
+    // The old invitation is gone from the server.
+    expect(drivers).toHaveLength(0);
+    await tabComesBack();
+    await flush();
+
+    delete instead['POST fleet_members'];
+    if (then === 'invite') {
+      await press(again());
+      await waitFor(() => expect(row('Marta Ruiz').textContent).toContain(text('member_status.pending_review')));
+      expect(drivers).toHaveLength(1);
+      expect(document.querySelectorAll('li')).toHaveLength(1);
+      return;
+    }
+    await press(inRow('Marta Ruiz', text('action.remove_for', { name: 'Marta Ruiz' }))!);
+    await press(inDialog(text('action.remove')));
+    await waitFor(() => expect(screenText()).toContain(text('removed_done')));
+    await waitFor(() => expect(screenText()).toContain(text('members_empty')));
   });
 
   it('with the answer of an invitation lost, the list says that the driver is in review', async () => {
@@ -990,6 +1189,58 @@ describe('/profile/fleet, a new name that was saved in one place only', () => {
     await press(getButton(text('edit_save')));
     await waitFor(() => expect(screenText()).toContain(text('edit_done')));
     expect([accounts[0]!.name, fleets[0]!.name]).toEqual(['TaxiHabana Este', 'TaxiHabana Este']);
+  });
+});
+
+describe('/profile/fleet, a rename that stopped half way (R2, F01)', () => {
+  const rename = async (to: string) => {
+    await typeInto(field('fleet-edit-name'), to);
+    await press(getButton(text('edit_save')));
+  };
+
+  it.each((['corporate_accounts', 'driver_fleets'] as const).flatMap((where) => (['failed', 'lost'] as const).map((how) => [where, how] as const)),
+  )('with %s %s, going back to the name of before leaves it in both', async (where, how) => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('edit_fleet')));
+    if (how === 'failed') instead[`PATCH ${where}`] = failed;
+    else lost[`PATCH ${where}`] = 1;
+    await rename('TaxiHabana Este');
+    await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
+
+    delete instead[`PATCH ${where}`];
+    await rename('TaxiHabana');
+    await waitFor(() => expect(screenText()).toContain(text('edit_done')));
+    expect([accounts[0]!.name, fleets[0]!.name]).toEqual(['TaxiHabana', 'TaxiHabana']);
+  });
+
+  it('left there, the next change of anything leaves the same name in both', async () => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('edit_fleet')));
+    instead['PATCH driver_fleets'] = failed;
+    await rename('TaxiHabana Este');
+    await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
+    await press(getButton(tr('cancel')));
+    delete instead['PATCH driver_fleets'];
+
+    await press(getButton(text('edit_fleet')));
+    expect(field('fleet-edit-name').value).toBe('TaxiHabana');
+    await typeInto(field('fleet-edit-city'), 'Matanzas');
+    await press(getButton(text('edit_save')));
+    await waitFor(() => expect(screenText()).toContain(text('edit_done')));
+    expect([accounts[0]!.name, fleets[0]!.name]).toEqual(['TaxiHabana', 'TaxiHabana']);
+  });
+
+  it('with the answer lost, the page shows the fleet as it is now, and the form what was typed', async () => {
+    owns();
+    await open(text('members_empty'));
+    await press(getButton(text('edit_fleet')));
+    lost['PATCH driver_fleets'] = 1;
+    await rename('TaxiHabana Este');
+    await waitFor(() => expect(screenText()).toContain(text('edit_failed')));
+    await waitFor(() => expect(document.querySelector('h2')!.textContent).toBe('TaxiHabana Este'));
+    expect(field('fleet-edit-name').value).toBe('TaxiHabana Este');
   });
 });
 

@@ -97,6 +97,24 @@ export function fleetMemberActions(
   }
 }
 
+const samePerson = (a: FleetMember, b: FleetMember) =>
+  normalizeCubanPhone(a.driver_phone) === normalizeCubanPhone(b.driver_phone);
+
+/**
+ * The list with the drivers whose new invitation failed. Inviting again takes
+ * the old one out and then saves the new one: when the second step fails the
+ * server has neither, and a driver that leaves the list could not be invited
+ * from it any more. They stay, as they were, until the server has them again.
+ */
+export function withFailedInvitations(members: FleetMember[], failed: FleetMember[]): FleetMember[] {
+  return [...members, ...failed.filter((f) => !members.some((m) => samePerson(m, f)))];
+}
+
+/** `failed` without this person, who was taken off the list. */
+export function withoutPerson(failed: FleetMember[], person: FleetMember): FleetMember[] {
+  return failed.filter((f) => !samePerson(f, person));
+}
+
 /** Drivers who already signed up with their number: only `active` counts. */
 export function linkedMemberCount(members: FleetMember[]): number {
   return members.filter((m) => m.status === 'active').length;
@@ -110,6 +128,8 @@ export type FleetActionFailure =
   | 'not_removed'
   | 'exists'
   | 'not_updated'
+  | 'unanswered'
+  | 'already_sent'
   | 'failed';
 
 const FAILURE_BY_CODE: Record<string, FleetActionFailure> = {
@@ -120,6 +140,8 @@ const FAILURE_BY_CODE: Record<string, FleetActionFailure> = {
   FLEET_MEMBER_NOT_REMOVED: 'not_removed',
   FLEET_MEMBER_EXISTS: 'exists',
   FLEET_NOT_UPDATED: 'not_updated',
+  FLEET_ANSWER_LOST: 'unanswered',
+  FLEET_REQUEST_ALREADY_SENT: 'already_sent',
 };
 
 /**

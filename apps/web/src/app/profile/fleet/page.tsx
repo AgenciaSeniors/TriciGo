@@ -118,6 +118,7 @@ function AccountFleet({ userId }: { userId: string | null }) {
               fleet.requested(companyId);
               closeRequest();
             }}
+            onFailed={() => { void fleet.reloadFleet(); }}
             onDiscard={closeRequest}
           />
         </div>

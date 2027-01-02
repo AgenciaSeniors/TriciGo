@@ -100,6 +100,7 @@ function FleetEditFields({
   };
 
   const toggleVehicleType = (id: string) => {
+    if (saving) return;
     setForm((prev) => ({
       ...prev,
       vehicleTypes: prev.vehicleTypes.includes(id)
@@ -168,6 +169,7 @@ function FleetEditFields({
 
             <Card variant="outlined" padding="lg" className="mb-3">
               <Input
+                editable={!saving}
                 label={t('fleet.request_fleet_name', { defaultValue: 'Nombre de la flota *' })}
                 value={form.name}
                 onChangeText={setField('name')}
@@ -176,6 +178,7 @@ function FleetEditFields({
               />
               <View className="h-3" />
               <Input
+                editable={!saving}
                 label={t('fleet.request_city', { defaultValue: 'Ciudad / municipio principal *' })}
                 value={form.city}
                 onChangeText={setField('city')}
@@ -204,6 +207,7 @@ function FleetEditFields({
               )}
               <View className="h-3" />
               <Input
+                editable={!saving}
                 label={t('fleet.request_vehicle_count', { defaultValue: 'Cantidad estimada' })}
                 value={form.vehicleCount}
                 onChangeText={setField('vehicleCount')}
@@ -213,6 +217,7 @@ function FleetEditFields({
               />
               <View className="h-3" />
               <Input
+                editable={!saving}
                 label={t('fleet.request_zones', { defaultValue: 'Zonas que cubren (separadas por coma)' })}
                 value={form.zones}
                 onChangeText={setField('zones')}
@@ -227,6 +232,7 @@ function FleetEditFields({
               <View className="flex-row items-start gap-2 mb-3">
                 <View className="flex-1">
                   <Input
+                    editable={!saving}
                     value={form.hoursStart}
                     onChangeText={setField('hoursStart')}
                     placeholder="06:00"
@@ -237,6 +243,7 @@ function FleetEditFields({
                 <Text variant="body" color="secondary" className="mt-3">—</Text>
                 <View className="flex-1">
                   <Input
+                    editable={!saving}
                     value={form.hoursEnd}
                     onChangeText={setField('hoursEnd')}
                     placeholder="22:00"
@@ -246,6 +253,7 @@ function FleetEditFields({
                 </View>
               </View>
               <Input
+                editable={!saving}
                 label={t('fleet.request_rides_per_day', { defaultValue: 'Viajes estimados por día (por vehículo)' })}
                 value={form.ridesPerDay}
                 onChangeText={setField('ridesPerDay')}

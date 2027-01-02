@@ -17,6 +17,8 @@ import {
   fleetActionFailure,
   fleetMemberActions,
   linkedMemberCount,
+  withFailedInvitations,
+  withoutPerson,
   type FleetActionFailure,
   type FleetMemberAction,
 } from '@tricigo/utils/fleet/fleetMemberActions';
@@ -64,7 +66,7 @@ const STATUS_LABELS: Record<string, { labelKey: string; defaultLabel: string }> 
 
 // What to do after a failure, besides telling the owner: the list or the
 // sends the owner saw were out of date.
-const FAILURES_THAT_RELOAD: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed'];
+const FAILURES_THAT_RELOAD: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', 'unanswered'];
 
 function ActionButton({
   label,
@@ -111,7 +113,7 @@ function ActionButton({
 }
 
 export function FleetMembersList({
-  members,
+  members: saved,
   sends,
   fleetStatus,
   corporateAccountId,
@@ -121,6 +123,8 @@ export function FleetMembersList({
 }: Props) {
   const { t } = useTranslation('driver');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [uninvited, setUninvited] = useState<FleetMember[]>([]);
+  const members = withFailedInvitations(saved, uninvited);
 
   const statusLabel = (status: string) => {
     const entry = STATUS_LABELS[status];
@@ -148,6 +152,8 @@ export function FleetMembersList({
         });
       case 'exists':
         return t('fleet.add_driver_exists', { defaultValue: 'Ese teléfono ya está en tu flota.' });
+      case 'unanswered':
+        return t('fleet.error_unanswered');
       default:
         return t('fleet.error_action_failed', {
           defaultValue: 'No se pudo completar la acción. Revisa tu conexión e inténtalo de nuevo.',
@@ -203,7 +209,10 @@ export function FleetMembersList({
           style: 'destructive',
           onPress: () => {
             void run(member, async () => {
-              await fleetService.removeMember(member.id);
+              // The row of one whose new invitation failed is not in the server any more.
+              const gone = uninvited.some((m) => m.id === member.id);
+              await (gone ? fleetService.removePerson(member) : fleetService.removeMember(member.id));
+              setUninvited((now) => withoutPerson(now, member));
               return t('fleet.removed_done', { defaultValue: 'Conductor quitado' });
             });
           },
@@ -225,7 +234,13 @@ export function FleetMembersList({
         return;
       case 'reinvite':
         void run(member, async () => {
-          await fleetService.reinviteMember(member);
+          try {
+            await fleetService.reinviteMember(member);
+          } catch (err) {
+            setUninvited((now) => [...withoutPerson(now, member), member]);
+            throw err;
+          }
+          setUninvited((now) => withoutPerson(now, member));
           return t('fleet.reinvite_done', {
             defaultValue: '{{name}} volvió a revisión. TriciGo lo revisa de nuevo antes de invitarlo.',
             name: member.driver_name,

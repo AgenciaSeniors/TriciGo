@@ -1674,6 +1674,8 @@
     "error_not_removed": "The driver could not be removed. We refreshed the list; try again.",
     "error_license_failed": "The license could not be uploaded. Check your connection and try again.",
     "error_action_failed": "The action could not be completed. Check your connection and try again.",
+    "error_unanswered": "We don't know if it reached TriciGo. Send it again just as it is; you can correct it in your fleet afterwards.",
+    "error_already_sent": "This request had already arrived. Whatever you want to change, correct it in your fleet.",
     "add_driver_license_photo": "License photo (optional)",
     "add_driver_license_attach": "Attach license",
     "add_driver_license_change": "Change: {{name}}",

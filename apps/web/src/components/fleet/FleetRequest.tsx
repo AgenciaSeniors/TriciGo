@@ -51,9 +51,11 @@ const asMember = ({ value }: Driver): FleetMemberInput => ({
 /**
  * A request being written is the person's: it stays, with all that was typed,
  * until the server has it whole or they discard it. A try that failed can have
- * saved a part, and the next one completes that part (`submission`).
+ * saved a part, and the next one completes that part (`submission`). Only the
+ * drivers cannot be sent again with changes: while nobody knows whether they
+ * arrived, the form stays as it was sent.
  */
-export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSent, onDiscard }: {
+export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSent, onFailed, onDiscard }: {
   userId: string;
   /** The phone of the account. Empty, the form asks for one and saves that as the contact. */
   ownerPhone: string;
@@ -63,6 +65,8 @@ export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSe
   started: boolean;
   onStart: () => void;
   onSent: (companyId: string) => void;
+  /** What a failed try saved, or what another tab sent, is in the server. */
+  onFailed: () => void;
   onDiscard: () => void;
 }) {
   const { t } = useTranslation('web');
@@ -74,6 +78,8 @@ export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSe
   const [errors, setErrors] = useState<FleetRequestFormErrors>(noFleetRequestErrors);
   const [failure, setFailure] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
+  const locked = sending || unanswered;
   const oneAtATime = useOneAtATime();
   // Every try is the same request for the server, also one whose answer was lost,
   // one made after a reload and one made in another tab: this page never forgets
@@ -180,7 +186,10 @@ export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSe
         onSent(await submission.submit(request.account, request.fleet));
       } catch (err) {
         console.error('Fleet request not sent:', err);
-        setFailure(t(notSentKey(err) ?? fleetFailure(err).textKey));
+        // A try that could not even ask leaves it as unknown as it was.
+        setUnanswered(submission.unanswered);
+        setFailure(t(notSentKey(err) ?? (submission.unanswered ? 'fleet.error_unanswered' : fleetFailure(err).textKey)));
+        onFailed();
       } finally {
         setSending(false);
       }
@@ -197,13 +206,13 @@ export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSe
     <form noValidate onSubmit={send}>
       {dialog}
       <div className={styles.pageNotice}><p className={styles.text}>{t('fleet.request_intro')}</p></div>
-      <FleetFields id={ID} value={fleet} errors={{ hoursStart: texts.hoursStart, hoursEnd: texts.hoursEnd }} readOnly={sending} onChange={changeFleet}>
-        <TextField id={`${ID}-tax`} label={t('fleet.request_tax_id')} type="text" autoComplete="off" readOnly={sending} value={contact.taxId} onChange={(e) => changeContact({ taxId: e.target.value })} />
+      <FleetFields id={ID} value={fleet} errors={{ hoursStart: texts.hoursStart, hoursEnd: texts.hoursEnd }} readOnly={locked} onChange={changeFleet}>
+        <TextField id={`${ID}-tax`} label={t('fleet.request_tax_id')} type="text" autoComplete="off" readOnly={locked} value={contact.taxId} onChange={(e) => changeContact({ taxId: e.target.value })} />
         {asksPhone && (
-          <TextField id={`${ID}-phone`} label={t('fleet.request_owner_phone')} type="tel" autoComplete="tel" readOnly={sending} placeholder={t('fleet.phone_placeholder')} value={contact.phone} onChange={(e) => changeContact({ phone: e.target.value })} error={texts.ownerPhone} />
+          <TextField id={`${ID}-phone`} label={t('fleet.request_owner_phone')} type="tel" autoComplete="tel" readOnly={locked} placeholder={t('fleet.phone_placeholder')} value={contact.phone} onChange={(e) => changeContact({ phone: e.target.value })} error={texts.ownerPhone} />
         )}
-        <TextField id={`${ID}-responsible`} label={t('fleet.request_responsible')} type="text" autoComplete="name" readOnly={sending} value={contact.responsible} onChange={(e) => changeContact({ responsible: e.target.value })} />
-        <TextField id={`${ID}-email`} label={t('fleet.request_contact_email')} type="email" autoComplete="email" autoCapitalize="none" readOnly={sending} value={contact.email} onChange={(e) => changeContact({ email: e.target.value })} error={texts.responsibleEmail} />
+        <TextField id={`${ID}-responsible`} label={t('fleet.request_responsible')} type="text" autoComplete="name" readOnly={locked} value={contact.responsible} onChange={(e) => changeContact({ responsible: e.target.value })} />
+        <TextField id={`${ID}-email`} label={t('fleet.request_contact_email')} type="email" autoComplete="email" autoCapitalize="none" readOnly={locked} value={contact.email} onChange={(e) => changeContact({ email: e.target.value })} error={texts.responsibleEmail} />
       </FleetFields>
 
       <Group title={t('fleet.request_drivers', { total: drivers.length })} note={t('fleet.request_license_hint')}>
@@ -216,14 +225,14 @@ export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSe
                   <div className={styles.cardHead}>
                     <h3 className={styles.formTitle}>{row}</h3>
                     {drivers.length > 1 && (
-                      <Button small disabled={sending} aria-label={`${t('fleet.request_remove_driver')} ${i + 1}`} onClick={() => removeDriver(i)}>{t('fleet.action.remove')}</Button>
+                      <Button small disabled={locked} aria-label={`${t('fleet.request_remove_driver')} ${i + 1}`} onClick={() => removeDriver(i)}>{t('fleet.action.remove')}</Button>
                     )}
                   </div>
                   <DriverFields
                     id={driverId(driver)}
                     value={driver.value}
                     errors={texts.members[i]}
-                    readOnly={sending}
+                    readOnly={locked}
                     autoFocus={driver.key > 0}
                     onChange={(field, text) => changeDriver(i, field, text)}
                   />
@@ -232,7 +241,7 @@ export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSe
             );
           })}
           {drivers.length < MAX_DRIVERS && (
-            <Button wide disabled={sending} onClick={addDriver}>
+            <Button wide disabled={locked} onClick={addDriver}>
               <Icon name="plus" size={18} />{t('fleet.add_driver')}
             </Button>
           )}

@@ -5,6 +5,7 @@ const api = vi.hoisted(() => ({
   submitClientRequest: vi.fn(),
   findClientRequestByKey: vi.fn(),
   submitFleetRequest: vi.fn(),
+  hasDrivers: vi.fn(),
 }));
 
 // Mocked with a factory so the real Supabase client is never loaded.
@@ -17,7 +18,7 @@ vi.mock('../corporate.service', () => ({
   },
 }));
 vi.mock('../fleet.service', () => ({
-  fleetService: { submitFleetRequest: api.submitFleetRequest },
+  fleetService: { submitFleetRequest: api.submitFleetRequest, hasDrivers: api.hasDrivers },
 }));
 
 import { processLock } from '../corporate-request-key';
@@ -56,6 +57,7 @@ beforeEach(() => {
   api.submitClientRequest.mockResolvedValue(kept);
   api.updateAccount.mockResolvedValue(undefined);
   api.submitFleetRequest.mockResolvedValue({ fleet_id: 'fleet-1' });
+  api.hasDrivers.mockResolvedValue(false);
 });
 
 describe('createFleetRequestSubmission', () => {
@@ -97,8 +99,73 @@ describe('createFleetRequestSubmission', () => {
   it('two taps at once are one request', async () => {
     const submission = openForm();
     await Promise.all([submission.submit(accountRequest, fleetRequest), submission.submit(accountRequest, fleetRequest)]);
-    expect(sentIds()).toHaveLength(2);
-    expect(new Set(sentIds()).size).toBe(1);
+    expect(sentIds()).toHaveLength(1);
+    expect(api.submitFleetRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('two forms that send at the same time go one after the other: only one sends its drivers', async () => {
+    // Writing takes a while, and only then are the drivers there.
+    api.submitFleetRequest.mockImplementation(async () => {
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      api.hasDrivers.mockResolvedValue(true);
+      return { fleet_id: 'fleet-1' };
+    });
+    const both = await Promise.allSettled([openForm().submit(accountRequest, fleetRequest), openForm().submit(accountRequest, fleetRequest)]);
+    expect(both).toMatchObject([{ status: 'fulfilled' }, { status: 'rejected', reason: { code: 'FLEET_REQUEST_ALREADY_SENT' } }]);
+    expect(api.submitFleetRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('one that was sent whole from another form is not written over, and it says so', async () => {
+    api.hasDrivers.mockResolvedValue(true);
+    api.submitClientRequest.mockResolvedValue({ ...kept, name: 'Taxi Habana' });
+    const submission = openForm();
+    await expect(submission.submit(accountRequest, fleetRequest)).rejects.toMatchObject({ code: 'FLEET_REQUEST_ALREADY_SENT' });
+    expect(api.hasDrivers).toHaveBeenCalledWith(ACCOUNT_1);
+    expect(api.updateAccount).not.toHaveBeenCalled();
+    expect(api.submitFleetRequest).not.toHaveBeenCalled();
+    // It is not the fleet of this form.
+    expect(submission.accountId).toBeNull();
+  });
+
+  describe('when nobody knows whether the drivers arrived', () => {
+    const answerLost = Object.assign(new Error('lost'), { code: 'FLEET_ANSWER_LOST' });
+    const half = async () => {
+      api.submitFleetRequest.mockRejectedValueOnce(answerLost);
+      const submission = openForm();
+      expect(submission.unanswered).toBe(false);
+      await expect(submission.submit(accountRequest, fleetRequest)).rejects.toBe(answerLost);
+      expect(submission.unanswered).toBe(true);
+      return submission;
+    };
+
+    it('the same request, found there, is the one that was sent', async () => {
+      const submission = await half();
+      api.hasDrivers.mockResolvedValue(true);
+      expect(await submission.submit(accountRequest, fleetRequest)).toBe(ACCOUNT_1);
+      expect(submission.unanswered).toBe(false);
+      expect(api.submitFleetRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('a request with changes is not confirmed: what is there is the first one', async () => {
+      const submission = await half();
+      api.hasDrivers.mockResolvedValue(true);
+      const changed = { ...fleetRequest, members: [{ ...fleetRequest.members[0]!, driver_name: 'Yoel Díaz' }] };
+      await expect(submission.submit(accountRequest, changed)).rejects.toMatchObject({ code: 'FLEET_REQUEST_ALREADY_SENT' });
+    });
+
+    it('if they had not arrived, it is sent', async () => {
+      const submission = await half();
+      await submission.submit(accountRequest, fleetRequest);
+      expect(api.submitFleetRequest).toHaveBeenCalledTimes(2);
+      expect(submission.unanswered).toBe(false);
+    });
+
+    it.each(['submitClientRequest', 'hasDrivers'] as const)('a try that could not ask (%s) leaves it as unknown', async (call) => {
+      const submission = await half();
+      api[call].mockRejectedValueOnce(new Error('offline'));
+      await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('offline');
+      expect(submission.unanswered).toBe(true);
+    });
   });
 
   it('the form keeps its id when the phone loses the stored one', async () => {

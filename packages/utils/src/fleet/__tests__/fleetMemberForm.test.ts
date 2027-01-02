@@ -40,6 +40,14 @@ describe('addDriverFailure', () => {
     ['nothing at all', null],
   ])('takes %s for a failure to save', (_label, err) => {
     expect(addDriverFailure(err)).toBe('failed');
+    // After a try that nobody knows about, this one told nothing.
+    expect(addDriverFailure(err, true)).toBe('unanswered');
+  });
+
+  it('knows again once the fleet was read', () => {
+    expect(addDriverFailure({ code: 'FLEET_ANSWER_LOST' })).toBe('unanswered');
+    expect(addDriverFailure({ code: 'FLEET_MEMBER_NOT_ADDED' }, true)).toBe('failed');
+    expect(addDriverFailure({ code: 'FLEET_MEMBER_EXISTS' }, true)).toBe('exists');
   });
 });
 

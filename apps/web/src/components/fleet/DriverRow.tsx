@@ -24,13 +24,17 @@ const OLD_LIST: FleetActionFailure[] = ['too_soon', 'reviewed', 'not_removed', '
 export interface Said { tone: 'success' | 'error'; text: string }
 
 /** One driver of the owner's fleet, with what can be done while it is in that state. */
-export function DriverRow({ member, sends, account, confirm, onLicense, onGone, onSaid, readAgain }: {
+export function DriverRow({ member, uninvited, sends, account, confirm, onLicense, onGone, onReinvited, onSaid, readAgain }: {
   member: FleetMember;
+  /** The server has no invitation for them any more: inviting them again failed half way. */
+  uninvited: boolean;
   sends: FleetInviteSend[] | null;
   account: FleetWithMembers['account'];
   confirm: (options: ConfirmOptions) => Promise<boolean>;
   onLicense: (path: string) => void;
   onGone: () => void;
+  /** With false it failed, and the server can be without them. */
+  onReinvited: (saved: boolean) => void;
   /** For what is said after the row left the list: the list says it. */
   onSaid: (said: Said) => void;
   readAgain: () => Promise<unknown>;
@@ -51,6 +55,7 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
       console.error('Fleet action failed:', err);
       const { kind, textKey } = fleetFailure(err, otherwise);
       const failed: Said = { tone: 'error', text: t(textKey) };
+      if (action === 'reinvite') onReinvited(false);
       // Any other failure can be an answer that was lost after the server did it, and the list is what tells.
       const read = readAgain();
       if (OLD_LIST.includes(kind)) await read;
@@ -70,7 +75,7 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
     });
     if (!sure) return;
     await run('remove', async () => {
-      await fleetService.removeMember(member.id);
+      await (uninvited ? fleetService.removePerson(member) : fleetService.removeMember(member.id));
       onGone();
       onSaid({ tone: 'success', text: t('fleet.removed_done') });
     });
@@ -86,6 +91,7 @@ export function DriverRow({ member, sends, account, confirm, onLicense, onGone, 
     await fleetService.reinviteMember(member);
     // It is a new row of the server: this one is gone.
     await readAgain();
+    onReinvited(true);
     onSaid({ tone: 'success', text: t('fleet.reinvite_done', { name }) });
   });
 

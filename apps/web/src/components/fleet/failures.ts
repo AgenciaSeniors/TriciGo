@@ -11,6 +11,8 @@ const TEXT_KEYS: Record<FleetActionFailure, string> = {
   not_removed: 'fleet.error_not_removed',
   exists: 'fleet.add_driver_exists',
   not_updated: 'fleet.edit_not_updated',
+  unanswered: 'fleet.error_unanswered',
+  already_sent: 'fleet.error_already_sent',
   failed: 'fleet.error_action_failed',
 };
 

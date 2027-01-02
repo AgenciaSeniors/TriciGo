@@ -56,6 +56,10 @@ let missingColumns: Partial<Record<Table, string[]>> = {};
 let writeFailures: Partial<Record<Table, QueryError>> = {};
 // Runs right before each write, so a test can change a row after the read.
 let beforeWrite: (() => void) | null = null;
+/** The next write of that table is done, and its answer does not arrive. */
+let lostAnswers: Partial<Record<Table, QueryError>> = {};
+/** After a write, reads of these tables fail: the connection went with the answer. */
+let thenUnread: Partial<Record<Table, QueryError>> = {};
 let generatedIds = 0;
 
 function rowsOf(table: string): Row[] {
@@ -178,8 +182,17 @@ function query(table: string) {
     if (write) {
       beforeWrite?.();
       const writeFailure = writeFailures[table as Table];
-      if (writeFailure) return { data: null, error: writeFailure };
+      if (writeFailure) {
+        failures = { ...failures, ...thenUnread };
+        return { data: null, error: writeFailure };
+      }
       const written = write();
+      const lost = lostAnswers[table as Table];
+      if (lost) {
+        delete lostAnswers[table as Table];
+        failures = { ...failures, ...thenUnread };
+        return { data: null, error: lost };
+      }
       // An update or a delete without select() resolves data null: no rows to project.
       if (written.error || written.data === null) return written;
       if ((writeKind === 'update' || writeKind === 'delete') && !selected) return { data: null, error: null };
@@ -394,6 +407,8 @@ beforeEach(() => {
   failures = {};
   missingColumns = {};
   writeFailures = {};
+  lostAnswers = {};
+  thenUnread = {};
   beforeWrite = null;
   generatedIds = 0;
 });
@@ -638,8 +653,33 @@ describe('fleetService.submitFleetRequest', () => {
   });
 
   it('throws when the drivers cannot be saved, so the form can retry on the same account', async () => {
-    failures.fleet_members = CONNECTION_LOST;
+    writeFailures.fleet_members = CONNECTION_LOST;
     await expect(fleetService.submitFleetRequest(request)).rejects.toThrow('connection failure');
+  });
+
+  it('with the answer of the drivers lost, the fleet tells that they arrived', async () => {
+    lostAnswers.fleet_members = CONNECTION_LOST;
+    expect(await fleetService.submitFleetRequest(request)).toEqual({ fleet_id: db.driver_fleets[0]!.id });
+    expect(db.fleet_members).toHaveLength(1);
+  });
+
+  it.each(['arrived', 'did not arrive'])('says that nobody knows when the fleet cannot be read either (they %s)', async (what) => {
+    thenUnread.fleet_members = CONNECTION_LOST;
+    (what === 'arrived' ? lostAnswers : writeFailures).fleet_members = CONNECTION_LOST;
+    await expect(fleetService.submitFleetRequest(request)).rejects.toMatchObject({ code: 'FLEET_ANSWER_LOST' });
+    expect(db.fleet_members).toHaveLength(what === 'arrived' ? 1 : 0);
+  });
+
+  it('hasDrivers: only a request that was sent whole has them', async () => {
+    expect(await fleetService.hasDrivers(ACCOUNT_A)).toBe(false);
+    seed('driver_fleets', fleet({}), fleet({ id: FLEET_B, corporate_account_id: ACCOUNT_B }));
+    seed('fleet_members', member({ fleet_id: FLEET_B }));
+    expect(await fleetService.hasDrivers(ACCOUNT_A)).toBe(false);
+    expect(await fleetService.hasDrivers(ACCOUNT_B)).toBe(true);
+    for (const table of ['driver_fleets', 'fleet_members'] as const) {
+      failures = { [table]: CONNECTION_LOST };
+      await expect(fleetService.hasDrivers(ACCOUNT_B)).rejects.toThrow('connection failure');
+    }
   });
 
   it('saves the city the owner typed on the fleet', async () => {
@@ -852,6 +892,30 @@ describe('fleetService.addMember', () => {
     writeFailures.fleet_members = CONNECTION_LOST;
 
     await expect(fleetService.addMember(FLEET_A, newDriver)).rejects.toThrow('connection failure');
+    await expect(fleetService.addMember(FLEET_A, newDriver)).rejects.toMatchObject({ code: 'FLEET_MEMBER_NOT_ADDED' });
+  });
+
+  it('with the answer lost, the fleet tells that the driver arrived', async () => {
+    lostAnswers.fleet_members = CONNECTION_LOST;
+    const { id } = await fleetService.addMember(FLEET_A, newDriver);
+    expect(db.fleet_members).toEqual([expect.objectContaining({ id, driver_name: 'Ana Díaz' })]);
+  });
+
+  it('says that nobody knows when the fleet cannot be read either, and the next try finds the driver there', async () => {
+    lostAnswers.fleet_members = CONNECTION_LOST;
+    thenUnread.fleet_members = CONNECTION_LOST;
+    await expect(fleetService.addMember(FLEET_A, newDriver)).rejects.toMatchObject({ code: 'FLEET_ANSWER_LOST' });
+
+    failures = {};
+    const { id } = await fleetService.addMember(FLEET_A, newDriver);
+    expect(db.fleet_members).toEqual([expect.objectContaining({ id, driver_name: 'Ana Díaz' })]);
+  });
+
+  it.each([
+    { driver_name: 'Ana Dias' }, { driver_email: 'ana@example.com' }, { driver_license_number: 'L-1' }, { driver_id_number: '90010112345' },
+  ])('a driver in review with something else (%o) is not this one', async (other) => {
+    seed('fleet_members', member({ driver_name: 'Ana Díaz', driver_phone: '+5352345678', ...other }));
+    await expect(fleetService.addMember(FLEET_A, newDriver)).rejects.toMatchObject({ code: 'FLEET_MEMBER_EXISTS' });
   });
 });
 
@@ -1145,10 +1209,36 @@ describe('fleetService.reinviteMember', () => {
   });
 
   it('refuses a number that still holds a place in the fleet', async () => {
-    const pending = member({ id: 'm1', status: 'pending_review' });
-    seed('fleet_members', pending);
+    seed('fleet_members', member({ id: 'm1', status: 'approved' }));
 
-    await expect(fleetService.reinviteMember(pending)).rejects.toMatchObject({ code: 'FLEET_MEMBER_EXISTS' });
+    await expect(fleetService.reinviteMember(member({ status: 'rejected' }))).rejects.toMatchObject({ code: 'FLEET_MEMBER_EXISTS' });
+  });
+
+  it('is the same invitation when a try whose answer was lost already left it in review', async () => {
+    const rejected = member({ id: 'm1', status: 'rejected' });
+    seed('fleet_members', member({ id: 'm2', status: 'pending_review' }));
+
+    expect(await fleetService.reinviteMember(rejected)).toEqual({ id: 'm2' });
+    expect(db.fleet_members).toHaveLength(1);
+  });
+});
+
+describe('fleetService.removePerson', () => {
+  const marta = { fleet_id: FLEET_A, driver_phone: '+5363334444' };
+
+  it('takes off whatever row holds the number in that fleet, and nobody else', async () => {
+    seed('fleet_members',
+      member({ id: 'new', driver_phone: '63334444' }),
+      member({ id: 'other', driver_phone: '+5351111111' }),
+      member({ id: 'elsewhere', fleet_id: FLEET_B, driver_phone: '+5363334444' }));
+    await fleetService.removePerson(marta);
+    expect(db.fleet_members.map((m) => m.id)).toEqual(['other', 'elsewhere']);
+  });
+
+  it('is done when nobody holds it, and fails when the fleet cannot be read', async () => {
+    await fleetService.removePerson(marta);
+    failures.fleet_members = CONNECTION_LOST;
+    await expect(fleetService.removePerson(marta)).rejects.toThrow('connection failure');
   });
 });
 
@@ -1183,21 +1273,31 @@ describe('fleetService.updateFleet', () => {
     expect(db.corporate_accounts[0]).toMatchObject({ name: 'Taxis del Vedado' });
   });
 
-  // The cross-review of PR #2229 (F05): the retry skipped the company and said that all was saved.
-  it.each(['corporate_accounts', 'driver_fleets'] as const)('with the write of %s failed, a retry leaves the same name in both', async (table) => {
-    writeFailures[table] = CONNECTION_LOST;
+  // The cross-review of PR #2229 (F05, and F01 of its second round): what a try saved half way
+  // was confirmed as saved by the next one, with the same name or back to the one of before.
+  it.each((['corporate_accounts', 'driver_fleets'] as const).flatMap((table) =>
+    (['failed', 'lost'] as const).flatMap((how) =>
+      ['Taxis del Vedado', 'TaxiHabana', 'Otro'].map((then) => ({ table, how, then })))),
+  )('with the write of $table $how, saving «$then» leaves that name in both', async ({ table, how, then }) => {
+    db.corporate_accounts[0]!.name = 'TaxiHabana';
+    (how === 'failed' ? writeFailures : lostAnswers)[table] = CONNECTION_LOST;
     await expect(fleetService.updateFleet(target, { name: 'Taxis del Vedado' })).rejects.toThrow('connection failure');
 
-    delete writeFailures[table];
-    await fleetService.updateFleet(target, { name: 'Taxis del Vedado' });
-    expect([db.corporate_accounts[0], db.driver_fleets[0]]).toMatchObject([{ name: 'Taxis del Vedado' }, { name: 'Taxis del Vedado' }]);
+    writeFailures = {};
+    await fleetService.updateFleet(target, { name: then });
+    expect([db.corporate_accounts[0]!.name, db.driver_fleets[0]!.name]).toEqual([then, then]);
   });
 
-  it('leaves the account alone when the name is the same or not in the patch', async () => {
-    await fleetService.updateFleet(target, { name: 'TaxiHabana', city: 'Santiago' });
+  it('leaves the company alone when the name is not in the patch', async () => {
     await fleetService.updateFleet(target, { notes: 'x' });
-
     expect(db.corporate_accounts[0]).toMatchObject({ name: 'Razón social' });
+  });
+
+  it('does not write a company that already has that name', async () => {
+    db.corporate_accounts[0]!.name = 'TaxiHabana';
+    writeFailures.corporate_accounts = CONNECTION_LOST;
+    await fleetService.updateFleet(target, { name: 'TaxiHabana', city: 'Santiago' });
+    expect(db.driver_fleets[0]).toMatchObject({ city: 'Santiago' });
   });
 
   it('throws FLEET_NOT_UPDATED when RLS hid the fleet and 0 rows changed', async () => {
@@ -1221,9 +1321,10 @@ describe('fleetService.updateFleet', () => {
   });
 
   it('throws when the current fleet cannot be read', async () => {
-    failures.driver_fleets = CONNECTION_LOST;
-
-    await expect(fleetService.updateFleet(target, { name: 'Otro' })).rejects.toThrow('connection failure');
+    for (const table of ['driver_fleets', 'corporate_accounts'] as const) {
+      failures = { [table]: CONNECTION_LOST };
+      await expect(fleetService.updateFleet(target, { name: 'Otro' })).rejects.toThrow('connection failure');
+    }
   });
 });
 

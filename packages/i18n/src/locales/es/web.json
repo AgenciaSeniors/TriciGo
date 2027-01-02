@@ -1819,6 +1819,8 @@
     "error_not_removed": "No se pudo quitar al conductor. Actualizamos la lista; inténtalo de nuevo.",
     "error_license_failed": "No se pudo subir la licencia. Revisa tu conexión e inténtalo de nuevo.",
     "error_action_failed": "No se pudo completar la acción. Revisa tu conexión e inténtalo de nuevo.",
+    "error_unanswered": "No sabemos si llegó a TriciGo. Vuelve a enviarlo tal como está; después puedes corregirlo en tu flota.",
+    "error_already_sent": "Esta solicitud ya había llegado. Lo que quieras cambiar, corrígelo en tu flota.",
     "add_driver_license_photo": "Foto de la licencia (opcional)",
     "add_driver_license_attach": "Adjuntar licencia",
     "add_driver_license_change": "Cambiar: {{name}}",

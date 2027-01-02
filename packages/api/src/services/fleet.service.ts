@@ -38,6 +38,31 @@ function fleetMemberExists(): AppError {
   return new AppError('Ese teléfono ya está en tu flota.', 'FLEET_MEMBER_EXISTS');
 }
 
+/**
+ * Drivers were sent and nobody knows whether they were saved: the answer was
+ * lost, and so was the read that tells. Drivers are only ever added, so the
+ * next try must send the same: with another name or number, or without one of
+ * them, what was saved the first time would stay.
+ */
+function answerLost(): AppError {
+  return new AppError('No sabemos si llegó. Vuelve a enviarlo tal como está.', 'FLEET_ANSWER_LOST');
+}
+
+type Invitation = Pick<
+  FleetMember,
+  'id' | 'status' | 'driver_name' | 'driver_phone' | 'driver_email' | 'driver_license_number' | 'driver_id_number'
+>;
+
+/** The rows a fleet has for one number. The request form of old builds saved it as typed. */
+async function invitationsOf(fleetId: string, phone: string): Promise<Invitation[]> {
+  const { data, error } = await getSupabaseClient()
+    .from('fleet_members')
+    .select('id, status, driver_name, driver_phone, driver_email, driver_license_number, driver_id_number')
+    .eq('fleet_id', fleetId);
+  if (error) throw new Error(`Fleet members lookup failed: ${error.message}`);
+  return ((data ?? []) as Invitation[]).filter((m) => normalizeCubanPhone(m.driver_phone) === phone);
+}
+
 /** The driver_fleets columns updateFleet writes. Never id or corporate_account_id (00609). */
 const FLEET_DETAIL_COLUMNS = [
   'name',
@@ -146,6 +171,11 @@ export const fleetService = {
    * are kept as they are and only the missing ones are added. A phone listed
    * twice is saved once.
    *
+   * So a correction of a driver already saved would be lost without a word:
+   * whoever sends a request asks hasDrivers first, and when the write of the
+   * drivers fails the fleet is read to tell whether it arrived. If that cannot
+   * be read either, it throws AppError FLEET_ANSWER_LOST.
+   *
    * While 00602 is not applied driver_fleets has no city column, and the
    * fleet is saved without it rather than failing the request.
    */
@@ -212,11 +242,43 @@ export const fleetService = {
         .upsert(memberRows, { onConflict: 'fleet_id,driver_phone', ignoreDuplicates: true });
 
       if (membersErr) {
-        throw new Error(`Fleet member insertion failed: ${membersErr.message}`);
+        const { data: saved, error: readErr } = await supabase
+          .from('fleet_members')
+          .select('driver_phone')
+          .eq('fleet_id', fleet.id);
+        if (readErr) throw answerLost();
+        const phones = new Set((saved ?? []).map((m) => (m as Pick<FleetMember, 'driver_phone'>).driver_phone));
+        if (!memberRows.every((m) => phones.has(m.driver_phone))) {
+          throw new Error(`Fleet member insertion failed: ${membersErr.message}`);
+        }
       }
     }
 
     return { fleet_id: fleet.id };
+  },
+
+  /**
+   * Whether the request of this company already has its drivers. They are the
+   * last thing a request writes, all in one statement, so then it was sent
+   * whole. Throws when it cannot be read.
+   */
+  async hasDrivers(corporateAccountId: string): Promise<boolean> {
+    const supabase = getSupabaseClient();
+    // corporate_account_id is UNIQUE in driver_fleets.
+    const { data: fleet, error: fleetErr } = await supabase
+      .from('driver_fleets')
+      .select('id')
+      .eq('corporate_account_id', corporateAccountId)
+      .maybeSingle();
+    if (fleetErr) throw new Error(`Fleet lookup failed: ${fleetErr.message}`);
+    if (!fleet) return false;
+    const { data: members, error: membersErr } = await supabase
+      .from('fleet_members')
+      .select('id')
+      .eq('fleet_id', (fleet as { id: string }).id)
+      .limit(1);
+    if (membersErr) throw new Error(`Fleet members lookup failed: ${membersErr.message}`);
+    return (members ?? []).length > 0;
   },
 
   /**
@@ -233,21 +295,37 @@ export const fleetService = {
    * if the insert fails the old invitation is gone, and the owner just retries.
    * Throws when the fleet cannot be read, so a failed read is never taken for
    * "not in the fleet".
+   *
+   * An invitation still to review with exactly this data is this one, sent
+   * before: its answer was lost. It is answered as saved, now or in the next
+   * try. When the insert fails and the fleet cannot be read either, it throws
+   * AppError FLEET_ANSWER_LOST; when it can and the driver is not there,
+   * FLEET_MEMBER_NOT_ADDED.
    */
   async addMember(fleetId: string, member: FleetMemberInput): Promise<{ id: string }> {
     const supabase = getSupabaseClient();
     const phone = normalizeCubanPhone(member.driver_phone);
+    const invitation = {
+      driver_name: member.driver_name,
+      driver_phone: phone,
+      driver_email: member.driver_email ?? null,
+      driver_license_number: member.driver_license_number ?? null,
+      driver_id_number: member.driver_id_number ?? null,
+      status: 'pending_review' as const,
+    };
+    /** The row that holds the number, when it is this invitation; null when nobody holds it. */
+    const alreadyThere = (rows: Invitation[]): { id: string } | null => {
+      const holder = rows.find((m) => !REINVITABLE_STATUSES.includes(m.status));
+      if (!holder) return null;
+      const same = (Object.keys(invitation) as (keyof typeof invitation)[]).every((field) =>
+        field === 'driver_phone' || (holder[field] ?? null) === invitation[field]);
+      if (!same) throw fleetMemberExists();
+      return { id: holder.id };
+    };
 
-    const { data: rows, error: readErr } = await supabase
-      .from('fleet_members')
-      .select('id, driver_phone, status')
-      .eq('fleet_id', fleetId);
-    if (readErr) throw new Error(`Fleet members lookup failed: ${readErr.message}`);
-
-    const sameNumber = ((rows ?? []) as Pick<FleetMember, 'id' | 'driver_phone' | 'status'>[]).filter(
-      (m) => normalizeCubanPhone(m.driver_phone) === phone,
-    );
-    if (sameNumber.some((m) => !REINVITABLE_STATUSES.includes(m.status))) throw fleetMemberExists();
+    const sameNumber = await invitationsOf(fleetId, phone);
+    const before = alreadyThere(sameNumber);
+    if (before) return before;
 
     if (sameNumber.length > 0) {
       const { error: deleteErr } = await supabase
@@ -260,20 +338,16 @@ export const fleetService = {
 
     const { data: created, error: insertErr } = await supabase
       .from('fleet_members')
-      .insert({
-        fleet_id: fleetId,
-        driver_name: member.driver_name,
-        driver_phone: phone,
-        driver_email: member.driver_email ?? null,
-        driver_license_number: member.driver_license_number ?? null,
-        driver_id_number: member.driver_id_number ?? null,
-        status: 'pending_review' as const,
-      })
+      .insert({ fleet_id: fleetId, ...invitation })
       .select('id')
       .single();
+    if (!insertErr && created) return { id: (created as { id: string }).id };
+
+    const now = await invitationsOf(fleetId, phone).catch(() => { throw answerLost(); });
+    const arrived = alreadyThere(now);
+    if (arrived) return arrived;
     if (insertErr?.code === '23505') throw fleetMemberExists();
-    if (insertErr || !created) throw new Error(`Fleet member insertion failed: ${insertErr?.message ?? 'unknown'}`);
-    return { id: (created as { id: string }).id };
+    throw new AppError(`Fleet member insertion failed: ${insertErr?.message ?? 'unknown'}`, 'FLEET_MEMBER_NOT_ADDED');
   },
 
   /**
@@ -287,6 +361,17 @@ export const fleetService = {
     if (error) throw new Error(`Fleet member removal failed: ${error.message}`);
     if (!data || data.length === 0) {
       throw new AppError('No se pudo quitar al conductor. Actualiza la lista e inténtalo de nuevo.', 'FLEET_MEMBER_NOT_REMOVED');
+    }
+  },
+
+  /**
+   * Take a driver off the fleet, whatever row holds the number now. For one
+   * whose new invitation failed: the row the list shows is gone, and there is
+   * none, or another one if the invitation did arrive.
+   */
+  async removePerson(member: Pick<FleetMember, 'fleet_id' | 'driver_phone'>): Promise<void> {
+    for (const { id } of await invitationsOf(member.fleet_id, normalizeCubanPhone(member.driver_phone))) {
+      await fleetService.removeMember(id);
     }
   },
 
@@ -306,17 +391,17 @@ export const fleetService = {
 
   /**
    * Edit the details of the fleet. Writes driver_fleets and, when the patch
-   * carries a name that differs from the fleet's current one, the name of its
-   * corporate account too: tg_corporate_accounts_protect_admin_fields does not
-   * revert `name`, and the company shows under it in the panel. Both writes ask
-   * for the touched rows: RLS answers OK with 0 rows, and 0 is an error
-   * (AppError FLEET_NOT_UPDATED), never a silent success. The id and the
-   * account of the fleet are never written (00609 freezes them).
+   * carries a name, leaves its corporate account with that name too:
+   * tg_corporate_accounts_protect_admin_fields does not revert `name`, and the
+   * company shows under it in the panel. Both writes ask for the touched rows:
+   * RLS answers OK with 0 rows, and 0 is an error (AppError FLEET_NOT_UPDATED),
+   * never a silent success. The id and the account of the fleet are never
+   * written (00609 freezes them).
    *
-   * The account goes first: the name the fleet still has is what says that the
-   * change is not done, so a retry after either write failed does both again.
-   * The other way round, the retry found the fleet renamed already, and left
-   * the company with the old name.
+   * Two writes can stop half way, so what the company is called now decides
+   * whether it is written, never the name of the fleet: with that, a rename
+   * that failed and was put back left the company with the name nobody wanted.
+   * No screen gives a company another name than its fleet's.
    */
   async updateFleet(
     fleet: Pick<DriverFleet, 'id' | 'corporate_account_id'>,
@@ -332,23 +417,32 @@ export const fleetService = {
     }
     if (Object.keys(values).length === 0) return;
 
-    // The id is the primary key, so maybeSingle() can only see 0 or 1 rows.
+    // Ids are primary keys, so maybeSingle() can only see 0 or 1 rows.
     const { data: current, error: readErr } = await supabase
       .from('driver_fleets')
-      .select('name')
+      .select('id')
       .eq('id', fleet.id)
       .maybeSingle();
     if (readErr) throw new Error(`Fleet lookup failed: ${readErr.message}`);
     if (!current) throw notUpdated();
 
-    if (patch.name !== undefined && patch.name !== (current as { name: string }).name) {
-      const { data: renamed, error: renameErr } = await supabase
+    if (patch.name !== undefined) {
+      const { data: company, error: companyErr } = await supabase
         .from('corporate_accounts')
-        .update({ name: patch.name })
+        .select('name')
         .eq('id', fleet.corporate_account_id)
-        .select('id');
-      if (renameErr) throw new Error(`Company rename failed: ${renameErr.message}`);
-      if (!renamed || renamed.length === 0) throw notUpdated();
+        .maybeSingle();
+      if (companyErr) throw new Error(`Company lookup failed: ${companyErr.message}`);
+      if (!company) throw notUpdated();
+      if ((company as { name: string }).name !== patch.name) {
+        const { data: renamed, error: renameErr } = await supabase
+          .from('corporate_accounts')
+          .update({ name: patch.name })
+          .eq('id', fleet.corporate_account_id)
+          .select('id');
+        if (renameErr) throw new Error(`Company rename failed: ${renameErr.message}`);
+        if (!renamed || renamed.length === 0) throw notUpdated();
+      }
     }
 
     const { data: updated, error: updateErr } = await supabase

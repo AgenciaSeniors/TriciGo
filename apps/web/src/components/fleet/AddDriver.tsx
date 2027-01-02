@@ -5,6 +5,7 @@ import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { DriverFleet } from '@tricigo/types';
 import {
+  addDriverFailure,
   emptyFleetMemberForm,
   fleetMemberErrorTexts,
   parseFleetMemberForm,
@@ -26,7 +27,9 @@ const ID = 'fleet-new-driver';
 /**
  * Invites a driver to a fleet that was already sent. The photo of the licence
  * is optional and goes after the driver is saved: if it fails the driver stays
- * in the list and the photo is sent again from there, never the driver.
+ * in the list and the photo is sent again from there, never the driver. While
+ * nobody knows whether the driver was saved, the fields stay as they were sent:
+ * with another number there would be two.
  */
 export function AddDriver({ fleet, onCancel, onFailed, onAdded }: {
   fleet: DriverFleet;
@@ -44,6 +47,7 @@ export function AddDriver({ fleet, onCancel, onFailed, onAdded }: {
   const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
   const oneAtATime = useOneAtATime();
   const licenseBox = useRef<HTMLDivElement>(null);
 
@@ -76,7 +80,9 @@ export function AddDriver({ fleet, onCancel, onFailed, onAdded }: {
         saved = await fleetService.addMember(fleet.id, parsed.member);
       } catch (err) {
         console.error('Driver not added to the fleet:', err);
-        setFailure(t(fleetFailure(err, 'fleet.add_driver_failed').textKey));
+        const unknown = addDriverFailure(err, unanswered) === 'unanswered';
+        setUnanswered(unknown);
+        setFailure(t(unknown ? 'fleet.error_unanswered' : fleetFailure(err, 'fleet.add_driver_failed').textKey));
         setSaving(false);
         onFailed();
         return;
@@ -104,7 +110,7 @@ export function AddDriver({ fleet, onCancel, onFailed, onAdded }: {
             id={ID}
             value={form}
             errors={texts}
-            readOnly={saving}
+            readOnly={saving || unanswered}
             autoFocus
             onChange={(field, text) => {
               setForm((now) => ({ ...now, [field]: text }));

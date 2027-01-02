@@ -13,6 +13,14 @@
 // nothing is sent. A request that TriciGo already rejected is over, so the
 // next one gets another id.
 //
+// Everything a try writes is written over by the next one, except the
+// drivers: they go last, in one statement, and are only ever added. So a
+// company that already has them was sent whole, and nothing of it is written
+// again: a correction would be confirmed and not saved. It is the request of
+// this form when its answer was the one that was lost, and then it must send
+// the same (`unanswered`); otherwise another tab, or another screen of the
+// app, sent it first, and the owner corrects it in the fleet.
+//
 // The account is not flagged is_fleet_owner here: since 00418/00434
 // only an admin can set that flag, so for any other user that update
 // was a no-op that returned no error.
@@ -27,6 +35,7 @@ import { CORPORATE_REQUEST_KEY_CONFLICT, corporateService } from './corporate.se
 import { fleetService } from './fleet.service';
 import type { CorporateAccountStatus, FleetMemberInput } from '@tricigo/types';
 import { normalizeCubanPhone } from '@tricigo/utils';
+import { AppError } from '../errors';
 import { canAddFleetDrivers } from '@tricigo/utils/fleet/corporateScreen';
 
 type AccountRequest = Pick<
@@ -128,29 +137,58 @@ export function createFleetRequestSubmission(store: CorporateRequestKeyStore, lo
   let accountId: string | null = null;
   /** The form keeps its id from the first try, whatever happens to the stored one. */
   let requestId: string | undefined;
+  /** What was sent, while nobody knows whether its drivers were saved. */
+  let unanswered: string | null = null;
+  let running: Promise<string> | null = null;
+
+  const send = async (account: AccountRequest, fleet: FleetRequest): Promise<string> => {
+    const ownerId = account.created_by;
+    requestId = await keys.claim(ownerId, requestId);
+    let company = await companyOf(requestId, account);
+    if (!canAddFleetDrivers(company.status)) {
+      requestId = await keys.replace(ownerId, requestId);
+      company = await companyOf(requestId, account);
+    }
+
+    const said = JSON.stringify([account, fleet]);
+    const sentBefore = await fleetService.hasDrivers(company.id);
+    const mine = unanswered === said;
+    unanswered = null;
+    if (sentBefore && !mine) {
+      accountId = null;
+      throw new AppError('Esta solicitud ya había llegado. Corrige lo que falte en tu flota.', 'FLEET_REQUEST_ALREADY_SENT', 409);
+    }
+    accountId = company.id;
+    if (sentBefore) return company.id;
+
+    if (!company.asTyped) {
+      // Goes through the corp-admin row of the registration; without it RLS
+      // makes this a no-op and the first values stay.
+      await corporateService.updateAccount(company.id, contactOf(account));
+    }
+    try {
+      await fleetService.submitFleetRequest({ ...fleet, corporate_account_id: company.id });
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code === 'FLEET_ANSWER_LOST') unanswered = said;
+      throw err;
+    }
+    return company.id;
+  };
 
   return {
-    /** The company of this request, once the server said which. */
+    /** The company whose fleet this form is saving, once the server said which. */
     get accountId() {
       return accountId;
     },
-    /** Answers the id of the company the fleet was saved on. */
-    async submit(account: AccountRequest, fleet: FleetRequest): Promise<string> {
-      const ownerId = account.created_by;
-      requestId = await keys.claim(ownerId, requestId);
-      let company = await companyOf(requestId, account);
-      if (!canAddFleetDrivers(company.status)) {
-        requestId = await keys.replace(ownerId, requestId);
-        company = await companyOf(requestId, account);
-      }
-      accountId = company.id;
-      if (!company.asTyped) {
-        // Goes through the corp-admin row of the registration; without it RLS
-        // makes this a no-op and the first values stay.
-        await corporateService.updateAccount(accountId, contactOf(account));
-      }
-      await fleetService.submitFleetRequest({ ...fleet, corporate_account_id: accountId });
-      return accountId;
+    /** Nobody knows whether the last try was saved: until it is, the form sends the same and nothing in it changes. */
+    get unanswered() {
+      return unanswered !== null;
+    },
+    /** Answers the id of the company the fleet was saved on. A second press meanwhile is the same try. */
+    submit(account: AccountRequest, fleet: FleetRequest): Promise<string> {
+      // One form at a time: two that ask together whether the drivers are there would both send theirs.
+      running ??= lock.run(`tricigo:fleet-request-send:${account.created_by}`, () => send(account, fleet)).finally(() => { running = null; });
+      return running;
     },
     /**
      * Drops the stored id, once the request was sent whole. Not where another

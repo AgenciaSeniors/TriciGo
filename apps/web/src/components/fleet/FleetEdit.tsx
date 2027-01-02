@@ -29,7 +29,13 @@ const FIELDS: [keyof FleetEditFormErrors, string][] = [
  * Corrects the data of the fleet. The fields start from it once: a later read
  * never writes over what the owner typed.
  */
-export function FleetEdit({ fleet, onCancel, onSaved }: { fleet: DriverFleet; onCancel: () => void; onSaved: () => Promise<void> }) {
+export function FleetEdit({ fleet, onCancel, onFailed, onSaved }: {
+  fleet: DriverFleet;
+  onCancel: () => void;
+  /** It is not known to be saved: with the answer lost the fleet can be changed already. */
+  onFailed: () => void;
+  onSaved: () => Promise<void>;
+}) {
   const { t } = useTranslation('web');
   const [form, setForm] = useState<FleetEditFormValues>(() => fleetEditFormFromFleet(fleet));
   const [errors, setErrors] = useState<FleetEditFormErrors>({});
@@ -63,6 +69,7 @@ export function FleetEdit({ fleet, onCancel, onSaved }: { fleet: DriverFleet; on
       } catch (err) {
         console.error('Fleet not saved:', err);
         setFailure(t(fleetFailure(err, 'fleet.edit_failed').textKey));
+        onFailed();
       } finally {
         setSaving(false);
       }

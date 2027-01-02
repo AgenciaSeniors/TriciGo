@@ -68,6 +68,10 @@ export function AddFleetDriverForm({
   const [errors, setErrors] = useState<FleetMemberFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Nobody knows whether the driver was saved: with another number there would be two, so the
+  // fields stay as they were sent.
+  const [unanswered, setUnanswered] = useState(false);
+  const locked = submitting || unanswered;
   // The licence is optional: it is picked here and uploaded once the driver is saved.
   const [license, setLicense] = useState<PickedLicense | null>(null);
 
@@ -109,8 +113,11 @@ export function AddFleetDriverForm({
     try {
       saved = await fleetService.addMember(fleetId, parsed.member);
     } catch (err) {
-      const message =
-        addDriverFailure(err) === 'exists'
+      const kind = addDriverFailure(err, unanswered);
+      setUnanswered(kind === 'unanswered');
+      const message = kind === 'unanswered'
+        ? t('fleet.error_unanswered')
+        : kind === 'exists'
           ? t('fleet.add_driver_exists', { defaultValue: 'Ese teléfono ya está en tu flota.' })
           : t('fleet.add_driver_failed', {
               defaultValue: 'No se pudo agregar al conductor. Revisa tu conexión e inténtalo de nuevo.',
@@ -175,6 +182,7 @@ export function AddFleetDriverForm({
             </Text>
 
             <Input
+              editable={!locked}
               label={t('fleet.add_driver_name', { defaultValue: 'Nombre completo *' })}
               value={form.name}
               onChangeText={setField('name')}
@@ -182,6 +190,7 @@ export function AddFleetDriverForm({
               accessibilityHint={errorTexts.name}
             />
             <Input
+              editable={!locked}
               label={t('fleet.add_driver_phone', { defaultValue: 'Teléfono *' })}
               value={form.phone}
               onChangeText={setField('phone')}
@@ -191,6 +200,7 @@ export function AddFleetDriverForm({
               accessibilityHint={errorTexts.phone}
             />
             <Input
+              editable={!locked}
               label={t('fleet.add_driver_email', { defaultValue: 'Correo electrónico' })}
               value={form.email}
               onChangeText={setField('email')}
@@ -198,11 +208,13 @@ export function AddFleetDriverForm({
               autoCapitalize="none"
             />
             <Input
+              editable={!locked}
               label={t('fleet.add_driver_license', { defaultValue: 'Nº de licencia' })}
               value={form.license}
               onChangeText={setField('license')}
             />
             <Input
+              editable={!locked}
               label={t('fleet.add_driver_id_number', { defaultValue: 'Carné de identidad' })}
               value={form.idNumber}
               onChangeText={setField('idNumber')}
