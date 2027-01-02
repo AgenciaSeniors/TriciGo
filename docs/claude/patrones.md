@@ -7,10 +7,14 @@
 **Patrón verificado 2026-05-23.** Las Edge Functions corren en **Deno** y NO importan del package `@tricigo/utils` (TypeScript/Node). Cuando un dataset/helper se necesita en ambos lugares (frontend + EF), el patrón es **duplicar el archivo** con un comment cross-reference.
 
 Ejemplo: `translateNetopiaError`:
-- `packages/utils/src/netopia-errors.ts` — usado por driver/cliente toasts
-- `supabase/functions/_shared/netopia-errors.ts` — DUPLICATE usado por `sendPaymentNotification` del webhook
+- `packages/utils/src/netopia-errors.ts` — apps y web. Recibe `t` y da `common:payment_refused.*` en el idioma de la persona.
+- `supabase/functions/_shared/netopia-errors.ts` — el push de `sendPaymentNotification`, en español.
 
-Comment en ambos archivos: "DUPLICATE of <other path>. Keep in sync when adding entries."
+Las dos copias reconocen los mismos mensajes: uno nuevo se suma en las dos.
+
+**Lo que lee quien intentó pagar (TG-491):** un `failed` no es el final, NETOPIA puede confirmarlo después. Ningún texto dice «no se hizo el cobro» ni pide pagar otra vez enseguida; la pantalla empieza por `wallet.before_paying_again`, porque con letra grande se corta el final. El motivo por el que un pago no se pudo abrir lo da un código (`RECHARGE_TIMEOUT`, `RECHARGE_LIMIT`, `RECHARGE_RATE_UNAVAILABLE`, `RECHARGE_COMPANY_NOT_ALLOWED`, `RECHARGE_NOT_STARTED`) que traduce `getErrorMessage(err, t)`: el texto del servidor va solo al registro.
+
+**La ventana de pago es oscura, así que pone blancos los íconos de la barra de estado antes de abrirse.** En Android, React Native copia ese color al `Modal` una sola vez, cuando lo crea (`ReactModalHostView.updateSystemAppearance`): cambiarlo con la ventana abierta no hace nada.
 
 Aceptable porque los datasets son chicos (≤10 entries en general). Si crece más, evaluar publicar `@tricigo/utils` como módulo ESM en npm o `https://esm.sh/...` para que Deno lo importe directo.
 

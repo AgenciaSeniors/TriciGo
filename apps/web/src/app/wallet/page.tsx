@@ -24,6 +24,7 @@ import {
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
   translateNetopiaError,
+  getErrorMessage,
 } from '@tricigo/utils';
 import { useWalletRideLinks, walletRideId, walletRideFare } from '@tricigo/utils/walletRideLinks';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -310,7 +311,7 @@ function WalletView({ userId }: { userId: string }) {
       setRechargeError(t('wallet.failed_short', { defaultValue: 'El pago no pudo ser procesado' }));
       setRechargeStep('failed');
       paymentService.getPaymentIntent(returnIntent)
-        .then((intent) => { if (!cancelled && intent?.error_message) setRechargeError(translateNetopiaError(intent.error_message)); })
+        .then((intent) => { if (!cancelled && intent?.error_message) setRechargeError(translateNetopiaError(intent.error_message, t)); })
         .catch(() => {});
     } else {
       // processing, confirming or unconfirmed: not a result yet, whatever the reason. Set also
@@ -406,7 +407,7 @@ function WalletView({ userId }: { userId: string }) {
       // A card paid from Cuba: the function's own text is English.
       setRechargeError(isCardRegionRefusal(err)
         ? t('wallet.recharge_error_region')
-        : err instanceof Error ? err.message : t('wallet.recharge_error_generic', { defaultValue: 'Error al iniciar la recarga' }));
+        : getErrorMessage(err, t));
       setRechargeLoading(false);
     }
   }

@@ -11,13 +11,14 @@ Date: 2026-12-25. Branch `claude/tg491-netopia-billing-country`. Nothing here is
 | Field | Value |
 |---|---|
 | `country`, `countryName` | The country the person chose. If they did not choose, or the app does not ask yet, the one of the phone their account **confirmed** (`auth.users.phone` + `phone_confirmed_at`), read by the server when the payment starts |
-| `phone` | The confirmed phone, or empty |
+| `phone` | The confirmed phone, or empty. On `/recargar`, the one the payer writes |
 | `firstName`, `lastName` | The account's name, or empty. On `/recargar`, the name the payer wrote |
 | `city`, `state`, `postalCode` | Empty: nobody is asked for them. `+53` says Cuba, not Havana: TriciGo works in the 16 provinces |
 | `email` | The account's real email, or `noreply@tricigo.com` as before. On `/recargar`, the payer's |
 
 - **Nothing is made up.** With no country the payment does not start: 422 `billing_country_required`, before the intent is written and before NETOPIA is called. A code that is not a country is 400 `invalid_billing_country`; it never falls back to the phone.
 - **On `/recargar` the country is always asked.** The only phone on the page is of the person who receives.
+- **With an empty phone or email, NETOPIA's page stops to ask for both** before the payment (sandbox, 2027-01-02). It takes any country's number. Nobody has a confirmed phone on `/recargar`, so the page asks for the payer's: it goes only to NETOPIA, never to the row, which the recipient can read.
 - **The list** is `packages/utils/src/billingCountry.ts` (243 countries, ISO number, calling code, names in the three languages), copied in `supabase/functions/_shared/billing-country.ts`. A test compares the two texts.
 - **"País de la tarjeta"** is in the web wallet, the company page, `/recargar`, and the recharges of the rider, the company and the driver in the apps. It starts with the country of the phone the account confirmed (`authService.getConfirmedPhone`, from the session): `users.phone` proves nothing (00599).
 - **The screen does not decide it.** The session of a device can keep the phone it had before (`verifyPhoneLink` changes it on the server only). So the screens send `billing_country` only when the person chose it, and otherwise `billing_country_shown`, the one on the screen. If that is not the one of the phone confirmed now, nothing starts: 422 `billing_country_required` with the `country` of now (or null), which the screen shows before the person pays again. The functions of today ignore both fields.
@@ -40,6 +41,8 @@ curl -sS https://secure.sandbox.netopia-payments.com/payment/card/start \
     "shipping": {"email": "test@example.com", "phone": "", "firstName": "", "lastName": "", "city": "", "country": 192, "countryName": "Cuba", "state": "", "postalCode": "", "details": "TriciGo wallet recharge"},
     "products": [{"name": "TriciGo wallet recharge", "code": "WALLET_RECHARGE", "category": "service", "price": 20.6, "vat": 0}], "data": {}}}'
 ```
+
+**Done on 2027-01-02:** accepted with these empty fields and paid, status 3, with the card without 3-D Secure. The one with 3-D Secure got to the page of the bank (status 15) and was not finished: NETOPIA does not document its code.
 
 **Then finish it:** open the `paymentURL` and pay with a sandbox card, until the notice of a paid order. A start that is accepted does not prove that the bank step takes the empty fields.
 

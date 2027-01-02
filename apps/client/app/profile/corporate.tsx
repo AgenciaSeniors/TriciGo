@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { ActivityIndicator, View, Alert, Pressable, TextInput } from 'react-native';
+import { ActivityIndicator, View, Alert, Pressable, TextInput, useWindowDimensions } from 'react-native';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
@@ -44,8 +44,14 @@ const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }>
 /** Put a word in bold inside a translated sentence: `{{name}}` is replaced by this mark, then split on it. */
 const NAME_MARK = '\u2063';
 
+/** Figures side by side: one that does not fit beside the other goes under it, whole. */
+const FIGURES_ROW = { flexWrap: 'wrap', columnGap: 12, rowGap: 8 } as const;
+const FIGURE = { maxWidth: '100%' } as const;
+
 export default function CorporateProfileScreen() {
   const { t } = useTranslation('rider');
+  // With large text the figures go one under the other, all from the same edge.
+  const figureAtEnd = useWindowDimensions().fontScale > 1.3 ? FIGURE : { ...FIGURE, alignItems: 'flex-end' as const };
   const serviceLabel = (svc: string) => {
     const entry = SERVICE_LABELS[svc];
     return entry ? t(entry.labelKey, { defaultValue: entry.defaultLabel }) : svc;
@@ -485,7 +491,7 @@ export default function CorporateProfileScreen() {
         setCountryMissing(true);
         return;
       }
-      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err, t));
     } finally {
       setRechargingFor((who) => (who === userId ? null : who));
     }
@@ -839,9 +845,9 @@ export default function CorporateProfileScreen() {
             accessibilityRole="button"
             accessibilityLabel={t('corporate.employees_section', { defaultValue: 'Empleados' })}
           >
-            <View className="flex-row items-center gap-2">
+            <View className="flex-1 flex-row items-center gap-2">
               <Ionicons name="people-outline" size={18} color={colors.neutral[500]} />
-              <Text variant="body" className="font-medium">
+              <Text variant="body" className="font-medium flex-1">
                 {t('corporate.employees_section', { defaultValue: 'Empleados' })}
               </Text>
             </View>
@@ -923,9 +929,9 @@ export default function CorporateProfileScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('corporate.policies_section', { defaultValue: 'Editar políticas' })}
               >
-                <View className="flex-row items-center gap-2">
+                <View className="flex-1 flex-row items-center gap-2">
                   <Ionicons name="settings-outline" size={18} color={colors.neutral[500]} />
-                  <Text variant="body" className="font-medium">
+                  <Text variant="body" className="font-medium flex-1">
                     {t('corporate.policies_section', { defaultValue: 'Editar políticas' })}
                   </Text>
                 </View>
@@ -1040,9 +1046,9 @@ export default function CorporateProfileScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('corporate.billing_section', { defaultValue: 'Facturación' })}
               >
-                <View className="flex-row items-center gap-2">
+                <View className="flex-1 flex-row items-center gap-2">
                   <Ionicons name="receipt-outline" size={18} color={colors.neutral[500]} />
-                  <Text variant="body" className="font-medium">
+                  <Text variant="body" className="font-medium flex-1">
                     {t('corporate.billing_section', { defaultValue: 'Facturación' })}
                   </Text>
                 </View>
@@ -1064,14 +1070,14 @@ export default function CorporateProfileScreen() {
                       {/* Billing summary card: what could not be read says so, never a 0 (TG-459) */}
                       <Card variant="filled" padding="md" className="mb-3 bg-primary-50">
                         {month ? (
-                          <View className="flex-row justify-between mb-2">
-                            <View>
+                          <View className="flex-row justify-between mb-2" style={FIGURES_ROW}>
+                            <View style={FIGURE}>
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_total_rides', { defaultValue: 'Viajes este mes' })}
                               </Text>
                               <Text variant="h4">{month.summary.total_rides}</Text>
                             </View>
-                            <View className="items-end">
+                            <View style={figureAtEnd}>
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_total_spent', { defaultValue: 'Total gastado' })}
                               </Text>
@@ -1088,9 +1094,9 @@ export default function CorporateProfileScreen() {
                             {t('corporate.billing_last_known')}
                           </Text>
                         )}
-                        <View className="flex-row justify-between">
+                        <View className="flex-row justify-between" style={FIGURES_ROW}>
                           {month && (
-                            <View className="flex-1 pr-3">
+                            <View style={FIGURE}>
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_budget_remaining', { defaultValue: 'Presupuesto restante' })}
                               </Text>
@@ -1101,14 +1107,13 @@ export default function CorporateProfileScreen() {
                               </Text>
                             </View>
                           )}
-                          <View className={month ? 'flex-1 items-end' : 'flex-1'}>
+                          <View style={month ? figureAtEnd : FIGURE}>
                             <Text variant="caption" color="secondary">
                               {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
                             </Text>
                             {typeof balance !== 'number' ? (
                               <Text
                                 variant="body"
-                                className={month ? 'text-right' : undefined}
                                 accessibilityRole={balance === null ? 'alert' : undefined}
                               >
                                 {balance === null ? t('corporate.balance_load_error') : t('common:loading')}
@@ -1175,35 +1180,39 @@ export default function CorporateProfileScreen() {
                         <Text variant="caption" color="secondary" className="mb-1">
                           {t('corporate.invoice_period', { defaultValue: 'Período de factura' })}
                         </Text>
-                        <View className="flex-row items-center gap-2 mb-2">
-                          <Pressable
-                            onPress={() => setInvoiceMonth((m) => m > 1 ? m - 1 : 12)}
-                            hitSlop={8}
-                          >
-                            <Ionicons name="chevron-back" size={20} color={colors.neutral[500]} />
-                          </Pressable>
-                          <Text variant="body" className="font-medium flex-1 text-center">
-                            {['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][invoiceMonth - 1]} {invoiceYear}
-                          </Text>
-                          <Pressable
-                            onPress={() => setInvoiceMonth((m) => m < 12 ? m + 1 : 1)}
-                            hitSlop={8}
-                          >
-                            <Ionicons name="chevron-forward" size={20} color={colors.neutral[500]} />
-                          </Pressable>
-                          <Pressable
-                            onPress={() => setInvoiceYear((y) => y - 1)}
-                            hitSlop={8}
-                          >
-                            <Ionicons name="remove-circle-outline" size={20} color={colors.neutral[400]} />
-                          </Pressable>
-                          <Text variant="caption" color="secondary">{invoiceYear}</Text>
-                          <Pressable
-                            onPress={() => setInvoiceYear((y) => y + 1)}
-                            hitSlop={8}
-                          >
-                            <Ionicons name="add-circle-outline" size={20} color={colors.neutral[400]} />
-                          </Pressable>
+                        <View className="flex-row items-center mb-2" style={FIGURES_ROW}>
+                          <View className="flex-row items-center gap-2" style={{ flexGrow: 1 }}>
+                            <Pressable
+                              onPress={() => setInvoiceMonth((m) => m > 1 ? m - 1 : 12)}
+                              hitSlop={8}
+                            >
+                              <Ionicons name="chevron-back" size={20} color={colors.neutral[500]} />
+                            </Pressable>
+                            <Text variant="body" className="font-medium text-center" style={{ flexGrow: 1 }}>
+                              {['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][invoiceMonth - 1]} {invoiceYear}
+                            </Text>
+                            <Pressable
+                              onPress={() => setInvoiceMonth((m) => m < 12 ? m + 1 : 1)}
+                              hitSlop={8}
+                            >
+                              <Ionicons name="chevron-forward" size={20} color={colors.neutral[500]} />
+                            </Pressable>
+                          </View>
+                          <View className="flex-row items-center gap-2">
+                            <Pressable
+                              onPress={() => setInvoiceYear((y) => y - 1)}
+                              hitSlop={8}
+                            >
+                              <Ionicons name="remove-circle-outline" size={20} color={colors.neutral[400]} />
+                            </Pressable>
+                            <Text variant="caption" color="secondary">{invoiceYear}</Text>
+                            <Pressable
+                              onPress={() => setInvoiceYear((y) => y + 1)}
+                              hitSlop={8}
+                            >
+                              <Ionicons name="add-circle-outline" size={20} color={colors.neutral[400]} />
+                            </Pressable>
+                          </View>
                         </View>
                         <Button
                           title={generatingInvoice
@@ -1225,7 +1234,7 @@ export default function CorporateProfileScreen() {
                             {t('corporate.billing_recent_rides', { defaultValue: 'Viajes recientes' })}
                           </Text>
                           {month.rides.map((ride) => (
-                            <View key={ride.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50 dark:border-cuban-dark-border">
+                            <View key={ride.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50 dark:border-cuban-dark-border" style={FIGURES_ROW}>
                               <Text variant="caption" color="secondary">
                                 {new Date(ride.created_at).toLocaleDateString('es-CU', {
                                   day: 'numeric',
@@ -1256,9 +1265,9 @@ export default function CorporateProfileScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes por empleado' })}
               >
-                <View className="flex-row items-center gap-2">
+                <View className="flex-1 flex-row items-center gap-2">
                   <Ionicons name="bar-chart-outline" size={18} color={colors.neutral[500]} />
-                  <Text variant="body" className="font-medium">
+                  <Text variant="body" className="font-medium flex-1">
                     {t('corporate.reports_section', { defaultValue: 'Reportes por empleado' })}
                   </Text>
                 </View>
@@ -1310,24 +1319,24 @@ export default function CorporateProfileScreen() {
                   ) : (
                     employeeReports.map((r) => (
                       <Card key={r.user_id} variant="filled" padding="sm" className="mb-2 bg-neutral-50 dark:bg-cuban-dark-elev2">
-                        <View className="flex-row justify-between items-center mb-1">
+                        <View className="flex-row justify-between items-center mb-1" style={FIGURES_ROW}>
                           <Text variant="bodySmall" className="font-semibold">{r.name}</Text>
                           <Text variant="caption" color="secondary">{formatPhoneForDisplay(r.phone)}</Text>
                         </View>
-                        <View className="flex-row justify-between">
-                          <View>
+                        <View className="flex-row justify-between" style={FIGURES_ROW}>
+                          <View style={FIGURE}>
                             <Text variant="caption" color="secondary">
                               {t('corporate.report_rides', { defaultValue: 'Viajes' })}
                             </Text>
                             <Text variant="bodySmall">{r.total_rides}</Text>
                           </View>
-                          <View className="items-center">
+                          <View style={figureAtEnd === FIGURE ? FIGURE : { ...FIGURE, alignItems: 'center' }}>
                             <Text variant="caption" color="secondary">
                               {t('corporate.report_total', { defaultValue: 'Total' })}
                             </Text>
                             <Text variant="bodySmall" className="font-medium">{formatTRC(r.total_spent_trc)}</Text>
                           </View>
-                          <View className="items-end">
+                          <View style={figureAtEnd}>
                             <Text variant="caption" color="secondary">
                               {t('corporate.report_avg', { defaultValue: 'Promedio' })}
                             </Text>

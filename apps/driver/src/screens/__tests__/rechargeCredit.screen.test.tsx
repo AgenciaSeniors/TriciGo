@@ -15,7 +15,7 @@ import { Alert, AppState, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { getButton, getField, press, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -170,16 +170,28 @@ describe('driver recharge: CUP for each amount', () => {
     expect(screenText()).not.toContain('Pagarás');
   });
 
-  it('an amount the server would refuse (below $20) gets no CUP', async () => {
-    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
-    await renderScreen(RechargeScreen);
-    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+  // The button was off and nothing said why; below the least, it said what the card would be charged.
+  it.each([['5', 'Mínimo $20 USD por recarga.'], ['501', 'Máximo $500 USD por recarga.'], ['25,000', 'Monto inválido'], ['20abc', 'Monto inválido']])(
+    'an amount that cannot be paid (%s) says «%s» under the field, with no CUP and no charge', async (typed, why) => {
+      backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+      await renderScreen(RechargeScreen);
+      await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+      expect(screenText()).not.toMatch(/Monto inválido|Mínimo|Máximo/);
 
-    await typeInto(getField(AMOUNT_FIELD), '5');
+      await typeInto(getField(AMOUNT_FIELD), typed);
 
-    expect(screenText()).toContain('Pagarás 5.50 USD (incluye 0.50 USD de comisión de servicio)');
-    expect(screenText()).not.toContain(ESTIMATE_PREFIX());
-  });
+      const reason = queryAllByText(why);
+      expect(reason).toHaveLength(1);
+      expect(reason[0]!.parentElement!.contains(getField(AMOUNT_FIELD))).toBe(true);
+      expect(screenText()).not.toContain('Pagarás');
+      expect(screenText()).not.toContain(ESTIMATE_PREFIX());
+      expect(isDisabled(getButton('Pagar con tarjeta'))).toBe(true);
+
+      await typeInto(getField(AMOUNT_FIELD), '50');
+      expect(queryAllByText(why)).toHaveLength(0);
+      expect(screenText()).toContain('Pagarás 51.50 USD');
+      expect(isDisabled(getButton('Pagar con tarjeta'))).toBe(false);
+    });
 
   it('respects the configured freshness window', async () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695, hoursAgo(30))]));

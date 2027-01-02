@@ -8,6 +8,7 @@
 #     SECURITY DEFINER stops the migration; and each change of the finished functions fails its own test,
 #     one of them in every branch of the charge. The money part serves the next change of that function.
 #     Two sessions: "Dejar de compartir" that crosses with the end stays closed, whoever gets there first.
+#     And the double-entry checks of supabase/money-health-check.sql, over the rides charged here.
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -159,6 +160,32 @@ crossing() {  # what, first statement, second statement
 }
 crossing "a link closed just before the end stays closed" "SELECT rehearsal.stop_sharing('01')" "SELECT rehearsal.complete('01')"
 crossing "a link closed just after the end stays closed"  "SELECT rehearsal.complete('01')" "SELECT rehearsal.stop_sharing('01')"
+
+# ── supabase/money-health-check.sql, 10 and 10b, over the rides charged above ──
+# A ride that is split, or paid part in cash, is several transactions, and none nets to zero alone. Each statement is undone.
+sed -n '/^-- 10) /,/^-- 11) /p' "$DIR/../../money-health-check.sql" > "$TMP"
+grep -q UNBALANCED_RIDE "$TMP" && grep -q GLOBAL_LEDGER_IMBALANCE "$TMP" || stop "could not read the money check"
+money() {  # what, the statement that breaks the ledger, the checks that have to speak
+  local rc=0 out
+  out=$(on "$DB" -c BEGIN -c "$2" -f "$TMP" -c ROLLBACK 2>"$ERR") || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { cat "$ERR" >&2; stop "could not run the money check (psql exited $rc)"; }
+  if [ "$rc" -eq 3 ]; then ko "the money check, $1: $(grep -m1 ERROR "$ERR")"; return; fi
+  out=$(cut -d'|' -f1 <<< "$out" | sort | paste -sd' ' -)
+  if [ "$out" = "$3" ]; then echo "PASS the money check: $1"; else ko "the money check, $1: ${out:-nothing}, not ${3:-nothing}"; fi
+}
+ENTRIES="FROM public.ledger_entries WHERE transaction_id IN (SELECT id FROM public.ledger_transactions WHERE idempotency_key ="
+PAYER="'ride_split_payment:' || rehearsal.id('16') || ':a0000000-0000-4000-8000-000000000002'"
+CREDIT="'ride_driver_credit:' || rehearsal.id('16')"
+money "says nothing of the rides as they are charged" "DO \$d\$ BEGIN
+  IF (SELECT string_agg(k || n, ' ' ORDER BY k) FROM (SELECT split_part(idempotency_key, ':', 1) AS k, count(*) AS n FROM public.ledger_transactions GROUP BY 1) q
+      WHERE k IN ('ride_driver_credit', 'mixed_wallet_debit')) IS DISTINCT FROM 'mixed_wallet_debit3 ride_driver_credit2' THEN RAISE EXCEPTION 'not the rides it needs'; END IF; END \$d\$" ""
+money "a payer without the entry"        "DELETE $ENTRIES $PAYER)" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_RIDE UNBALANCED_TXN"
+money "a payer missing whole"            "DELETE $ENTRIES $PAYER); DELETE FROM public.ledger_transactions WHERE idempotency_key = $PAYER" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_RIDE"
+money "the driver's credit missing"      "DELETE $ENTRIES $CREDIT); DELETE FROM public.ledger_transactions WHERE idempotency_key = $CREDIT" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_RIDE"
+money "a mixed ride without the wallet" "DELETE $ENTRIES 'mixed_wallet_debit:' || rehearsal.id('15'))" "GLOBAL_LEDGER_IMBALANCE UNBALANCED_RIDE UNBALANCED_TXN"
+money "two split rides that cancel out"  "UPDATE public.ledger_entries e SET amount = amount + CASE WHEN t.reference_id = rehearsal.id('16') THEN 1 ELSE -1 END
+  FROM public.ledger_transactions t WHERE t.id = e.transaction_id AND t.idempotency_key LIKE 'ride_split_payment:%:a0000000-0000-4000-8000-000000000002'" "UNBALANCED_RIDE UNBALANCED_RIDE"
+money "a ride that is not split, with one leg" "DELETE $ENTRIES 'ride_payment:' || rehearsal.id('12')) AND amount > 0" "UNBALANCED_TXN"
 
 [ "$bad" = 0 ] && echo PASS
 exit "$bad"

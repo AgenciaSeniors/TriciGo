@@ -30,7 +30,7 @@ import { getServiceKey } from '../_shared/service-key.ts';
 import { corporateFundingVerdict, type CorporateFundingVerdict } from '../_shared/corporate-funding.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
 import { rechargeShortfall, shortfallNotShown, shortfallToShow, wasShown } from '../_shared/recharge-shortfall.ts';
-import { confirmedPhone, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
+import { confirmedPhone, keptAnswer, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -242,14 +242,14 @@ async function callNetopiaCardStart(args: {
   try {
     parsed = text ? JSON.parse(text) as NetopiaStartResponse : {};
   } catch (_err) {
-    throw new Error(`netopia returned non-JSON response (HTTP ${resp.status}): ${text.slice(0, 500)}`);
+    throw new Error(`netopia returned non-JSON response (HTTP ${resp.status}): ${keptAnswer(text, args.billing)}`);
   }
   // Only fail hard on non-2xx WITHOUT a parsed body. NETOPIA v2.x often
   // returns 200 with both `payment.paymentURL` AND an `error` object
   // whose code is informational (see handler below); the parser must
   // not reject that case.
   if (!resp.ok && !parsed.error && !parsed.payment) {
-    throw new Error(`netopia HTTP ${resp.status}: ${text.slice(0, 500)}`);
+    throw new Error(`netopia HTTP ${resp.status}: ${keptAnswer(text, args.billing)}`);
   }
   return parsed;
 }
@@ -653,7 +653,7 @@ Deno.serve(async (req) => {
       ntpID: netopiaResp.payment?.ntpID,
       status: netopiaResp.payment?.status,
       errorCode: netopiaResp.error?.code,
-      errorMessage: netopiaResp.error?.message,
+      errorMessage: keptAnswer(netopiaResp.error?.message ?? '', billing),
       customerActionType: netopiaResp.customerAction?.type,
     });
 
@@ -669,7 +669,7 @@ Deno.serve(async (req) => {
     if (!paymentURL) {
       // No URL → can't redirect the user → real failure. error.message
       // (if present) is the genuine error from NETOPIA worth surfacing.
-      const msg = netopiaRefusal(netopiaResp.error);
+      const msg = netopiaRefusal(netopiaResp.error, billing);
       await supabase.from('payment_intents')
         .update({
           status: 'failed',
@@ -693,7 +693,7 @@ Deno.serve(async (req) => {
       // Informational code alongside a valid URL — log and proceed.
       console.log(
         `[netopia] code ${netopiaResp.error.code} with paymentURL ` +
-        `(status=${netopiaResp.payment?.status}): ${netopiaResp.error.message ?? '(no message)'}`,
+        `(status=${netopiaResp.payment?.status}): ${keptAnswer(netopiaResp.error.message ?? '(no message)', billing)}`,
       );
     }
 

@@ -145,7 +145,7 @@ function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId
         return;
       }
       console.error('Company recharge not started:', err);
-      setError({ field: null, text: isCardRegionRefusal(err) ? t('wallet.recharge_error_region') : getErrorMessage(err) });
+      setError({ field: null, text: isCardRegionRefusal(err) ? t('wallet.recharge_error_region') : getErrorMessage(err, t) });
     }
   };
 

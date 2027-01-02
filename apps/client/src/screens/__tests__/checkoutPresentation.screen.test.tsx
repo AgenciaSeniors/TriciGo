@@ -1,12 +1,36 @@
 // TG-7: mount only the checkout chrome. The proxy and browser are inert and
 // the WebView reports a local error without making a request.
-import { useEffect } from 'react';
-import { expect, it, vi } from 'vitest';
-import { getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { useEffect, type ComponentType } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { cubanDark } from '@tricigo/theme';
-import { useNetopiaCheckout } from '@/components/NetopiaCheckout';
+import { PaymentLoadingOverlay, useNetopiaCheckout } from '@/components/NetopiaCheckout';
 import { painted } from './renderedContrast';
+
+/** What the phone does, in order: the clock over the window, and the window itself. */
+const phone = vi.hoisted(() => ({ did: [] as string[] }));
+vi.mock('react-native', async (original) => {
+  const real = await original<Record<string, ComponentType<Record<string, unknown>>>>();
+  const { Modal, Text } = real as { Modal: ComponentType<Record<string, unknown>>; Text: ComponentType<Record<string, unknown>> };
+  return {
+    ...real,
+    StatusBar: ({ barStyle }: { barStyle: string }) => {
+      useEffect(() => {
+        phone.did.push(`clock: ${barStyle}`);
+        return () => { phone.did.push('clock: as the page'); };
+      }, [barStyle]);
+      return null;
+    },
+    Modal: (props: Record<string, unknown>) => {
+      useEffect(() => { if (props.visible) phone.did.push('window'); }, [props.visible]);
+      return <Modal {...props} />;
+    },
+    // react-native-web drops maxFontSizeMultiplier: here it stays readable.
+    Text: (props: Record<string, unknown>) => <Text {...props} dataSet={{ max: String(props.maxFontSizeMultiplier ?? '') }} />,
+  };
+});
+beforeEach(() => { phone.did = []; });
 
 // Keep the fixture usable with the account-bound version of this same modal.
 vi.mock('@/stores/auth.store', () => {
@@ -41,15 +65,19 @@ function Checkout({ amountUsd }: { amountUsd?: number }) {
   return checkoutElement;
 }
 
-it('lets the amount move below the encrypted label and wrap long values within the chip', async () => {
+it('lets the amount move below the encrypted label, and never breaks it from its currency', async () => {
   await renderScreen(Checkout, { amountUsd: 9999.75 });
   const amount = await waitFor(() => getByText('$9,999.75'));
-  const chip = amount.parentElement!;
+  // One text with its label: as two texts that could wrap, they went on two lines with room to spare.
+  const line = amount.parentElement!;
+  expect(line.textContent).toBe(`${tr('checkout.amount_label')} ${'$9,999.75'}`);
+  const chip = line.parentElement!;
   const strip = chip.parentElement!;
   expect(strip.contains(getByText(tr('checkout.encrypted')))).toBe(true);
   expect(getComputedStyle(strip).flexWrap).toBe('wrap');
   expect(getComputedStyle(chip).maxWidth).toBe('100%');
-  expect(getComputedStyle(chip).flexWrap).toBe('wrap');
+  expect(getComputedStyle(chip).flexWrap).not.toBe('wrap');
+  expect(getComputedStyle(line).flexShrink).toBe('1');
 });
 
 it('keeps Retry legible on its actual fill even when there is no amount', async () => {
@@ -70,4 +98,34 @@ it('the error scrolls between the header and the footer, with its two buttons in
   expect(scroller.contains(getByText(tr('checkout.card_data_footer')))).toBe(false);
   // Centred while it fits.
   expect(getComputedStyle(scroller.firstElementChild!).flexGrow).toBe('1');
+});
+
+// On Android a window keeps the clock icons the app had when it opened (ReactModalHostView): dark over a dark header.
+it('the clock turns white before the window opens, and goes back to the one of the page when it closes', async () => {
+  await renderScreen(Checkout);
+  await waitFor(() => getByText(tr('retry')));
+  expect(phone.did).toEqual(['clock: light-content', 'window']);
+  await press(getButton(tr('checkout.close_a11y')));
+  await waitFor(() => expect(phone.did).toEqual(['clock: light-content', 'window', 'clock: as the page']));
+});
+
+it('and before the notice that the payment is being opened', async () => {
+  await renderScreen(() => <PaymentLoadingOverlay visible />);
+  await waitFor(() => getByText(tr('checkout.connecting_title')));
+  expect(phone.did).toEqual(['clock: light-content', 'window']);
+});
+
+// At the 310 % of an iPhone the header and the footer left 36 points of 874 for the error.
+it('the header and the footer stop growing at 200 %; the error and its buttons do not', async () => {
+  await renderScreen(Checkout, { amountUsd: 20 });
+  await waitFor(() => getByText(tr('retry')));
+  const most = (text: string) => getByText(text).closest('[data-max]')!.getAttribute('data-max');
+  for (const key of ['secure_title', 'protected_by', 'encrypted', 'card_data_footer']) expect(most(tr(`checkout.${key}`)), key).toBe('2');
+  for (const text of [tr('checkout.offline_title'), tr('checkout.offline_body'), tr('retry'), tr('checkout.open_browser')]) expect(most(text), text).toBe('');
+});
+
+it('the two buttons of the error are centred also on two lines', async () => {
+  await renderScreen(Checkout);
+  await waitFor(() => getByText(tr('retry')));
+  for (const text of [tr('retry'), tr('checkout.open_browser')]) expect(getComputedStyle(getByText(text)).textAlign, text).toBe('center');
 });

@@ -1319,7 +1319,6 @@
     "transactions": "Transações",
     "no_transactions_title": "Sem transações",
     "no_transactions": "Você ainda não tem transações. Conclua viagens para começar a ganhar.",
-    "invalid_amount": "Valor fora do intervalo permitido",
     "recharge_no_url": "O processador não devolveu o link de pagamento",
     "processing_recharge": "Verificando seu pagamento…",
     "recharge_success": "Recarga realizada com sucesso!",

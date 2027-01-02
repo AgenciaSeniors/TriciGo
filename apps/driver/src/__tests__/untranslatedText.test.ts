@@ -28,7 +28,6 @@ const ALLOWED: Allowed[] = [
   { text: 'km', file: 'app/trip/[id].tsx', reason: 'a unit, the same in every language' },
   { text: '+53XXXXXXXX', file: 'app/wallet/gift.tsx', reason: 'the format of a Cuban phone number, the same in every language' },
   { text: '+${} TriciCoin', file: 'app/wallet/recharge.tsx', reason: 'an amount and the currency\'s name, the same in every language' },
-  { text: '${}-${} USD', file: 'app/wallet/recharge.tsx', reason: 'an amount range and a currency code, the same in every language' },
   { text: '${} → +${} TriciCoin', file: 'app/wallet/recharge.tsx', reason: 'a formatted dollar amount and the currency\'s name, the same in every language' },
   { text: 'Juan Pérez', file: 'src/components/AddContactSheet.tsx', reason: 'a person\'s name used as a placeholder' },
   { text: 'CUP', file: 'src/components/EarningsBarChart.tsx', reason: 'the currency code that labels the chart axis, the same in every language' },

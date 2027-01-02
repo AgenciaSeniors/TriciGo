@@ -124,11 +124,34 @@ describe('paymentService', () => {
       expect(isBillingCountryNeeded(new Error('billing_country_required'))).toBe(false);
     });
 
-    it('any other refusal keeps the server text and is not a region refusal', async () => {
-      answer(400, { ok: false, error: 'amount_too_high', detail: 'El monto máximo es 500 USD por recarga.' });
-      const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);
+    // What these answers bring is English, a code or what NETOPIA or the database said, and it reached the screen.
+    it.each([
+      [502, { ok: false, error: 'netopia_error', detail: 'Error: netopia returned non-JSON response (HTTP 403): <!doctype html>' }, 'RECHARGE_NOT_STARTED', undefined],
+      [503, { ok: false, error: 'netopia_disabled', detail: 'NETOPIA payments are currently disabled' }, 'RECHARGE_NOT_STARTED', undefined],
+      [400, { ok: false, error: 'amount_too_high', max_usd: 500 }, 'RECHARGE_NOT_STARTED', undefined],
+      [500, {}, 'RECHARGE_NOT_STARTED', undefined],
+      [403, { ok: false, error: 'corporate_account_not_allowed', reason: 'forbidden' }, 'RECHARGE_COMPANY_NOT_ALLOWED', undefined],
+      [401, { error: 'Invalid or expired token' }, 'RECHARGE_NOT_STARTED', 401],
+      [429, { error: 'Too many requests. Try again later.', retryAfterSec: 30 }, 'RECHARGE_NOT_STARTED', 429],
+      [429, { ok: false, error: 'velocity_limit', detail: 'You have reached the recharge limit. Please try again later.' }, 'RECHARGE_LIMIT', undefined],
+      [503, { ok: false, error: 'fx_unavailable', detail: 'Tipo de cambio USD→CUP no disponible o desactualizado. Inténtalo más tarde.' }, 'RECHARGE_RATE_UNAVAILABLE', undefined],
+    ])('any other refusal is said in our words (%i %o)', async (status, body, code, said) => {
+      answer(status, body);
+      const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e) as Error & { code?: string; status?: number };
       expect(isCardRegionRefusal(err)).toBe(false);
-      expect((err as Error).message).toBe('El monto máximo es 500 USD por recarga.');
+      expect(err.code).toBe(code);
+      expect(err.status).toBe(said);
+      // Trying again does not help who cannot recharge that company.
+      expect(err.message.includes('Inténtalo')).toBe(code !== 'RECHARGE_COMPANY_NOT_ALLOWED');
+      expect(err.message).not.toMatch(/netopia|amount_|requests|token|limit\b|USD|html/i);
+    });
+
+    // The gateway answers with a page when the function does not: "JSON Parse error: Unexpected character: <" reached the screen.
+    it.each([[502, '<html><body>502 Bad Gateway</body></html>'], [504, ''], [200, '<!doctype html>']])('a page instead of an answer (%i %j) is said in our words too', async (status, page) => {
+      answer(status, {}).mockImplementation(async () => new Response(page, { status }));
+      await expect(paymentService.createRechargeIntent(REQUEST)).rejects.toMatchObject({
+        code: 'RECHARGE_NOT_STARTED', message: 'No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.',
+      });
     });
 
     it('for a recharge left to cover: what is owed and the rate, for the screen to say it before asking again (TG-493)', async () => {

@@ -10,9 +10,9 @@
 
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, queryAllButtons, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
-import { AppState } from 'react-native';
+import { AppState, Dimensions } from 'react-native';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
@@ -128,6 +128,33 @@ describe('Facturación: a read that fails', { timeout: 30_000 }, () => {
     let row = state.parentElement!;
     while (!row.textContent!.includes('Empresa Uno')) row = row.parentElement!;
     expect(getComputedStyle(row).flexWrap).toBe('wrap');
+  });
+
+  // At 320 points with text at 200 % «Presup/uesto» and «No pu/dimos» broke inside the word, the total spent ran out of
+  // the card on the right, and the arrow of «Reportes por empleado» was outside of it.
+  it.each([1, 2])('with the text at %i00 % each figure keeps its words, and each arrow stays in the card', async (fontScale) => {
+    const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale });
+    try {
+      balance[A.id] = failure;
+      await renderScreen(CorporateProfileScreen);
+      await openBilling();
+      await loaded();
+      await waitFor(() => expect(screenText()).toContain(BALANCE_ERROR()));
+      const last = (text: string) => queryAllByText(text).at(-1)!;
+      for (const [one, other] of [['billing_total_rides', 'billing_total_spent'], ['billing_budget_remaining', 'billing_balance']] as const) {
+        const [start, end] = [last(r(one)).parentElement!, last(r(other)).parentElement!];
+        expect(start.parentElement).toBe(end.parentElement);
+        expect(getComputedStyle(start.parentElement!).flexWrap).toBe('wrap');
+        for (const figure of [start, end]) {
+          expect(getComputedStyle(figure).maxWidth).toBe('100%');
+          // Half of the row each, whatever they say, is what broke the words.
+          expect(figure.className).not.toMatch(/flex-1/);
+        }
+        // One under the other, they start at the same edge.
+        expect(getComputedStyle(end).alignItems === 'flex-end').toBe(fontScale === 1);
+      }
+      expect(last(BALANCE_ERROR()).parentElement).toBe(last(r('billing_balance')).parentElement);
+    } finally { dimensions.mockRestore(); }
   });
 
   it('the balance fails: it says so instead of 0, the month stays, and the retry reads it', async () => {

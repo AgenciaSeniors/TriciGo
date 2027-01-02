@@ -8,7 +8,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 
 // Native modules of the checkout, which the overlay does not use.
@@ -25,7 +25,7 @@ describe.each([
   it('is in that language', async () => {
     await i18n.changeLanguage(lng);
     await renderScreen(Overlay);
-    expect(screenText()).toContain(title);
+    await waitFor(() => expect(screenText()).toContain(title));
     expect(screenText()).toContain(hint);
     if (lng !== 'es') expect(screenText()).not.toMatch(/Conectando con|cierres/);
   });

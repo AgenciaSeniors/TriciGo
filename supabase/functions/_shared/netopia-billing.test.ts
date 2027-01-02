@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { billingCountry } from './billing-country';
-import { confirmedPhone, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from './netopia-billing';
+import { confirmedPhone, keptAnswer, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from './netopia-billing';
 
 describe('the country of the card', () => {
   it('is the one the person chose, over the one of their phone', () => {
@@ -75,12 +75,32 @@ describe('the origin of a request in the log', () => {
   });
 });
 
+const PAYER = { phone: '+13055550123', email: 'ana.p+1@example.com' };
+describe('what is kept of an answer of NETOPIA', () => {
+  it.each([
+    ['+13055550123', '***'], ['13055550123', '***'], ['+1 (305) 555-0123', '***'], ['%2B13055550123', '%2B***'],
+    ['ANA.P+1@example.com', '***'], ['anaXp+1@example.com', 'anaXp+1@example.com'], ['13055550124', '13055550124'],
+  ])('%s is kept as %s', (said, kept) => expect(keptAnswer(`no ${said} no`, PAYER)).toBe(`no ${kept} no`));
+  it('leaves no piece of the phone or the email wherever the cut falls', () => {
+    for (let before = 460; before <= 500; before++) {
+      const kept = keptAnswer(`${'x'.repeat(before)}${PAYER.phone} ${PAYER.email} is not valid`, PAYER);
+      expect(kept.length).toBeLessThanOrEqual(500);
+      expect(kept, `${before} before`).not.toMatch(/\d|@|ana/);
+    }
+  });
+  it('is the same answer for a payer with no phone, and a text whatever comes', () => {
+    expect(keptAnswer('no 13055550123', { ...PAYER, phone: '' })).toBe('no 13055550123');
+    expect(keptAnswer({ a: 1 }, PAYER)).toBe('[object Object]');
+  });
+});
+
 describe("NETOPIA's refusal", () => {
   it('names the fields it complains about', () => {
-    expect(netopiaRefusal({ code: '99', message: 'Validation error', details: [{ field: 'order.billing.city' }, {}, { field: 'order.billing.postalCode' }] }))
+    expect(netopiaRefusal({ code: '99', message: 'Validation error', details: [{ field: 'order.billing.city' }, {}, { field: 'order.billing.postalCode' }] }, PAYER))
       .toBe('Validation error (order.billing.city, order.billing.postalCode)');
-    expect(netopiaRefusal({ code: '99' })).toBe('99');
-    for (const details of [null, {}, 'order.billing.city', 7, [null, 7, { field: 9 }]]) expect(netopiaRefusal({ message: 'No', details })).toBe('No');
-    expect(netopiaRefusal(undefined)).toBe('NETOPIA did not return a paymentURL');
+    expect(netopiaRefusal({ code: '99' }, PAYER)).toBe('99');
+    for (const details of [null, {}, 'order.billing.city', 7, [null, 7, { field: 9 }]]) expect(netopiaRefusal({ message: 'No', details }, PAYER)).toBe('No');
+    expect(netopiaRefusal(undefined, PAYER)).toBe('NETOPIA did not return a paymentURL');
+    expect(netopiaRefusal({ message: 'Invalid phone +13055550123' }, PAYER)).toBe('Invalid phone ***');
   });
 });

@@ -164,6 +164,51 @@ describe('create-netopia-recharge-intent handler', () => {
     expect(String(init.body)).not.toContain('5355550101');
   });
 
+  // NETOPIA's page stops to ask for a phone when none comes (sandbox, 2027-01-02).
+  it('sends the phone the payer wrote to NETOPIA, and keeps it nowhere else', async () => {
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect((await call({ payer_phone: '+1 (305) 555-0123' })).status).toBe(200);
+    const { order } = JSON.parse(String(net.mock.calls[0][1]!.body));
+    expect(order.billing.phone).toBe('+13055550123');
+    expect(order.shipping).toEqual(order.billing);
+    // The recipient can read the row of the payment.
+    expect(JSON.stringify(db.queries)).not.toContain('3055550123');
+    expect(JSON.stringify(logs.mock.calls)).not.toContain('3055550123');
+    logs.mockRestore();
+  });
+  it('sends a Cuban landline', async () => {
+    expect((await call({ payer_phone: '+53 7 555 0123' })).status).toBe(200);
+    expect(JSON.parse(String(net.mock.calls[0][1]!.body)).order.billing.phone).toBe('+5375550123');
+  });
+  it.each([undefined, null, '', '3055550123', '+1305', '66123456', '+130555501234567', 'abc', 13055550123, ['+13055550123']])('goes on without a phone when the payer sent %j', async payer_phone => {
+    expect((await call({ payer_phone })).status).toBe(200);
+    expect(JSON.parse(String(net.mock.calls[0][1]!.body)).order.billing.phone).toBe('');
+  });
+  it.each([
+    ['an error', () => Response.json({ error: { code: '99', message: 'Invalid phone +13055550123' } })],
+    ['an error, written another way', () => Response.json({ error: { code: '99', message: 'Invalid phone +1 (305) 555-0123' } })],
+    ['a text that is not JSON', () => new Response('<p>13055550123 is not valid</p>', { status: 500 })],
+  ])('does not store the phone when NETOPIA repeats it in %s', async (_what, answer) => {
+    net.mockResolvedValueOnce(answer());
+    const res = await call({ payer_phone: '+13055550123' });
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toMatch(/0123/);
+    expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: expect.stringContaining('***') });
+    expect(JSON.stringify(db.tables.payment_intents)).not.toMatch(/0123/);
+  });
+  // The answer is kept up to 500 characters: cut first, a phone over the limit left ten of its eleven digits.
+  it.each([
+    ['is not JSON', 500, (text: string) => text],
+    ['is an HTTP error with no refusal', 403, (text: string) => JSON.stringify({ note: text })],
+  ])('stores no piece of the phone or the email wherever the cut falls, when the answer %s', async (_what, status, answer) => {
+    for (let before = 460; before <= 500; before++) {
+      db.tables.payment_intents.length = 0;
+      net.mockResolvedValueOnce(new Response(answer(`${'x'.repeat(before)}+13055550123 payer@example.com is not valid`), { status }));
+      const res = await call({ payer_phone: '+13055550123' });
+      expect(res.status).toBe(502);
+      expect(`${await res.text()} ${JSON.stringify(db.tables.payment_intents[0]!.error_message)}`, `${before} before`).not.toMatch(/\+|\d{4}|payer|@/);
+    }
+  });
   // TG-491: the number on the form is of the person who receives.
   it('never takes the country from the recipient\'s phone', async () => {
     await rejected(422, 'billing_country_required', { billing_country: undefined });

@@ -349,3 +349,14 @@ export function countryOfPhone(phone: string | null | undefined): string | null 
   }
   return null;
 }
+
+/**
+ * The phone that whoever pays with a card wrote, in E.164 (the + and the code of the country), or null. NETOPIA's page
+ * asks the person for a phone when none comes (sandbox, 2027-01-02). It can be any phone they answer, a landline too:
+ * not the rule of a contact, which has to get an SMS. A Cuban number has eight digits after the 53, and the page takes
+ * 15 characters at most.
+ */
+export function typedPhone(raw: unknown): string | null {
+  const phone = typeof raw === 'string' ? raw.replace(/[\s().-]/g, '') : '';
+  return /^\+(?:53[2-7]\d{7}|(?!53)[1-9]\d{7,13})$/.test(phone) ? phone : null;
+}

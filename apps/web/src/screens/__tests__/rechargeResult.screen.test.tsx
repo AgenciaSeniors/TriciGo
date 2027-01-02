@@ -406,6 +406,7 @@ describe('/recargar', () => {
     expect(screenText()).toContain('Total a pagar$26.27');
     await typeAndLeave(getField('Tu nombre'), 'Ana');
     await typeAndLeave(getField('Tu email (para el comprobante)'), 'ana@example.com');
+    await typeAndLeave(getField('Tu teléfono'), '+34 600 000 001');
     await selectOption(document.querySelector<HTMLSelectElement>('#rec-country')!, 'ES');
     await press(getButton('Realizar pago'));
     await waitFor(() => expect(backend.calls('create-netopia-recharge-intent')).toHaveLength(1));
@@ -429,6 +430,7 @@ describe('/recargar', () => {
     await typeAndLeave(amount(), '50');
     await typeAndLeave(getField('Tu nombre'), 'Ana');
     await typeAndLeave(getField('Tu email (para el comprobante)'), 'ana@example.com');
+    await typeAndLeave(getField('Tu teléfono'), '+34 600 000 001');
     await selectOption(document.querySelector<HTMLSelectElement>('#rec-country')!, 'ES');
     const pay = getButton('Realizar pago');
     try {
@@ -581,7 +583,7 @@ describe('/wallet', () => {
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('Pago no completado'));
     expect(screenText()).toContain('Intentar de nuevo');
-    await waitFor(() => expect(screenText()).toMatch(/CVV/));
+    await waitFor(() => expect(screenText()).toContain('El código de seguridad (CVV) no es correcto.'));
     onResult(() => json('credited'));
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));

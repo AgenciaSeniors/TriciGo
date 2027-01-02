@@ -1,12 +1,10 @@
 // ============================================================
 // TriciGo — NETOPIA error translation (Edge Function mirror)
 //
-// DUPLICATE of `packages/utils/src/netopia-errors.ts`. Edge Functions
-// run on Deno and don't import the `@tricigo/utils` package (which
-// is TypeScript/Node). Both copies share the same dataset (5 entries
-// at the time of writing) — when adding/changing entries, update
-// BOTH files to keep frontend (toast) and backend (push body)
-// consistent.
+// The other half of `packages/utils/src/netopia-errors.ts`, which Deno
+// cannot import. Both recognize the same messages of NETOPIA, and a
+// test compares them: a new one goes in BOTH. That one gives the key of
+// the text in the person's language; this one, the Spanish of the push.
 //
 // Used by: process-netopia-webhook/index.ts → sendPaymentNotification
 //

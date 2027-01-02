@@ -44,8 +44,8 @@ export type PayerCountry =
  * the country of now (or null), the screen shows it and the person decides. An installed app that does
  * not ask sends neither.
  *
- * `phone` is only ever the PAYER's: /recargar passes null, because the only
- * number it has is of the person who receives.
+ * `phone` is only ever one the payer's account confirmed: /recargar passes null. The
+ * payer writes one there, but nobody checked it, and the country is always chosen.
  */
 export function payerCountry(chosen: unknown, phone: string | null, shown?: unknown): PayerCountry {
   if (chosen !== undefined && chosen !== null) {
@@ -72,6 +72,17 @@ export function payerCountry(chosen: unknown, phone: string | null, shown?: unkn
 export function confirmedPhone(user: { phone?: string | null; phone_confirmed_at?: string | null }): string | null {
   const digits = (user.phone ?? '').replace(/\D/g, '');
   return digits && user.phone_confirmed_at ? `+${digits}` : null;
+}
+
+/**
+ * What NETOPIA answered, as it can be kept. The row of the payment is read by whoever gets the recharge, who is not
+ * always who pays. The phone and the email of who pays go out first and then comes the cut: the other way round, the
+ * cut can leave a piece of them. Whatever NETOPIA sends, it never throws: the payment still has to be closed.
+ */
+export function keptAnswer(text: unknown, payer: Pick<NetopiaBilling, 'phone' | 'email'>): string {
+  const phone = payer.phone && `\\+?${payer.phone.replace(/\D/g, '').split('').join('[\\s().-]*')}`;
+  const said = [phone, payer.email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')].filter(Boolean).join('|');
+  return (said ? String(text).replace(new RegExp(said, 'gi'), '***') : String(text)).slice(0, 500);
 }
 
 export function netopiaBilling(payer: {
@@ -124,11 +135,14 @@ export function originHeaders(headers: Headers): { ipcountry: string | null; nam
 }
 
 /** NETOPIA's refusal of a payment with the fields it complains about, by name and never by value. */
-export function netopiaRefusal(error: { code?: string; message?: string; details?: unknown } | undefined): string {
+export function netopiaRefusal(
+  error: { code?: string; message?: string; details?: unknown } | undefined,
+  payer: Pick<NetopiaBilling, 'phone' | 'email'>,
+): string {
   const message = error?.message ?? error?.code ?? 'NETOPIA did not return a paymentURL';
   // What comes in `details` is theirs: anything but a list with names is not worth losing the refusal for.
   const fields = (Array.isArray(error?.details) ? error.details : [])
     .map((detail: { field?: unknown } | null) => detail?.field)
     .filter((field): field is string => typeof field === 'string' && field !== '');
-  return fields.length ? `${message} (${fields.join(', ')})` : message;
+  return keptAnswer(fields.length ? `${message} (${fields.join(', ')})` : message, payer);
 }

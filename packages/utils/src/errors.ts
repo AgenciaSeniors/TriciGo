@@ -90,6 +90,20 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
       return t ? t('common:errors.service_type_inactive') : 'Este servicio no está disponible en este momento. Elige otro.';
     }
 
+    // createRechargeIntent: why a card payment did not start.
+    switch (e.code) {
+      case 'RECHARGE_TIMEOUT':
+        return t ? t('common:errors.recharge_timeout') : 'La conexión tardó demasiado. Verifica tu red e intenta de nuevo.';
+      case 'RECHARGE_LIMIT':
+        return t ? t('common:errors.recharge_limit') : 'Pasaste el límite de recargas. Inténtalo más tarde.';
+      case 'RECHARGE_RATE_UNAVAILABLE':
+        return t ? t('common:errors.recharge_rate_unavailable') : 'Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.';
+      case 'RECHARGE_COMPANY_NOT_ALLOWED':
+        return t ? t('common:errors.recharge_company_not_allowed') : 'No puedes recargar esta empresa. Habla con quien la administra o escribe a soporte.';
+      case 'region_unsupported':
+        return t ? t('common:errors.card_region') : 'No se puede pagar con tarjeta desde tu país. Pídele a alguien fuera de Cuba que haga el pago.';
+    }
+
     // HTTP status-based errors
     const status = e.status ?? e.statusCode ?? (e.code === 'PGRST301' ? 401 : undefined);
     if (status === 401 || status === 403) {
@@ -106,6 +120,10 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
     }
     if (typeof status === 'number' && status >= 500) {
       return t ? t('common:errors.server') : 'Error del servidor. Intenta más tarde.';
+    }
+
+    if (e.code === 'RECHARGE_NOT_STARTED') {
+      return t ? t('common:errors.recharge_not_started') : 'No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.';
     }
 
     // Transport failure. supabase-js/postgrest-js do NOT reject with a

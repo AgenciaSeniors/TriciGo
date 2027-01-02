@@ -22,7 +22,8 @@ import { sanitizePayerName } from '../_shared/sanitize.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
-import { type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
+import { typedPhone } from '../_shared/billing-country.ts';
+import { keptAnswer, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
 import { rechargeRecipient, RECIPIENT_UNAVAILABLE_DETAIL } from '../_shared/recharge-recipient.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -119,10 +120,10 @@ async function callNetopiaCardStart(args: {
   try {
     parsed = text ? JSON.parse(text) as NetopiaStartResponse : {};
   } catch (_err) {
-    throw new Error(`netopia returned non-JSON response (HTTP ${resp.status}): ${text.slice(0, 500)}`);
+    throw new Error(`netopia returned non-JSON response (HTTP ${resp.status}): ${keptAnswer(text, args.billing)}`);
   }
   if (!resp.ok && !parsed.error && !parsed.payment) {
-    throw new Error(`netopia HTTP ${resp.status}: ${text.slice(0, 500)}`);
+    throw new Error(`netopia HTTP ${resp.status}: ${keptAnswer(text, args.billing)}`);
   }
   return parsed;
 }
@@ -152,8 +153,8 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { phone, amount_usd, payer_email, payer_name, billing_country } = (await req.json()) as {
-      phone?: string; amount_usd?: number; payer_email?: string; payer_name?: unknown;
+    const { phone, amount_usd, payer_email, payer_name, payer_phone, billing_country } = (await req.json()) as {
+      phone?: string; amount_usd?: number; payer_email?: string; payer_name?: unknown; payer_phone?: unknown;
       /** TG-491: the country of the payer's card, ISO 3166-1 alpha-2. */
       billing_country?: string;
     };
@@ -266,10 +267,11 @@ Deno.serve(async (req) => {
     }
 
     // Billing block: the cardholder is the PAYER (abroad), NOT the recipient, with the name, the
-    // email and the country they wrote (TG-491). Deliberately nothing of the recipient: their name
-    // would go on the payer's hosted page and make this public EF a phone→full-name enumeration
-    // vector, and their phone is not the payer's.
-    const billing = netopiaBilling({ country: cardCountry.country, email: payer_email, phone: null, fullName: payerName });
+    // email, the phone and the country they wrote (TG-491). Deliberately nothing of the recipient: their
+    // name would go on the payer's hosted page and make this public EF a phone→full-name enumeration
+    // vector, and their phone is not the payer's. The payer's goes only to NETOPIA: the recipient can
+    // read the row above, and the logs do not carry it.
+    const billing = netopiaBilling({ country: cardCountry.country, email: payer_email, phone: typedPhone(payer_phone), fullName: payerName });
     console.log('[netopia] payer', { intent: intent.id, country: cardCountry.country.code, from: cardCountry.from, ...originHeaders(req.headers) });
 
     // Return URL: NETOPIA uses a single redirect (no ok/cancel distinction — the
@@ -295,15 +297,16 @@ Deno.serve(async (req) => {
         billing,
       });
     } catch (netopiaErr) {
+      const msg = String(netopiaErr);
       await supabase.from('payment_intents')
-        .update({ status: 'failed', error_message: String(netopiaErr), updated_at: new Date().toISOString() })
+        .update({ status: 'failed', error_message: msg, updated_at: new Date().toISOString() })
         .eq('id', intent.id);
-      return J(502, { ok: false, error: 'netopia_error', detail: String(netopiaErr) });
+      return J(502, { ok: false, error: 'netopia_error', detail: msg });
     }
 
     const paymentURL = netopiaResp.payment?.paymentURL;
     if (!paymentURL) {
-      const msg = netopiaRefusal(netopiaResp.error);
+      const msg = netopiaRefusal(netopiaResp.error, billing);
       await supabase.from('payment_intents')
         .update({ status: 'failed', error_message: `netopia: ${msg}`, updated_at: new Date().toISOString() })
         .eq('id', intent.id);

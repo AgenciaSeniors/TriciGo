@@ -95,7 +95,10 @@ function holdTheAnswer() {
   });
   return (refusedWith: string | null) => act(async () => { give(refusedWith); await new Promise((resolve) => setTimeout(resolve, 30)); });
 }
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await i18n.changeLanguage('es');
+});
 
 describe('/wallet', { timeout: 30_000 }, () => {
   async function open(phone: string | null, phoneConfirmed = true) {
@@ -563,6 +566,7 @@ describe('/recargar', { timeout: 30_000 }, () => {
     await typeInto(getField('Monto a recargar (USD)'), '50');
     await typeInto(getField('Tu nombre'), 'Ana Díaz');
     await typeInto(getField('Tu email (para el comprobante)'), 'ana@example.com');
+    await typeInto(getField('Tu teléfono'), '+1 305 555 0123');
   }
 
   it('starts with none, and does not pay until the payer chooses it', async () => {
@@ -577,7 +581,39 @@ describe('/recargar', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(MISSING);
     await press(getButton('Realizar pago'));
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]!.body).toMatchObject({ phone: '+5355550100', payer_name: 'Ana Díaz', billing_country: 'US' });
+    expect(sent()[0]!.body).toMatchObject({ phone: '+5355550100', payer_name: 'Ana Díaz', payer_phone: '+13055550123', billing_country: 'US' });
+  });
+
+  // Without it, NETOPIA's page stops to ask for it, in Romanian.
+  it('asks for the phone of who pays, with the code of the country, and does not pay without it', async () => {
+    await fill();
+    await selectOption(country(), 'US');
+    // The third is a mobile of Panama, which would become a Cuban one; the last has more digits than NETOPIA takes.
+    for (const wrong of ['', '305 555 0123', '6612 3456', '+1 305', '+53 7 555 012', '+1 305 555 0123 4567']) {
+      await typeInto(getField('Tu teléfono'), wrong);
+      await press(getButton('Realizar pago'));
+      expect(screenText()).toContain('Escribe tu número con el + y el código de tu país');
+      expect(document.activeElement).toBe(getField('Tu teléfono'));
+    }
+    expect(sent()).toHaveLength(0);
+  });
+
+  // The rule of a contact leaves Cuban landlines out, because it has to get an SMS. This one does not.
+  it.each([['+53 7 555 0123', '+5375550123'], ['+53 5555 0100', '+5355550100'], ['+507 6612-3456', '+50766123456']])('pays with %s', async (typed, phone) => {
+    await fill();
+    await selectOption(country(), 'US');
+    await typeInto(getField('Tu teléfono'), typed);
+    await press(getButton('Realizar pago'));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]!.body).toMatchObject({ payer_phone: phone });
+  });
+
+  it('does not ask for it when Stripe takes the payment', async () => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: 'stripe' }]));
+    backend.onFunction('create-stripe-recharge-intent', () => json({ ok: false, error: 'stripe_error' }, { status: 502 }));
+    await renderScreen(RechargePage);
+    await waitFor(() => expect(screenText()).toContain('Stripe'));
+    expect(document.getElementById('rec-tel')).toBeNull();
   });
 
   it('does not let the country change while the payment is being opened', async () => {
@@ -596,6 +632,27 @@ describe('/recargar', { timeout: 30_000 }, () => {
     expect(chosen()).toBe('Estados Unidos');
     await act(async () => answer());
     await waitFor(() => expect(country().disabled).toBe(false));
+  });
+
+  // The server answers in Spanish, in English or with what NETOPIA said: none of that reaches who pays (TG-491).
+  it.each([
+    ['netopia_error', 502, '{"code":"51","message":"Invalid merchant"}', 'web:recharge.error'],
+    ['not_configured', 503, 'NETOPIA live credentials not set', 'web:recharge.error'],
+    ['fx_unavailable', 503, 'Tipo de cambio no disponible', 'common:errors.recharge_rate_unavailable'],
+    ['recipient_not_found', 404, 'Este número no es usuario de TriciGo.', 'web:recharge.recipient_not_found'],
+    ['recipient_wallet_frozen', 409, 'La billetera del destinatario está suspendida.', 'web:recharge.error_recipient_frozen'],
+  ])('says why the payment did not start in the language of who pays: %s', async (error, status, detail, key) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    backend.onFunction('create-netopia-recharge-intent', () => json({ ok: false, error, detail }, { status }));
+    await fill();
+    await selectOption(country(), 'US');
+    await press(getButton('Realizar pago'));
+    await waitFor(() => expect(screenText()).toContain(i18n.t(key)));
+    await act(async () => { await i18n.changeLanguage('en'); });
+    await press(getButton(i18n.t('web:recharge.pay')));
+    await waitFor(() => expect(screenText()).toContain(i18n.t(key)));
+    expect(i18n.t(key)).not.toBe(i18n.t(key, { lng: 'es' }));
+    expect(screenText()).not.toContain(detail);
   });
 
   it('offers the common countries first and then all of them, by name', async () => {
