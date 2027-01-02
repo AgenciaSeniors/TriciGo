@@ -19,8 +19,6 @@ const ALLOWED: Record<string, string> = {
   'app/chat/[rideId].tsx': 'chat, left for later',
   // The trip screen is changed by open PR #1474: left for later.
   'app/trip/[id].tsx': 'trip, open PR #1474',
-  // La Piquera opens on a picture that goes up to the edge: the same button, in the same place, over it.
-  'src/components/assistant/parts.tsx': 'the assistant, over its pictures',
 };
 
 function walk(dir: string): string[] {

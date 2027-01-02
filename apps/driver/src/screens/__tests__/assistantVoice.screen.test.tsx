@@ -13,10 +13,12 @@ import { getButton, getField, press, queryAllButtons, renderScreen, screenText, 
 import { audioPlayers } from '@tricigo/screen-test/expo-audio';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
+import { BODY_RATIO } from '@tricigo/ui/character';
 import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 
 import AssistantRoute from '../../../app/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
+import { LOOKS } from '@/components/assistant/looks';
 import { VOICES } from '@/components/assistant/voices';
 import { useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -219,17 +221,21 @@ describe('the mouth', () => {
   });
   it('is not covered by the words on a short phone: the character stands a little higher', async () => {
     const size = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 360, height: 640, scale: 2, fontScale: 1 });
-    const topAt = async (height: number) => {
-      const screen = await renderScreen(() => <CharacterStage character="pancho" mode="talk" height={height} label="Pancho" />);
-      const top = parseFloat(byId('assistant-pose-talk')!.style.top);
+    const drawn = async (height: number, heard: boolean) => {
+      const screen = await renderScreen(() => <CharacterStage character="pancho" mode="talk" height={height} label="Pancho" voice={heard ? { text: 'Oye', mouth: () => 1 } : undefined} />);
+      const { top, width } = byId('assistant-pose-talk')!.style;
       await screen.unmount();
-      return top;
+      const [, mouth, , lips] = LOOKS.pancho.mouth;
+      return { top: parseFloat(top), mouthEnds: parseFloat(top) + ((mouth + lips) * parseFloat(width)) / BODY_RATIO };
     };
-    // The words take the last 76 points and a mouth ends at 212 on a phone of 360.
-    expect(await topAt(318)).toBe(-30);
-    expect(await topAt(275)).toBe(-43);
+    // The words take the last 76 points.
+    expect(await drawn(318, true)).toEqual(await drawn(318, false));
+    const quiet = await drawn(300, false);
+    const heard = await drawn(300, true);
+    expect(quiet.mouthEnds).toBeGreaterThan(300 - 76);
+    expect(heard.mouthEnds).toBeCloseTo(300 - 76);
     // With big letters there is hardly any picture: the head stays in it.
-    expect(await topAt(190)).toBe(-46);
+    expect((await drawn(190, false)).top - (await drawn(190, true)).top).toBe(16);
     size.mockRestore();
   });
   it('does not move for who asked for less movement, and the words are there', async () => {

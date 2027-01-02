@@ -63,8 +63,7 @@ const MOUTHS = [0, 1, 0, 2, -1, 1, 2, 0, 1, -1, -1] as const;
 const ARRIVE_STEPS = 10;
 /** A tablet does not need a head of forty centimetres. */
 const MAX_WIDTH = 520;
-/** On a phone of 360 points: where the mouths end, and what two lines of words take at the end of the picture. */
-const MOUTH_END = 212;
+/** What two lines of words take at the end of the picture. */
 const WORDS_ROOM = 76;
 
 function useTicks(running: boolean, ms = TICK_MS): number {
@@ -146,9 +145,10 @@ export function CharacterStage({ look, mode, height, label, voice, colors, hidde
     return () => setOnTop(false);
   }, []));
   const arriving = mode === 'arrive' && !still;
-  // On a short phone they stand a little higher, or the words would cover the mouth that says them.
-  const lift = Math.min(Math.max((MOUTH_END * width) / 360 - (height - WORDS_ROOM), 0), 16);
   const body = bodyBox(look, width, height);
+  // While they are heard on a short phone they stand a little higher, or the words would cover the mouth that says them.
+  const mouthEnds = body.top + ((look.mouth[1] + look.mouth[3]) * body.width) / BODY_RATIO;
+  const lift = voice ? Math.min(Math.max(mouthEnds - (height - WORDS_ROOM), 0), 16) : 0;
   const pose = mode === 'think' || mode === 'serious' ? mode : mode === 'glad' || mode === 'arrive' ? 'glad' : 'talk';
 
   const arrived = useRef(onArrived);

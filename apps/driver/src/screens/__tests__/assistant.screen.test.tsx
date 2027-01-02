@@ -22,12 +22,13 @@ import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { BODY_RATIO, SHEET_OVER } from '@tricigo/ui/character';
 import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
-import { BODY_RATIO, LOOKS, SHEET_OVER } from '@/components/assistant/looks';
+import { LOOKS } from '@/components/assistant/looks';
 import { refreshAssistantOpen, setAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
