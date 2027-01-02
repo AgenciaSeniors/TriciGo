@@ -149,7 +149,7 @@
   "push": {
     "title": "Avisos neste navegador",
     "switch": "Receber avisos aqui",
-    "detail": "Quando seu motorista aceita, chega ou escreve para você, mesmo sem o TriciGo aberto.",
+    "detail": "Quando o motorista aceita a viagem, chega ou escreve, mesmo sem o TriciGo aberto.",
     "note": "São os mesmos avisos dos apps e seguem o que você escolheu em «Notificações». Se você sair da conta, eles são desligados.",
     "blocked_title": "Os avisos estão bloqueados",
     "blocked": "Seu navegador está bloqueando os avisos do TriciGo. Permita-os nas permissões do site e volte a esta página.",

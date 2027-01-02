@@ -149,7 +149,7 @@
   "push": {
     "title": "Notifications in this browser",
     "switch": "Get notifications here",
-    "detail": "When your driver accepts, arrives or writes to you, even if TriciGo is not open.",
+    "detail": "When the driver accepts the ride, arrives or sends a message, even if TriciGo is not open.",
     "note": "They are the same ones the apps get and follow what you chose under “Notifications”. They turn off if you sign out.",
     "blocked_title": "Notifications are blocked",
     "blocked": "Your browser is blocking TriciGo notifications. Allow them in the site permissions and come back to this page.",
