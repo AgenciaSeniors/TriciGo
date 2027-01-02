@@ -2,6 +2,8 @@
 
 Registro de lo que encuentran las rondas de prueba en el emulador. Sirve para volver a probar cada bug cuando se arregla. Cómo se arma el emulador y con qué cuentas se prueba: `CLAUDE.md` § "Rondas de prueba en el emulador". Para que otro dev haga una ronda con su Claude y reporte lo que encuentre: `docs/qa/guia-rondas.md`.
 
+For the [TG-12 driver regression checklist](driver-round/tg12.md), use the dated index of 43 resolved Jira errors and the four device result columns. Earlier reports below retain their original status at the time of testing.
+
 **Estados:**
 - **abierto:** nadie lo está arreglando.
 - **en arreglo:** hay una sesión o un PR trabajando en él (va anotado).
@@ -12,6 +14,30 @@ Registro de lo que encuentran las rondas de prueba en el emulador. Sirve para vo
 Cada ronda empieza volviendo a probar los que están en "arreglado". Si vuelve a pasar, regresa a "abierto" con una nota.
 
 Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y su ficha lleva dos líneas más: **Gravedad** (grave, media o menor) y **Jira** (la clave del Error). Cómo se clasifica y se carga: `docs/qa/plan-2.0.0.md`, sección 5.
+
+## Driver email receipt (TG-509)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-509](https://edua56621636.atlassian.net/browse/TG-509) | Driver Expo web | Ask for a sign-in link. Edit the address while waiting. The receipt names the edited address although only the original was submitted. | Media | abierto |
+
+2026-12-29, 16:41–16:43 UTC · 1.8.1 · master 21da320ab · Linux Chromium,
+touch emulation at 320, 360 and 412 px. One local request per case.
+[Pending](driver-round/tg509-pending.png) · [Receipt](driver-round/tg509-receipt.png) ·
+[Control](driver-round/tg509-control.png) · [Steps and proposed fix](../superpowers/plans/2026-12-29-tg509-driver-email.md).
+No real email was sent. Native checks are pending.
+
+## Driver sign-in preflight (TG-508)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-508](https://edua56621636.atlassian.net/browse/TG-508) | Driver Expo web | Submit 1234567 and switch to email while the phone error is visible. It blocks the first tap on “Volver”. The same tap works once the message clears. | Media | abierto |
+
+2026-12-29, 16:14–16:15 UTC · 1.8.1 · master 21da320ab · Linux Chromium,
+touch emulation at 320, 360 and 412 px. [First tap](driver-round/tg508-early.png)
+and [later tap](driver-round/tg508-late.png) show the screen before each touch.
+[Reproduction and proposed fix](../superpowers/plans/2026-12-29-tg508-driver-toast.md).
+Native confirmation is pending.
 
 ## Contact sheet check before device QA (TG-116)
 
