@@ -140,17 +140,34 @@ GROUP BY lt.type ORDER BY total DESC;
 --     transfer_in 1 — zero single-entry among them), so the allow-list costs no real
 --     coverage. Confirmed by simulation in a rolled-back transaction that a single-entry
 --     `commission` is still caught and labelled.
-SELECT 'UNBALANCED_TXN' AS check, lt.id::text AS txn, lt.type::text AS tx_type,
-       lt.idempotency_key, COUNT(le.id) AS entries, COALESCE(SUM(le.amount), 0) AS net,
-       CASE WHEN COUNT(le.id) = 0 THEN 'transaction has no entries at all'
-            WHEN COUNT(le.id) = 1 THEN 'single entry on an internal type: a leg was never written'
+--
+--     A SPLIT RIDE is several transactions (2027-01-02): one entry per payer
+--     (`ride_split_payment:<ride>:<user>`) and the two of the driver and the commission
+--     (`ride_driver_credit:<ride>`). None nets to 0 alone, so they are added up by ride: one that
+--     does not net to 0 lost a part. By ride and not all together, or two wrong ones could cancel
+--     out. Tested with real charges in supabase/tests/00831/run.sh: change both.
+WITH txn AS (
+  SELECT lt.id, lt.type::text AS tx_type, lt.idempotency_key,
+         substring(lt.idempotency_key FROM '^(?:ride_split_payment|ride_driver_credit):([0-9a-f-]{36})') AS split_ride,
+         COUNT(le.transaction_id) AS entries, COALESCE(SUM(le.amount), 0) AS net
+  FROM ledger_transactions lt
+  LEFT JOIN ledger_entries le ON le.transaction_id = lt.id
+  GROUP BY lt.id, lt.type, lt.idempotency_key
+)
+SELECT 'UNBALANCED_TXN' AS check, id::text AS txn, tx_type, idempotency_key, entries, net,
+       CASE WHEN entries = 0 THEN 'transaction has no entries at all'
+            WHEN entries = 1 THEN 'single entry on an internal type: a leg was never written'
             ELSE 'multi-leg transaction does not net to zero' END AS defect
-FROM ledger_transactions lt
-LEFT JOIN ledger_entries le ON le.transaction_id = lt.id
-GROUP BY lt.id, lt.type, lt.idempotency_key
-HAVING COUNT(le.id) = 0
-    OR (COUNT(le.id) = 1 AND lt.type::text NOT IN ('recharge', 'adjustment', 'refund'))
-    OR (COUNT(le.id) >= 2 AND COALESCE(SUM(le.amount), 0) <> 0);
+FROM txn
+WHERE entries = 0
+   OR (entries = 1 AND tx_type NOT IN ('recharge', 'adjustment', 'refund')
+       AND NOT (split_ride IS NOT NULL AND idempotency_key LIKE 'ride_split_payment:%'))
+   OR (entries >= 2 AND net <> 0 AND split_ride IS NULL)
+UNION ALL
+SELECT 'UNBALANCED_SPLIT_RIDE', split_ride, 'ride_payment', NULL, SUM(entries), SUM(net),
+       'the parts of a split ride do not net to zero: one is missing or wrong'
+FROM txn WHERE split_ride IS NOT NULL
+GROUP BY split_ride HAVING SUM(net) <> 0;
 
 -- 10b) GLOBAL DOUBLE-ENTRY IMBALANCE — entries belonging to MULTI-LEG (internal)
 --      transactions must net to 0 globally. Single-entry txns are external by design
@@ -158,10 +175,14 @@ HAVING COUNT(le.id) = 0
 --      admin adjustments / genesis (platform goodwill / opening balance). The naive
 --      "sum of ALL entries == 0" is WRONG for this ledger because recharges legitimately
 --      inject external value (sum today = 60,040 = 55,040 recharges + 5,000 admin credit).
+--      The entry of each payer of a split ride counts too: its other side is ride_driver_credit.
 SELECT 'GLOBAL_LEDGER_IMBALANCE' AS check, COALESCE(SUM(le.amount), 0) AS internal_double_entry_sum
 FROM ledger_entries le
 WHERE le.transaction_id IN (
   SELECT transaction_id FROM ledger_entries GROUP BY transaction_id HAVING COUNT(*) >= 2
+)
+OR le.transaction_id IN (
+  SELECT id FROM ledger_transactions WHERE idempotency_key LIKE 'ride_split_payment:%'
 )
 HAVING COALESCE(SUM(le.amount), 0) <> 0;
 
