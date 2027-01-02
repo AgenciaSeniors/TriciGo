@@ -16,28 +16,35 @@ import {
   corporateRequestFlow,
   corporateRequestKeys,
   webLocks,
+  type CorporateRequestKeyStore,
   type CorporateRequestOutcome,
 } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 
-export const corporateRequests = corporateRequestFlow(
-  corporateRequestKeys(
-    {
-      getItem: (key) => window.localStorage.getItem(key),
-      setItem: (key, value) => window.localStorage.setItem(key, value),
-      removeItem: (key) => window.localStorage.removeItem(key),
-    },
-    webLocks(),
-  ),
-);
+/** Where the browser keeps the id of a request, for a fleet's too (TG-18). */
+export const requestStore: CorporateRequestKeyStore = {
+  getItem: (key) => window.localStorage.getItem(key),
+  setItem: (key, value) => window.localStorage.setItem(key, value),
+  removeItem: (key) => window.localStorage.removeItem(key),
+};
+
+export const corporateRequests = corporateRequestFlow(corporateRequestKeys(requestStore, webLocks()));
+
+/** Why a request was not sent, or null for any other failure. */
+export function notSentKey(err: unknown): string | null {
+  const code = (err as { code?: string } | null)?.code;
+  if (code === CORPORATE_REQUEST_SESSION_CHANGED) return 'web:corporate_request.session_changed';
+  if (code === CORPORATE_REQUEST_KEY_STORAGE_FAILED) return 'web:corporate_request.storage_failed';
+  if (code === CORPORATE_REQUEST_KEY_CORRUPT) return 'web:corporate_request.storage_corrupt';
+  if (code === CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE) return 'web:corporate_request.lock_unavailable';
+  return null;
+}
 
 /** The text of a failed company request, for both web routes. */
 export function requestErrorText(err: unknown, t: (key: string) => string): string {
+  const notSent = notSentKey(err);
+  if (notSent) return t(notSent);
   const code = (err as { code?: string } | null)?.code;
-  if (code === CORPORATE_REQUEST_SESSION_CHANGED) return t('web:corporate_request.session_changed');
-  if (code === CORPORATE_REQUEST_KEY_STORAGE_FAILED) return t('web:corporate_request.storage_failed');
-  if (code === CORPORATE_REQUEST_KEY_CORRUPT) return t('web:corporate_request.storage_corrupt');
-  if (code === CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE) return t('web:corporate_request.lock_unavailable');
   if (code === CORPORATE_REQUEST_KEY_CONFLICT) return t('web:corporate_request.request_changed');
   return getErrorMessage(err);
 }

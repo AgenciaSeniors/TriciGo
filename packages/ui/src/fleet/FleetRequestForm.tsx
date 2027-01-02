@@ -7,13 +7,23 @@
 // ============================================================
 
 import React, { useState } from 'react';
-import { View, Pressable, Alert, ScrollView } from 'react-native';
+import { View, Pressable, Alert, Platform, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import type { FleetMemberInput } from '@tricigo/types';
-import { buildFleetRequest, createFleetRequestSubmission } from '@tricigo/api';
+import {
+  buildFleetRequest,
+  CORPORATE_REQUEST_KEY_CORRUPT,
+  CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
+  CORPORATE_REQUEST_KEY_STORAGE_FAILED,
+  CORPORATE_REQUEST_SESSION_CHANGED,
+  createFleetRequestSubmission,
+  processLock,
+  webLocks,
+  type CorporateRequestKeyStore,
+} from '@tricigo/api';
 import {
   FLEET_VEHICLE_TYPES,
   fleetOwnerContactPhone,
@@ -43,14 +53,24 @@ const ROW_ERROR_FIELDS: Partial<Record<keyof FleetMemberInput, keyof FleetReques
   driver_email: 'email',
 };
 
+// Nothing was sent, and why. The same words as a company's request, in both apps.
+const NOT_SENT_KEYS: Record<string, string> = {
+  [CORPORATE_REQUEST_SESSION_CHANGED]: 'rider:corporate.form_session_changed',
+  [CORPORATE_REQUEST_KEY_STORAGE_FAILED]: 'rider:corporate.form_storage_failed',
+  [CORPORATE_REQUEST_KEY_CORRUPT]: 'rider:corporate.form_storage_corrupt',
+  [CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE]: 'rider:corporate.form_lock_unavailable',
+};
+
 interface Props {
   ownerUserId: string;
   /** The phone of the session. Empty, the form asks for one and saves that as the contact. */
   ownerPhone: string;
+  /** The app's AsyncStorage: a request keeps its id there until it was sent whole. */
+  requestStore: CorporateRequestKeyStore;
   onSubmitted: () => void;
 }
 
-export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props) {
+export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSubmitted }: Props) {
   const { t } = useTranslation('driver');
 
   // A passenger who signed in with Google or Apple may have no phone on the session.
@@ -82,8 +102,9 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
   const [errors, setErrors] = useState<FleetRequestFormErrors>(noFleetRequestErrors);
   const [showFixFields, setShowFixFields] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  // Remembers the account a failed attempt created, so a retry reuses it.
-  const [submission] = useState(createFleetRequestSubmission);
+  // Every try is the same request for the server, also one whose answer was lost
+  // and one made after the app was closed half way. On the web the tabs share the store.
+  const [submission] = useState(() => createFleetRequestSubmission(requestStore, Platform.OS === 'web' ? webLocks() : processLock()));
 
   const toggleVehicleType = (id: string) => {
     setVehicleTypes((prev) =>
@@ -167,10 +188,14 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         members: validMembers,
       });
       await submission.submit(account, fleet);
+      // Not in a browser, where another tab may still have the form open. Nobody
+      // waits for the phone here: an id that stays does no harm.
+      if (Platform.OS !== 'web') void submission.forget(ownerUserId);
 
       onSubmitted();
     } catch (err) {
-      Alert.alert(t('common.error', { defaultValue: 'Error' }), getErrorMessage(err));
+      const notSent = NOT_SENT_KEYS[(err as { code?: string } | null)?.code ?? ''];
+      Alert.alert(t('common.error', { defaultValue: 'Error' }), notSent ? t(notSent) : getErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

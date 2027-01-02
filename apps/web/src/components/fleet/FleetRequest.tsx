@@ -4,7 +4,7 @@
 // requests of the app's form (packages/ui/src/fleet/FleetRequestForm.tsx).
 
 import { useRef, useState, type FormEvent } from 'react';
-import { buildFleetRequest, createFleetRequestSubmission } from '@tricigo/api';
+import { buildFleetRequest, createFleetRequestSubmission, webLocks } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { FleetMemberInput, FleetWithMembers } from '@tricigo/types';
 import type { FleetEditFormValues } from '@tricigo/utils/fleet/fleetEditForm';
@@ -25,12 +25,12 @@ import { Fields, TextField } from '@/components/ui/Field';
 import { Card, Group } from '@/components/ui/Group';
 import { Icon } from '@/components/ui/Icon';
 import styles from '@/components/ui/ui.module.css';
+import { notSentKey, requestStore } from '@/lib/corporateRequests';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { stillSignedIn } from '@/lib/useSession';
 import { DriverFields } from './DriverFields';
 import { fleetFailure } from './failures';
 import { FleetFields } from './FleetFields';
-import { fleetRequestId } from './requestId';
 
 const MAX_DRIVERS = 30;
 const ID = 'fleet-request';
@@ -51,7 +51,7 @@ const asMember = ({ value }: Driver): FleetMemberInput => ({
 /**
  * A request being written is the person's: it stays, with all that was typed,
  * until the server has it whole or they discard it. A try that failed can have
- * saved a part, and the next one completes that part (`requestId`).
+ * saved a part, and the next one completes that part (`submission`).
  */
 export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSent, onDiscard }: {
   userId: string;
@@ -75,8 +75,10 @@ export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSe
   const [failure, setFailure] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const oneAtATime = useOneAtATime();
-  // Every try is the same request for the server, also one whose answer was lost.
-  const [submission] = useState(() => createFleetRequestSubmission(fleetRequestId(userId)));
+  // Every try is the same request for the server, also one whose answer was lost,
+  // one made after a reload and one made in another tab: this page never forgets
+  // the id, and once TriciGo rejected the request the next one gets another.
+  const [submission] = useState(() => createFleetRequestSubmission(requestStore, webLocks()));
   const driversBox = useRef<HTMLDivElement>(null);
 
   const asksPhone = fleetOwnerPhoneIsAsked(ownerPhone);
@@ -178,7 +180,7 @@ export function FleetRequest({ userId, ownerPhone, owned, started, onStart, onSe
         onSent(await submission.submit(request.account, request.fleet));
       } catch (err) {
         console.error('Fleet request not sent:', err);
-        setFailure(t(fleetFailure(err).textKey));
+        setFailure(t(notSentKey(err) ?? fleetFailure(err).textKey));
       } finally {
         setSending(false);
       }

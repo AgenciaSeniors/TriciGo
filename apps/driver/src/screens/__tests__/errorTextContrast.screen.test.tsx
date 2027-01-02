@@ -258,7 +258,7 @@ const CASES: { name: string; base?: Record<Scheme, string>; show: () => Promise<
     name: 'fleet: a request with fields to fix',
     base: PAGE,
     show: async () => {
-      await renderScreen(FleetRequestForm, { ownerUserId: DRIVER, ownerPhone: '+5350000001', onSubmitted: () => undefined });
+      await renderScreen(FleetRequestForm, { ownerUserId: DRIVER, ownerPhone: '+5350000001', requestStore: AsyncStorage, onSubmitted: () => undefined });
       await typeInto(getField(drv('fleet.request_fleet_name')), 'TaxiHabana');
       await typeInto(getField(drv('fleet.request_city')), 'La Habana');
       await press(getByText('Moto'));

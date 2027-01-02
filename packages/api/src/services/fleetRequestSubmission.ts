@@ -1,20 +1,17 @@
 // ============================================================
 // TriciGo — one fleet request form session
-// corporate_accounts has no uniqueness on created_by, so creating the
-// account on every attempt left one more behind each time a later step
-// failed and the owner retried. The account is created once and every
-// retry reuses it, first bringing it up to date with the form (the
-// owner may have fixed the name or the email), while
-// fleetService.submitFleetRequest upserts the fleet and its drivers. A
-// new form (the screen mounted again) starts a new session.
+// corporate_accounts has no uniqueness on created_by, so a registration
+// that runs twice leaves two companies. Every try of a request carries the
+// same id, and the server gives the same company back for it (00793): also
+// when the answer was lost and nobody knows the company, when the owner
+// corrects the name before trying again, or after the app was closed half
+// way. The company is brought up to date with the form, and
+// fleetService.submitFleetRequest upserts the fleet and its drivers.
 //
-// That covers a retry only once the server answered. When the answer to
-// the registration itself was lost, nobody knows the account: 00863 gives
-// it back to an identical request within 10 minutes, and the owner who
-// corrects the name creates a second company. A form that passes a
-// `requestId` registers it with that id (00793) instead, so every try, a
-// corrected or a late one too, is the same company. The web does (TG-18);
-// without one, as in the apps, nothing changes.
+// The id is stored before the first send, per account, with the rules of a
+// company's request (corporate-request-key.ts): where it cannot be stored,
+// nothing is sent. A request that TriciGo already rejected is over, so the
+// next one gets another id.
 //
 // The account is not flagged is_fleet_owner here: since 00418/00434
 // only an admin can set that flag, so for any other user that update
@@ -25,13 +22,17 @@
 // form requires used to be dropped here without anyone noticing.
 // ============================================================
 
+import { corporateRequestKeys, type CorporateRequestKeyLock, type CorporateRequestKeyStore } from './corporate-request-key';
 import { CORPORATE_REQUEST_KEY_CONFLICT, corporateService } from './corporate.service';
 import { fleetService } from './fleet.service';
 import type { CorporateAccountStatus, FleetMemberInput } from '@tricigo/types';
 import { normalizeCubanPhone } from '@tricigo/utils';
 import { canAddFleetDrivers } from '@tricigo/utils/fleet/corporateScreen';
 
-type AccountRequest = Parameters<typeof corporateService.registerAccount>[0];
+type AccountRequest = Pick<
+  Parameters<typeof corporateService.submitClientRequest>[0],
+  'name' | 'contact_phone' | 'contact_email' | 'tax_id' | 'created_by'
+>;
 type FleetRequest = Omit<Parameters<typeof fleetService.submitFleetRequest>[0], 'corporate_account_id'>;
 
 /** The fleet request form as the owner filled it in. */
@@ -91,13 +92,6 @@ export function buildFleetRequest(form: FleetRequestFormValues): { account: Acco
   };
 }
 
-/** The id that names one request in the server, kept by whoever shows the form. */
-export interface FleetRequestId {
-  current(): string;
-  /** The request of that id was already decided: this one is another. */
-  renew(): string;
-}
-
 const contactOf = (account: AccountRequest) => ({
   name: account.name,
   contact_phone: account.contact_phone,
@@ -105,31 +99,35 @@ const contactOf = (account: AccountRequest) => ({
   tax_id: account.tax_id ?? null,
 });
 
-/**
- * The company of this request: the one the server has for its id, or a new one.
- * Asked on every try, so that one TriciGo rejected meanwhile is not used again.
- */
-async function companyOf(requestId: FleetRequestId, account: AccountRequest): Promise<{ id: string; asTyped: boolean }> {
-  const register = async (id: string) => {
-    try {
-      const kept = await corporateService.submitClientRequest({ ...account, request_id: id });
-      const typed = contactOf(account);
-      const asTyped = (Object.keys(typed) as (keyof typeof typed)[]).every((field) => (kept[field] ?? null) === typed[field]);
-      return { id: kept.id, status: kept.status, asTyped };
-    } catch (err) {
-      if ((err as { code?: string } | null)?.code !== CORPORATE_REQUEST_KEY_CONFLICT) throw err;
-      // It arrived before, with what the form said then.
-      const kept = await corporateService.findClientRequestByKey(id);
-      if (!kept) throw err;
-      return { id: kept.account_id, status: kept.status as CorporateAccountStatus, asTyped: false };
-    }
-  };
-  const company = await register(requestId.current());
-  return canAddFleetDrivers(company.status) ? company : register(requestId.renew());
+/** The company the server has for this id, made now if it had none. */
+async function companyOf(
+  requestId: string,
+  account: AccountRequest,
+): Promise<{ id: string; status: CorporateAccountStatus; asTyped: boolean }> {
+  try {
+    const kept = await corporateService.submitClientRequest({ ...account, request_id: requestId });
+    const typed = contactOf(account);
+    const asTyped = (Object.keys(typed) as (keyof typeof typed)[]).every((field) => (kept[field] ?? null) === typed[field]);
+    return { id: kept.id, status: kept.status, asTyped };
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code !== CORPORATE_REQUEST_KEY_CONFLICT) throw err;
+    // It arrived before, with what the form said then.
+    const kept = await corporateService.findClientRequestByKey(requestId);
+    if (!kept) throw err;
+    return { id: kept.account_id, status: kept.status as CorporateAccountStatus, asTyped: false };
+  }
 }
 
-export function createFleetRequestSubmission(requestId?: FleetRequestId) {
+/**
+ * One form. `store` is where the id lives (the phone's or the browser's), and
+ * `lock` must cover everybody who uses it: processLock() in an app, webLocks()
+ * in a browser, where tabs share the store.
+ */
+export function createFleetRequestSubmission(store: CorporateRequestKeyStore, lock: CorporateRequestKeyLock) {
+  const keys = corporateRequestKeys(store, lock, (ownerId) => `tricigo:fleet-request:${ownerId}`);
   let accountId: string | null = null;
+  /** The form keeps its id from the first try, whatever happens to the stored one. */
+  let requestId: string | undefined;
 
   return {
     /** The company of this request, once the server said which. */
@@ -138,19 +136,30 @@ export function createFleetRequestSubmission(requestId?: FleetRequestId) {
     },
     /** Answers the id of the company the fleet was saved on. */
     async submit(account: AccountRequest, fleet: FleetRequest): Promise<string> {
-      const company = requestId
-        ? await companyOf(requestId, account)
-        : accountId
-          ? { id: accountId, asTyped: false }
-          : { id: (await corporateService.registerAccount(account)).id, asTyped: true };
+      const ownerId = account.created_by;
+      requestId = await keys.claim(ownerId, requestId);
+      let company = await companyOf(requestId, account);
+      if (!canAddFleetDrivers(company.status)) {
+        requestId = await keys.replace(ownerId, requestId);
+        company = await companyOf(requestId, account);
+      }
       accountId = company.id;
       if (!company.asTyped) {
-        // Goes through the corp-admin row registerAccount creates; without
-        // it RLS makes this a no-op and the first values stay.
+        // Goes through the corp-admin row of the registration; without it RLS
+        // makes this a no-op and the first values stay.
         await corporateService.updateAccount(accountId, contactOf(account));
       }
       await fleetService.submitFleetRequest({ ...fleet, corporate_account_id: accountId });
       return accountId;
+    },
+    /**
+     * Drops the stored id, once the request was sent whole. Not where another
+     * form of the same account can still be open, as in the tabs of a browser:
+     * it would send a second request with an id of its own. A stored id that
+     * stays does no harm.
+     */
+    async forget(ownerId: string): Promise<void> {
+      if (requestId) await keys.clear(ownerId, requestId);
     },
   };
 }

@@ -16,10 +16,12 @@
 import { act, type AnchorHTMLAttributes } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
+import { buildFleetRequest, createFleetRequestSubmission, webLocks } from '@tricigo/api';
 import type { DriverFleet, FleetInviteSend, FleetMember, FleetMembership } from '@tricigo/types';
 import { flush, getButton, getField, inAct, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { removeWebLocks } from '@tricigo/screen-test/web-locks';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/profile/fleet' }));
@@ -28,6 +30,7 @@ vi.mock('next/link', () => ({ default: (props: AnchorHTMLAttributes<HTMLAnchorEl
 import FleetPage from '@/app/profile/fleet/page';
 import ProfilePage from '@/app/profile/page';
 import ProfileGuard from '@/app/profile/ProfileGuard';
+import { requestStore } from '@/lib/corporateRequests';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ANA = { id: uuid(1), phone: '+5355550101' };
@@ -195,6 +198,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await i18n.changeLanguage('es');
 });
 
@@ -528,6 +532,39 @@ describe('/profile/fleet, the request', () => {
     expect(accounts).toHaveLength(1);
     expect(accounts[0]).toMatchObject({ tax_id: '123' });
     expect(fleets).toHaveLength(1);
+  });
+
+  it('F03: nor does a form that was open in another tab when the request was sent', async () => {
+    await open(text('request_intro'));
+    await fillRequest();
+    // This tab has not read anything since: it still offers to send.
+    const other = buildFleetRequest({
+      ownerUserId: ANA.id, ownerPhone: ANA.phone, fleetName: 'TaxiHabana', taxId: '', city: 'La Habana', responsibleName: '', responsibleEmail: '',
+      vehicleTypes: ['moto_standard'], vehicleCount: '', zones: '', hoursStart: '', hoursEnd: '', ridesPerDay: '',
+      members: [{ driver_name: 'Marta Ruiz', driver_phone: '63334444' }],
+    });
+    await act(async () => { await createFleetRequestSubmission(requestStore, webLocks()).submit(other.account, other.fleet); });
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(text('owner_in_review')));
+    expect(accounts).toHaveLength(1);
+    expect(fleets).toHaveLength(1);
+    expect(drivers.map((d) => d.driver_name).sort()).toEqual(['Luis Gómez', 'Marta Ruiz']);
+
+    // The first one that was sent whole does not take the id away from the rest.
+    expect(window.localStorage.getItem(`tricigo:fleet-request:${ANA.id}`)).toContain('pending');
+  });
+
+  it.each([
+    ['cannot keep the id', 'storage_failed', () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); })],
+    ['has something that is not an id', 'storage_corrupt', () => window.localStorage.setItem(`tricigo:fleet-request:${ANA.id}`, 'nonsense')],
+    ['cannot hold the other tabs', 'lock_unavailable', () => removeWebLocks()],
+  ])('F03: a browser that %s sends nothing and says why', async (_what, key, breakIt) => {
+    await open(text('request_intro'));
+    await fillRequest();
+    breakIt();
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(tr(`corporate_request.${key}`, { ns: 'web' })));
+    expect(requests('POST', REGISTER)).toHaveLength(0);
   });
 
   it('F03: after a rejection, the next one is another request', async () => {

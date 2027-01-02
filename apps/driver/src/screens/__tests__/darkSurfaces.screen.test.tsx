@@ -31,6 +31,7 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Text, type TextProps } from '@tricigo/ui/Text';
 import { FleetEditForm, type FleetEditFormProps } from '@tricigo/ui/fleet/FleetEditForm';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FleetRequestForm } from '@tricigo/ui/fleet/FleetRequestForm';
 import { HistoryFilters } from '@tricigo/ui/HistoryFilters';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
@@ -284,7 +285,7 @@ function renderFleetEdit() {
 }
 
 function renderFleetRequest() {
-  return renderScreen(FleetRequestForm, { ownerUserId: 'owner', ownerPhone: '', onSubmitted: () => undefined });
+  return renderScreen(FleetRequestForm, { ownerUserId: 'owner', ownerPhone: '', requestStore: AsyncStorage, onSubmitted: () => undefined });
 }
 
 // The vehicle types that are not chosen: FLEET has the tricycle, a new request none.

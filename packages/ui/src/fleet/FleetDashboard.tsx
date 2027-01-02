@@ -23,7 +23,7 @@ import React, { useRef, useState } from 'react';
 import { Alert, Pressable, View, RefreshControl, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors, SCREEN_GUTTER, stateOpacity } from '@tricigo/theme';
-import { fleetService } from '@tricigo/api';
+import { fleetService, type CorporateRequestKeyStore } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
   canAddFleetDrivers,
@@ -54,6 +54,8 @@ export interface FleetDashboardProps {
   userId: string | undefined;
   /** Saved as the contact phone of a new fleet request. */
   ownerPhone: string;
+  /** The app's AsyncStorage: see FleetRequestForm. */
+  requestStore: CorporateRequestKeyStore;
   onBack: () => void;
   onAddDriver: (fleet: DriverFleet) => void;
   /** Opens the screen that edits the fleet's details (FleetEditForm). */
@@ -77,6 +79,7 @@ export function FleetDashboard({
   screen,
   userId,
   ownerPhone,
+  requestStore,
   onBack,
   onAddDriver,
   onEditFleet,
@@ -407,6 +410,7 @@ export function FleetDashboard({
           <FleetRequestForm
             ownerUserId={userId}
             ownerPhone={ownerPhone}
+            requestStore={requestStore}
             onSubmitted={requestSubmitted}
           />
         )}
