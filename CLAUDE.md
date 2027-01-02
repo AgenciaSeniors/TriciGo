@@ -2250,6 +2250,8 @@ Contrato: `docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md`
 - **Nadie lee «entregado» de un paquete que no se entregó:** el push, el SMS y el recibo preguntan a `_business_parcel_news()`. Un aviso nuevo al terminar un envío también.
 - **Las pantallas tampoco:** en la tienda el estado sale de `shipmentBadge()` (`shopParcel.ts`), que dice «Terminado» si no se pudo leer el paquete. Un viaje `completed` de un negocio, solo, no prueba que se entregó.
 - **Una devolución es el envío sin local** (`pickup_id` vacío). En la lista de S9 su `fare_cup` es lo que se reservó, no su precio: el precio está en la ida (`return.fare_cup`).
+- **Una página de la web que se vuelve a leer sola usa `useReadEvery`** (`lib/useRead.ts`), nunca un `setInterval` con `reload()`: cada `reload()` descarta la respuesta que venía, y con una red más lenta que el reloj la tienda no veía nunca el problema. Un paquete que no se pudo leer se dice y se sigue pidiendo, también con el viaje terminado.
+- **Un problema que el conductor contó por teléfono no está en esa lista:** se pasa a soporte desde la ficha del viaje (`RideParcel`).
 - **El equipo decide en `/undelivered-parcels`** (capacidad `parcels.act`: operador y admins). Lo que debe un negocio se ve en su ficha; el límite lo cambia solo un super admin, y pagar, solo un administrador del negocio.
 - Parcha diez cuerpos vivos; una migración que los redefina conserva sus líneas `-- 00873`. Exige la 00870 (la devolución tiene el clima de donde se recoge el paquete, no el del local) y la 00872 (quién sigue un envío y los cuerpos que deja), y va después de la 00868: ninguna de las tres puede ir después de esta. **Estado:** sin aplicar en prod.
 
