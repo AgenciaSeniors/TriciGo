@@ -2,6 +2,7 @@
 // changed stays. When it cannot be known, the app asks. Each row: the messages, from where, to where and when the
 // model says ("-": nothing), and what the app has to ask for ('': nothing).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CUBA_MUNICIPALITIES, CUBA_PROVINCES } from '../../../../packages/utils/src/cuba-geo';
 import { quoteAction } from './quote.ts';
 
 // Saturday the 2nd in Cuba, 20:40: in London it is already Sunday. Tomorrow is the 3rd.
@@ -226,4 +227,34 @@ describe('in one message', () => {
     ['quero ir de casa até a praia', 'casa', 'praia', '-', ''],
     ['un viaje de la calle 23 a la calle 42, mañana a las 8 pm', 'calle 23', 'calle 42', '03T20:00', ''],
   ])('%s: %s > %s > %s', check);
+});
+
+describe('the name of a place is not a day', () => {
+  it.each([
+    ['a Santo Domingo', '-', 'Santo Domingo', '-', ''],
+    ['a Santo Domingo el domingo', '-', 'Santo Domingo', '-', 'when'],
+    ['a Santo Domingo el domingo a las 10', '-', 'Santo Domingo', '03T10:00', ''],
+    ['a Santo Domingo el lunes a las 10', '-', 'Santo Domingo', '04T10:00', ''],
+    ['a Santo Domingo el lunes a las 10', '-', 'Santo Domingo', '03T10:00', 'when'],
+    ['el lunes a las 8 pm a Regla / ¿y a Santo Domingo?', '-', 'Santo Domingo', '04T20:00', ''],
+    ['how much from Santo Domingo to Regla?', 'Santo Domingo', 'Regla', '-', ''],
+    ['how much from Santo Domingo to Regla?', 'Regla', 'Santo Domingo', '-', 'from to'],
+    ['quanto custa para Santo Domingo?', '-', 'Santo Domingo', '-', ''],
+    ['a Primero de Enero', '-', 'Primero de Enero', '-', ''],
+    ['a Primero de Enero mañana a las 10', '-', 'Primero de Enero', '03T10:00', ''],
+    ['10 de Octubre a las 5', '-', '10 de Octubre', '03T05:00', ''],
+    ['a Diez de Octubre a las 5', '-', 'Diez de Octubre', '03T17:00', ''],
+    ['de Diez de Octubre a Regla', 'Regla', 'Diez de Octubre', '-', 'from to'],
+    ['a Regla el 10 de octubre a las 5', '-', 'Regla', '03T05:00', 'when'],
+    ['de 26 de Julio a Regla mañana', '26 de Julio', 'Regla', '-', 'when'],
+    ['de 26 de Julio a Regla mañana a las 9', '26 de Julio', 'Regla', '03T09:00', ''],
+  ])('%s: %s > %s > %s', check);
+  it('none of the provinces and municipalities is', () => {
+    const names = [...CUBA_PROVINCES, ...Object.values(CUBA_MUNICIPALITIES).flat()].map(({ label }) => label);
+    expect(names.length).toBeGreaterThan(180);
+    for (const name of names) {
+      check(`¿Cuánto cuesta ir a ${name}?`, '-', name, '-', '');
+      check(`¿Cuánto cuesta de ${name} a Regla el lunes a las 8 de la noche?`, name, 'Regla', '04T20:00', '');
+    }
+  });
 });

@@ -54,6 +54,12 @@ const MAYBE = new RegExp(`\\d|\\b(?:${MONTHS.flat().join('|')})\\b`);
 /** The same words, with the colon of an hour kept. */
 const withHours = (message: string): string => message.split(/(\d{1,2}:\d{2})/).map((piece, index) => (index % 2 ? piece : plain(piece))).join(' ');
 
+/** The municipalities of packages/utils/src/cuba-geo.ts with a day or a month in their name (Deno does not import it; conversation.test.ts
+ *  goes through all of them). "El 10 de octubre" is a date. */
+const MUNICIPALITIES = /(?<!\b(?:el|dia|the) )\b(?:santo domingo|primero de enero|(?:diez|10) de octubre)\b/g;
+/** The same words, with those names in one piece: what is inside is no day and no hour. */
+const withNames = (message: string): string => message.replace(MUNICIPALITIES, (name) => `_${name.replaceAll(' ', '_')}`);
+
 /** An hour of Cuba, "2026-12-29T05:00", that exists. */
 function isMoment(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return false;
@@ -136,12 +142,13 @@ export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, s
   const raw = said.flatMap((message) => message.split(CORRECTION));
   const latest = raw.length - said.at(-1)!.split(CORRECTION).length;
   const messages = raw.map(plain);
-  const written = raw.map(withHours);
+  const written = raw.map((message) => withNames(withHours(message)));
+  const dated = messages.map(withNames);
   const figures = written.map(inFigures);
   const unclear: Quote['unclear'] = [];
 
   // Without the time, "a las 8" and "para mañana" are no places.
-  const ends = figures.map((message) => endsIn(plain(withoutHours(message).replace(ALL_TIMES, ' zzz ')).replace(/(?:zzz ?)+/g, '; ')));
+  const ends = figures.map((message) => endsIn(inFigures(plain(withoutHours(message).replace(ALL_TIMES, ' zzz '))).replace(/(?:zzz ?)+/g, '; ')));
   const given = { from: typeof desde === 'string' && !HERE.test(plain(desde)) ? desde.trim() : '', to: typeof hasta === 'string' ? hasta.trim() : '' };
   const isIn = (value: string, places: readonly string[]): boolean => {
     const words = sound(inFigures(plain(value).replace(BEFORE, '')));
@@ -169,8 +176,8 @@ export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, s
   const isTimed = (message: string): boolean => TIME.test(message);
   // With an hour from the model, one in words is also one: "a las ocho". Without it, "las dos" can be two women.
   const timed = written.some(isTimed) || (!!cuando && figures.some(isTimed));
-  const hours = figures.map((message, index) => (cuando && daysIn(messages[index]!, '', String(cuando)).length ? message.replace(NOW, ' ') : message));
-  const when = isMoment(cuando) && timed && !isPast(cuando) && isTheDay(cuando, messages) && isTheHour(cuando, hours, latest, inCuba) ? cuando : null;
+  const hours = figures.map((message, index) => (cuando && daysIn(dated[index]!, '', String(cuando)).length ? message.replace(NOW, ' ') : message));
+  const when = isMoment(cuando) && timed && !isPast(cuando) && isTheDay(cuando, dated) && isTheHour(cuando, hours, latest, inCuba) ? cuando : null;
   // An hour that they said for this trip, some messages ago, is still the one, unless they said "¿y ahora?".
   const kept = written.some((message, index) => index < latest && isTimed(message) && !PAST.test(message) && (PRICE.test(message) || ends[index]!.to.length > 0)
     && !written.slice(index + 1).some((later) => later.search(NOW) >= 0));
