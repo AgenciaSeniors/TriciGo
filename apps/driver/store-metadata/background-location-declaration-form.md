@@ -1,43 +1,38 @@
 # Background Location Declaration Form — TriciGo Conductor (Google Play)
 
-> Draft pre-rellenado para pegar en **Play Console → App content → Sensitive app permissions → Location permissions → Background location**. Required for every AAB submission that requests `ACCESS_BACKGROUND_LOCATION` (declared in `apps/driver/app.json` Android permissions).
->
-> Without this declaration approved, Google Play blocks the production rollout regardless of the build's technical quality. Approval typically takes 24-72h after a complete submission.
-
----
+> **Working draft for Android. Do not submit.** The driver app declares
+> `ACCESS_BACKGROUND_LOCATION`. The additional behavior that depends on
+> this optional permission is still unverified. See the
+> [device checks for TG-110](../../../docs/superpowers/plans/2026-12-20-tg110-android-declaration.md#device-checks).
 
 ## 1. Policy compliance
 
-> "Do you confirm your app complies with Google Play's Location permissions policy?"
-
-**Yes.** TriciGo Conductor requests `ACCESS_BACKGROUND_LOCATION` for nearby ride offers while the driver is online and for tracking assigned rides, with prominent in-app disclosure shown before the system prompt, foreground permission requested first, and background usage scoped to the period the driver is online, including waiting for offers and tracking an active ride.
-
----
+Leave the compliance confirmation pending. Verify the release build on
+Android, the need for this permission and the supporting evidence before
+answering in Play Console.
 
 ## 2. App / feature purpose
 
-> "Describe the feature for which your app uses background location."
+Drivers go online to receive nearby offers. During an assigned ride,
+location updates help the passenger follow the driver's approach and the
+progress of the trip. A driver may switch to navigation or turn off the
+screen while the shift continues.
 
-**Nearby ride offers while online and live tracking for assigned ride passengers.**
+## 3. Android foreground service and optional background permission
 
-TriciGo Conductor is the driver-side app of the TriciGo ride-hailing platform (Cuba). While online without an assigned ride, the app maintains location tracking so the driver can receive nearby ride offers. When a ride ends, tracking returns to this waiting mode; it stops when the driver goes offline. When a driver accepts a ride request and is en route to the passenger pickup point (or driving with the passenger to their destination), the passenger's app shows the driver's marker moving in real time on the map. This feature is essential to:
+The app requests foreground location before the driver goes online. While
+the app is visible it can start a location foreground service with a
+notification. A running service can continue receiving updates when the
+driver switches apps, even if the separate background permission was denied.
+The installed Android location library checks foreground access for this
+path and does not require an “Allow all the time” grant to start it.
 
-1. **Passenger safety:** passengers see their assigned driver approaching and can confirm vehicle/identity match before getting in.
-2. **ETA accuracy:** the app recomputes ETA in real time as the driver moves, reducing pickup mismatches.
-3. **Trip integrity:** if a driver deviates from the route, both the passenger and TriciGo support can detect it. Used in dispute resolution.
-
-Without background location access, the marker stops updating the moment the driver minimizes the TriciGo Conductor app to take a phone call, check WhatsApp, switch to a navigation app, or turn the screen off — which is the realistic usage pattern of a Cuban professional driver.
-
----
-
-## 3. Why foreground-only (when-in-use) is not enough
-
-We considered using only `ACCESS_FINE_LOCATION` with foreground permission, which would avoid this declaration entirely. We rejected that approach because:
-
-- Drivers in Cuba routinely answer phone calls, switch apps for navigation (Google Maps / Maps.me), respond to passenger WhatsApp messages, and operate the app with the screen off (battery saving while waiting at lights or in queues).
-- While waiting online, foreground-only access would interrupt location tracking when the driver switches apps or turns the screen off, affecting nearby ride offers.
-- During an assigned ride, every such app switch would freeze the passenger's view of the driver marker, eroding the trust that ride-hailing requires.
-- Equivalent ride-hailing apps approved by Google Play (Uber Driver, Lyft Driver, DiDi Driver, Cabify Driver) all use background location for the same reason.
+A trip continuing with the app minimized demonstrates use of location
+outside the visible screen. That observation alone cannot establish a
+need for `ACCESS_BACKGROUND_LOCATION`. Test process recovery separately.
+Only describe a recovery benefit if a controlled comparison on the
+release build demonstrates it. If the comparison is inconclusive, keep
+the declaration on hold for a permission review.
 
 ---
 
@@ -53,9 +48,14 @@ When the driver taps **Conectarme**, the app checks foreground location permissi
 >
 > [Más tarde] [Permitir]
 
-Tapping **Permitir** opens the Android permission flow through `Location.requestBackgroundPermissionsAsync()`. The driver goes online after the system responds, whether permission was granted or denied. Tapping **Más tarde** goes online without opening the system flow. Both choices save the disclosure decision for this installation. Accepting a ride does not trigger another request.
+**Permitir** opens the Android background permission flow. **Más tarde**
+skips that request. The app records the choice for this installation and
+can proceed with the online request even if the driver declines background
+access. Accepting a ride does not trigger another request.
 
-**Screenshot pending.** Capture the disclosure in the Android dev client while the driver is still offline and save it to `apps/driver/store-metadata/screenshots/06-bg-location-disclosure.png` before submission.
+**Screenshot pending.** On the Android release build, capture the full
+disclosure while the driver is still offline. Compare the text shown on
+the device with the quote above before using the screenshot.
 
 ---
 
@@ -63,14 +63,20 @@ Tapping **Permitir** opens the Android permission flow through `Location.request
 
 > "Upload a ≤30 second video demonstrating the prominent disclosure, the system prompt, and the feature in action."
 
-**Recording pending.** Use a fresh installation in Spanish with foreground permission granted and background permission unset.
+**Recording pending.** Use an authorized QA account and a fresh Spanish
+installation on a real device. Grant foreground access first and leave
+background access unset. Keep personal information out of the recording.
 
 | Time | Scene |
 |---|---|
 | 0:00 - 0:05 | On the offline home screen, tap Conectarme. |
-| 0:05 - 0:12 | Show the full disclosure before the driver goes online. Tap Permitir. |
-| 0:12 - 0:19 | Show the Android permission screen and grant Todo el tiempo. Return to the app and show that the driver is now online. |
-| 0:19 - 0:30 | Accept a test ride, put the driver app in the background, and show the marker continuing to update on the passenger device. |
+| 0:05 - 0:12 | Show the disclosure before tapping Permitir. |
+| 0:12 - 0:19 | Show the Android permission flow and return to the app. |
+| 0:19 - 0:28 | Show the verified feature using a simulated ride. Record only behavior reproduced on this build. |
+
+Keep the control run with background access denied alongside the recording.
+A foreground service notification or moving marker alone cannot explain
+why the app needs the optional permission.
 
 **Production notes:**
 
@@ -96,19 +102,17 @@ The reviewer account is pre-onboarded as an approved driver, currently offline, 
 
 ## 7. Background usage scope
 
-> "When does your app use background location?"
-
-- **While the driver is online without a ride:** location tracking stays in waiting mode to support nearby ride offers (`mode: 'online'`, `rideId: null`).
-- **During an assigned ride:** location tracking supports passenger tracking (`mode: 'ride'`).
-- **When the ride completes:** tracking returns to waiting mode while the driver remains online.
-- **When the driver toggles offline:** background location tracking stops (the `isOnline` flag in the effect dependency).
-- **Not used** for ads, analytics, profile building, geofencing, behavioral targeting, advertising IDs, or purposes unrelated to driver availability and assigned rides. Validated in `apps/driver/PrivacyInfo.xcprivacy`: location is collected for `AppFunctionality` and `Analytics` purposes only, `NSPrivacyTracking = false`, no `NSPrivacyTrackingDomains`.
-
----
+- **Online, waiting for offers.** The location task refreshes the driver's availability with a heartbeat. Without an assigned ride it returns before sending ride points.
+- **Assigned ride.** While the app is active, the foreground watcher handles ride updates. When it is in the background, the task sends ride points for the assigned ride and can buffer them if delivery fails.
+- **After a ride.** If the driver remains online, the task returns to waiting mode.
+- **Off shift or signed out.** The app requests a stop when the driver goes offline. The task also stops when it confirms there is no active session.
 
 ## 8. Privacy policy URL
 
-`https://tricigo.com/privacy` — includes a dedicated section on driver-side location usage, retention, and the rider's complementary visibility.
+`https://tricigo.com/privacy`
+
+Verify the current published policy and Android data disclosures against
+the release build before submission. Record any discrepancy for review.
 
 ---
 
