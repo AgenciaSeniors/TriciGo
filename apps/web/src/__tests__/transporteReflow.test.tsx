@@ -19,6 +19,10 @@ async function renderHub() {
 it('bounds the coverage heading and gutters on narrow screens while keeping a scalable text floor', async () => {
   const page = await renderHub();
   const heading = page.querySelector('h1')!;
+  const map = page.querySelector('[data-region="la_habana"]')!;
+  const note = page.querySelector('#donde-funciona')!;
+  expect(note.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(page.querySelectorAll('[data-province]')).toHaveLength(getAllProvinces().length);
   expect(heading.textContent).toContain('Transporte en Cuba');
   // jsdom does not perform layout. Real font measurements are in docs/qa/tg17/province-index.
   expect(heading.getAttribute('style')).toContain('font-size:clamp(1.5rem, 15vw, 2.25rem)');

@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n/web';
 import { SupportMailRow } from '@/components/SupportContact';
 import { AccountPage } from '@/components/ui/AccountPage';
@@ -14,6 +15,7 @@ export default function AboutPage() {
     <AccountPage title={t('profile.menu_about')}>
       <section className={styles.stack}>
         <Card padded>
+          <Image src="/images/blog/bienvenidos-tricigo-cuba.webp" alt={t('home.demo_team')} width={1280} height={640} unoptimized style={{ width: '100%', height: 'auto', borderRadius: '1rem', marginBottom: '1rem' }} />
           <Wordmark />
           <p className={styles.prose}>{t('profile.about_description')}</p>
         </Card>

@@ -8,6 +8,7 @@
 // a session.
 
 import { useTranslation } from '@tricigo/i18n/web';
+import { ChapterGuide } from '@/components/ChapterGuide';
 import { HelpTopics } from '@/components/HelpTopics';
 import { SupportContact } from '@/components/SupportContact';
 import { AccountPage } from '@/components/ui/AccountPage';
@@ -29,6 +30,7 @@ export default function SupportHelp() {
         more={<Row icon="info" title={t('support.contact_page_link')} href="/contact" />}
       />
       <SupportTickets />
+      <ChapterGuide topic="safe" />
       <Group title={t('support.faq_title')}>
         <HelpTopics topics={topics} contactHref="#contacto" native />
       </Group>

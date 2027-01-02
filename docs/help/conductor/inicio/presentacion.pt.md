@@ -12,8 +12,8 @@
 }
 ---
 
-1. Na página inicial do [TriciGo](https://tricigo.com), role até **Para conductores**. Essa seção está em espanhol. Procure o título **¿Tienes moto, triciclo o auto?**
-2. Se quiser saber como começar, toque em **Mira cómo empezar**. A página para motoristas é aberta.
-3. Para instalar o app, use os botões dessa mesma seção. Escolha **Google Play** no Android ou **App Store** no iPhone. Confira se abriu a página do TriciGo Conductor.
+1. Na página inicial do [TriciGo](https://tricigo.com), procure La Piquera. Toque em **Como começar** para conferir os requisitos.
+2. Para instalar o app, procure **Para dirigir** depois das perguntas frequentes.
+3. Escolha **Google Play** no Android ou **App Store** no iPhone. Confira se a página é do TriciGo Conductor.
 
-Os outros botões de loja da página inicial levam ao app de passageiro. Se você abriu essa página, volte a **Para conductores**.
+Os botões de **Para viajar** levam ao app de passageiro.

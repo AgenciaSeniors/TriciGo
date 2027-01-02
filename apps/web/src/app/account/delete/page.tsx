@@ -100,7 +100,7 @@ export default function AccountDeletePage() {
   )}`;
 
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem', lineHeight: 1.7 }}>
+    <main data-public="legal" style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem', lineHeight: 1.7 }}>
       <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem' }}>
         {t('account_delete.title', { defaultValue: 'Eliminar tu cuenta de TriciGo' })}
       </h1>

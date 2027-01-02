@@ -85,7 +85,7 @@ export default async function BlogPage({
   const posts = slice?.items ?? [];
 
   return (
-    <main
+    <main data-public="blog"
       style={{ maxWidth: 800, margin: '0 auto', paddingBlock: '2rem', paddingInline: sidePadding, overflowWrap: 'anywhere' }}
     >
       <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem' }}>Blog</h1>
@@ -172,39 +172,19 @@ export default async function BlogPage({
               aria-label={articleTitle(post)}
               style={{ textDecoration: 'none', color: 'inherit' }}
             >
-              <article style={{ border: '1px solid var(--border-light)', borderRadius: '1rem', overflow: 'hidden' }}>
-                {post.cover_image_url ? (
-                  <div style={{ position: 'relative', width: '100%', height: 200 }}>
+              <article className="story-card" style={{ border: '1px solid var(--border-light)', borderRadius: '1rem', overflow: 'hidden' }}>
+                {post.cover_image_url && (
+                  <div style={{ position: 'relative', width: '100%', aspectRatio: '2 / 1' }}>
                     <Image
                       src={post.cover_image_url}
-                      alt={articleTitle(post)}
+                      alt=""
                       fill
                       sizes="(max-width: 800px) 100vw, 800px"
                       style={{ objectFit: 'cover' }}
                     />
                   </div>
-                ) : (
-                  // Without a cover, the night blue and the wordmark of the image a shared
-                  // post shows (opengraph-image.tsx). Orange stays for the button.
-                  <div
-                    style={{
-                      height: 'clamp(120px, 25vw, 200px)',
-                      background: '#1a1a2e',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Image
-                      src="/logo-wordmark-white.png"
-                      alt="TriciGo"
-                      width={180}
-                      height={43}
-                      style={{ width: 180, height: 'auto' }}
-                    />
-                  </div>
                 )}
-                <div style={panelPadding}>
+                <div className="story-copy" style={panelPadding}>
                   <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>
                     {articleTitle(post)}
                   </h2>

@@ -10,6 +10,7 @@
 // ============================================================
 
 import type { ReactNode } from 'react';
+import { ChapterGuide } from '@/components/ChapterGuide';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
@@ -39,7 +40,7 @@ const FEATURES: { icon: IconName; title: string; description: string }[] = [
   {
     icon: 'card',
     title: 'Recarga vía NETOPIA',
-    description: 'Carga tu billetera corporativa con tarjeta (USD). $100 a $10,000 por recarga.',
+    description: 'Consulta los límites y el total antes de recargar con tarjeta desde el exterior.',
   },
   {
     icon: 'chart',
@@ -53,7 +54,7 @@ const FEATURES: { icon: IconName; title: string; description: string }[] = [
   },
   {
     icon: 'people',
-    title: 'Empleados ilimitados',
+    title: 'Gestión del equipo',
     description: 'Agrega a todos tus empleados como pasajeros con rol de administrador o de empleado.',
   },
   {
@@ -63,8 +64,8 @@ const FEATURES: { icon: IconName; title: string; description: string }[] = [
   },
   {
     icon: 'tag',
-    title: 'Comisión reducida',
-    description: 'Para empresas calificadas, comisión de plataforma reducida (descuento al pasajero).',
+    title: 'Viajes por empleado',
+    description: 'Consulta quién viajó, el servicio utilizado y el gasto asociado.',
   },
 ];
 
@@ -80,10 +81,11 @@ function Question({ title, children }: { title: string; children: ReactNode }) {
 
 export default function EmpresasPage() {
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main data-public="business" style={{ maxWidth: 800, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={corporateServiceJsonLd} />
       {/* Hero */}
       <h1
+        className="public-story-title"
         style={{
           fontSize: 'clamp(1.25rem, 0.5rem + 9vw, 2.25rem)',
           fontWeight: 800,
@@ -102,14 +104,15 @@ export default function EmpresasPage() {
           marginBottom: '2rem',
         }}
       >
-        TriciGo te ofrece una solución B2B con cobertura ciudad por ciudad:
-        recarga sencilla vía NETOPIA, control de presupuesto mensual, flotas
-        exclusivas, reportes por empleado y facturas mensuales en PDF.
+        ¿Quién regresa a casa al cerrar el hotel? Organiza los traslados por turno,
+        fija el presupuesto y revisa los viajes de tu equipo en una sola cuenta.
       </p>
 
       <div style={{ marginBottom: '3rem' }}>
         <ButtonLink look="primary" href="/empresas/registro">Solicitar mi cuenta corporativa</ButtonLink>
       </div>
+
+      <ChapterGuide topic="business" />
 
       <Section size="large" title="Por qué TriciGo Empresas">
         <FeatureGrid>
@@ -141,19 +144,19 @@ export default function EmpresasPage() {
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
             <strong>Revisamos tu solicitud</strong> (sector, tamaño y caso de
-            uso) y te contactamos en 1 a 2 días hábiles.
+            uso) y te contactamos para continuar.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            <strong>Recargas tu billetera</strong> vía NETOPIA desde la cuenta
-            de tu empresa, en la app o en la web.
+            <strong>Recargas tu billetera</strong> desde la cuenta de empresa.
+            Revisa el importe y los métodos disponibles antes de confirmar.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
             <strong>Agregas a tus empleados</strong> con el teléfono de su
             cuenta TriciGo.
           </li>
           <li>
-            <strong>Tus empleados viajan</strong> con «Corporativo» como método
-            de pago. El costo se descuenta de tu billetera y descargas la
+            <strong>Tus empleados viajan</strong> con la cuenta de empresa cuando
+            el viaje cumple los límites de la cuenta. El costo se descuenta del saldo de la empresa y descargas la
             factura de cada mes.
           </li>
         </ol>
@@ -200,7 +203,7 @@ export default function EmpresasPage() {
           ¿Listo para empezar?
         </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
-          Te contactamos en 1 a 2 días hábiles.
+          Prepara los datos de tu empresa y una cuenta personal de TriciGo.
         </p>
         <ButtonLink look="primary" href="/empresas/registro">Solicitar mi cuenta corporativa</ButtonLink>
       </div>

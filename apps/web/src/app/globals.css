@@ -9,11 +9,6 @@
   100% { background-position: 200% 0; }
 }
 
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-12px); }
-}
-
 @keyframes fadeInUp {
   from { opacity: 0; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }
@@ -837,39 +832,21 @@ nav > .link-list a:not(:hover) {
   text-align: center;
 }
 
-/* Hero */
+.section.ride-intro {
+  padding-block: clamp(1.75rem, 5vw, 5rem);
+  background: var(--bg);
+}
+
 .hero {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4rem;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  gap: clamp(2rem, 4vw, 4rem);
   align-items: center;
-  min-height: calc(100vh - 70px);
-  padding-top: 2rem;
-  padding-bottom: 2rem;
-}
-
-.hero__visual {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
-.hero__phone-frame {
-  width: 340px;
-  height: auto;
-  border-radius: 2rem;
-  box-shadow: 0 25px 80px rgba(0, 0, 0, 0.12), 0 8px 24px rgba(0, 0, 0, 0.08), 0 0 60px var(--primary-alpha-20);
-  overflow: hidden;
-}
-
-.hero__phone-frame img {
-  display: block;
-  width: 100%;
-  height: auto;
 }
 
 .hero h1 {
-  font-size: clamp(2.25rem, 4.5vw, 3.5rem);
+  font-size: clamp(2.25rem, 5.5vw, 4.75rem);
+  letter-spacing: -0.055em;
   font-weight: 800;
   line-height: 1.1;
   margin-bottom: 1.25rem;
@@ -924,46 +901,6 @@ nav > .link-list a:not(:hover) {
   }
 }
 
-/* Steps grid (How it works) */
-.steps-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  overflow-wrap: anywhere;
-  gap: 3rem;
-  margin-top: 3.5rem;
-}
-
-.step-card {
-  text-align: center;
-  padding: 2rem min(1.5rem, 4vw);
-}
-
-.step-number {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--primary);
-  color: var(--on-primary);  /* TG-57 */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 1.25rem;
-  margin: 0 auto 1.25rem;
-}
-
-.step-card h3 {
-  font-weight: 700;
-  font-size: 1.15rem;
-  margin-bottom: 0.5rem;
-}
-
-.step-card p {
-  color: var(--text-secondary);
-  font-size: 0.95rem;
-  line-height: 1.5;
-}
-
 /* Services grid */
 .services-grid {
   display: grid;
@@ -975,24 +912,31 @@ nav > .link-list a:not(:hover) {
 
 .service-card {
   text-align: center;
-  padding: 2rem min(1.5rem, 4vw);
+  padding: 0.75rem 0.75rem 1.5rem;
   border-radius: 1rem;
   border: 1px solid var(--border-light);
   background: var(--bg-card);
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
-.service-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+.service-card:is(:focus-visible, :active) {
+  outline: 3px solid var(--primary-text);
+  outline-offset: 3px;
 }
 
-.service-card img {
-  width: 64px;
-  height: 64px;
-  object-fit: contain;
-  margin: 0 auto 1rem;
-  display: block;
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .service-card, .feature-card {
+      animation: ride-enter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 80%;
+    }
+  }
+}
+
+@keyframes ride-enter {
+  from { translate: 0 1rem; }
+  to { translate: 0 0; }
 }
 
 .service-card h3 {
@@ -1150,21 +1094,18 @@ nav > .link-list a:not(:hover) {
   .hero {
     grid-template-columns: 1fr;
     text-align: center;
-    min-height: auto;
-    gap: 2.5rem;
-    padding-top: 2rem;
-  }
-
-  .hero__phone-frame {
-    width: 240px;
+    gap: 1.75rem;
   }
 
   .hero p {
+    font-size: 1.05rem;
+    margin-bottom: 1.25rem;
     margin-left: auto;
     margin-right: auto;
   }
 
   .hero__buttons {
+    margin-bottom: 0.875rem;
     justify-content: center;
   }
 
@@ -1204,14 +1145,6 @@ nav > .link-list a:not(:hover) {
 }
 
 @media (max-width: 600px) {
-  .steps-grid {
-    grid-template-columns: 1fr;
-    gap: 2rem;
-    max-width: 400px;
-    margin-left: auto;
-    margin-right: auto;
-  }
-
   .services-grid {
     grid-template-columns: 1fr;
     max-width: 320px;
@@ -1341,14 +1274,13 @@ a.bento-tile:hover {
 .bento-tile--glow::before {
   content: '';
   position: absolute;
-  top: -45%;
-  right: -30%;
-  width: 220px;
-  height: 220px;
+  top: 0;
+  right: 0;
+  width: min(100%, 220px);
+  height: min(100%, 220px);
   border-radius: 50%;
-  background: var(--gradient-primary);
+  background: radial-gradient(circle at top right, var(--primary), transparent 72%);
   opacity: 0.14;
-  filter: blur(55px);
   z-index: 0;
   pointer-events: none;
 }
@@ -1973,32 +1905,6 @@ a.bento-tile:hover {
   }
 }
 
-/* ── Hero float animation ── */
-.hero__phone-frame {
-  animation: float 4s ease-in-out infinite;
-}
-
-.hero__visual {
-  position: relative;
-}
-
-.hero__visual::before {
-  content: '';
-  position: absolute;
-  width: 320px;
-  height: 320px;
-  border-radius: 50%;
-  background: var(--gradient-primary);
-  opacity: 0.12;
-  filter: blur(60px);
-  z-index: 0;
-}
-
-.hero__phone-frame {
-  position: relative;
-  z-index: 1;
-}
-
 /* ── Wallet gradient balance card ── */
 .wallet-balance-card {
   background: var(--gradient-primary);
@@ -2230,8 +2136,10 @@ a.bento-tile:hover {
 /* (Ride card styles consolidated in Premium section above) */
 
 /* ── Service card hover ── */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .service-card:hover { transform: translateY(-4px); }
+}
 .service-card:hover {
-  transform: translateY(-4px);
   box-shadow: var(--shadow-lg);
   background: var(--bg-card);
 }
@@ -2735,10 +2643,6 @@ a.bento-tile:hover {
   :root {
     --max-width: 1320px;
   }
-
-  .hero__phone-frame {
-    width: 380px;
-  }
 }
 
 /* ── Safe area padding for mobile ── */
@@ -2950,3 +2854,16 @@ html {
     display: none;
   }
 }
+
+.home-photo { border-radius: 1rem; overflow: hidden; margin-bottom: 1rem; width: 100%; }
+.home-photo img { object-fit: cover; height: auto; width: 100%; max-height: 16rem; }
+.ride-intro .hero__buttons { margin-bottom: 1rem; }
+@media (max-width: 560px) {
+  .section.ride-intro { padding-block: 1.3rem; }
+  .ride-intro .hero { gap: 1.2rem; }
+  .ride-intro .hero h1 { margin-bottom: .75rem; }
+  .ride-intro .hero p { font-size: .98rem; line-height: 1.4; margin-bottom: 1rem; }
+}
+
+/* Keep captions below the sticky header legible as full-bleed scenes pass under it. */
+body:has([data-journey]) .header-glass { background: var(--bg-card) !important; }

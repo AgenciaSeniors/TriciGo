@@ -1,0 +1,28 @@
+.frame {position:relative;border-radius:clamp(1rem,2.5vw,2rem);overflow:hidden;isolation:isolate;min-width:0}
+.frame img:first-child {display:block;width:100%;height:auto}
+.frame .coins {width:17%;height:auto;position:absolute;right:3%;bottom:3%;filter:drop-shadow(0 5px 4px #3e21094d)}
+.frame[data-place="safe"]::after {content:"";position:absolute;inset:0;background:radial-gradient(circle at 70% 32%,#ffdd7a42,transparent 20%);pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+ @supports(animation-timeline:view()){
+  .frame img:first-child {animation:closer linear both;animation-timeline:view();animation-range:entry 0% exit 100%}
+  .frame .coins {animation:arrive ease-out both;animation-timeline:view();animation-range:entry 10% cover 38%}
+  .frame[data-place="safe"]::after {animation:glow linear both;animation-timeline:view()}
+ }
+}
+@keyframes closer {from{transform:scale(1)}to{transform:scale(1.042)}}
+@keyframes arrive {from{transform:translateY(80%) rotate(-14deg)}to{transform:translateY(0)}}
+@keyframes glow {0%,100%{opacity:0}50%{opacity:1}}
+.guide {margin:1.65rem 0 2.45rem;background:var(--bg-light);color:var(--text-primary);border-radius:1.55rem;overflow:hidden;overflow-wrap:anywhere}
+.guide .frame {border-radius:0}
+.caption {padding:clamp(1rem,3vw,2rem)}
+.guide .caption h2 {font-size:clamp(1.35rem,3vw,2rem);font-weight:800;line-height:1.15;letter-spacing:-.045em;margin:0}
+.options {display:flex;flex-wrap:wrap;gap:.5rem;margin:1.2rem 0}
+.options button {cursor:pointer;border:1px solid var(--border);background:var(--bg-card);color:var(--text-primary);font:inherit;font-weight:650;font-size:.95rem;line-height:1.2;min-height:44px;border-radius:1.65rem;padding:.7rem 1rem;max-width:100%;overflow-wrap:anywhere}
+.options button[aria-pressed=true] {background:var(--primary);color:var(--on-primary);border-color:transparent}
+.options button:hover {border-color:currentColor}
+.options button:focus-visible {outline:3px solid currentColor;outline-offset:3px}
+.caption p {margin:0;line-height:1.55;color:var(--text-secondary);min-height:3.15em}
+.guide[data-guide="safe"] {background:#291f2b;color:#fff4dd}
+.guide[data-guide="safe"] p {color:#f3e5d8}
+@media(prefers-reduced-motion:no-preference){.caption p {animation:read .32s ease-out}}
+@keyframes read {from {opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}

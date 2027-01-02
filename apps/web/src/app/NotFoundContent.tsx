@@ -1,5 +1,7 @@
 'use client';
 
+import Image from 'next/image';
+import styles from '../components/scenes.module.css';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n/web';
 
@@ -10,6 +12,7 @@ export function NotFoundContent() {
   const { t } = useTranslation('web');
   return (
     <main style={{ maxWidth: 640, margin: '0 auto', padding: '4rem min(5vw, 1.5rem)', textAlign: 'center', overflowWrap: 'anywhere' }}>
+      <Image src="/images/escenas/pancho-piensa.webp" alt="" width={116} height={146} unoptimized className={styles.portrait} />
       <p style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>404</p>
       <h1
         style={{

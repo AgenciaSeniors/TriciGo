@@ -12,8 +12,8 @@
 }
 ---
 
-1. En la portada de [TriciGo](https://tricigo.com), baja hasta **Para conductores**. Busca el título **¿Tienes moto, triciclo o auto?**
-2. Si quieres saber cómo empezar, toca **Mira cómo empezar**. Se abre la página para conductores.
-3. Para instalar la app, usa los botones de esa misma sección. Elige **Google Play** en Android o **App Store** en iPhone. Comprueba que se abrió la ficha de TriciGo Conductor.
+1. En la portada de [TriciGo](https://tricigo.com), busca la sección de La Piquera. Para consultar los requisitos, toca **Mira cómo empezar**.
+2. Para instalar la app, baja hasta **Para conducir**, después de las preguntas frecuentes.
+3. Elige **Google Play** en Android o **App Store** en iPhone. Comprueba que se abrió la ficha de TriciGo Conductor.
 
-Los demás botones de tienda de la portada llevan a la app de pasajero. Si abriste esa ficha, vuelve a **Para conductores**.
+Los botones de **Para viajar** llevan a la app de pasajero.

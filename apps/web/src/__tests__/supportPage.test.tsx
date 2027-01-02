@@ -221,11 +221,11 @@ const TRANSLATED = {
     home: [
       {
         q: 'How do I pay for my ride?',
-        a: 'In cash, with TriciCoin balance or a mix of both. One TriciCoin equals one peso, so what you top up is what it is worth.',
+        a: 'Choose from the payment methods shown when booking. For a mixed payment, check how much comes from your TriciCoin balance and how much you owe in cash.',
       },
       {
         q: 'Do I need a credit card to ride?',
-        a: 'No. You can pay for your rides in cash, no card needed. If you would rather pay without cash, you top up TriciCoin balance from the app (that top-up is made by card) and the ride is deducted automatically.',
+        a: 'No. You can pay in cash without a card. You can also use your TriciCoin balance. Card payments for online top-ups are made from outside Cuba.',
       },
     ],
   },
@@ -238,11 +238,11 @@ const TRANSLATED = {
     home: [
       {
         q: 'Como pago minha viagem?',
-        a: 'Em dinheiro, com saldo TriciCoin ou de forma mista. Um TriciCoin equivale a um peso, então o que você carrega é o que vale.',
+        a: 'Escolha entre os métodos de pagamento disponíveis na reserva. Se usar pagamento misto, confira quanto sai do saldo TriciCoin e quanto deve pagar em dinheiro.',
       },
       {
         q: 'Preciso de cartão de crédito para viajar?',
-        a: 'Não. Você pode pagar suas viagens em dinheiro, sem cartão. Se preferir pagar sem dinheiro, você carrega saldo TriciCoin pelo app (essa recarga é feita com cartão) e a viagem é descontada automaticamente.',
+        a: 'Não. Você pode pagar em dinheiro, sem cartão. Também pode usar seu saldo TriciCoin. O pagamento com cartão para recarregar pelo site é feito fora de Cuba.',
       },
     ],
   },

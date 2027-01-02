@@ -1458,3 +1458,16 @@
     transition: none;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .button, a.row, button.row { transition: background-color 150ms ease, scale 150ms ease; }
+  .button:not(:disabled):active, a.row:active, button.row:enabled:active { scale: 0.985; }
+  @supports (animation-timeline: view()) {
+    .features > .card {
+      animation: feature-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
+@keyframes feature-in { from { translate: 0 10px; } to { translate: 0 0; } }

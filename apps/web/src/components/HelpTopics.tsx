@@ -15,6 +15,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
+import { HelpExample } from './AppExample';
 import { stripAccents } from '@tricigo/utils';
 import { SITE } from '@/lib/siteJsonLd';
 import type { HelpTopic } from '@/lib/support-faq';
@@ -262,6 +263,7 @@ export function HelpTopics({ topics, contactHref, native }: {
                     : t('help.copy_link_manual', { url: linkTo(topic.id) }))}
                 </span>
               </div>
+              {openId === topic.id && <HelpExample id={topic.id} />}
             </Topic>
           ))}
         </div>

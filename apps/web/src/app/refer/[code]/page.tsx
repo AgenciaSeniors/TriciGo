@@ -1,5 +1,8 @@
 'use client';
 
+import { Icon } from '@/components/ui/Icon';
+import { Wordmark } from '@/components/ui/Wordmark';
+
 import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -103,10 +106,10 @@ export default function ReferralLandingPage() {
         : 'var(--primary-alpha-10)';
 
   return (
-    <div
+    <main data-public="invite"
       style={{
         minHeight: '100vh',
-        background: 'linear-gradient(135deg, var(--primary), var(--primary-dark))',
+        background: 'var(--bg-page)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -127,7 +130,7 @@ export default function ReferralLandingPage() {
         {/* Brand */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
           <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
+            <Wordmark />
           </div>
         </div>
 
@@ -145,9 +148,7 @@ export default function ReferralLandingPage() {
             background: iconBg,
           }}
         >
-          <span style={{ fontSize: '2.25rem', lineHeight: 1 }}>
-            {succeeded ? '✓' : status === 'failed' ? '!' : '🎁'}
-          </span>
+          <Icon size={36} name={succeeded ? 'check' : status === 'failed' ? 'warning' : 'gift'} />
         </div>
 
         <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
@@ -273,7 +274,7 @@ export default function ReferralLandingPage() {
           {t('refer.visit_site', { defaultValue: 'Visitar tricigo.com' })}
         </Link>
       </div>
-    </div>
+    </main>
   );
 }
 

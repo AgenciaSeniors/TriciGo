@@ -4,6 +4,7 @@
 // /transporte subtree, the service landings and /uber-cuba (TG-16). Supports
 // ?ref=CODE referral capture via the <ReferralCapture /> client child.
 
+import { ChapterGuide } from '@/components/ChapterGuide';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { JsonLd } from '@/components/JsonLd';
@@ -39,7 +40,7 @@ const STEPS = [
   },
   {
     title: 'Completa tu registro',
-    body: 'Datos personales, tu vehículo (triciclo, moto o auto) y fotos de tus documentos: identidad, licencia de conducción y registro del vehículo.',
+    body: 'Añade tus datos y el vehículo. Sube las fotos y los documentos que la app te pida para ese tipo de vehículo.',
   },
   {
     title: 'Revisamos tus documentos',
@@ -58,26 +59,26 @@ const BENEFITS = [
   },
   {
     title: 'Precio claro, sin regateo',
-    body: 'Cada viaje muestra la tarifa antes de aceptar. El pasajero sabe cuánto paga y tú sabes cuánto ganas.',
+    body: 'Cada viaje muestra la tarifa antes de aceptar. Al terminar, comprueba cuánto cobrar en efectivo y revisa los movimientos en tu billetera.',
   },
   {
     title: 'Cobra en efectivo o saldo',
     body: 'Acepta viajes en efectivo o con TriciCoin. Tus ganancias quedan registradas en tu billetera dentro de la app.',
   },
   {
-    title: 'Viajes cerca de ti',
-    body: 'El mapa de demanda te muestra dónde hay más pasajeros para que no manejes vacío.',
+    title: '¿Solo envíos?',
+    body: 'Cuando aparezca «Solo mensajería», actívalo para recibir únicamente ofertas de envío.',
   },
 ];
 
 const FAQ = [
   {
     q: '¿Qué necesito para registrarme?',
-    a: 'Documento de identidad, licencia de conducción vigente, el registro de tu vehículo y una foto del vehículo. Todo se sube desde la app en el registro.',
+    a: 'Documento de identidad y fotos del vehículo. Si es motorizado, prepara también la licencia de conducción vigente y el registro. Revisa en la app los requisitos del vehículo elegido.',
   },
   {
     q: '¿Qué vehículos aceptan?',
-    a: 'Triciclos de pasajeros, motos y autos. También hay servicio de mensajería para paquetes.',
+    a: 'Triciclos, motos y autos. Si aparece la bicicleta, es solo para envíos. Cada vehículo necesita aprobación.',
   },
   {
     q: '¿Cuánto demora la aprobación?',
@@ -89,7 +90,7 @@ const FAQ = [
   },
   {
     q: 'Me invitó otro conductor, ¿qué hago con su código?',
-    a: 'Ingrésalo en el paso de datos personales del registro (o en Perfil → Referidos antes de tu primer viaje). Quien te invitó recibe su bono cuando completas tu primer viaje.',
+    a: 'Ingrésalo en el paso de datos personales del registro (o en Perfil → Referidos antes de tu primer viaje). Consulta las condiciones de la promoción en Referidos.',
   },
 ];
 
@@ -104,7 +105,7 @@ export default function ConductoresPage() {
   };
 
   return (
-    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main data-public="driver" style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Conductores' }]} />
@@ -114,17 +115,19 @@ export default function ConductoresPage() {
         <ReferralCapture />
       </Suspense>
 
-      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 className="public-story-title" style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Genera ingresos con tu vehículo
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
-        Maneja con TriciGo cuando quieras: triciclo, moto o auto. Precio claro por viaje,
-        sin regateo en la calle, y tú decides qué viajes aceptar. Registrarse es gratis.
+        Elige el vehículo aprobado que vas a usar. Cuando llegue una oferta, mira el
+        trayecto y el precio antes de decidir. Registrarte es gratis.
       </p>
 
       <div className="hero__store-buttons" style={{ justifyContent: 'flex-start', marginBottom: '3rem' }}>
         <StoreLinks app="driver" className="btn-store" label={(store) => `Descarga TriciGo Conductor en ${store}`} />
       </div>
+
+      <ChapterGuide topic="driver" />
 
       <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Cómo empezar

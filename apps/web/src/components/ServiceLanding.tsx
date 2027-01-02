@@ -5,6 +5,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
+import { ChapterGuide } from '@/components/ChapterGuide';
+import { ServiceStory } from '@/components/ServiceStory';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
 import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
@@ -71,7 +73,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main data-public="service" style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
@@ -79,21 +81,14 @@ export async function ServiceLanding({ slug }: { slug: string }) {
       <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: def.label }]} />
 
       {/* Hero */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-        <Image
-          src={def.img}
-          alt={def.label}
-          width={96}
-          height={96}
-          style={{ width: 96, height: 96, objectFit: 'contain' }}
-        />
-        <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, color: 'var(--text-primary)', margin: 0 }}>
-          {content.h1}
-        </h1>
-      </div>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, color: 'var(--text-primary)', margin: '0 0 0.75rem' }}>
+        {content.h1}
+      </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
         {content.intro}
       </p>
+
+      {isDelivery ? <ChapterGuide topic="parcel" /> : <ServiceStory story={slug === 'auto' ? 'auto' : slug === 'moto' ? 'moto' : 'triciclo'} />}
 
       <PublicFares
         table={fareTable}
@@ -158,6 +153,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12rem), 1fr))', gap: '0.75rem' }}>
             {others.map((o) => (
               <Link
+                className="place-choice"
                 key={o.slug}
                 href={`/${o.slug}`}
                 style={{

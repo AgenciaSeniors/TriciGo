@@ -43,6 +43,12 @@ describe.each([
   it('keeps the heading scale, section spacing and reading order', () => {
     const sections = document.querySelectorAll('main > section');
     expect(sections).toHaveLength(count);
+    if (Page === ContactPage) {
+      expect(document.querySelectorAll('main > section > h2 svg[aria-hidden="true"]')).toHaveLength(3);
+    } else {
+      expect(document.querySelector('[data-story="equipo"] img')?.getAttribute('src')).toContain('/escenas/turno.webp');
+      expect(document.querySelectorAll('[data-guide="business"] button')).toHaveLength(3);
+    }
     for (const section of sections) {
       const heading = section.querySelector('h2:first-child')!;
       expect(heading.textContent?.trim()).toBeTruthy();
@@ -91,9 +97,9 @@ describe('business page with enlarged text', () => {
       'Recarga vía NETOPIA',
       'Control de presupuesto',
       'Flota exclusiva (opcional)',
-      'Empleados ilimitados',
+      'Gestión del equipo',
       'Facturas mensuales PDF',
-      'Comisión reducida',
+      'Viajes por empleado',
     ]);
     for (const heading of headings) {
       const card = heading.parentElement!;

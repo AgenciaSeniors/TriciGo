@@ -3,6 +3,7 @@
 // alternative. Targets "uber en cuba", "¿hay uber en cuba?", "app de transporte
 // en cuba", "alternativa a La Nave". Server-rendered with BreadcrumbList.
 
+import { RideDemo } from '@/components/RideDemo';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
@@ -41,7 +42,7 @@ export default async function UberCubaPage() {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main data-public="travel" style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}
@@ -71,6 +72,8 @@ export default async function UberCubaPage() {
       >
         Pedir un viaje con TriciGo
       </Link>
+
+      <RideDemo comparison />
 
       {/* Body */}
       {UBER_CUBA.bodyParagraphs.map((para, i) => (

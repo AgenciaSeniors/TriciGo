@@ -1,5 +1,7 @@
 'use client';
 
+import { Wordmark } from '@/components/ui/Wordmark';
+
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -430,7 +432,7 @@ export default function LoginPage() {
         {/* Brand */}
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <div style={{ fontSize: '2.5rem', fontWeight: 800, lineHeight: 1.2 }}>
-            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
+            <Wordmark />
           </div>
           <h1 style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', fontWeight: 400, margin: '0.5rem 0 0' }}>
             {t(loginSubtitleKey(returnTo))}

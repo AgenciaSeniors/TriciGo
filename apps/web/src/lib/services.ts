@@ -24,7 +24,7 @@ export interface ServiceDef {
   /** Booking intent, independent of which vehicles the price table lists. */
   bookingService: ServiceTypeSlug;
   label: string;
-  /** Vehicle image in /public/images/vehicles. */
+  /** Decorative illustration for public service links. */
   img: string;
   /** A related blog post to cross-link. */
   blogSlug: string;
@@ -38,7 +38,7 @@ export const SERVICES: ServiceDef[] = [
     slug: 'triciclo',
     bookingService: 'triciclo_basico',
     label: 'Triciclo',
-    img: '/images/vehicles/triciclo.png',
+    img: '/images/vehicles/selection/triciclo.png',
     blogSlug: 'triciclo-electrico-cuba',
     blogLabel: 'el triciclo en Cuba',
     mode: 'passenger',
@@ -47,7 +47,7 @@ export const SERVICES: ServiceDef[] = [
     slug: 'moto',
     bookingService: 'moto_standard',
     label: 'Moto',
-    img: '/images/vehicles/moto.png',
+    img: '/images/vehicles/selection/moto.png',
     blogSlug: 'motorina-cuba-conductor-mensajero',
     blogLabel: 'la motorina como fuente de ingreso',
     mode: 'passenger',
@@ -56,7 +56,7 @@ export const SERVICES: ServiceDef[] = [
     slug: 'auto',
     bookingService: 'auto_standard',
     label: 'Auto',
-    img: '/images/vehicles/auto.png',
+    img: '/images/vehicles/selection/auto.png',
     blogSlug: 'tarifas-transporte-cuba-2026',
     blogLabel: 'las tarifas de transporte en Cuba 2026',
     mode: 'passenger',
@@ -65,7 +65,7 @@ export const SERVICES: ServiceDef[] = [
     slug: 'mensajeria',
     bookingService: 'mensajeria',
     label: 'Mensajería',
-    img: '/images/vehicles/mensajeria.png',
+    img: '/images/vehicles/selection/mensajeria.png',
     blogSlug: 'mensajeria-a-domicilio-la-habana',
     blogLabel: 'mensajería a domicilio en La Habana',
     mode: 'delivery',

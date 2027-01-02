@@ -157,6 +157,8 @@ describe('/blog', () => {
 
     const headings = root.querySelectorAll('article h2');
     expect(headings).toHaveLength(2);
+    expect(headings[0]!.closest('article')?.querySelector('img')?.getAttribute('src')).toBe('/cover.webp');
+    expect(headings[1]!.closest('article')?.querySelector('img')).toBeNull();
     headings.forEach((heading, i) => {
       const link = heading.closest('a')!;
       expect(link.getAttribute('aria-label')).toBe(heading.textContent);

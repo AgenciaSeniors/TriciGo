@@ -28,7 +28,7 @@ const contactLinkStyle = {
 export default function ContactPage() {
   const domainStart = SUPPORT_EMAIL.lastIndexOf('@') + 1;
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main data-public="contact" style={{ maxWidth: 800, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <h1 style={{ fontSize: 'clamp(1.5rem, 1.5rem + 3vw, 2rem)', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
         Contacto
       </h1>
@@ -36,7 +36,7 @@ export default function ContactPage() {
         Estamos disponibles para ayudarte con cualquier consulta sobre TriciGo.
       </p>
 
-      <Section title="Correo de soporte">
+      <Section icon="mail" title="Correo de soporte">
         <p>
           Para dudas, incidencias o solicitudes, escríbenos a{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`} style={contactLinkStyle}>
@@ -46,7 +46,7 @@ export default function ContactPage() {
         </p>
       </Section>
 
-      <Section title="WhatsApp">
+      <Section icon="chat" title="WhatsApp">
         <p>
           También puedes{' '}
           <SupportWhatsAppLink style={contactLinkStyle}>chatear con soporte por WhatsApp</SupportWhatsAppLink>
@@ -54,7 +54,7 @@ export default function ContactPage() {
         </p>
       </Section>
 
-      <Section title="Datos del operador">
+      <Section icon="building" title="Datos del operador">
         <p>
           TriciGo es un servicio operado por MACH DIGITAL TECH S.R.L.
         </p>

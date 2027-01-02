@@ -1,5 +1,6 @@
 // Server-rendered directory of Cuban provinces and published municipalities.
 
+import { ProvinceList } from '@/components/ProvinceList';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
@@ -45,7 +46,7 @@ export default async function TransporteHubPage() {
   };
 
   return (
-    <main className="transport-hub" style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main className="transport-hub" data-public="places" style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba' }]} />
@@ -81,6 +82,7 @@ export default async function TransporteHubPage() {
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Elige tu provincia
       </h2>
+      <ProvinceList provinces={provinces.map(({value,name})=>({value,name}))}>
       <ul
         data-provinces
         className="province-directory"
@@ -93,7 +95,7 @@ export default async function TransporteHubPage() {
         {provinces.map((p) => {
           const cities = getCitiesForProvince(p.value);
           return (
-            <li key={p.value}>
+            <li key={p.value} data-province={p.value}>
               <h3>
                 <Link href={`/transporte/${p.slug}`} prefetch={false}>{p.name}</Link>
               </h3>
@@ -113,6 +115,7 @@ export default async function TransporteHubPage() {
           );
         })}
       </ul>
+      </ProvinceList>
 
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '2.75rem 0 0.75rem', color: 'var(--text-primary)' }}>
         Rutas populares

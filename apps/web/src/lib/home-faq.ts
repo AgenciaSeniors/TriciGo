@@ -14,7 +14,7 @@ export interface HomeFaq {
 export const HOME_FAQS: HomeFaq[] = [
   {
     q: '¿Cómo funciona TriciGo?',
-    a: 'Descarga la app, ingresa tu destino, elige entre triciclo, moto o auto, y confirma tu viaje. Un conductor cercano te recoge y sigues el recorrido en el mapa en vivo.',
+    a: 'Descarga la app, ingresa tu destino, elige entre triciclo, moto o auto, y revisa el precio. El viaje se confirma cuando un conductor acepta. Desde ese momento puedes seguir su llegada en el mapa.',
   },
   {
     q: '¿En qué ciudades opera TriciGo?',
@@ -24,23 +24,23 @@ export const HOME_FAQS: HomeFaq[] = [
   },
   {
     q: '¿Cuánto cuesta un viaje?',
-    a: 'Siempre ves el precio estimado antes de confirmar, así sabes cuánto vas a pagar y nadie te clava. El monto depende de la distancia, el tipo de vehículo, la hora y, con mal tiempo, un recargo que ves antes de confirmar.',
+    a: 'El monto depende de la distancia, el tipo de vehículo, la hora y, con mal tiempo, un recargo que ves antes de confirmar. El total puede variar por la espera adicional o las paradas que aceptes.',
   },
   {
     q: '¿Necesito tarjeta de crédito para viajar?',
-    a: 'No. Puedes pagar tus viajes en efectivo, sin tarjeta. Si prefieres pagar sin efectivo, cargas saldo TriciCoin desde la app (esa recarga sí se hace con tarjeta) y el viaje se descuenta solo.',
+    a: 'No. Puedes pagar tus viajes en efectivo, sin tarjeta. También puedes usar saldo TriciCoin. El pago con tarjeta para recargar desde la web se realiza fuera de Cuba.',
   },
   {
     q: '¿Cómo pago mi viaje?',
-    a: 'En efectivo, con saldo TriciCoin o de forma mixta. Un TriciCoin equivale a un peso, así que lo que cargas es lo que vale.',
+    a: 'Elige entre los métodos de pago que aparecen al pedir el viaje. Si usas pago mixto, revisa qué parte corresponde al saldo TriciCoin y cuál debes pagar en efectivo.',
   },
   {
-    q: '¿Es seguro viajar con TriciGo?',
-    a: 'Sí. La app incluye botón SOS, seguimiento en tiempo real, contactos de confianza que pueden ver tu recorrido y verificación de los conductores antes de manejar.',
+    q: '¿Qué herramientas de seguridad tengo?',
+    a: 'En la app puedes comprobar los datos del conductor, compartir el recorrido y acceder a SOS desde Seguridad. Sin conexión, la ubicación y los avisos pueden tardar en llegar.',
   },
   {
     q: '¿Puedo pedir un viaje desde la web?',
-    a: 'Sí. Entra a tricigo.com con tu cuenta, elige el origen y el destino, mira el precio estimado y pide el viaje. Después sigues el recorrido en el mapa, igual que en la app.',
+    a: 'Sí. Entra a tricigo.com con tu cuenta, elige el origen y el destino, mira el precio estimado y pide el viaje. Una vez aceptado, puedes seguir el recorrido en el mapa de la web.',
   },
   {
     q: '¿Puedo enviar paquetes con TriciGo?',
