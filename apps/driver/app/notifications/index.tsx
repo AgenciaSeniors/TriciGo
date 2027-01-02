@@ -226,6 +226,8 @@ export default function NotificationsScreen() {
     try {
       await notificationService.markAllAsRead(user.id);
       markAllRead(inbox);
+      // "No leídas" kept the rows it had just marked until the next refresh.
+      if (filter === 'unread' && inboxRequestCurrent(inbox)) void fetchNotifications(true);
     } catch (err) {
       console.error('Error marking all as read:', err);
     }

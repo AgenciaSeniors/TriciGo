@@ -528,6 +528,23 @@ describe('another filter (TG-223)', { timeout: 30_000 }, () => {
     expect(storeIds()).toEqual([UNREAD.id]);
   });
 
+  it('«Marcar todo leído» empties «No leídas» at once', async () => {
+    let marked = false;
+    answerCount = () => unreadCountResponse(marked ? 0 : 1, marked ? [] : ['n1']);
+    answerList = ({ req }) => {
+      if (req.method === 'PATCH') { marked = true; return new Response(null, { status: 204 }); }
+      return json(marked ? [] : [UNREAD]);
+    };
+    await openInbox();
+    await waitFor(() => expect(screenText()).toContain(UNREAD.body));
+    await press(getByText('No leídas'));
+    await waitFor(() => expect(reads.some((read) => read.filter === 'unread')).toBe(true));
+    await waitFor(() => expect(screenText()).toContain(UNREAD.body));
+    await press(getByText('Marcar todo leído'));
+    await waitFor(() => expect(screenText()).not.toContain(UNREAD.body));
+    expect(marked).toBe(true);
+  });
+
   it('a failed «No leídas» shows the error, not the rows of «Todas», which come back with «Todas»', async () => {
     let unreadFails = true;
     let allFails = false;
