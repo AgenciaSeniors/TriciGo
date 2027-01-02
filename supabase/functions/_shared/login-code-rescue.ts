@@ -1,8 +1,8 @@
 // ============================================================
 // A login code that a provider says it could not deliver goes out again,
 // once and the same, through the other one (TG-152, 00887): the person does
-// not have to ask for it. Both webhooks of receipts call it, process-digits-dlr
-// and process-sms-dlr (D7): it does not matter which provider goes first.
+// not have to ask for it. Both webhooks of receipts call it (_shared/sms-rescue.ts),
+// so it does not matter which provider goes first.
 //
 // claim_login_code_rescue decides, in the database: the SMS carried a code
 // that is alive, not used and the last of its number, no later SMS of it has
@@ -27,9 +27,6 @@ import { rescueProviderFor, sendSms } from './sms.ts';
 
 const DB_TIMEOUT_MS = 5_000;
 
-// Supabase Edge runtime: keeps the isolate alive until the promise settles.
-declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
-
 interface Claim {
   claimed: boolean;
   reason?: string;
@@ -42,20 +39,8 @@ interface Claim {
   expires_at: string;
 }
 
-/** Starts the rescue and returns at once: the webhook answers its provider without waiting for an SMS. */
-export function rescueInBackground(db: SupabaseClient, requestId: string, label: string): void {
-  const rescue = rescueLoginCode(db, requestId).then(
-    (outcome) => {
-      // Any other SMS that failed: nothing to say.
-      if (outcome !== 'not_a_failed_code') console.log(`${label} rescue of its code: ${outcome}`);
-    },
-    (e) => console.error(`${label} rescue of its code:`, (e as Error).message),
-  );
-  if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(rescue);
-}
-
 /** Sends the code of this failed SMS again if it can. Answers what happened, for the log. */
-async function rescueLoginCode(db: SupabaseClient, requestId: string): Promise<string> {
+export async function rescueLoginCode(db: SupabaseClient, requestId: string): Promise<string> {
   const { data, error } = await db.rpc('claim_login_code_rescue', { p_request_id: requestId })
     .abortSignal(AbortSignal.timeout(DB_TIMEOUT_MS));
   if (error) throw new Error(`claim: ${error.code}`);

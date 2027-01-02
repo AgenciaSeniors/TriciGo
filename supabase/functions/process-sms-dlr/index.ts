@@ -3,7 +3,7 @@ import { getServiceKey } from '../_shared/service-key.ts';
 import { fetchD7Balance } from '../_shared/d7-balance.ts';
 import { rateLimit } from '../_shared/rate-limiter.ts';
 import { receiptRank, receiptStatus, storeD7Receipt } from '../_shared/d7-receipt.ts';
-import { rescueInBackground } from '../_shared/login-code-rescue.ts';
+import { rescueInBackground } from '../_shared/sms-rescue.ts';
 
 // ============================================================
 // process-sms-dlr — Receives delivery receipt webhooks from
@@ -27,8 +27,9 @@ import { rescueInBackground } from '../_shared/login-code-rescue.ts';
 // stored. One that could not be stored, after a second try, gets a 500:
 // the answer after which a sender posts again.
 //
-// A login code that could not be delivered goes out again through the
-// other provider (_shared/login-code-rescue.ts, 00887), after the answer.
+// A login code, an SOS or a notice to a contact or a recipient that could
+// not be delivered goes out again through the other provider, after the
+// answer (_shared/sms-rescue.ts, 00887 and 00888).
 //
 // The receipt carries the recipient's phone: nothing here logs the
 // payload, and a text that came from outside is logged without numbers.

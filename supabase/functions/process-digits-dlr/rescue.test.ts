@@ -4,12 +4,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 // A login code that a provider says it could not deliver goes out again through the other one (TG-152,
 // 00887). Runs the two real webhooks, process-digits-dlr and process-sms-dlr (D7), with the real
 // _shared/sms.ts and the real clients. Replaced: supabase-js, the rate limiter (a counter per key), fetch
-// and Deno. Which code can go out again is the decision of claim_login_code_rescue, checked on a real
-// database in supabase/tests/00887.
+// and Deno. Which code can go out again is the decision of claim_login_code_rescue, and which notice that
+// of claim_notice_rescue (00888), checked on a real database in supabase/tests/00887 and 00888.
 type Answer = { data: unknown; error: null | { code: string; message: string } };
 const db = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   claim: null as unknown,
+  notice: null as unknown,
   /** Functions of the database that never answer, or answer an error. */
   hangs: new Set<string>(),
   fails: new Set<string>(),
@@ -34,7 +35,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         if (db.fails.has(fn)) return { data: null, error: { code: 'PGRST202', message: 'no function' } };
         if (fn === 'apply_d7_sms_receipt') return { data: { outcome: 'advanced', status: args.p_status }, error: null };
         if (fn === 'apply_digits_sms_receipt') return { data: { outcome: 'advanced', status: args.p_status === 2 ? 'delivered' : args.p_status === 1 ? 'sent' : 'un_delivered' }, error: null };
-        return { data: fn === 'claim_login_code_rescue' ? db.claim : null, error: null };
+        return { data: fn === 'claim_login_code_rescue' ? db.claim : fn === 'claim_notice_rescue' ? db.notice : null, error: null };
       }, db.hangs.has(fn)),
       from: (table: string) => {
         let key = '';
@@ -238,4 +239,110 @@ describe('the answer to Digits', () => {
     expect(await receipt(6)).toBe(500);
     expect(Date.now() - from).toBeLessThan(4_500);
   }, 12_000);
+});
+
+describe('a notice that its provider could not deliver', () => {
+  const TEXT = 'ALERTA SOS · TriciGo: Ana activó el botón de emergencia. Llama al 106 si es urgente.';
+  beforeEach(() => {
+    db.claim = { claimed: false, reason: 'not_a_failed_code' };
+    db.notice = { claimed: true, provider: 'digits', phone: PHONE, body: TEXT, event_type: 'trusted_contact_share' };
+  });
+  afterEach(() => { expect(logs.join('\n')).not.toContain('Ana'); });
+  const written = () => calls('record_notice_rescue');
+  const nowhere = (outcome: string) => [{ p_request_id: ID, p_outcome: outcome, p_provider: null, p_new_request_id: null }];
+
+  it('goes out again through D7 when Digits fails: the same text, and it is no code', async () => {
+    expect(await receipt(6)).toBe(200);
+    await settled();
+    expect(calls('claim_notice_rescue')).toEqual([{ p_request_id: ID }]);
+    expect(texts()).toEqual([expect.objectContaining({ url: 'https://api.d7networks.com/messages/v1/send', recipients: [PHONE], content: TEXT })]);
+    expect(written()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'd7', p_new_request_id: 'd7-1' }]);
+    expect(db.inserted).toEqual([expect.objectContaining({ request_id: 'd7-1', recipient: PHONE })]);
+    expect(db.inserted[0]).not.toHaveProperty('code_ref');
+    expect(recorded()).toEqual([]);
+  });
+
+  it('goes out again through Digits when D7 fails, also to a +536 number', async () => {
+    db.config.sms_routes = { default: ['d7', 'digits'], '+536': ['digits', 'd7'] };
+    db.notice = { ...(db.notice as object), provider: 'd7', phone: '+5363555012' };
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ success: true, data: { id: 'digits-1' } }), { status: 200 }));
+    expect(await d7Receipt('un_delivered')).toBe(200);
+    await settled();
+    expect(fetchSpy.mock.calls.map(([url, init]) => ({ url, ...JSON.parse(String(init.body)) }))).toEqual([
+      expect.objectContaining({ url: 'https://api.totp.digits-cloud.com/api/Message/Send', phone: '+5363555012' })]);
+    expect(String(fetchSpy.mock.calls[0]![1].body)).toContain('ALERTA SOS');
+    expect(written()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits', p_new_request_id: 'digits-1' }]);
+  });
+
+  it.each([
+    ['trusted_contact_share', 'sms-rescue-day'], ['trip_completed_safe', 'sms-rescue-day'], ['delivery_recipient_notify', 'sms-rescue-day'],
+    ['sos_alert', 'sms-rescue-sos-day'], ['emergency_broadcast', 'sms-rescue-sos-day'],
+  ])('%s counts in the day of its number for %s, and not in that of the codes', async (event_type, day) => {
+    db.notice = { ...(db.notice as object), event_type };
+    await receipt(6); await settled();
+    expect(limiter.took).toEqual([`${day}:${PHONE} of 10`]);
+    expect(limiter.back).toEqual([]);
+  });
+
+  it('an SOS goes out although the other notices of the number used their day', async () => {
+    limiter.full = 'sms-rescue-day:';
+    db.notice = { ...(db.notice as object), event_type: 'sos_alert' };
+    await receipt(6); await settled();
+    expect(texts()).toHaveLength(1);
+  });
+
+  it('the pause of the login codes does not stop it', async () => {
+    db.config.sms_otp_paused = true;
+    await receipt(6); await settled();
+    expect(texts()).toHaveLength(1);
+  });
+
+  it.each([
+    ['D7 has no credit', 'no_provider', () => Object.assign(db.config, { sms_balance_status: 'empty', sms_balance_at: new Date().toISOString() })],
+    ['D7 does not deliver to the number', 'no_provider', () => { db.notice = { ...(db.notice as object), phone: '+5363555012' }; }],
+    ['the table only has Digits', 'no_provider', () => { db.config.sms_routes = { default: ['digits'] }; }],
+    ['the number used its day', 'day_cap', () => { limiter.full = 'sms-rescue-day:'; }],
+  ])('is not sent, and that is written down, when %s', async (_why, outcome, given) => {
+    given();
+    expect(await receipt(6)).toBe(200);
+    await settled();
+    expect(texts()).toEqual([]);
+    expect(written()).toEqual(nowhere(outcome));
+  });
+
+  it('gives the day back when the other one refuses it', async () => {
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ errors: ['no route'] }), { status: 400 }));
+    await receipt(6); await settled();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(limiter.back).toEqual([`sms-rescue-day:${PHONE} in db`]);
+    expect(written()).toEqual([expect.objectContaining({ p_outcome: 'refused', p_provider: 'd7' })]);
+  });
+
+  it.each([['a campaign, or any other SMS', { claimed: false, reason: 'not_one_of_these' }], ['one that is late', { claimed: false, reason: 'too_late' }]])(
+    'nothing goes out for %s', async (_what, notice) => {
+      db.notice = notice;
+      expect(await receipt(6)).toBe(200);
+      await settled();
+      expect(texts()).toEqual([]);
+      expect(written()).toEqual([]);
+    });
+
+  it('a login code is never looked for among the notices', async () => {
+    db.claim = { claimed: false, reason: 'sent_again' };
+    await receipt(6); await settled();
+    expect(calls('claim_notice_rescue')).toEqual([]);
+    expect(texts()).toEqual([]);
+  });
+
+  it.each([1, 2])('stays as it is with status %i, which is not a failure', async (status) => {
+    await receipt(status); await settled();
+    expect(calls('claim_notice_rescue')).toEqual([]);
+  });
+
+  it('the provider gets its answer although the function of 00888 is not there', async () => {
+    db.fails.add('claim_notice_rescue');
+    expect(await receipt(6)).toBe(200);
+    await settled();
+    expect(texts()).toEqual([]);
+  });
 });

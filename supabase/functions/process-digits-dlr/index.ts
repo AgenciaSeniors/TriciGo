@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { digitsSignature } from '../_shared/digits-auth.ts';
 import { scrubDigitsText } from '../_shared/digits-scrub.ts';
-import { rescueInBackground } from '../_shared/login-code-rescue.ts';
+import { rescueInBackground } from '../_shared/sms-rescue.ts';
 
 // ============================================================
 // process-digits-dlr: the delivery receipts of Digits Cloud (TG-152).
@@ -26,8 +26,9 @@ import { rescueInBackground } from '../_shared/login-code-rescue.ts';
 // that gives the row some 15 seconds. The reference says which sends
 // never leave a row (_shared/digits.ts).
 //
-// A login code that could not be delivered goes out again through the
-// other provider (_shared/login-code-rescue.ts, 00887), after the answer.
+// A login code, an SOS or a notice to a contact or a recipient that could
+// not be delivered goes out again through the other provider, after the
+// answer (_shared/sms-rescue.ts, 00887 and 00888).
 //
 // The body carries the phone: nothing here logs it or stores it again.
 // ============================================================
