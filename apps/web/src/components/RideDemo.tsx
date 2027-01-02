@@ -97,7 +97,7 @@ export function RideDemo({ comparison = false }: { comparison?: boolean }) {
         </div>
         <ol key={`steps-${run}`} className={styles.steps}>
           <li>{t('home.how_step1_title')}
-            <select aria-label={t('home.how_step1_title')} disabled={!interactive} value={coast ? 'coast' : 'prado'}
+            <select style={{background:'var(--bg-card)',color:'var(--text-primary)'}} aria-label={t('home.how_step1_title')} disabled={!interactive} value={coast ? 'coast' : 'prado'}
               onChange={(event) => { setCoast(event.target.value === 'coast'); choose(vehicle); }}>
               <option value="prado">{t('home.demo_prado')}</option>
               <option value="coast">{t('home.demo_malecon')}</option>

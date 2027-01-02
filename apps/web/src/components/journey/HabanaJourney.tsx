@@ -263,7 +263,7 @@ export function HabanaJourney() {
               <input type="range" min="0" max="100" step="5" value={volume} onChange={e => setVolume(Number(e.target.value))} />
             </label>
             <label>{t('paseo.quality')}
-              <select value={choice} disabled={saving} onChange={e => { setFailedDetail(false); select(e.target.value as Preference); }}>
+              <select style={{background:'var(--bg-card)',color:'var(--text-primary)'}} value={choice} disabled={saving} onChange={e => { setFailedDetail(false); select(e.target.value as Preference); }}>
                 {preferences.map(mode => <option key={mode} value={mode}>{t('paseo.' + mode)}</option>)}
               </select>
             </label>

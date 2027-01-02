@@ -23,6 +23,7 @@ export function StreetPickup() {
 
   useEffect(() => {
     const el = scene.current;
+    if (!window.matchMedia) return;
     const ctx = canvas.current?.getContext('2d', { alpha: false });
     const group = stand.current;
     if (!el || !ctx || !group) return;

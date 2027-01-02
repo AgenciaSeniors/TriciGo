@@ -12,7 +12,7 @@
 @keyframes closer {from{transform:scale(1)}to{transform:scale(1.042)}}
 @keyframes arrive {from{transform:translateY(80%) rotate(-14deg)}to{transform:translateY(0)}}
 @keyframes glow {0%,100%{opacity:0}50%{opacity:1}}
-.guide {margin:1.65rem 0 2.45rem;background:var(--bg-light);color:var(--text-primary);border-radius:1.55rem;overflow:hidden;overflow-wrap:anywhere;scroll-margin-top:6rem}
+.guide {margin:1.65rem 0 2.45rem;background:var(--bg-light);color:var(--text-primary);border-radius:1.55rem;overflow:hidden;overflow-wrap:anywhere}
 .guide .frame {border-radius:0}
 .caption {padding:clamp(1rem,3vw,2rem)}
 .guide .caption h2 {font-size:clamp(1.35rem,3vw,2rem);font-weight:800;line-height:1.15;letter-spacing:-.045em;margin:0}

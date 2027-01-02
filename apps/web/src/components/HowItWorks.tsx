@@ -47,8 +47,8 @@ export function HowItWorks() {
 
   useEffect(() => {
     const el = stage.current;
-    if (!el) return;
-    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    if (!el || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const stop = () => { if (media.matches) setPlaying(false); };
     const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
     const canStart = !media.matches && !nav.connection?.saveData;

@@ -90,6 +90,17 @@ export function Stories() {
       document.removeEventListener('visibilitychange', sync);
     };
   }, []);
+
+  // A browser may suppress CSS animations. The progress ring only illustrates
+  // the interval, it must never decide whether the next story is shown.
+  const running = auto && visible && !hover;
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setTimeout(() => {
+      select((current) => (current + 1) % choices.length);
+    }, 12_000);
+    return () => window.clearTimeout(timer);
+  }, [index, running]);
   const copy = (id: string, back: boolean) => (
     <>
       <div className={s.eyebrow}>{t('landing.' + id + 'Label')}</div>
@@ -165,7 +176,7 @@ export function Stories() {
           }}
         >
           <svg aria-hidden="true" viewBox="0 0 44 44" fill="currentColor">
-            {auto && (
+            {running && (
               <circle
                 key={name}
                 className={s.timer}
@@ -176,10 +187,6 @@ export function Stories() {
                 fill="none"
                 strokeWidth="2"
                 transform="rotate(-90 22 22)"
-                style={{ animationPlayState: visible && !hover ? 'running' : 'paused' }}
-                onAnimationEnd={() => {
-                  if (auto && visible && !hover) select((index + 1) % choices.length);
-                }}
               />
             )}
             <path d={auto ? 'M16 14h4v16h-4zM24 14h4v16h-4z' : 'M17 13v18l14-9z'} />

@@ -21,7 +21,7 @@
 .aside h2 {
   font-size: clamp(2rem, 5.1cqw, 3.6rem);
   line-height: 1.02;
-  font-weight: 810;
+  font-weight: 800;
   letter-spacing: -0.055em;
   text-wrap: balance;
   margin: 0 0 12px;
@@ -135,7 +135,7 @@
 .headline h3 {
   margin: 7px 0 0;
   letter-spacing: -0.052em;
-  font-weight: 820;
+  font-weight: 800;
   font-size: clamp(1.6rem, 3.5cqw, 2.4rem);
   line-height: 1.05;
 }
@@ -334,4 +334,14 @@
   .grid {
     grid-template-columns: 1fr;
   }
+}
+
+.faqLabel {
+  display: block;
+  margin-bottom: 0.75rem;
+  font-size: 0.77rem;
+  font-weight: 720;
+  letter-spacing: 0.1em;
+  color: var(--red);
+  text-transform: uppercase;
 }

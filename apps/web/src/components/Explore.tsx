@@ -27,8 +27,8 @@ function Safety() {
               <Image src={'/images/paseo/' + name + '-lite.webp'} fill unoptimized alt="" />
             </div>
             <div className={s.stop} />
-            <h3>{t('landing.step' + i)}</h3>
-            <p>{t('landing.step' + i + 'body')}</p>
+            <h3>{t(['landing.step0', 'landing.step1', 'landing.step2'][i]!)}</h3>
+            <p>{t(['landing.step0body', 'landing.step1body', 'landing.step2body'][i]!)}</p>
           </article>
         ))}
       </div>
@@ -76,7 +76,8 @@ function Wallet() {
         </figure>
         <div>
           <span className={s.brand}>
-            Trici<em>Coin</em>
+            {t('landing.coinStart')}
+            <em>{t('landing.coinEnd')}</em>
           </span>
           <div id="wallet-story" aria-live="polite">
             <h2>
@@ -184,7 +185,7 @@ function Drivers() {
           <div>
             <span className={s.label}>{t('explore.driver0')}</span>
             <h2>
-              {t('landing.join')} <em>La Piquera</em>
+              {t('landing.join')} <em>{t('landing.stand')}</em>
             </h2>
           </div>
           <div>
@@ -211,7 +212,7 @@ function Drivers() {
             <Image
               unoptimized
               fill
-              alt="Pancho, Yani, Rafa y Mariela"
+              alt={t('landing.crew')}
               src="/images/blog/bienvenidos-tricigo-cuba.webp"
             />
           </div>

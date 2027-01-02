@@ -83,6 +83,7 @@ export default function HomeClient({ opening }: { opening?: ReactNode } = {}) {
       <section className={s.finish}>
         <div className={s.faq}>
           <div className={s.aside}>
+            <span className={s.faqLabel}>{t('landing.faq')}</span>
             <h2>
               {t('landing.doubts')} <em>{t('landing.questions')}</em>
             </h2>
@@ -115,7 +116,7 @@ export default function HomeClient({ opening }: { opening?: ReactNode } = {}) {
               aria-expanded={more}
               onClick={() => setMore(!more)}
             >
-              {t(more ? 'landing.less' : 'landing.more', { total: HOME_FAQS.length })} {more ? '↑' : '↓'}
+              {more ? t('landing.less') : t('landing.more', { total: HOME_FAQS.length })} {more ? '↑' : '↓'}
             </button>
           </div>
         </div>

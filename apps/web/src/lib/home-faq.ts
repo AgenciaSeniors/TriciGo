@@ -24,7 +24,7 @@ export const HOME_FAQS: HomeFaq[] = [
   },
   {
     q: '¿Cuánto cuesta un viaje?',
-    a: 'La estimación depende del trayecto, el vehículo y la hora. Si hay recargo por mal tiempo, lo ves antes de pedir. El total puede variar por la espera adicional o las paradas que aceptes.',
+    a: 'El monto depende de la distancia, el tipo de vehículo, la hora y, con mal tiempo, un recargo que ves antes de confirmar. El total puede variar por la espera adicional o las paradas que aceptes.',
   },
   {
     q: '¿Necesito tarjeta de crédito para viajar?',
@@ -32,7 +32,7 @@ export const HOME_FAQS: HomeFaq[] = [
   },
   {
     q: '¿Cómo pago mi viaje?',
-    a: 'Elige entre los métodos que te muestra la reserva. Si usas pago mixto, revisa qué parte corresponde al saldo TriciCoin y cuál debes pagar en efectivo.',
+    a: 'Elige entre los métodos de pago que aparecen al pedir el viaje. Si usas pago mixto, revisa qué parte corresponde al saldo TriciCoin y cuál debes pagar en efectivo.',
   },
   {
     q: '¿Qué herramientas de seguridad tengo?',

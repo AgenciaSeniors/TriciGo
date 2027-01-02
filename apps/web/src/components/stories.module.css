@@ -124,10 +124,9 @@
   inset: 0;
   background: linear-gradient(
     90deg,
-    var(--tone) 2%,
-    color-mix(in srgb, var(--tone) 96%, transparent) 25%,
+    var(--tone) 33%,
     color-mix(in srgb, var(--tone) 85%, transparent) 37%,
-    color-mix(in srgb, var(--tone) 53%, transparent) 46%,
+    color-mix(in srgb, var(--tone) 72%, transparent) 46%,
     transparent 62%
   );
 }
@@ -150,7 +149,7 @@
     90deg,
     var(--tone) 0%,
     color-mix(in srgb, var(--tone) 95%, transparent) 21%,
-    color-mix(in srgb, var(--tone) 79%, transparent) 38%,
+    color-mix(in srgb, var(--tone) 87%, transparent) 42%,
     transparent 55%
   );
 }
@@ -168,7 +167,7 @@
   line-height: 1.3;
   letter-spacing: 0.11em;
   text-transform: uppercase;
-  color: #ffc295;
+  color: #ffeedc;
   margin: 0 0 1.45cqw;
 }
 .stories .eyebrow:before {
@@ -272,7 +271,8 @@
 .stories .capture[data-shot='saldo'],
 .stories .capture[data-shot='historial'] {
   width: min(42cqw, 420px);
-  aspect-ratio: 421/79;
+  aspect-ratio: 421/71;
+  top: 74%;
   border-radius: 14px;
 }
 .stories .capture:is([data-shot='saldo'], [data-shot='historial']) img {
@@ -508,10 +508,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Explicit play still needs a real interval under the global reduced motion reset. */
 @media (prefers-reduced-motion: reduce) {
   .stories .timer {
-    animation-duration: 12s !important;
-    stroke: transparent;
+    display: none;
   }
 }

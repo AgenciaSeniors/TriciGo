@@ -156,7 +156,7 @@ export default function EmpresasPage() {
           </li>
           <li>
             <strong>Tus empleados viajan</strong> con la cuenta de empresa cuando
-            la reserva lo permite. El costo se descuenta del saldo de la empresa y descargas la
+            el viaje cumple los límites de la cuenta. El costo se descuenta del saldo de la empresa y descargas la
             factura de cada mes.
           </li>
         </ol>

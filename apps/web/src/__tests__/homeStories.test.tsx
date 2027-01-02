@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { Stories } from '../components/HomeStories';
 
 it('advances when visible, stops on a choice or detail and only restarts on play', async () => {
+  vi.useFakeTimers();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IntersectionObserver', undefined);
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
@@ -19,7 +20,7 @@ it('advances when visible, stops on a choice or detail and only restarts on play
     await act(() => root.render(<Stories />));
     expect(timer()).not.toBeNull();
     await act(() => {
-      timer()!.dispatchEvent(new Event('animationend', { bubbles: true }));
+      vi.advanceTimersByTime(12_000);
     });
     expect(selected()).toBe('para-otra-persona');
     await click('#moment button');
@@ -29,9 +30,13 @@ it('advances when visible, stops on a choice or detail and only restarts on play
     expect(timer()).not.toBeNull();
     await click('#para-otra-persona');
     expect(timer()).toBeNull();
+    await act(() => {
+      vi.advanceTimersByTime(24_000);
+    });
     expect(selected()).toBe('para-otra-persona');
   } finally {
     await act(() => root.unmount());
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });
