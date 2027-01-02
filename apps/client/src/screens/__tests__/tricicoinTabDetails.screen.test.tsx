@@ -15,7 +15,7 @@ import { contrast } from './colour';
 const seen = vi.hoisted(() => ({
   tabs: undefined as undefined | ((of: { route: { name: string } }) => Record<string, unknown>),
   screen: {} as { padded?: boolean },
-  list: {} as { contentContainerStyle?: { paddingHorizontal?: number } },
+  list: {} as { contentContainerStyle?: { paddingHorizontal?: number; paddingTop?: number } },
 }));
 vi.mock('expo-router', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -84,6 +84,9 @@ describe('the TriciCoin tab at 360 points', { timeout: 30_000 }, () => {
     await wallet();
     expect(seen.screen.padded).toBe(false);
     expect(seen.list.contentContainerStyle?.paddingHorizontal).toBe(SCREEN_GUTTER);
+    // And the space under the title: a straight line cut the shadow above the balance card (TG-514).
+    expect(seen.list.contentContainerStyle?.paddingTop).toBe(16);
+    expect(getByText('TriciCoin').parentElement!.parentElement!.className).not.toMatch(/\bmb-/);
   });
 
   it.each([['light', cubanLight], ['dark', cubanDark]] as const)('its small texts have 4.5:1 or more on their card, in %s (P31)', async (scheme, { bg }) => {

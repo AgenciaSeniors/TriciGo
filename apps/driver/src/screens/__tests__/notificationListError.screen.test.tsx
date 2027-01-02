@@ -570,6 +570,42 @@ describe('another filter (TG-223)', { timeout: 30_000 }, () => {
     expect(reads.slice(before).filter((read) => read.filter === 'unread')).toEqual([]);
   });
 
+  // TG-513: with less than half a second between the two taps, «Todas» was asked for before the server had
+  // marked anything and answered after: its rows put back every unread dot, and the button with them.
+  it('«Todas» asked for before the mark was kept, and answered after it, does not show its rows unread', async () => {
+    let marked = false;
+    let answerMark = () => undefined as void;
+    let answerAll: (() => void) | null = null;
+    answerCount = () => unreadCountResponse(marked ? 0 : 1, marked ? [] : ['n1']);
+    answerList = ({ req, filter }) => {
+      if (req.method === 'PATCH') {
+        return new Promise<Response>((resolve) => { answerMark = () => { marked = true; resolve(new Response(null, { status: 204 })); }; });
+      }
+      // What the server had when it was asked, however late it arrives.
+      const rows = json(filter === 'unread' ? (marked ? [] : [UNREAD]) : [{ ...UNREAD, read: marked }, READ]);
+      if (filter === 'all' && holdAll) {
+        holdAll = false;
+        return new Promise<Response>((resolve) => { answerAll = () => resolve(rows); });
+      }
+      return rows;
+    };
+    let holdAll = false;
+    await openInbox();
+    await press(getByText('No leídas'));
+    await waitFor(() => expect(screenText()).not.toContain(READ.body));
+    holdAll = true;
+    await press(getByText('Marcar todo leído'));
+    await press(getByText('Todas'));
+    await waitFor(() => expect(answerAll).not.toBeNull());
+    await act(async () => { answerMark(); });
+    await flush();
+    await act(async () => { answerAll!(); });
+    await waitFor(() => expect(screenText()).toContain(READ.body));
+    await flush();
+    expect(useNotificationStore.getState().notifications.map(({ id, read }) => [id, read])).toEqual([[UNREAD.id, true], [READ.id, true]]);
+    expect(screenText()).not.toContain('Marcar todo leído');
+  });
+
   it('a failed «No leídas» shows the error, not the rows of «Todas», which come back with «Todas»', async () => {
     let unreadFails = true;
     let allFails = false;
