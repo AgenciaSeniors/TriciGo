@@ -41,12 +41,15 @@ const PlacePicker = dynamic(() => import('@/components/PartnerPlacePicker'), { s
 const INPUT_CLS =
   'mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink';
 
-const emptyForm: AdminPartnerPlaceInput = {
+/** A place without a point yet: it used to start on central Havana, and one saved without touching the map stayed there (TG-33). */
+type PlaceForm = Omit<AdminPartnerPlaceInput, 'latitude' | 'longitude'> & { latitude: number | null; longitude: number | null };
+
+const emptyForm: PlaceForm = {
   id: null,
   name: '',
   category: 'cafe',
-  latitude: 23.1136,     // central Havana
-  longitude: -82.3666,
+  latitude: null,
+  longitude: null,
   discount_percent: 10,
   tagline: '',
   photo_url: '',
@@ -67,7 +70,7 @@ export default function PartnersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<AdminPartnerPlaceInput>({ ...emptyForm });
+  const [form, setForm] = useState<PlaceForm>({ ...emptyForm });
   const [saving, setSaving] = useState(false);
   // Read, never hardcoded: the cap follows platform_config.commission_rate, so
   // a hardcoded "15%" here would start lying the day that value changes.
@@ -84,7 +87,7 @@ export default function PartnersPage() {
   // One number per opening of the form: an address or a photo that arrives late belongs to the
   // place it was asked for, not to the next one that is open.
   const opening = useRef(0);
-  const openForm = (next: AdminPartnerPlaceInput) => {
+  const openForm = (next: PlaceForm) => {
     opening.current += 1;
     setForm(next);
     setUploadingPhoto(false);
@@ -148,13 +151,18 @@ export default function PartnersPage() {
 
   const handleSave = async () => {
     if (!form.name.trim()) { showToast('error', 'El nombre es obligatorio.'); return; }
+    const { latitude, longitude } = form;
+    if (latitude === null || longitude === null) {
+      showToast('error', 'Busca el negocio o toca el mapa para decir dónde está.');
+      return;
+    }
     if (!(form.discount_percent > 0) || form.discount_percent > 100) {
       showToast('error', 'El descuento debe estar entre 1 y 100.');
       return;
     }
     setSaving(true);
     try {
-      await partnerPlaceService.adminUpsert(form);
+      await partnerPlaceService.adminUpsert({ ...form, latitude, longitude });
       showToast('success', 'Lugar guardado.');
       setShowForm(false);
       setForm({ ...emptyForm });
@@ -257,7 +265,7 @@ export default function PartnersPage() {
       >
         <fieldset disabled={saving} className="min-w-0 space-y-4">
           <AdminAddressSearch
-            proximity={{ latitude: form.latitude, longitude: form.longitude }}
+            proximity={form.latitude === null || form.longitude === null ? null : { latitude: form.latitude, longitude: form.longitude }}
             inputClassName={INPUT_CLS}
             onSelect={(r) => {
               setForm((f) => ({

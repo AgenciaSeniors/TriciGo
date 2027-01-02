@@ -181,13 +181,20 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const [pickupNotes, setPickupNotes] = useState('');
   const [dropoffNotes, setDropoffNotes] = useState('');
   const [selectionStep, setSelectionStep] = useState<SelectionStep>('pickup');
-  // TG-126 (F25): the page and the map start from the same point (La Habana in
-  // production, the demo city in demo mode), and the map then reports where it
-  // settled.
+  // TG-126 (F25): the page and the map start from the same point, and the map
+  // then reports where it settled. In production that is the whole island
+  // (TG-33): until the map comes closer its middle is no place, so it has no
+  // address and no search looks around it.
   const [initialMapCenter] = useState(() => getMapFallbackLatLng());
   const [mapCenter, setMapCenter] = useState(initialMapCenter);
+  const [mapTooFar, setMapTooFar] = useState(!DEMO_MODE);
+  const handleMapCenterChange = useCallback((center: { latitude: number; longitude: number }, tooFar: boolean) => {
+    setMapCenter(center);
+    setMapTooFar(tooFar);
+  }, []);
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const handleMapUnavailable = useCallback(() => setMapUnavailable(true), []);
+  const noMapCenter = mapUnavailable || mapTooFar;
 
   /* ─── Ride state ─── */
   const [serviceType, setServiceType] = useState<ServiceTypeSlug>('triciclo_basico');
@@ -586,7 +593,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
 
   /* ─── Reverse geocode map center for center pin ─── */
   useEffect(() => {
-    if (selectionStep === 'done' || mapUnavailable) {
+    if (selectionStep === 'done' || noMapCenter) {
       setCenterAddress(null);
       setCenterAddressPoint(null);
       return;
@@ -616,7 +623,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [mapCenter.latitude, mapCenter.longitude, selectionStep, mapUnavailable]);
+  }, [mapCenter.latitude, mapCenter.longitude, selectionStep, noMapCenter]);
 
   /* ─── Geolocation ─── */
   const {
@@ -627,21 +634,21 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
     requestLocation,
   } = useGeolocation({ enabled: true });  // TG-59: this part of the page only exists after the session gate
   const userLocation = userLat && userLng ? { latitude: userLat, longitude: userLng } : null;
-  // B03: the search boxes look around the map's center while there is a map.
+  // B03: the search boxes look around the map's center while there is a map, close enough to have one.
   // Without one, the pickup is searched around a usable GPS fix and the
   // destination around the pickup, or nationally when there is neither.
   const autoPosition = usableAutoPosition(userLat, userLng, DEMO_MODE);
   const pickupSearchOrigin = useMemo(
-    () => (mapUnavailable ? autoPosition ?? undefined : mapCenter),
+    () => (noMapCenter ? autoPosition ?? undefined : mapCenter),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mapUnavailable, mapCenter, autoPosition?.latitude, autoPosition?.longitude],
+    [noMapCenter, mapCenter, autoPosition?.latitude, autoPosition?.longitude],
   );
   const dropoffSearchOrigin = useMemo(
-    () => (mapUnavailable
+    () => (noMapCenter
       ? (pickup ? { latitude: pickup.latitude, longitude: pickup.longitude } : autoPosition ?? undefined)
       : mapCenter),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mapUnavailable, mapCenter, pickup?.latitude, pickup?.longitude, autoPosition?.latitude, autoPosition?.longitude],
+    [noMapCenter, mapCenter, pickup?.latitude, pickup?.longitude, autoPosition?.latitude, autoPosition?.longitude],
   );
 
   /* ─── Destination predictions (clustered from completed-ride history) ─── */
@@ -1819,7 +1826,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
           nearbyVehicles={nearbyVehicles}
           selectedServiceType={serviceType}
           initialCenter={initialMapCenter}
-          onMapCenterChange={setMapCenter}
+          onMapCenterChange={handleMapCenterChange}
           onUserMove={() => { ++locationGenRef.current; endPickupAutofill(); }}
           centerAddress={centerAddress}
           centerAddressPoint={centerAddressPoint}

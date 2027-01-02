@@ -59,7 +59,7 @@ export function ensureMapboxToken(force = false): void {
   }
 }
 
-// Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
+// Map fallback: the middle of Cuba in prod, configurable for demo (see config/demo.ts).
 const FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
 
 /**

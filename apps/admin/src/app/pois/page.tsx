@@ -7,7 +7,7 @@ import { MapPin, Plus, Lock, Unlock, EyeOff, Eye } from 'lucide-react';
 import { poiService, TRICIGO_CATEGORIES } from '@tricigo/api';
 import type { Poi, PoiInput, TriciGoCategory, PoiSource } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, usablePosition } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
@@ -23,12 +23,21 @@ const PAGE_SIZE = 50;
 
 const SOURCES: PoiSource[] = ['admin', 'osm', 'overture', 'foursquare', 'merged'];
 
-const emptyForm: PoiInput & { _editingId: number | null } = {
+/** A place without a point yet: it used to start on central Havana, and one saved without changing it stayed there (TG-33). */
+type PoiForm = Omit<PoiInput, 'latitude' | 'longitude'> & { _editingId: number | null; latitude: number | null; longitude: number | null };
+
+/** What is in the box of a coordinate; null while it is empty or not a number yet. */
+const coordinate = (text: string) => {
+  const value = parseFloat(text);
+  return Number.isFinite(value) ? value : null;
+};
+
+const emptyForm: PoiForm = {
   _editingId: null,
   name: '',
   tricigo_category: 'other',
-  latitude: 23.1136,    // central Havana — user picks via map or types in
-  longitude: -82.3666,
+  latitude: null,
+  longitude: null,
   address: '',
   municipality: '',
   province: '',
@@ -143,14 +152,18 @@ export default function PoisAdminPage() {
       showToast('error', 'El nombre es obligatorio.');
       return;
     }
+    const point = usablePosition(form.latitude, form.longitude);
+    if (!point) {
+      showToast('error', 'Escribe la latitud y la longitud del lugar.');
+      return;
+    }
     const sentFrom = opening.current;
     setSaving(true);
     try {
       const payload: PoiInput = {
         name: form.name,
         tricigo_category: form.tricigo_category,
-        latitude: form.latitude,
-        longitude: form.longitude,
+        ...point,
         address: form.address || null,
         municipality: form.municipality || null,
         province: form.province || null,
@@ -488,8 +501,8 @@ export default function PoisAdminPage() {
             <input
               type="number"
               step="0.000001"
-              value={form.latitude}
-              onChange={(e) => setForm({ ...form, latitude: parseFloat(e.target.value) || 0 })}
+              value={form.latitude ?? ''}
+              onChange={(e) => setForm({ ...form, latitude: coordinate(e.target.value) })}
               className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm font-mono"
             />
           </div>
@@ -498,8 +511,8 @@ export default function PoisAdminPage() {
             <input
               type="number"
               step="0.000001"
-              value={form.longitude}
-              onChange={(e) => setForm({ ...form, longitude: parseFloat(e.target.value) || 0 })}
+              value={form.longitude ?? ''}
+              onChange={(e) => setForm({ ...form, longitude: coordinate(e.target.value) })}
               className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm font-mono"
             />
           </div>

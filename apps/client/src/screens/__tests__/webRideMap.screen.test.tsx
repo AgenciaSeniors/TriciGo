@@ -58,6 +58,7 @@ class FakeMap {
   removeSource(id: string) { this.sources.delete(id); }
   fitBounds() {} easeTo() {} flyTo() {} addControl() {} resize() {} getCanvas() { return document.createElement('canvas'); }
   getCenter() { return this.center; }
+  getZoom() { return 15; }
   remove() { this.removed = true; }
 }
 class FakeMarker {

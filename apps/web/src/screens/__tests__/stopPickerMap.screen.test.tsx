@@ -3,7 +3,7 @@
 
 import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MAP_THEME, mapStyleFor } from '@tricigo/utils';
+import { CUBA_CENTER, MAP_THEME, mapStyleFor, MIN_PICK_ZOOM } from '@tricigo/utils';
 import { cleanupScreens, getButton, isDisabled, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -49,6 +49,20 @@ it('wears the colours of the brand in the theme of the page, and no other style'
   await open();
   expect(theMap().styles).toEqual([mapStyleFor('dark')]);
   expect(theMap().getLayer('land')!.paint!['background-color']).toBe(MAP_THEME.dark.base.land);
+});
+
+// TG-33: a ride without a usable pickup opened on La Habana.
+it('without the pickup it opens on all of Cuba, and a tap comes closer before it chooses', async () => {
+  await renderScreen(StopPickerMap, { center: { latitude: 0, longitude: 0 }, onConfirm, onClose });
+  await finishStyle();
+  expect(theMap().options.center).toEqual([CUBA_CENTER.longitude, CUBA_CENTER.latitude]);
+  expect(theMap().getZoom()).toBeLessThan(MIN_PICK_ZOOM);
+  const matanzas = { lat: 23.0467, lng: -81.5783 };
+  await onMap('click', { lngLat: matanzas });
+  expect(markersOf('map-stop')).toEqual([]);
+  expect(theMap().getCenter()).toMatchObject(matanzas);
+  await onMap('click', { lngLat: matanzas });
+  expect(markersOf('map-stop').map(placeOf)).toEqual([[matanzas.lng, matanzas.lat]]);
 });
 
 it('a tap leaves the numbered stop there, and it is confirmed with its address', async () => {

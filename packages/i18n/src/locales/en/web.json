@@ -500,6 +500,7 @@
     "dropoff_notes_placeholder": "Details for the driver: unit 3, green gate…",
     "map_use_my_location": "Use my location",
     "map_locating": "Locating...",
+    "map_come_closer": "Zoom in on the map to choose the point",
     "map_location_denied": "Location access denied. Select a point on the map.",
     "map_location_unavailable": "Location unavailable. Select a point on the map.",
     "map_preset_buttons_label": "Quick-select locations",

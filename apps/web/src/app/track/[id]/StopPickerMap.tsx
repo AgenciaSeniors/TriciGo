@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { HAVANA_CENTER, reverseGeocode, usablePosition } from '@tricigo/utils';
+import { CUBA_CENTER, cubaZoomFor, MIN_PICK_ZOOM, reverseGeocode, usablePosition } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import { MapStatus } from '@/components/MapStatus';
 import { MapThemeStyle } from '@/components/MapThemeStyle';
@@ -48,8 +48,9 @@ export function StopPickerMap({ center, number = 1, onConfirm, onClose }: StopPi
     name: t('map.stop_picker', { defaultValue: 'Mapa para elegir la parada' }),
     camera: () => {
       const at = center.latitude !== 0 ? usablePosition(center.latitude, center.longitude) : null;
-      const { latitude, longitude } = at ?? HAVANA_CENTER;
-      return { center: [longitude, latitude], zoom: 14 };
+      const { latitude, longitude } = at ?? CUBA_CENTER;
+      // Without the pickup, the whole island (TG-33).
+      return { center: [longitude, latitude], zoom: at ? 14 : cubaZoomFor(containerRef.current?.clientWidth ?? 0) };
     },
   });
 
@@ -64,7 +65,11 @@ export function StopPickerMap({ center, number = 1, onConfirm, onClose }: StopPi
     setSelected({ address, latitude, longitude });
     setResolving(false);
   }, []);
-  usePickPoint(map, placeAt);
+  // From far away a tap covers several blocks: it brings the map closer, and the next one chooses (TG-33).
+  usePickPoint(map, (latitude, longitude) => {
+    if (map && map.getZoom() < MIN_PICK_ZOOM) map.flyTo({ center: [longitude, latitude], zoom: 14 });
+    else void placeAt(latitude, longitude);
+  });
 
   const stopName = t('rider:map.stop_marker', { n: number, defaultValue: 'Parada {{n}}' });
   useEffect(() => {

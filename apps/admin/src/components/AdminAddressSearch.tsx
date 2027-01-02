@@ -32,9 +32,9 @@ import {
 } from '@tricigo/utils';
 
 interface Props {
-  /** Biases results toward the form's current point. Without it "Reina" can
-   *  return a street 300 km away. */
-  proximity: { latitude: number; longitude: number };
+  /** Biases results toward the form's current point, so "Reina" is not a street
+   *  300 km away. Null while there is none: the whole country (TG-33). */
+  proximity: { latitude: number; longitude: number } | null;
   onSelect: (r: { address: string; latitude: number; longitude: number }) => void;
   inputClassName?: string;
 }
@@ -56,7 +56,7 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
 
   // Proximity changed (the admin moved the pin) → cached rows were ranked
   // against the old point and would now be misordered.
-  useEffect(() => { cacheRef.current.clear(); }, [proximity.latitude, proximity.longitude]);
+  useEffect(() => { cacheRef.current.clear(); }, [proximity?.latitude, proximity?.longitude]);
 
   useEffect(() => () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);

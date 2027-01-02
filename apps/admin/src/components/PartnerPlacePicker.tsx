@@ -20,11 +20,13 @@
 
 import { useEffect, useRef } from 'react';
 import { MapContainer, CircleMarker, Circle, useMapEvents, useMap } from 'react-leaflet';
+import { CUBA_CENTER } from '@tricigo/utils';
 import PanelTiles from '@/components/maps/PanelTiles';
 
 interface Props {
-  latitude: number;
-  longitude: number;
+  /** Null until the admin says where the business is (TG-33). */
+  latitude: number | null;
+  longitude: number | null;
   radiusM: number;
   onChange: (lat: number, lng: number) => void;
   /** Bump to recentre the map on the current coordinates. The parent raises it
@@ -44,14 +46,14 @@ function ClickCapture({ onChange }: { onChange: (lat: number, lng: number) => vo
  * so the map would stay where it was and the admin would see an empty street
  * with no marker — and no reason to suspect the search worked.
  */
-function Recenter({ lat, lng, trigger }: { lat: number; lng: number; trigger?: number }) {
+function Recenter({ point, trigger }: { point: [number, number] | null; trigger?: number }) {
   const map = useMap();
   const seen = useRef(trigger);
   useEffect(() => {
-    if (trigger === undefined || trigger === seen.current) return;
+    if (!point || trigger === undefined || trigger === seen.current) return;
     seen.current = trigger;
-    map.setView([lat, lng], Math.max(map.getZoom(), 16));
-  }, [trigger, lat, lng, map]);
+    map.setView(point, Math.max(map.getZoom(), 16));
+  }, [trigger, point, map]);
   return null;
 }
 
@@ -61,6 +63,7 @@ function Recenter({ lat, lng, trigger }: { lat: number; lng: number; trigger?: n
  * before saving, instead of discovering it through spurious coupons.
  */
 export default function PartnerPlacePicker({ latitude, longitude, radiusM, onChange, recenterKey }: Props) {
+  const point: [number, number] | null = latitude === null || longitude === null ? null : [latitude, longitude];
   return (
     <div className="h-64 overflow-hidden rounded-lg border border-line">
       <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -68,24 +71,28 @@ export default function PartnerPlacePicker({ latitude, longitude, radiusM, onCha
           every click would fight the admin's panning. The marker below does
           follow the coordinates. */}
       <MapContainer
-        center={[latitude, longitude]}
-        zoom={16}
+        center={point ?? [CUBA_CENTER.latitude, CUBA_CENTER.longitude]}
+        zoom={point ? 16 : 6}
         scrollWheelZoom
         style={{ height: '100%', width: '100%' }}
       >
         <PanelTiles />
         <ClickCapture onChange={onChange} />
-        <Recenter lat={latitude} lng={longitude} trigger={recenterKey} />
-        <Circle
-          center={[latitude, longitude]}
-          radius={radiusM}
-          pathOptions={{ color: '#FF4D00', fillOpacity: 0.12, weight: 1 }}
-        />
-        <CircleMarker
-          center={[latitude, longitude]}
-          radius={7}
-          pathOptions={{ color: '#FF4D00', fillColor: '#FF4D00', fillOpacity: 1 }}
-        />
+        <Recenter point={point} trigger={recenterKey} />
+        {point && (
+          <>
+            <Circle
+              center={point}
+              radius={radiusM}
+              pathOptions={{ color: '#FF4D00', fillOpacity: 0.12, weight: 1 }}
+            />
+            <CircleMarker
+              center={point}
+              radius={7}
+              pathOptions={{ color: '#FF4D00', fillColor: '#FF4D00', fillOpacity: 1 }}
+            />
+          </>
+        )}
       </MapContainer>
     </div>
   );

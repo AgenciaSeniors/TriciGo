@@ -114,7 +114,6 @@ import { FareRaiseCard } from '@/components/FareRaiseCard';
 import { SupportHelpButton } from '@/components/SupportHelpButton';
 import { useServiceProposal } from '@/hooks/useServiceProposal';
 import { WebActiveRideView } from '@/components/WebActiveRideView';
-import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
 import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
@@ -141,9 +140,7 @@ import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { KeptRoom, type KeptSizes } from '@/components/KeptRoom';
 import { defaultScheduleAt, formatScheduledAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
-
-// Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
-const MAP_FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
+import { DEMO_MODE } from '@/config/demo';
 
 // Coin icon for BalanceBadge
 const tricoinSmall = require('../../assets/coins/tricoin-small.png');
@@ -915,6 +912,8 @@ function WebHomeScreen() {
 
   // Center pin reverse geocode state
   const [mapCenter, setMapCenter] = useState<{ lng: number; lat: number } | null>(null);
+  // Until the browser says where the rider is, the map shows the whole island (TG-33).
+  const [mapTooFar, setMapTooFar] = useState(!DEMO_MODE && !pickup);
   const [centerAddress, setCenterAddress] = useState<string | null>(null);
   const [centerAddressLoading, setCenterAddressLoading] = useState(false);
 
@@ -1062,15 +1061,18 @@ function WebHomeScreen() {
 
   // Reverse geocode map center when panning (400ms debounce)
   // Supabase lookup is instant (~5-10ms), Overpass fallback if needed
-  const handleCenterChanged = useCallback((center: { lng: number; lat: number }) => {
+  const handleCenterChanged = useCallback((center: { lng: number; lat: number }, tooFar: boolean) => {
     setMapCenter(center);
-    if (selectionStep === 'done') {
+    setMapTooFar(tooFar);
+    if (centerDebounceRef.current) clearTimeout(centerDebounceRef.current);
+    stopCenterGeocode.current?.();
+    // TG-33: seen from so far, the middle of the map is no point to confirm.
+    if (selectionStep === 'done' || tooFar) {
       setCenterAddress(null);
+      setCenterAddressLoading(false);
       return;
     }
     setCenterAddressLoading(true);
-    if (centerDebounceRef.current) clearTimeout(centerDebounceRef.current);
-    stopCenterGeocode.current?.();
     centerDebounceRef.current = setTimeout(() => {
       const show = (address: string) => {
         setCenterAddress(address);
@@ -2512,7 +2514,7 @@ function WebHomeScreen() {
           <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
             <WebMapView
               ref={mapViewRef}
-              center={pickup ? [pickup.longitude, pickup.latitude] : MAP_FALLBACK_CENTER}
+              center={pickup ? [pickup.longitude, pickup.latitude] : undefined}
               zoom={16}
               interactive={true}
               pickup={pickup}
@@ -2526,7 +2528,7 @@ function WebHomeScreen() {
           </div>
 
           {/* Center address bar — shows when panning map during selection */}
-          {selectionStep !== 'done' && (centerAddress || centerAddressLoading) && (
+          {selectionStep !== 'done' && (mapTooFar || centerAddress || centerAddressLoading) && (
             <div style={{
               position: 'absolute',
               bottom: 24,
@@ -2544,7 +2546,11 @@ function WebHomeScreen() {
               fontFamily: 'Montserrat, system-ui, sans-serif',
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                {centerAddressLoading ? (
+                {mapTooFar ? (
+                  <span style={{ fontSize: 13, color: colors.text.secondary }}>
+                    {t('ride.map_come_closer', { defaultValue: 'Acerca el mapa para elegir el punto' })}
+                  </span>
+                ) : centerAddressLoading ? (
                   // TG-100 B4: 13 px is above the «subtle» size, so «muted» (#525252 on the white card).
                   <span style={{ fontSize: 13, color: colors.text.secondary }}>
                     {t('home.web_finding_address', { defaultValue: 'Buscando dirección...' })}
@@ -2691,8 +2697,8 @@ function NativeHomeScreen() {
     // instances fighting for gestures on Android (caused frozen pan/zoom).
     if (picker) {
       const lastWaypoint = draft.waypoints.length > 0 ? draft.waypoints[draft.waypoints.length - 1] : null;
-      // BUG-282 — fallback chain so the picker doesn't open at HAVANA_CENTER
-      // (= São Paulo in demo mode) when the slot is empty for the first time:
+      // BUG-282 — fallback chain so the picker doesn't open on the whole
+      // country (São Paulo in demo mode) when the slot is empty for the first time:
       //   pickup picker  → draft.pickup ?? draft.dropoff (no useful fallback otherwise)
       //   dropoff picker → draft.dropoff ?? draft.pickup (start near the user)
       //   waypoint picker → last waypoint ?? draft.pickup

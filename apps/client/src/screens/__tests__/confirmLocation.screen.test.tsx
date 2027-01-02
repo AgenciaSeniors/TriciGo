@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { tr } from '@tricigo/screen-test/i18n';
-import { camelPaint, mapBasePaint, mapStyleFor, MAP_PICKUP_SIZE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
+import { camelPaint, CUBA_CENTER, mapBasePaint, mapStyleFor, MAP_PICKUP_SIZE, MIN_PICK_ZOOM, MAP_THEME, type MapThemeName } from '@tricigo/utils';
 import { contrast, over, parseColour } from './colour';
 import { finishStyle, hasLayer, mapStandIn, moveCamera, paintOf, reduceMotion, resetMapStandIn, shapeOf, touchMap } from './mapStandIn';
 
@@ -675,6 +675,49 @@ describe('an old pickup of which only the municipality is known', () => {
     await press(confirmButton());
     await wait(4_000);
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+// TG-33: who had no position opened it on La Habana, from any province.
+describe('without a position', () => {
+  const comeCloser = tr('ride.map_come_closer', { ns: 'rider' });
+  const opened = () => mapStandIn.cameras.at(-1)?.defaultSettings as { centerCoordinate: [number, number]; zoomLevel: number };
+  const noPosition = () => vi.spyOn(Location, 'getForegroundPermissionsAsync').mockResolvedValue({ status: 'denied' } as never);
+
+  it('opens on all of Cuba, and confirms nothing until the map comes closer', async () => {
+    const permission = noPosition();
+    const onConfirm = vi.fn();
+    await open({ initialLocation: null, onConfirm });
+    expect(opened().centerCoordinate).toEqual([CUBA_CENTER.longitude, CUBA_CENTER.latitude]);
+    expect(opened().zoomLevel).toBeLessThan(MIN_PICK_ZOOM);
+    await finishStyle();
+    mapStandIn.center = opened().centerCoordinate;
+    await moveCamera({ zoom: opened().zoomLevel, center: mapStandIn.center });
+    await act(async () => { void (mapStandIn.mapProps.onMapIdle as () => void)(); });
+    await wait(1_000);
+    expect(screenText()).toContain(comeCloser);
+    expect(isDisabled(confirmButton())).toBe(true);
+    await act(async () => { confirmButton().click(); });
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    const matanzas = { latitude: 23.0467, longitude: -81.5783 };
+    mapStandIn.center = [matanzas.longitude, matanzas.latitude];
+    await moveCamera({ zoom: 15, center: mapStandIn.center });
+    expect(screenText()).not.toContain(comeCloser);
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm.mock.calls.map(([, at]) => at)).toEqual([matanzas]);
+    permission.mockRestore();
+  });
+
+  it('a rider who takes a known point that far cannot confirm it either', async () => {
+    await open();
+    await finishStyle();
+    expect(screenText()).not.toContain(comeCloser);
+    await moveCamera({ zoom: 8, center: [CAPITOLIO.longitude, CAPITOLIO.latitude] });
+    expect(screenText()).toContain(comeCloser);
+    expect(isDisabled(confirmButton())).toBe(true);
   });
 });
 

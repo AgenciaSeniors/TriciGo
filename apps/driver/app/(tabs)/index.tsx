@@ -21,7 +21,6 @@ import { useTranslation } from '@tricigo/i18n';
 import { driverService, getSupabaseClient, walletService, useFeatureFlag, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
 import {
   cubaTimeZone,
-  HAVANA_CENTER,
   MAP_THEME,
   type MapThemeName,
   trackEvent,

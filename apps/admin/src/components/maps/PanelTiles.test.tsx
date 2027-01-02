@@ -5,6 +5,7 @@ import L from 'leaflet';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
+import { CUBA_CENTER } from '@tricigo/utils';
 import PartnerPlacePicker from '@/components/PartnerPlacePicker';
 import { ThemeProvider, useTheme } from '@/components/layout/ThemeProvider';
 
@@ -203,6 +204,20 @@ describe('the ground of the maps of the panel', () => {
     await clickAt(logo);
     await clickAt(document.querySelector('.panel-map-notice')!);
     expect(onChange).not.toHaveBeenCalled();
+    await clickAt(document.querySelector('.leaflet-container')!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+// TG-33: the form of a new business opened on La Habana, with a pin already there.
+describe('a business without a point yet', () => {
+  it('opens on all of Cuba without a pin, and the first tap says where it is', async () => {
+    await renderScreen(() => (
+      <ThemeProvider><PartnerPlacePicker latitude={null} longitude={null} radiusM={80} onChange={onChange} /></ThemeProvider>
+    ));
+    expect([map.getCenter().lat, map.getCenter().lng]).toEqual([CUBA_CENTER.latitude, CUBA_CENTER.longitude]);
+    expect(map.getZoom()).toBeLessThan(8);
+    expect(document.querySelectorAll('path.leaflet-interactive')).toHaveLength(0);
     await clickAt(document.querySelector('.leaflet-container')!);
     expect(onChange).toHaveBeenCalledTimes(1);
   });

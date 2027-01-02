@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
-import { CUBA_CENTER, CUBA_DEFAULT_ZOOM, mapBasePaint, mapStyleFor, routeDashArray, MAP_ROUTE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
+import { CUBA_CENTER, CUBA_DEFAULT_ZOOM, mapBasePaint, mapStyleFor, routeDashArray, MAP_ROUTE, MAP_THEME, MIN_PICK_ZOOM, type MapThemeName } from '@tricigo/utils';
 import { contrast, parseColour } from './colour';
 
 interface FakeLayer { id: string; source?: string; layout?: Record<string, unknown>; paint: Record<string, unknown> }
@@ -63,6 +63,8 @@ class FakeMap {
   addControl() {}
   getCanvas() { return document.createElement('canvas'); }
   getCenter() { return { lng: 0, lat: 0 }; }
+  zoom = 14;
+  getZoom() { return this.zoom; }
   resize() {}
   remove() { this.removed = true; }
 }
@@ -242,6 +244,27 @@ describe('the ride on the web', () => {
     await screen.unmount();
     expect(map().removed).toBe(true);
     expect(markers).toEqual([]);
+  });
+});
+
+describe('TG-33 · the booking map without a position', () => {
+  it('opens on all of Cuba, and says when it is too far to choose a point', async () => {
+    const onCenterChanged = vi.fn();
+    await render(WebMapView, { zoom: 16, onCenterChanged });
+    const { center, zoom } = map().options as unknown as { center: number[]; zoom: number };
+    expect(center).toEqual(lngLat(CUBA_CENTER));
+    expect(zoom).toBeLessThan(MIN_PICK_ZOOM);
+    map().zoom = zoom;
+    await act(async () => map().emit('moveend'));
+    expect(onCenterChanged).toHaveBeenLastCalledWith({ lng: 0, lat: 0 }, true);
+    map().zoom = 16;
+    await act(async () => map().emit('moveend'));
+    expect(onCenterChanged).toHaveBeenLastCalledWith({ lng: 0, lat: 0 }, false);
+  });
+
+  it('with a pickup it opens on its street', async () => {
+    await render(WebMapView, { center: lngLat(CAPITOLIO), zoom: 16 });
+    expect(map().options).toMatchObject({ center: lngLat(CAPITOLIO), zoom: 16 });
   });
 });
 

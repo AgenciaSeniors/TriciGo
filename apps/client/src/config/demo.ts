@@ -9,6 +9,8 @@
  * Ver docs/DEMO_MODE.md para detalles completos.
  */
 
+import { CUBA_CENTER, cubaZoomFor } from '@tricigo/utils';
+
 export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 
 /** Cities supported as demo anchors. Keep short — it's dev tooling, not a product feature. */
@@ -36,11 +38,12 @@ export const DEMO_CITY_LABEL: Record<DemoCity, string> = {
 };
 
 /**
- * Center coord the map should use when GPS is unavailable. Returns
- * La Habana when demo is off; returns the chosen demo city when on.
+ * Center coord the map should use when GPS is unavailable. Returns the
+ * middle of Cuba when demo is off (TG-33: nobody is taken to La Habana);
+ * returns the chosen demo city when on. Goes with `getMapFallbackZoom`.
  */
 export function getMapFallbackCoordLngLat(): [number, number] {
-  if (!DEMO_MODE) return [-82.3666, 23.1136]; // HAVANA_CENTER preserved
+  if (!DEMO_MODE) return [CUBA_CENTER.longitude, CUBA_CENTER.latitude];
   return DEMO_CITY_COORDS_LNG_LAT[DEMO_CITY];
 }
 
@@ -50,6 +53,11 @@ export function getMapFallbackCoordLngLat(): [number, number] {
 export function getMapFallbackLatLng(): { latitude: number; longitude: number } {
   const [lng, lat] = getMapFallbackCoordLngLat();
   return { latitude: lat, longitude: lng };
+}
+
+/** How close that map opens: the whole island, or the streets of the demo city. */
+export function getMapFallbackZoom(widthPx: number): number {
+  return DEMO_MODE ? 14 : cubaZoomFor(widthPx);
 }
 
 /** Dial codes allowed in demo mode (login picker). */

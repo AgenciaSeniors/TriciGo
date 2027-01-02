@@ -4,7 +4,7 @@
 
 import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAP_ROUTE, MAP_THEME, mapStyleFor, type MapThemeName } from '@tricigo/utils';
+import { CUBA_CENTER, MAP_ROUTE, MAP_THEME, mapStyleFor, MIN_PICK_ZOOM, type MapThemeName } from '@tricigo/utils';
 import { cleanupScreens, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -194,6 +194,27 @@ describe('choosing an end (TG-8)', () => {
     expect(onConfirmLocation).toHaveBeenCalledOnce();
     const { latitude, longitude } = onConfirmLocation.mock.calls[0]![0];
     expect(theMap().project([longitude, latitude])).toEqual({ x: 390 / 2, y: 301 / 2 });
+  });
+
+  // TG-33: without a position it opened on La Habana, for a rider of any province.
+  it('opens on all of Cuba, and confirms nothing until the map comes closer', async () => {
+    const onMapCenterChange = vi.fn();
+    await open({ ...CHOOSING, onMapCenterChange });
+    expect(theMap().options.center).toEqual([CUBA_CENTER.longitude, CUBA_CENTER.latitude]);
+    expect(theMap().getZoom()).toBeLessThan(MIN_PICK_ZOOM);
+    const [far, tooFar] = onMapCenterChange.mock.lastCall!;
+    expect(tooFar).toBe(true);
+    const confirm = () => getButton<HTMLButtonElement>(tr('book.confirm_pickup', { ns: 'web' }));
+    await change({ centerAddress: 'Ciego de Ávila', centerAddressPoint: far });
+    expect(confirm().disabled).toBe(true);
+    expect(screenText()).toContain(tr('book.map_come_closer', { ns: 'web' }));
+    expect(screenText()).not.toContain('Ciego de Ávila');
+
+    await act(async () => theMap().moveByHand({ center: [-81.5783, 23.0467], zoom: 15 }));
+    const [near, stillFar] = onMapCenterChange.mock.lastCall!;
+    expect(stillFar).toBe(false);
+    await change({ centerAddress: 'Milanés e/ Ayuntamiento y Santa Teresa', centerAddressPoint: near });
+    expect(confirm().disabled).toBe(false);
   });
 
   it('a window that changes size is not the hand of the rider', async () => {

@@ -333,6 +333,7 @@
     "move_map": "Mueve el mapa para seleccionar",
     "confirm_location": "Confirmar ubicación",
     "confirm_needs_map": "Sin el mapa no se puede confirmar el punto.",
+    "map_come_closer": "Acerca el mapa para elegir el punto",
     "map_still_moving": "El mapa sigue en movimiento. Confirma cuando se detenga.",
     "map_no_answer": "El mapa no respondió. Confirma otra vez.",
     "loading_map": "Cargando mapa...",
