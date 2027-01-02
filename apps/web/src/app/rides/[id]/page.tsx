@@ -18,6 +18,7 @@ import { FareLines } from '@/components/FareLines';
 import { RateSource } from '@/components/RateSource';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
+import { useLinkWithCode } from '@/hooks/useLinkWithCode';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -121,6 +122,7 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
 
   // ── Cargo/delivery details (only for ride_mode='cargo') ──
   const [cargo, setCargo] = useState<CargoDetails | null>(null);
+  const linkWithCode = useLinkWithCode(ride);
 
   // ── Fare-split participants (read-only status, only when is_split) ──
   const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined, ride?.status);
@@ -441,7 +443,7 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                     ))}
                   </dl>
                   {/* While it is on its way, as in the app: for whoever receives it. */}
-                  {cargo.delivery_otp && ride.share_token && !STATUS_TONES[ride.status] && (
+                  {cargo.delivery_otp && ride.share_token && linkWithCode && !STATUS_TONES[ride.status] && (
                     <DeliveryShareButton shareToken={ride.share_token} otp={cargo.delivery_otp} onShared={() => rememberRideShared(ride.id)} />
                   )}
                   {(cargo.pickup_photo_url || cargo.delivery_photo_url) && (

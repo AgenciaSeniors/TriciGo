@@ -105,6 +105,20 @@ describe('web /rides/[id]', () => {
     expect(wasRideSharedByRider(RIDE_ID)).toBe(true);
   });
 
+  // The server sends the two apart to whoever receives a shipment of a business (00844).
+  it.each([['a shipment of a business', () => json(true), 0], ['a delivery of any company', () => json(false), 1],
+    ['a delivery nobody could ask about', () => json({ message: 'down' }, { status: 503 }), 0]])('%s: its code shows, and the button only when the two may go together', async (_what, answer, buttons) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    Object.assign(ride, { status: 'in_progress', ride_mode: 'cargo', payment_method: 'corporate', corporate_account_id: 'c1', share_token: 'a1b2c3d4e5f6a1b2c3d4e5f6' });
+    backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () => json([{ ride_id: RIDE_ID, recipient_name: 'Ana Pérez', delivery_otp: '4821' }]));
+    backend.onPath('/rest/v1/rpc/is_business_shipment', answer);
+    await open();
+    await waitFor(() => expect(screenText()).toContain('4821'));
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('is_business_shipment'))).toBe(true));
+    await flush();
+    expect(queryAllButtons(web('track.delivery_share_link_and_code'))).toHaveLength(buttons);
+  });
+
   it('shows what the driver was told about the pickup', async () => {
     await open();
     expect(screenText()).toContain('Portal azul');

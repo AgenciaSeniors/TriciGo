@@ -256,6 +256,17 @@ describe('canceling on /track/[id]', () => {
     expect(events.trackRideCanceled).not.toHaveBeenCalled();
   });
 
+  it.each([[true, 0], [false, 1]])('the link and the code of a delivery do not go together when it is of a business (%s)', async (business, buttons) => {
+    row = ride({ status: 'in_progress', ride_mode: 'cargo', payment_method: 'corporate', corporate_account_id: 'c1', share_token: 'a1b2c3d4e5f6a1b2c3d4e5f6' });
+    backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () => json([{ ride_id: RIDE_ID, recipient_name: 'Ana Pérez', delivery_otp: '4821' }]));
+    backend.onPath('/rest/v1/rpc/is_business_shipment', () => json(business));
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain('4821'));
+    await waitFor(() => expect(queryAllButtons(web('track.delivery_share_link_and_code'))).toHaveLength(buttons));
+    await flush();
+    expect(queryAllButtons(web('track.delivery_share_link_and_code'))).toHaveLength(buttons);
+  });
+
   it.each(['arrived_at_destination', 'completed'])('is not offered in %s', async (status) => {
     row = ride({ status });
     await renderScreen(TrackRidePage);

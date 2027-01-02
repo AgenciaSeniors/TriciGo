@@ -50,6 +50,7 @@ import { DeliveryShareButton } from './DeliveryShareButton';
 import { TripShareStatus } from './TripShareStatus';
 import { useRideOfferStats } from './useRideOfferStats';
 import { useTripShare } from '../../../hooks/useTripShare';
+import { useLinkWithCode } from '../../../hooks/useLinkWithCode';
 import { createShareReadGuard, keepShareToken, rideShareText, shareOrCopy, withoutShareToken } from '../../../lib/rideShare';
 import { useShareAction, wasShared } from '../../../lib/useShareAction';
 import { useOneAtATime } from '@/lib/useOneAtATime';
@@ -347,6 +348,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     fetchRide();
   }, [shareReads, fetchRide]);
   const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, guestRide: ride?.requester_rides_along === false, userId, onRevoked: onShareRevoked });
+  const linkWithCode = useLinkWithCode(ride);
 
   // "Compartir viaje": the phone's share sheet, or the clipboard where there is
   // none. Safari refuses both when the link took too long to create: the link
@@ -1240,7 +1242,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 </>
               )}
               {/* The link and the code in one message for the recipient (TG-18, point 3). */}
-              {otp && tripShare.shareToken && (
+              {otp && tripShare.shareToken && linkWithCode && (
                 <DeliveryShareButton shareToken={tripShare.shareToken} otp={otp} onShared={tripShare.markShared} />
               )}
               <div className="track-package">
