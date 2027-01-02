@@ -1,7 +1,7 @@
 // TG-33 (00880): the team sees rides and reports by province, through the real pages, services and table.
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, getField, getSelect, press, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, getSelect, inAct, press, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { i18n } from '@tricigo/i18n';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -178,6 +178,79 @@ describe('the report by province', () => {
     broken = false;
     await press(retry());
     await waitFor(() => expect(report()).toHaveLength(4));
+  });
+
+  describe('coming back to the tab', () => {
+    const one = { rides: [{ province: 'CU-04', requested: 1, completed: 0, without_driver: 0 }], drivers: [] };
+    const two = { rides: [{ province: 'CU-04', requested: 2, completed: 1, without_driver: 0 }], drivers: [] };
+    const reads = () => backend.requests.filter(r => r.path.startsWith(RPC)).length;
+    const visibility = (state: DocumentVisibilityState) => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    const requested = () => report()[0]?.[1];
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it.each(['focus', 'visibilitychange'])('reads the same period again on %s, with the numbers on screen meanwhile', async (event) => {
+      let next: Response | Promise<Response> = json(one);
+      backend.onPath(RPC, () => next);
+      await renderScreen(ReportsPage);
+      await waitFor(() => expect(requested()).toBe('1'));
+      const slow = deferred();
+      next = slow.promise;
+      await inAct(() => { (event === 'focus' ? window : document).dispatchEvent(new Event(event)); });
+      await waitFor(() => expect(reads()).toBe(2));
+      expect(report()).toEqual([['Matanzas', '1', '0', '0', '0'], ['Sin provincia', '0', '0', '0', '0']]);
+      slow.release(json(two));
+      await waitFor(() => expect(requested()).toBe('2'));
+    });
+
+    it('reads once when both events come together, and not at all when the tab is hidden', async () => {
+      backend.onPath(RPC, () => json(one));
+      await renderScreen(ReportsPage);
+      await waitFor(() => expect(requested()).toBe('1'));
+      const state = visibility('hidden');
+      await inAct(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      await flush();
+      expect(reads()).toBe(1);
+      state.mockReturnValue('visible');
+      await inAct(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+      await flush();
+      expect(reads()).toBe(2);
+      // The next return reads again.
+      await inAct(() => { window.dispatchEvent(new Event('focus')); });
+      await waitFor(() => expect(reads()).toBe(3));
+    });
+
+    it('keeps the table when that read fails, and the next return brings the new numbers', async () => {
+      let answers = () => json(one);
+      backend.onPath(RPC, () => answers());
+      await renderScreen(ReportsPage);
+      await waitFor(() => expect(requested()).toBe('1'));
+      answers = () => json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 });
+      await inAct(() => { window.dispatchEvent(new Event('focus')); });
+      await waitFor(() => expect(reads()).toBe(2));
+      await flush();
+      expect(requested()).toBe('1');
+      expect(retry()).toBeUndefined();
+      answers = () => json(two);
+      await inAct(() => { window.dispatchEvent(new Event('focus')); });
+      await waitFor(() => expect(requested()).toBe('2'));
+    });
+
+    it('ignores the answer of that read when the period changed meanwhile', async () => {
+      const slow = deferred();
+      let next: Response | Promise<Response> = json(one);
+      backend.onPath(RPC, () => next);
+      await renderScreen(ReportsPage);
+      await waitFor(() => expect(requested()).toBe('1'));
+      next = slow.promise;
+      await inAct(() => { window.dispatchEvent(new Event('focus')); });
+      await waitFor(() => expect(reads()).toBe(2));
+      next = json(two);
+      await selectOption(getSelect('Elige el período'), '7');
+      await waitFor(() => expect(requested()).toBe('2'));
+      slow.release(json(answer));
+      await flush();
+      expect(requested()).toBe('2');
+    });
   });
 
   it('before 00880 says that it is not available, without an error', async () => {

@@ -20,11 +20,28 @@ export function RidesByProvinceSection({ period }: { period: MetricPeriodBounds 
   const [answer, setAnswer] = useState<{ asked: typeof asked; rows?: ProvinceReportRow[]; error?: unknown }>();
   useEffect(() => {
     let canceled = false;
-    void panelMetricsService.getProvinceReport(asked.period).then(
-      (rows) => { if (!canceled) setAnswer({ asked, rows }); },
-      (error: unknown) => { if (!canceled) setAnswer({ asked, error }); },
-    );
-    return () => { canceled = true; };
+    let reading = false;
+    const read = () => {
+      if (reading) return;
+      reading = true;
+      void panelMetricsService.getProvinceReport(asked.period).then(
+        (rows) => { if (!canceled) setAnswer({ asked, rows }); },
+        // Numbers already on screen stay when a later read of them fails; the next return tries again.
+        (error: unknown) => {
+          if (!canceled) setAnswer((shown) => (shown?.asked === asked && shown.rows ? shown : { asked, error }));
+        },
+      ).finally(() => { reading = false; });
+    };
+    // Coming back to the tab fires both events: the second one finds the read of the first.
+    const onReturn = () => { if (document.visibilityState !== 'hidden') read(); };
+    read();
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      canceled = true;
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
   }, [asked]);
   const current = answer?.asked === asked ? answer : undefined;
 
