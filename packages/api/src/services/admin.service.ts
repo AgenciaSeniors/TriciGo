@@ -244,6 +244,8 @@ export interface DashboardMetrics {
   open_disputes: number | null;
   /** Vehicles waiting in /vehicle-review: in review, or approved with a plate to confirm (00745). */
   vehicles_to_review: number | null;
+  /** Undelivered parcels of the businesses that wait for the team in /undelivered-parcels (00873). */
+  parcels_to_decide: number | null;
 }
 
 /** A count from an RPC: PostgREST sends a bigint as a number; anything else is not known. */
@@ -251,6 +253,13 @@ function countOrNull(v: unknown): number | null {
   if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
   if (typeof v === 'string' && /^\d+$/.test(v)) return Number(v);
   return null;
+}
+
+/** Before 00873 there are no such parcels, which is a zero and not an unknown. */
+function parcelsToDecide(answer: { data: unknown; error: { code?: string } | null } | undefined): number | null {
+  if (answer?.error) return answer.error.code === 'PGRST202' ? 0 : null;
+  if (!Array.isArray(answer?.data)) return null;
+  return (answer.data as { state?: string; return_status?: string | null }[]).filter((one) => (one.state === 'support' || one.state === 'held') && one.return_status !== 'authorized').length;
 }
 
 export function parseDashboardMetrics(row: unknown): DashboardMetrics {
@@ -275,6 +284,7 @@ export function parseDashboardMetrics(row: unknown): DashboardMetrics {
     pending_poi_submissions: n('pending_poi_submissions'),
     open_disputes: n('open_disputes'),
     vehicles_to_review: n('vehicles_to_review'),
+    parcels_to_decide: n('parcels_to_decide'),
   };
 }
 
@@ -788,16 +798,18 @@ export const adminService = {
     // the metrics still show.
     // The disputes are counted on the panel view, which every role that opens /disputes reads
     // (marketing has no policy on the table: it would count 0).
-    const [metrics, vehicles, disputes] = await Promise.all([
+    const [metrics, vehicles, disputes, parcels] = await Promise.all([
       supabase.rpc('get_admin_dashboard_metrics'),
       supabase.rpc('ops_vehicles_to_review'),
       supabase.from('panel_ride_disputes').select('id', exactHead).eq('status', 'open'),
+      supabase.rpc('admin_open_business_parcels'),
     ]);
     if (metrics.error) throw metrics.error;
     return {
       ...parseDashboardMetrics(Array.isArray(metrics.data) ? metrics.data[0] : metrics.data),
       vehicles_to_review: vehicles?.error ? null : countOrNull(vehicles?.data),
       open_disputes: disputes?.error ? null : countOrNull(disputes?.count),
+      parcels_to_decide: parcelsToDecide(parcels),
     };
   },
 

@@ -91,3 +91,16 @@ export function useRead<T>(owner: string | null, read: (owner: string) => Promis
   }, [refresh, reload]);
   return { data, failed, stale, busy: mine ? state.busy : true, reload, change };
 }
+
+/**
+ * Reads it again every `ms` while the tab is in front; null stops it. Every reload drops the answer that was coming, so
+ * the clock starts with the last one: on a line slower than the clock the page still gets each. Every page that reads on
+ * its own uses this, once for each thing it reads.
+ */
+export function useReadEvery({ busy, reload }: Pick<Read<unknown>, 'busy' | 'reload'>, ms: number | null): void {
+  useEffect(() => {
+    if (ms === null || busy) return;
+    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void reload(); }, ms);
+    return () => clearInterval(timer);
+  }, [ms, busy, reload]);
+}
