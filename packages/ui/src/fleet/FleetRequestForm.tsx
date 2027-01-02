@@ -68,12 +68,10 @@ interface Props {
   ownerPhone: string;
   /** The app's AsyncStorage: a request keeps its id there until it was sent whole. */
   requestStore: CorporateRequestKeyStore;
-  /** It goes to the server: from here on, a part of it can be saved. */
-  onSending?: () => void;
   onSubmitted: () => void;
 }
 
-export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSending, onSubmitted }: Props) {
+export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSubmitted }: Props) {
   const { t } = useTranslation('driver');
 
   // A passenger who signed in with Google or Apple may have no phone on the session.
@@ -105,10 +103,6 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
   const [errors, setErrors] = useState<FleetRequestFormErrors>(noFleetRequestErrors);
   const [showFixFields, setShowFixFields] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  // Nobody knows whether the drivers arrived: they cannot be sent again with changes, so the
-  // form stays as it was sent until it is known.
-  const [unanswered, setUnanswered] = useState(false);
-  const locked = submitting || unanswered;
   // Every try is the same request for the server, also one whose answer was lost
   // and one made after the app was closed half way. On the web the tabs share the store.
   const [submission] = useState(() => createFleetRequestSubmission(requestStore, Platform.OS === 'web' ? webLocks() : processLock()));
@@ -177,7 +171,6 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
     setErrors(noFleetRequestErrors);
     setShowFixFields(false);
     setSubmitting(true);
-    onSending?.();
     try {
       const { account, fleet } = buildFleetRequest({
         ownerUserId,
@@ -202,15 +195,11 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
 
       onSubmitted();
     } catch (err) {
-      // A try that could not even ask leaves it as unknown as it was.
-      setUnanswered(submission.unanswered);
       const notSent = NOT_SENT_KEYS[(err as { code?: string } | null)?.code ?? ''];
       const sentBefore = fleetActionFailure(err) === 'already_sent';
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
-        notSent ? t(notSent)
-          : submission.unanswered ? t('fleet.error_unanswered')
-            : sentBefore ? t('fleet.error_already_sent') : getErrorMessage(err),
+        notSent ? t(notSent) : sentBefore ? t('fleet.error_already_sent') : getErrorMessage(err),
       );
       // The fleet is there to be seen and corrected.
       if (sentBefore) onSubmitted();
@@ -224,7 +213,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
   const Chip = ({ selected, onPress, label }: { selected: boolean; onPress: () => void; label: string }) => (
     <Pressable
       onPress={onPress}
-      disabled={locked}
+      disabled={submitting}
       className={`px-3 py-2 rounded-lg border ${
         selected
           ? 'bg-primary-500 border-primary-500'
@@ -250,7 +239,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
       <Card variant="outlined" padding="lg" className="mb-3">
         <Text variant="h4" className="mb-3">{t('fleet.request_fleet', { defaultValue: 'Flota' })}</Text>
         <Input
-          editable={!locked}
+          editable={!submitting}
           label={t('fleet.request_fleet_name', { defaultValue: 'Nombre de la flota *' })}
           value={fleetName}
           onChangeText={setFleetName}
@@ -258,14 +247,14 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
         />
         <View className="h-3" />
         <Input
-          editable={!locked}
+          editable={!submitting}
           label={t('fleet.request_tax_id', { defaultValue: 'NIT' })}
           value={taxId}
           onChangeText={setTaxId}
         />
         <View className="h-3" />
         <Input
-          editable={!locked}
+          editable={!submitting}
           label={t('fleet.request_city', { defaultValue: 'Ciudad / municipio principal *' })}
           value={city}
           onChangeText={setCity}
@@ -276,7 +265,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
           <>
             <View className="h-3" />
             <Input
-              editable={!locked}
+              editable={!submitting}
               label={t('fleet.request_owner_phone', { defaultValue: 'Tu teléfono de contacto *' })}
               value={typedOwnerPhone}
               onChangeText={checkedField('ownerPhone', setTypedOwnerPhone)}
@@ -289,14 +278,14 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
         )}
         <View className="h-3" />
         <Input
-          editable={!locked}
+          editable={!submitting}
           label={t('fleet.request_responsible', { defaultValue: 'Responsable (nombre)' })}
           value={responsibleName}
           onChangeText={setResponsibleName}
         />
         <View className="h-3" />
         <Input
-          editable={!locked}
+          editable={!submitting}
           label={t('fleet.request_contact_email', { defaultValue: 'Correo de contacto' })}
           value={responsibleEmail}
           onChangeText={checkedField('responsibleEmail', setResponsibleEmail)}
@@ -325,7 +314,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
         </View>
         <View className="h-3" />
         <Input
-          editable={!locked}
+          editable={!submitting}
           label={t('fleet.request_vehicle_count', { defaultValue: 'Cantidad estimada' })}
           value={vehicleCount}
           onChangeText={setVehicleCount}
@@ -334,7 +323,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
         />
         <View className="h-3" />
         <Input
-          editable={!locked}
+          editable={!submitting}
           label={t('fleet.request_zones', { defaultValue: 'Zonas que cubren (separadas por coma)' })}
           value={zones}
           onChangeText={setZones}
@@ -352,7 +341,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
         <View className="flex-row items-start gap-2 mb-3">
           <View className="flex-1">
             <Input
-              editable={!locked}
+              editable={!submitting}
               value={hoursStart}
               onChangeText={checkedField('hoursStart', setHoursStart)}
               placeholder="06:00"
@@ -363,7 +352,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
           <Text variant="body" color="secondary" className="mt-3">—</Text>
           <View className="flex-1">
             <Input
-              editable={!locked}
+              editable={!submitting}
               value={hoursEnd}
               onChangeText={checkedField('hoursEnd', setHoursEnd)}
               placeholder="22:00"
@@ -373,7 +362,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
           </View>
         </View>
         <Input
-          editable={!locked}
+          editable={!submitting}
           label={t('fleet.request_rides_per_day', { defaultValue: 'Viajes estimados por día (por vehículo)' })}
           value={ridesPerDay}
           onChangeText={setRidesPerDay}
@@ -388,7 +377,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
           <Text variant="h4">
             {t('fleet.request_drivers', { defaultValue: 'Conductores ({{total}})', total: members.length })}
           </Text>
-          {members.length < MAX_MEMBERS && !locked && (
+          {members.length < MAX_MEMBERS && !submitting && (
             <Pressable
               onPress={addMember}
               hitSlop={8}
@@ -406,7 +395,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
               <Text variant="bodySmall" color="secondary">
                 {t('fleet.request_driver_row', { defaultValue: 'Conductor {{row}}', row: i + 1 })}
               </Text>
-              {members.length > 1 && !locked && (
+              {members.length > 1 && !submitting && (
                 <Pressable
                   onPress={() => removeMember(i)}
                   hitSlop={8}
@@ -418,7 +407,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
               )}
             </View>
             <Input
-              editable={!locked}
+              editable={!submitting}
               label={t('fleet.add_driver_name', { defaultValue: 'Nombre completo *' })}
               value={m.driver_name}
               onChangeText={(v) => updateMember(i, 'driver_name', v)}
@@ -427,7 +416,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
             />
             <View className="h-2" />
             <Input
-              editable={!locked}
+              editable={!submitting}
               label={t('fleet.add_driver_phone', { defaultValue: 'Teléfono *' })}
               value={m.driver_phone}
               onChangeText={(v) => updateMember(i, 'driver_phone', v)}
@@ -438,7 +427,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
             />
             <View className="h-2" />
             <Input
-              editable={!locked}
+              editable={!submitting}
               label={t('fleet.add_driver_email', { defaultValue: 'Correo electrónico' })}
               value={m.driver_email ?? ''}
               onChangeText={(v) => updateMember(i, 'driver_email', v)}
@@ -449,14 +438,14 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
             />
             <View className="h-2" />
             <Input
-              editable={!locked}
+              editable={!submitting}
               label={t('fleet.add_driver_license', { defaultValue: 'Nº de licencia' })}
               value={m.driver_license_number ?? ''}
               onChangeText={(v) => updateMember(i, 'driver_license_number', v)}
             />
             <View className="h-2" />
             <Input
-              editable={!locked}
+              editable={!submitting}
               label={t('fleet.add_driver_id_number', { defaultValue: 'Carné de identidad' })}
               value={m.driver_id_number ?? ''}
               onChangeText={(v) => updateMember(i, 'driver_id_number', v)}
@@ -470,9 +459,6 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, requestStore, onSend
         ))}
       </Card>
 
-      {unanswered && (
-        <Text variant="bodySmall" color="error" className="mb-3">{t('fleet.error_unanswered')}</Text>
-      )}
       {showFixFields && (
         <Text variant="bodySmall" color="error" className="mb-3">
           {t('fleet.add_driver_fix_fields', { defaultValue: 'Revisa los campos marcados.' })}

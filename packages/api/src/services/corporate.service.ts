@@ -63,7 +63,7 @@ function preferredPaymentOrNull(value: unknown): CorporatePreferredPayment | nul
  */
 export const CORPORATE_REQUEST_SESSION_CHANGED = 'CORPORATE_REQUEST_SESSION_CHANGED';
 
-function sessionChangedError(): AppError {
+export function sessionChangedError(): AppError {
   return new AppError(
     'Tu sesión cambió mientras llenabas la solicitud. No enviamos nada.',
     CORPORATE_REQUEST_SESSION_CHANGED,

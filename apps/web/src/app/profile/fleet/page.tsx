@@ -26,7 +26,7 @@ import { useSessionUserId } from '@/lib/useSessionUserId';
  * the one before is left, what was typed included.
  *
  * What the person is writing belongs to one thing, and no read moves it to
- * another: a request, to itself, until it is sent whole or discarded; the data
+ * another: a request, to itself, until it is sent or discarded; the data
  * of a fleet and a new driver, to the fleet they were opened for.
  */
 export default function FleetPage() {

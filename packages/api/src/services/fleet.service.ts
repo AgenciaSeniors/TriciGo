@@ -20,48 +20,71 @@ import type {
 } from '@tricigo/types';
 import { normalizeCubanPhone } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
-import { AppError, AuthError } from '../errors';
+import { AppError, AuthError, isPostgrestTransportError, isServerUnavailable, NetworkError } from '../errors';
+import { newCorporateRequestId } from './corporate-request-key';
 import { storageSafeFileName, uploadFileFromBlob, uploadFileFromUri } from './_storage-upload';
 import { onboardingService } from './onboarding.service';
 
 type OwnerAccount = Pick<CorporateAccount, 'id' | 'name' | 'status' | 'commission_percent' | 'suspended_reason'>;
 
-// An invitation in one of these no longer holds a place in the fleet, so the
-// owner can invite that number again.
-const REINVITABLE_STATUSES: FleetMemberStatus[] = ['rejected', 'inactive'];
-
 // A rejected or suspended company keeps its pending drivers, but they are no
 // work for the team: the same two statuses the owner can add drivers in.
 const REVIEWABLE_ACCOUNT_STATUSES: CorporateAccountStatus[] = ['pending', 'approved'];
 
-function fleetMemberExists(): AppError {
-  return new AppError('Ese teléfono ya está en tu flota.', 'FLEET_MEMBER_EXISTS');
+/** The company of a request for a fleet, and the person who asks. */
+export interface FleetRequestCompany {
+  name: string;
+  contact_phone: string;
+  contact_email?: string;
+  tax_id?: string;
+  created_by: string;
+}
+
+/** The fleet of a request, with its drivers. */
+export interface FleetRequestDetails {
+  name: string;
+  /** 00602: main city / municipality. */
+  city?: string;
+  vehicle_count_estimate?: number;
+  vehicle_types?: string[];
+  operating_zones?: string[];
+  estimated_rides_per_day_per_vehicle?: number;
+  operating_hours_start?: string;
+  operating_hours_end?: string;
+  notes?: string;
+  members: FleetMemberInput[];
 }
 
 /**
- * Drivers were sent and nobody knows whether they were saved: the answer was
- * lost, and so was the read that tells. Drivers are only ever added, so the
- * next try must send the same: with another name or number, or without one of
- * them, what was saved the first time would stay.
+ * What the server says of a request for a fleet (00885). 'sent': it has it, now or from a try before.
+ * 'sent_before': the person has a fleet already, from this request with other data or from another one,
+ * and nothing was written. 'over': TriciGo rejected that request, or its company is gone, so the next one
+ * needs another id.
  */
-function answerLost(): AppError {
-  return new AppError('No sabemos si llegó. Vuelve a enviarlo tal como está.', 'FLEET_ANSWER_LOST');
+export type FleetRequestAnswer = { status: 'sent' | 'sent_before'; account_id: string } | { status: 'over' };
+
+/**
+ * Calls one of the functions that know what they are asked by its id (00885). With no answer, nobody
+ * knows whether it was done, and asking again tells: what arrived is not done twice.
+ */
+async function askUntilAnswered<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const ask = () => getSupabaseClient().rpc(fn, args);
+  const unanswered = ({ error, status }: Awaited<ReturnType<typeof ask>>) =>
+    !!error && (isPostgrestTransportError(error) || isServerUnavailable(error, status));
+  let answer = await ask();
+  if (unanswered(answer)) answer = await ask();
+  if (isPostgrestTransportError(answer.error)) throw new NetworkError();
+  if (answer.error) throw answer.error;
+  return answer.data as T;
 }
 
-type Invitation = Pick<
-  FleetMember,
-  'id' | 'status' | 'driver_name' | 'driver_phone' | 'driver_email' | 'driver_license_number' | 'driver_id_number'
->;
-
-/** The rows a fleet has for one number. The request form of old builds saved it as typed. */
-async function invitationsOf(fleetId: string, phone: string): Promise<Invitation[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('fleet_members')
-    .select('id, status, driver_name, driver_phone, driver_email, driver_license_number, driver_id_number')
-    .eq('fleet_id', fleetId);
-  if (error) throw new Error(`Fleet members lookup failed: ${error.message}`);
-  return ((data ?? []) as Invitation[]).filter((m) => normalizeCubanPhone(m.driver_phone) === phone);
-}
+const driverFields = (driver: FleetMemberInput) => ({
+  driver_name: driver.driver_name,
+  driver_phone: normalizeCubanPhone(driver.driver_phone),
+  driver_email: driver.driver_email ?? null,
+  driver_license_number: driver.driver_license_number ?? null,
+  driver_id_number: driver.driver_id_number ?? null,
+});
 
 /** The driver_fleets columns updateFleet writes. Never id or corporate_account_id (00609). */
 const FLEET_DETAIL_COLUMNS = [
@@ -98,17 +121,11 @@ async function saveMemberLicense(
   path: string,
   upload: () => Promise<void>,
 ): Promise<{ storage_path: string }> {
-  const reviewed = () =>
-    new AppError(
-      'Esta invitación ya fue revisada y no se puede cambiar la licencia. Quita al conductor y vuelve a invitarlo.',
-      'FLEET_MEMBER_REVIEWED',
-      409,
-    );
   try {
     await upload();
   } catch (err) {
     const message = err instanceof Error ? err.message : '';
-    if (message === 'member_reviewed') throw reviewed();
+    if (message === 'member_reviewed') throw memberReviewed();
     if (!/^upload_failed\b.*already exists/i.test(message)) throw err;
   }
 
@@ -119,11 +136,19 @@ async function saveMemberLicense(
     .select('id, status, license_doc_path');
   if (error) throw new Error(`Updating license_doc_path failed: ${error.message}`);
   const saved = (data as Pick<FleetMember, 'status' | 'license_doc_path'>[] | null)?.[0];
-  if (saved && saved.license_doc_path !== path && saved.status !== 'pending_review') throw reviewed();
+  if (saved && saved.license_doc_path !== path && saved.status !== 'pending_review') throw memberReviewed();
   if (saved?.license_doc_path !== path) {
     throw new AppError('No se pudo guardar la licencia. Inténtalo de nuevo.', 'FLEET_LICENSE_NOT_SAVED');
   }
   return { storage_path: path };
+}
+
+function memberReviewed(): AppError {
+  return new AppError(
+    'Esta invitación ya fue revisada y no se puede cambiar. Quita al conductor y vuelve a invitarlo.',
+    'FLEET_MEMBER_REVIEWED',
+    409,
+  );
 }
 
 /** What resend_fleet_invite and leave_fleet answer: { success: true } or { error, ... }. */
@@ -139,12 +164,6 @@ function isMissingFunction(err: { code?: string } | null | undefined): boolean {
   return err?.code === 'PGRST202';
 }
 
-/** PostgREST's "column does not exist" for exactly driver_fleets.city (00602). */
-function isMissingCityColumn(err: { code?: string; message?: string } | null | undefined): boolean {
-  if (!err || err.code !== 'PGRST204') return false;
-  return /\bcity\b/.test(err.message ?? '');
-}
-
 // Which fleet an owner with several corporate accounts sees (lower first).
 const OWNER_STATUS_RANK: Record<CorporateAccountStatus, number> = {
   approved: 0,
@@ -155,199 +174,54 @@ const OWNER_STATUS_RANK: Record<CorporateAccountStatus, number> = {
 
 export const fleetService = {
   /**
-   * Submit a fleet request from a corporate_account owner: the
-   * driver_fleets row + N fleet_members rows. Returns the fleet id so the
-   * caller can immediately upload license documents per member.
+   * Sends a request for a fleet: the company, the fleet and its drivers, in one
+   * transaction (submit_fleet_request, 00885). It is saved whole or not at all,
+   * and `request_id` is the request: what arrived is never written again, so a
+   * try that failed can always be made again, also with corrections.
    *
-   * Caller must already own the corporate_account (RLS enforced). The
-   * account stays pending with is_fleet_owner = false: since 00418/00434
-   * only an admin can set that flag, and corporateService.approveAccount
-   * sets it when it approves the fleet.
-   *
-   * Both writes are safe to retry on the same account. The fleet is upserted
-   * on corporate_account_id (UNIQUE), so a retry reuses the fleet a previous
-   * attempt created and applies the new values. The drivers are inserted on
-   * (fleet_id, driver_phone) ignoring duplicates, so drivers already saved
-   * are kept as they are and only the missing ones are added. A phone listed
-   * twice is saved once.
-   *
-   * So a correction of a driver already saved would be lost without a word:
-   * whoever sends a request asks hasDrivers first, and when the write of the
-   * drivers fails the fleet is read to tell whether it arrived. If that cannot
-   * be read either, it throws AppError FLEET_ANSWER_LOST.
-   *
-   * While 00602 is not applied driver_fleets has no city column, and the
-   * fleet is saved without it rather than failing the request.
+   * Only while the signed-in user is the one who filled the form in
+   * (created_by): the server refuses it otherwise. The account stays pending
+   * with is_fleet_owner = false: only an admin can set that flag, and
+   * corporateService.approveAccount sets it.
    */
-  async submitFleetRequest(params: {
-    corporate_account_id: string;
-    name: string;
-    /** 00602: main city / municipality. */
-    city?: string;
-    vehicle_count_estimate?: number;
-    vehicle_types?: string[];
-    operating_zones?: string[];
-    estimated_rides_per_day_per_vehicle?: number;
-    operating_hours_start?: string;
-    operating_hours_end?: string;
-    notes?: string;
-    members: FleetMemberInput[];
-  }): Promise<{ fleet_id: string }> {
-    const supabase = getSupabaseClient();
-
-    const fleetRow: Record<string, unknown> = {
-      corporate_account_id: params.corporate_account_id,
-      name: params.name,
-      city: params.city ?? null,
-      vehicle_count_estimate: params.vehicle_count_estimate ?? null,
-      vehicle_types: params.vehicle_types ?? [],
-      operating_zones: params.operating_zones ?? [],
-      estimated_rides_per_day_per_vehicle: params.estimated_rides_per_day_per_vehicle ?? null,
-      operating_hours_start: params.operating_hours_start ?? null,
-      operating_hours_end: params.operating_hours_end ?? null,
-      notes: params.notes ?? null,
-    };
-    const upsertFleet = (row: Record<string, unknown>) =>
-      supabase
-        .from('driver_fleets')
-        .upsert(row, { onConflict: 'corporate_account_id' })
-        .select('id')
-        .single();
-
-    let { data: fleet, error: fleetErr } = await upsertFleet(fleetRow);
-    if (fleetErr && isMissingCityColumn(fleetErr)) {
-      console.warn('[fleetService] driver_fleets.city missing (00602 not applied) — saving the fleet without the city');
-      const { city: _city, ...withoutCity } = fleetRow;
-      ({ data: fleet, error: fleetErr } = await upsertFleet(withoutCity));
-    }
-
-    if (fleetErr || !fleet) {
-      throw new Error(`Fleet creation failed: ${fleetErr?.message ?? 'unknown'}`);
-    }
-
-    if (params.members.length > 0) {
-      const memberRows = params.members.map((m) => ({
-        fleet_id: fleet.id,
-        driver_name: m.driver_name,
-        driver_phone: m.driver_phone,
-        driver_email: m.driver_email ?? null,
-        driver_license_number: m.driver_license_number ?? null,
-        driver_id_number: m.driver_id_number ?? null,
-        status: 'pending_review' as const,
-      }));
-
-      // A driver already saved on this fleet (same phone) is left as it is.
-      const { error: membersErr } = await supabase
-        .from('fleet_members')
-        .upsert(memberRows, { onConflict: 'fleet_id,driver_phone', ignoreDuplicates: true });
-
-      if (membersErr) {
-        const { data: saved, error: readErr } = await supabase
-          .from('fleet_members')
-          .select('driver_phone')
-          .eq('fleet_id', fleet.id);
-        if (readErr) throw answerLost();
-        const phones = new Set((saved ?? []).map((m) => (m as Pick<FleetMember, 'driver_phone'>).driver_phone));
-        if (!memberRows.every((m) => phones.has(m.driver_phone))) {
-          throw new Error(`Fleet member insertion failed: ${membersErr.message}`);
-        }
-      }
-    }
-
-    return { fleet_id: fleet.id };
+  async submitFleetRequest(requestId: string, company: FleetRequestCompany, fleet: FleetRequestDetails): Promise<FleetRequestAnswer> {
+    const { members, ...details } = fleet;
+    return askUntilAnswered<FleetRequestAnswer>('submit_fleet_request', {
+      p_expected_user_id: company.created_by,
+      p_request_id: requestId,
+      p_company: {
+        name: company.name,
+        contact_phone: company.contact_phone,
+        contact_email: company.contact_email ?? null,
+        tax_id: company.tax_id ?? null,
+      },
+      p_fleet: details,
+      p_drivers: members.map(driverFields),
+    });
   },
 
   /**
-   * Whether the request of this company already has its drivers. They are the
-   * last thing a request writes, all in one statement, so then it was sent
-   * whole. Throws when it cannot be read.
-   */
-  async hasDrivers(corporateAccountId: string): Promise<boolean> {
-    const supabase = getSupabaseClient();
-    // corporate_account_id is UNIQUE in driver_fleets.
-    const { data: fleet, error: fleetErr } = await supabase
-      .from('driver_fleets')
-      .select('id')
-      .eq('corporate_account_id', corporateAccountId)
-      .maybeSingle();
-    if (fleetErr) throw new Error(`Fleet lookup failed: ${fleetErr.message}`);
-    if (!fleet) return false;
-    const { data: members, error: membersErr } = await supabase
-      .from('fleet_members')
-      .select('id')
-      .eq('fleet_id', (fleet as { id: string }).id)
-      .limit(1);
-    if (membersErr) throw new Error(`Fleet members lookup failed: ${membersErr.message}`);
-    return (members ?? []).length > 0;
-  },
-
-  /**
-   * Add one driver to a fleet already sent, as a new invitation to review:
-   * tg_fleet_members_protect forces pending_review for the owner whatever
-   * this sends.
+   * Invites a driver to a fleet already sent, to be reviewed by TriciGo
+   * (invite_fleet_driver, 00885). `invitationId` is the invitation: sent again
+   * with it, also with another name or number, it is the same one corrected
+   * while nobody reviewed it. So a form keeps one id and can always be sent
+   * again. A rejected or inactive invitation of the same number leaves in the
+   * same step: if the new one cannot be saved, the old one stays.
    *
-   * The request form saves the number as typed and the unique key is on that
-   * raw value, so the rows are compared by their normalized number and the new
-   * one is saved in full. A number that holds a place in the fleet is refused
-   * with AppError FLEET_MEMBER_EXISTS. A rejected or inactive invitation is
-   * frozen for the owner (00600), so it is deleted and the driver invited
-   * again, which sends the new data to review. The two steps are not atomic:
-   * if the insert fails the old invitation is gone, and the owner just retries.
-   * Throws when the fleet cannot be read, so a failed read is never taken for
-   * "not in the fleet".
-   *
-   * An invitation still to review with exactly this data is this one, sent
-   * before: its answer was lost. It is answered as saved, now or in the next
-   * try. When the insert fails and the fleet cannot be read either, it throws
-   * AppError FLEET_ANSWER_LOST; when it can and the driver is not there,
-   * FLEET_MEMBER_NOT_ADDED.
+   * A number that has a place in the fleet is refused with AppError
+   * FLEET_MEMBER_EXISTS, and a correction of an invitation that was reviewed
+   * meanwhile with FLEET_MEMBER_REVIEWED.
    */
-  async addMember(fleetId: string, member: FleetMemberInput): Promise<{ id: string }> {
-    const supabase = getSupabaseClient();
-    const phone = normalizeCubanPhone(member.driver_phone);
-    const invitation = {
-      driver_name: member.driver_name,
-      driver_phone: phone,
-      driver_email: member.driver_email ?? null,
-      driver_license_number: member.driver_license_number ?? null,
-      driver_id_number: member.driver_id_number ?? null,
-      status: 'pending_review' as const,
-    };
-    /** The row that holds the number, when it is this invitation; null when nobody holds it. */
-    const alreadyThere = (rows: Invitation[]): { id: string } | null => {
-      const holder = rows.find((m) => !REINVITABLE_STATUSES.includes(m.status));
-      if (!holder) return null;
-      const same = (Object.keys(invitation) as (keyof typeof invitation)[]).every((field) =>
-        field === 'driver_phone' || (holder[field] ?? null) === invitation[field]);
-      if (!same) throw fleetMemberExists();
-      return { id: holder.id };
-    };
-
-    const sameNumber = await invitationsOf(fleetId, phone);
-    const before = alreadyThere(sameNumber);
-    if (before) return before;
-
-    if (sameNumber.length > 0) {
-      const { error: deleteErr } = await supabase
-        .from('fleet_members')
-        .delete()
-        .in('id', sameNumber.map((m) => m.id))
-        .in('status', REINVITABLE_STATUSES);
-      if (deleteErr) throw new Error(`Fleet member replacement failed: ${deleteErr.message}`);
-    }
-
-    const { data: created, error: insertErr } = await supabase
-      .from('fleet_members')
-      .insert({ fleet_id: fleetId, ...invitation })
-      .select('id')
-      .single();
-    if (!insertErr && created) return { id: (created as { id: string }).id };
-
-    const now = await invitationsOf(fleetId, phone).catch(() => { throw answerLost(); });
-    const arrived = alreadyThere(now);
-    if (arrived) return arrived;
-    if (insertErr?.code === '23505') throw fleetMemberExists();
-    throw new AppError(`Fleet member insertion failed: ${insertErr?.message ?? 'unknown'}`, 'FLEET_MEMBER_NOT_ADDED');
+  async addMember(fleetId: string, member: FleetMemberInput, invitationId: string = newCorporateRequestId()): Promise<{ id: string }> {
+    const answer = await askUntilAnswered<{ id?: string; error?: string } | null>('invite_fleet_driver', {
+      p_fleet_id: fleetId,
+      p_member_id: invitationId,
+      p_driver: driverFields(member),
+    });
+    if (answer?.error === 'exists') throw new AppError('Ese teléfono ya está en tu flota.', 'FLEET_MEMBER_EXISTS');
+    if (answer?.error === 'reviewed') throw memberReviewed();
+    if (!answer?.id) throw new AppError('No se pudo agregar al conductor.', 'FLEET_MEMBER_NOT_ADDED', 400, { reason: answer?.error });
+    return { id: answer.id };
   },
 
   /**
@@ -365,19 +239,8 @@ export const fleetService = {
   },
 
   /**
-   * Take a driver off the fleet, whatever row holds the number now. For one
-   * whose new invitation failed: the row the list shows is gone, and there is
-   * none, or another one if the invitation did arrive.
-   */
-  async removePerson(member: Pick<FleetMember, 'fleet_id' | 'driver_phone'>): Promise<void> {
-    for (const { id } of await invitationsOf(member.fleet_id, normalizeCubanPhone(member.driver_phone))) {
-      await fleetService.removeMember(id);
-    }
-  },
-
-  /**
    * Invite a rejected or inactive driver again, with the data the row already
-   * has. addMember replaces the old row and sends the new one to review.
+   * has: a new invitation takes the place of that one, in one step.
    */
   async reinviteMember(member: FleetMember): Promise<{ id: string }> {
     return fleetService.addMember(member.fleet_id, {

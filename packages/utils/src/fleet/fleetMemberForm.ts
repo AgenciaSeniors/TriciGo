@@ -65,14 +65,10 @@ export function fleetMemberErrorTexts(errors: FleetMemberFormErrors, t: Translat
 /**
  * Which message a failed fleetService.addMember gets. The service's own text
  * is Spanish or a technical line, so the screen shows its translated ones.
- * `unanswered` is what the try before said: one that could not even ask leaves
- * it as unknown as it was, and only the fleet, read, tells that the driver is
- * not there.
  */
-export function addDriverFailure(err: unknown, unanswered = false): 'exists' | 'unanswered' | 'failed' {
+export function addDriverFailure(err: unknown): 'exists' | 'reviewed' | 'failed' {
   const kind = fleetActionFailure(err);
-  if (kind === 'exists' || kind === 'unanswered') return kind;
-  return unanswered && (err as { code?: unknown } | null)?.code !== 'FLEET_MEMBER_NOT_ADDED' ? 'unanswered' : 'failed';
+  return kind === 'exists' || kind === 'reviewed' ? kind : 'failed';
 }
 
 /** What the owner typed as a driver to add, or what to fix first. */

@@ -100,13 +100,9 @@ export function FleetDashboard({
   const leaving = useRef(false);
   // A driver of someone else's fleet asked to set up their own: opens the request form.
   const [ownFormOpen, setOwnFormOpen] = useState(false);
-  // The request form sent something. Its drivers are saved last: a fleet without them, read when the
-  // app comes back to the front, is half a request, and the form with them written stays.
-  const [requestSending, setRequestSending] = useState(false);
   const ready = view.kind === 'ready' ? view : null;
   const memberships = ready?.memberships ?? [];
-  const halfSent = requestSending && ready?.ownerFleet?.members.length === 0;
-  const ownerFleet = halfSent ? null : ready?.ownerFleet ?? null;
+  const ownerFleet = ready?.ownerFleet ?? null;
   const rejectedRequest = ready?.rejectedRequest ?? null;
   const inSeveralFleets = memberships.length > 1;
   const ownerBadge = ownerFleet ? fleetStatusBadge(ownerFleet.account.status) : null;
@@ -114,7 +110,7 @@ export function FleetDashboard({
   const suspendedReason =
     ownerFleet?.account.status === 'suspended' ? rejectionReason(ownerFleet.account.suspended_reason) : null;
   const offerOwnFleet = canStartOwnFleet(view) && !ownFormOpen;
-  const showForm = !!ready && (halfSent || ready.showRequestForm || (ownFormOpen && ready.ownerFleet === null));
+  const showForm = !!ready && (ready.showRequestForm || (ownFormOpen && ready.ownerFleet === null));
 
   const openOwnForm = () => {
     setOwnFormOpen(true);
@@ -358,6 +354,7 @@ export function FleetDashboard({
             </Text>
             <Card variant="outlined" padding="lg" className="mb-4">
               <FleetMembersList
+                key={ownerFleet.fleet.id}
                 members={ownerFleet.members}
                 sends={sends}
                 fleetStatus={ownerFleet.account.status}
@@ -415,11 +412,7 @@ export function FleetDashboard({
             ownerUserId={userId}
             ownerPhone={ownerPhone}
             requestStore={requestStore}
-            onSending={() => setRequestSending(true)}
-            onSubmitted={() => {
-              setRequestSending(false);
-              requestSubmitted();
-            }}
+            onSubmitted={requestSubmitted}
           />
         )}
       </View>

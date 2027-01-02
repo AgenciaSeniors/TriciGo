@@ -7,7 +7,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { FleetInviteSend, FleetMember, FleetWithMembers } from '@tricigo/types';
 import { canAddFleetDrivers, fleetStatusBadge, rejectionReason } from '@tricigo/utils/fleet/corporateScreen';
-import { linkedMemberCount, withFailedInvitations, withoutPerson } from '@tricigo/utils/fleet/fleetMemberActions';
+import { linkedMemberCount } from '@tricigo/utils/fleet/fleetMemberActions';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { FormMessage } from '@/components/FormField';
 import { Badge } from '@/components/ui/Badge';
@@ -96,10 +96,8 @@ function FleetState({ owned: { fleet, account }, readAgain }: Pick<OwnedFleetPro
   );
 }
 
-function Drivers({ owned: { fleet, account, members: saved }, sends, readAgain, changeDrivers }: OwnedFleetProps) {
+function Drivers({ owned: { fleet, account, members }, sends, readAgain, changeDrivers }: OwnedFleetProps) {
   const { t } = useTranslation('web');
-  const [uninvited, setUninvited] = useState<FleetMember[]>([]);
-  const members = withFailedInvitations(saved, uninvited);
   const { confirm, dialog } = useConfirmDialog();
   const [adding, setAdding] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
@@ -149,16 +147,11 @@ function Drivers({ owned: { fleet, account, members: saved }, sends, readAgain, 
               <DriverRow
                 key={member.id}
                 member={member}
-                uninvited={uninvited.some((m) => m.id === member.id)}
                 sends={sends}
                 account={account}
                 confirm={confirm}
                 onLicense={(path) => changeDrivers((now) => now.map((m) => (m.id === member.id ? { ...m, license_doc_path: path } : m)))}
-                onGone={() => {
-                  setUninvited((now) => withoutPerson(now, member));
-                  changeDrivers((now) => now.filter((m) => m.id !== member.id));
-                }}
-                onReinvited={(done) => setUninvited((now) => [...withoutPerson(now, member), ...(done ? [] : [member])])}
+                onGone={() => changeDrivers((now) => now.filter((m) => m.id !== member.id))}
                 onSaid={say}
                 readAgain={readAgain}
               />

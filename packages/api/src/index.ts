@@ -223,6 +223,7 @@ export {
 export {
   corporateRequestKeys,
   corporateRequestKeyName,
+  newCorporateRequestId,
   CORPORATE_REQUEST_KEY_STORAGE_FAILED,
   CORPORATE_REQUEST_KEY_CORRUPT,
   CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE,
@@ -243,6 +244,7 @@ export {
   type CorporateRequestRecovery,
 } from './services/corporate-request-flow';
 export { fleetService } from './services/fleet.service';
+export type { FleetRequestAnswer, FleetRequestCompany, FleetRequestDetails } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';
 export { buildFleetRequest, createFleetRequestSubmission } from './services/fleetRequestSubmission';

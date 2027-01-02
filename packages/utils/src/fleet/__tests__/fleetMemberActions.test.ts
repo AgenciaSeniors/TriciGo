@@ -6,8 +6,6 @@ import {
   linkedMemberCount,
   MAX_INVITE_SENDS_PER_NUMBER,
   MIN_RESEND_GAP_MS,
-  withFailedInvitations,
-  withoutPerson,
 } from '../fleetMemberActions';
 
 const NOW = new Date('2026-11-06T12:00:00Z');
@@ -212,23 +210,6 @@ describe('linkedMemberCount', () => {
   });
 });
 
-describe('the drivers whose new invitation failed', () => {
-  const marta = member({ id: 'marta', driver_phone: '+5363334444', status: 'rejected' });
-  const yoel = member({ id: 'yoel' });
-
-  it('stay in the list, once, until the server has the person again', () => {
-    expect(withFailedInvitations([yoel], [marta])).toEqual([yoel, marta]);
-    expect(withFailedInvitations([yoel, marta], [marta])).toEqual([yoel, marta]);
-    // The new invitation is another row, and the number of old requests was saved as typed.
-    const again = member({ id: 'new', driver_phone: '6333 4444' });
-    expect(withFailedInvitations([again], [marta])).toEqual([again]);
-  });
-
-  it('leave it as a person, whatever the row', () => {
-    expect(withoutPerson([marta, yoel], member({ id: 'new', driver_phone: '63334444' }))).toEqual([yoel]);
-  });
-});
-
 describe('fleetActionFailure', () => {
   const coded = (code: string) => Object.assign(new Error('x'), { code });
   it.each([
@@ -239,7 +220,6 @@ describe('fleetActionFailure', () => {
     ['FLEET_MEMBER_NOT_REMOVED', 'not_removed'],
     ['FLEET_MEMBER_EXISTS', 'exists'],
     ['FLEET_NOT_UPDATED', 'not_updated'],
-    ['FLEET_ANSWER_LOST', 'unanswered'],
     ['FLEET_REQUEST_ALREADY_SENT', 'already_sent'],
   ] as const)('%s is %s', (code, kind) => {
     expect(fleetActionFailure(coded(code))).toBe(kind);
