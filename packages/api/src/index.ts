@@ -218,6 +218,9 @@ export {
 } from './services/business-delivery.service';
 export { businessParcelService, type AuthorizedReturn, type BusinessPending, type OpenParcel, type ParcelReturn, type ParcelStateRow, type ReturnQuote, type ShopParcel, type ShopParcelState } from './services/business-parcel.service';
 export {
+  businessCaseService, type BusinessCharge, type BusinessClaim, type BusinessClaimKind, type BusinessClaimStatus, type BusinessCorrection, type OpsBusinessClaim,
+} from './services/business-case.service';
+export {
   corporateRequestKeys,
   corporateRequestKeyName,
   CORPORATE_REQUEST_KEY_STORAGE_FAILED,
@@ -289,4 +292,4 @@ export { parsePostgisPoint } from './services/_postgis-point';
 export type { PostgisPoint } from './services/_postgis-point';
 export type { PoiSubmission } from './services/poi.service';
 
-export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, TEST_ACCOUNTS_UNAVAILABLE, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';
+export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, TEST_ACCOUNTS_UNAVAILABLE, PROVINCE_REPORT_UNAVAILABLE, parseProvinceReport, type ProvinceReportRow, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';

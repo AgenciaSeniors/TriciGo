@@ -129,7 +129,15 @@ describe('adminService', () => {
 
       expect(mockRpc).toHaveBeenCalledWith('get_admin_dashboard_metrics');
       expect(mockRpc).toHaveBeenCalledWith('ops_vehicles_to_review');
-      expect(result).toEqual({ ...metrics, vehicles_to_review: 3, open_disputes: 2 });
+      expect(result).toEqual({ ...metrics, vehicles_to_review: 3, open_disputes: 2, parcels_to_decide: 0 });
+    });
+
+    it('counts the undelivered parcels that wait for the team, and a read that failed is not a zero', async () => {
+      const parcels = [{ state: 'support', return_status: null }, { state: 'held', return_status: 'failed' }, { state: 'support', return_status: 'authorized' }, { state: 'waiting', return_status: null }];
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null }, admin_open_business_parcels: { data: parcels, error: null } });
+      expect((await adminService.getDashboardMetrics()).parcels_to_decide).toBe(2);
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null }, admin_open_business_parcels: { data: null, error: { code: '42501' } } });
+      expect((await adminService.getDashboardMetrics()).parcels_to_decide).toBeNull();
     });
 
     it('before 00745, the vehicle queue is not known and the rest still shows', async () => {
@@ -137,7 +145,7 @@ describe('adminService', () => {
 
       const result = await adminService.getDashboardMetrics();
 
-      expect(result).toEqual({ ...metrics, vehicles_to_review: null, open_disputes: 2 });
+      expect(result).toEqual({ ...metrics, vehicles_to_review: null, open_disputes: 2, parcels_to_decide: 0 });
     });
 
     it('counts the open disputes, and does not turn a failed count into 0', async () => {

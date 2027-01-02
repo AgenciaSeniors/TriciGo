@@ -7,8 +7,9 @@
 // ============================================================
 
 import { readdirSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { act, type AnchorHTMLAttributes } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanupScreens, flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
@@ -97,6 +98,8 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_business_parcel', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_business_pending', () => json(null));
   backend.onPath('/rest/v1/rpc/get_my_businesses', () => json(businesses));
   backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json(['moto', 'auto'].map((vehicle_type) => ({
     vehicle_type, max_weight_kg: vehicle_type === 'moto' ? 20 : 200, max_length_cm: 100, max_width_cm: 100, max_height_cm: 100,
@@ -468,6 +471,79 @@ describe('another business, another person', { timeout: 30_000 }, () => {
   });
 });
 
+/** Every answer of `fn` takes `ms` of the clock of the page. Says how many were on their way at once, at most. */
+function slowly(path: string, ms: number, answer: (req: FakeRequest) => Response) {
+  const seen = { now: 0, most: 0 };
+  backend.onPath(path, async (req) => {
+    seen.now += 1;
+    seen.most = Math.max(seen.most, seen.now);
+    await new Promise<void>((go) => { const timer = setInterval(() => { clearInterval(timer); go(); }, ms); });
+    seen.now -= 1;
+    return answer(req);
+  });
+  return seen;
+}
+const pass = async (seconds: number) => {
+  for (let n = 0; n < seconds; n += 1) { await act(async () => { vi.advanceTimersByTime(1_000); }); await flush(); }
+};
+
+describe('the parcel of a shipment that is on the page', { timeout: 30_000 }, () => {
+  const p = (key: string, options?: Record<string, unknown>) => tr(`business_parcel.${key}`, { ns: 'web', ...options });
+  const PARCEL = '/rest/v1/rpc/get_business_parcel';
+  const problem = (change: Record<string, unknown> = {}) => ({
+    ride_id: uuid(7_001), kind: 'delivery', outbound_ride_id: null, state: 'waiting', reason: 'nobody_there', note: null, instructions: null,
+    reported_at: '2026-12-30T15:00:00Z', state_since: '2026-12-30T15:00:00Z', wait_left_s: 1_265, failed_contacts: 2, return: null, ...change,
+  });
+  const broken = () => json({ code: 'XX000', message: 'x' }, { status: 500 });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    rides = [{
+      id: uuid(7_001), customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'in_progress', estimated_fare_cup: 1_700, final_fare_cup: null,
+      pickup_address: 'Capitolio', dropoff_address: 'Calle 23 #100, Vedado', created_at: '2026-12-30T14:11:00Z',
+    }];
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([11_000, 16_000])('with answers of %i ms the shop still sees that it was not delivered', async (ms) => {
+    const seen = slowly(PARCEL, ms, () => json(problem()));
+    await open(t('your_shipment'));
+    await pass(40);
+    expect(screenText()).toContain(p('reason_nobody_there'));
+    expect(seen.most).toBe(1);
+  });
+
+  it('a parcel that could not be read says so, can be tried again, and is asked for until it is known', async () => {
+    backend.onPath(PARCEL, broken);
+    await open(p('failed'));
+    rides[0]!.status = 'completed';
+    await pass(11);
+    await waitFor(() => expect(screenText()).toContain(p('finished')), 8_000);
+    expect(screenText()).toContain(p('failed'));
+    const before = sent(PARCEL).length;
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(sent(PARCEL).length).toBeGreaterThan(before), 8_000);
+    await waitFor(() => expect(screenText()).toContain(p('failed')), 8_000);
+    // By itself, with the ride over.
+    backend.onPath(PARCEL, () => json(problem({ state: 'returned', wait_left_s: null })));
+    await pass(11);
+    await waitFor(() => expect(screenText()).toContain(p('returned_text')), 8_000);
+    expect(screenText()).not.toContain(p('failed'));
+  });
+
+  it('what was known stays, and says that it is from before', async () => {
+    backend.onPath(PARCEL, () => json(problem()));
+    await open(p('reason_nobody_there'));
+    backend.onPath(PARCEL, broken);
+    await pass(11);
+    await waitFor(() => expect(screenText()).toContain(p('stale')), 8_000);
+    expect(screenText()).toContain(p('reason_nobody_there'));
+    backend.onPath(PARCEL, () => json(problem({ state: 'support', wait_left_s: null })));
+    await pass(11);
+    await waitFor(() => expect(screenText()).toContain(p('support_text')), 8_000);
+    expect(screenText()).not.toContain(p('stale'));
+  });
+});
+
 describe('an answer that is lost', { timeout: 30_000 }, () => {
   it('asked again with the same key, it is the same shipment', async () => {
     booking = 'lost';
@@ -499,6 +575,36 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
     await open(tr('active_ride_banner.status_searching', { ns: 'web' }));
     expect(bookings()).toHaveLength(1);
     await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain(ROSA.name), 8_000);
+  });
+
+  it('the return that is on its way gives the code to receive it, and is not over until its parcel says so', async () => {
+    const p = (key: string) => tr(`business_parcel.${key}`, { ns: 'web' });
+    const [outbound, back] = [uuid(7_001), uuid(7_002)];
+    let state = 'on_board';
+    const parcel = { reason: null, note: null, instructions: null, reported_at: null, state_since: null, wait_left_s: null, failed_contacts: 0 };
+    const way = { status: 'moved', basis: 'shop', authorized_at: '2026-12-30T15:10:00Z', ride_id: back, fare_cup: 1_700, covered_cup: 1_700, code: '7733', failure: null };
+    backend.onPath('/rest/v1/rpc/get_business_parcel', (req) => json((req.body as { p_ride_id: string }).p_ride_id === back
+      ? { ...parcel, ride_id: back, kind: 'return', outbound_ride_id: outbound, state, return: null }
+      : { ...parcel, ride_id: outbound, kind: 'delivery', outbound_ride_id: null, state: 'return_authorized', return: way }));
+    rides = [{
+      id: back, customer_id: ANA.id, corporate_account_id: AZUL.id, ride_mode: 'cargo', status: 'in_progress', estimated_fare_cup: 1_700, final_fare_cup: null,
+      pickup_address: 'Capitolio', dropoff_address: pickups[0]!.address, created_at: '2026-12-30T15:11:00Z',
+    }];
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await open(p('return_moving'));
+      await waitFor(() => expect(screenText()).toContain('7733'), 8_000);
+      rides[0]!.status = 'completed';
+      await act(async () => { vi.advanceTimersByTime(11_000); });
+      await waitFor(() => expect(screenText()).toContain(p('finished')), 8_000);
+      expect(queryAllButtons(t('another'))).toEqual([]);
+      state = 'returned';
+      await act(async () => { vi.advanceTimersByTime(11_000); });
+      await waitFor(() => expect(screenText()).toContain(p('returned_text')), 8_000);
+      expect(queryAllButtons(t('another'))).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a page that was loaded again still holds the one that never arrived, for the business it was for', async () => {
@@ -750,7 +856,7 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
   it('only an answer about a key erases it: nothing else calls forgetRequest', () => {
     const calls = (readdirSync('src', { recursive: true }) as string[])
       .filter((file) => /\.tsx?$/.test(file) && !file.includes('__tests__'))
-      .flatMap((file) => [...readFileSync(`src/${file}`, 'utf8').matchAll(/forgetRequest\(.*/g)].map((hit) => `${file.split('/').pop()}: ${hit[0]}`));
+      .flatMap((file) => [...readFileSync(`src/${file}`, 'utf8').matchAll(/forgetRequest\(.*/g)].map((hit) => `${basename(file)}: ${hit[0]}`));
     expect(calls.sort()).toEqual([
       'NewShipment.tsx: forgetRequest(request.key);',  // booked
       'NewShipment.tsx: forgetRequest(request.key);',  // refused the only time it was sent
@@ -758,6 +864,67 @@ describe('an answer that is lost', { timeout: 30_000 }, () => {
       'shipmentRequest.ts: forgetRequest(key);',  // settle()
       'shipmentRequest.ts: forgetRequest(key: string): void {',
     ]);
+  });
+
+  /** They were taken out of Taller Azul, and work in Floristería Sur: the server shows them nothing of the first. */
+  const leavesAzul = () => {
+    businesses = [FLOR];
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, []));
+    backend.onPath('/rest/v1/rpc/get_business_shipment', () => json({ code: 'P0001', message: 'Frase del servidor.', details: 'business_shipment_not_found', hint: null }, { status: 400 }));
+  };
+  const comesBackToTheTab = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+
+  it('one that was booked and canceled in a business they left is over for them, and the page goes on with the other one', async () => {
+    businesses = [AZUL, FLOR];
+    booking = 'lost';
+    await open(t('select_business'));
+    await selectOption(document.getElementById('shipment-business') as HTMLSelectElement, AZUL.id);
+    await toPrice();
+    await priced();
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain(t('unanswered')), 8_000);
+    rides[0]!.status = 'canceled';
+    leavesAzul();
+    await comesBackToTheTab();
+    await flush();
+    const key = bookings()[0]!.p_request_key as string;
+    // Not settled yet: its key stays.
+    expect(JSON.stringify(sessionStorage)).toContain(key);
+    await press(getButton(t('leave')));
+    await waitFor(() => expect(screenText()).toContain(t('gone')), 8_000);
+    expect(screenText()).not.toContain(t('status_error'));
+    expect(JSON.stringify(sessionStorage)).not.toContain(key);
+    await press(getButton(t('gone_back')));
+    await waitFor(() => expect(screenText()).toContain(t('step_parcel')), 8_000);
+    expect(screenText()).toContain(FLOR.name);
+    expect(field('recipient').value).toBe('');
+    expect(closings()).toHaveLength(1);
+    expect(bookings()).toHaveLength(1);
+  });
+
+  it('one they were following goes too when they are taken out, and nothing says that it is the connection', async () => {
+    await open();
+    await toPrice();
+    await priced();
+    await press(confirmButton());
+    await inProgress();
+    leavesAzul();
+    await comesBackToTheTab();
+    await waitFor(() => expect(screenText()).toContain(t('gone')), 8_000);
+    await press(getButton(t('gone_back')));
+    await waitFor(() => expect(screenText()).toContain(t('step_parcel')), 8_000);
+    expect(screenText()).toContain(FLOR.name);
+  });
+
+  it('one that could not be read is still that: no row without a refusal says nothing', async () => {
+    await open();
+    await toPrice();
+    await priced();
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, []));
+    backend.onPath('/rest/v1/rpc/get_business_shipment', () => { throw new TypeError('Failed to fetch'); });
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain(t('status_error')), 8_000);
+    expect(screenText()).not.toContain(t('gone'));
   });
 
   it('stays on the page for somebody who left the business meanwhile', async () => {

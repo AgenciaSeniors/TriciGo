@@ -965,7 +965,7 @@
     "avatar_not_image": "O arquivo precisa ser uma imagem.",
     "avatar_upload_failed": "Não foi possível enviar a foto. Tente com uma imagem menor.",
     "uploading_photo": "Enviando...",
-    "notifications_app_hint": "São os avisos que você recebe nos apps da TriciGo, o de passageiro e o de motorista. Este site não envia notificações ao navegador.",
+    "notifications_app_hint": "São os avisos que você recebe nos apps da TriciGo, o de passageiro e o de motorista.",
     "language_hint": "Muda os textos do site. As notificações, os SMS e os e-mails que enviamos chegam em espanhol.",
     "payment_method_hint": "Usado por padrão ao pedir uma viagem.",
     "payment_mixed_hint": "Com Misto você paga uma parte com TriciCoin e o resto em dinheiro.",

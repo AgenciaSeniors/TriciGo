@@ -87,6 +87,11 @@ describe('label maps', () => {
     expect(labels.pickupProvinceLabel(t, 'unknown')).toBe('Desconocida (sin pedidos)');
     expect(labels.pickupProvinceLabel(t, 'CU-02')).toBe('Otro');
     expect(labels.pickupProvinceLabel(t, null)).toBe('—');
+    // In a list of rides the same options, but «unknown» is a pickup outside the 16 provinces.
+    expect(labels.rideProvinceOptions(t).map((o) => o.value)).toEqual(labels.pickupProvinceOptions(t).map((o) => o.value));
+    expect(labels.rideProvinceOptions(t).at(-1)!.label).toBe('Sin provincia');
+    expect(labels.rideProvinceLabel(t, 'CU-04')).toBe('Matanzas');
+    expect(labels.rideProvinceLabel(t, undefined)).toBe('—');
   });
 
   it('covers the full TG-147 action and target catalog in all three languages', () => {

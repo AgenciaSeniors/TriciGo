@@ -1,0 +1,16 @@
+the table of 2026-12-06, D7|{"+536": ["digits", "d7"], "default": ["digits", "d7"]}|d7|only|
+the same, Digits first|{"+536": ["digits", "d7"], "default": ["digits", "d7"]}|digits|first|todos los números
+a prefix that only has D7|{"default": ["digits", "d7"], "+535": ["d7"]}|d7|only|los +535
+which also goes first by it|{"default": ["digits", "d7"], "+535": ["d7"]}|d7|first|los +535
+and is out of what Digits sends first|{"default": ["digits", "d7"], "+535": ["d7"]}|digits|first|todos los números, salvo los +535
+a prefix with both|{"default": ["digits", "d7"], "+535": ["d7", "digits"]}|d7|only|
+three of them, in order|{"default": ["digits", "d7"], "+537": ["d7"], "+535": ["d7"], "+1": ["d7"]}|d7|only|los +1, +535 y +537
+everybody|{"default": ["d7"], "+535": ["d7"]}|d7|only|todos los números
+everybody but one|{"default": ["d7"], "+535": ["d7", "digits"]}|d7|only|todos los números, salvo los +535
+a longer prefix inside another|{"default": ["digits", "d7"], "+53": ["d7"], "+536": ["digits"], "+5363": ["d7"]}|d7|only|los +53, salvo los +536, salvo los +5363
+a longer prefix that says the same|{"default": ["digits", "d7"], "+53": ["d7"], "+535": ["d7"]}|d7|only|los +53
+written wrong: left out|{"default": ["digits", "d7"], "535": ["d7"], "+5355512": ["d7"], "+53 5": ["d7"], "+535": "d7", "+536": [], "+537": ["prelude"]}|d7|only|
+a name nobody knows is not another provider|{"default": ["digits", "d7"], "+535": ["d7", "prelude", "d7"]}|d7|only|los +535
+saved as a text|"{\"default\": [\"digits\", \"d7\"], \"+535\": [\"d7\"]}"|d7|only|los +535
+without a default, D7 sends the rest|{"+536": ["digits"]}|d7|only|todos los números, salvo los +536
+a table that cannot be read|"{broken"|d7|only|todos los números

@@ -12,7 +12,7 @@ import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
-import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor, rideProvinceLabel, rideProvinceOptions } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
 import { rideTypeLabel } from '@/lib/rideType';
 import { rideCancelSummary } from '@/lib/rideCancel';
@@ -44,6 +44,8 @@ const EMPTY_FILTERS = {
   search: '',
   // TG-143: 'hide' leaves out test accounts (the home links its business counts with it).
   tests: undefined as 'hide' | undefined,
+  // TG-33: the province of the pickup, as its ISO code, or 'unknown' (00880).
+  province: '',
 };
 
 /** One payment option per label: stripe and tropipay are both "Tarjeta". The value lists its methods. */
@@ -176,11 +178,13 @@ export default function RidesPage() {
         payment_method: labelFor(t, PAYMENT_LABEL, r.payment_method),
         canceled_by_summary:
           r.status === 'canceled' ? rideCancelSummary(t, r.canceled_by_role, r.cancellation_reason, r) : '',
+        province: rideProvinceLabel(t, r.pickup_province),
         test_mark: testMarkCsv(t, r.customer_is_test, r.driver_is_test),
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'pickup_address', label: t('rides.csv_col_origin', { defaultValue: 'Origen' }) },
         { key: 'dropoff_address', label: t('rides.csv_col_destination', { defaultValue: 'Destino' }) },
+        { key: 'province', label: t('rides.csv_col_province', { defaultValue: 'Provincia de recogida' }) },
         { key: 'service_type', label: t('rides.col_vehicle', { defaultValue: 'Vehículo' }) },
         { key: 'status', label: t('rides.csv_col_status', { defaultValue: 'Estado' }) },
         { key: 'estimated_fare_cup', label: t('rides.csv_col_estimated_fare', { defaultValue: 'Tarifa estimada (CUP)' }) },
@@ -220,6 +224,13 @@ export default function RidesPage() {
       ),
       primary: true,
       cardLabel: t('rides.col_route_card', { defaultValue: 'Ruta' }),
+    },
+    {
+      id: 'pickup_province',
+      header: t('rides.col_province', { defaultValue: 'Provincia' }),
+      cell: (r) => <span className="text-ink-muted">{rideProvinceLabel(t, r.pickup_province)}</span>,
+      hideBelow: 'lg',
+      width: '130px',
     },
     {
       id: 'service_type',
@@ -346,6 +357,17 @@ export default function RidesPage() {
           </p>
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-2">
+          <select
+            value={query.province}
+            onChange={(e) => updateFilter('province', e.target.value)}
+            aria-label={t('rides.filter_by_province_aria', { defaultValue: 'Filtrar por provincia de recogida' })}
+            className="h-9 max-w-full rounded-lg border border-line bg-surface px-3 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
+          >
+            <option value="">{t('rides.all_provinces', { defaultValue: 'Todas las provincias' })}</option>
+            {rideProvinceOptions(t).map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
           <select
             value={selectedCity}
             onChange={(e) => {

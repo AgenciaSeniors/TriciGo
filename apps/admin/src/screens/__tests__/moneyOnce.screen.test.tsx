@@ -32,7 +32,7 @@ import GiftsPage from '@/app/wallet/gifts/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 
 const LOST = 'No llegó la respuesta y puede que ya esté hecho. Confirma otra vez: no se hace dos veces.';
-const DONE = 'Este movimiento ya se hizo (500 CUP a Rita P.). Cierra la ventana y revisa el saldo antes de hacer otro.';
+const DONE = 'Este movimiento ya se hizo (500 TriciCoin a Rita P.). Cierra la ventana y revisa el saldo antes de hacer otro.';
 
 let backend: FakeSupabase;
 const ONCE = /Este ajuste ya había llegado y se hizo una sola vez\. Saldo después de ese ajuste: 1,500 TriciCoin\. Si querías otro igual, vuelve a enviarlo\./;

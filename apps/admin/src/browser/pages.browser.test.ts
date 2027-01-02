@@ -79,6 +79,15 @@ const FORMS: Record<string, { press?: string; ready: string; answers?: Record<st
   },
   faqs: { press: '¿Para qué es mi saldo?', ready: '900/900', answers: { admin_support_faqs: [FAQ] } },
   vehicles: { ready: 'Sin verificar', answers: { ops_vehicles: { success: true, vehicles: [VEHICLE] } } },
+  parcels: {
+    ready: 'Decide soporte',
+    answers: {
+      admin_open_business_parcels: ['support', 'held', 'waiting', 'at_door'].map((state, n) => ({
+        ride_id: `r${n}`, corporate_account_id: 'b1', business_name: LONG_NAME, kind: 'delivery', state, state_since: AT, reported_at: AT, reason: 'nobody_there', note: 'Toqué tres veces y una vecina dice que salieron.',
+        report_distance_m: 12, instructions: 'Llévalo a Infanta 20', driver_id: 'dp-1', dropoff_address: 'Calle 23 e/ L y M, Plaza de la Revolución, La Habana', return_status: 'failed', return_failure: null,
+      })),
+    },
+  },
   reports: {
     ready: '1240 instalaciones',
     // With the wider letter of Linux it already left its card at 320 px: its size is not one of the scale.

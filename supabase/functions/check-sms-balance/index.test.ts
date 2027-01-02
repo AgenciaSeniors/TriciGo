@@ -167,6 +167,84 @@ describe('check-sms-balance (TG-29)', () => {
     expect(emails[0].subject).toContain('D7 se quedó sin saldo');
   });
 
+  // Digits goes first since 2026-12-25: nobody is told that people cannot sign in when only the reserve is empty.
+  for (const [what, usd, samples, subject] of [
+    ['empty', 0.03, [], '[TriciGo] D7, la reserva de los SMS, se quedó sin saldo ($0.03)'],
+    ['short', 12, [{ taken_at: at(60), balance_usd: 17 }], '[TriciGo] El saldo de D7, la reserva de los SMS, se acaba en ~2.4 h'],
+    ['low', 12, [], '[TriciGo] Saldo de D7 bajo ($12.00): es la reserva de los SMS'],
+  ] as Array<[string, number, Array<{ taken_at: string; balance_usd: number }>, string]>) {
+    it(`D7 as the reserve, ${what}: the email says that people still get in`, async () => {
+      balance = usd;
+      db.samples = samples;
+      db.config.set('sms_balance_status', 'ok');
+      db.config.set('sms_routes', { '+536': ['digits', 'd7'], default: ['digits', 'd7'] });
+      const { body } = await run();
+      expect(body.status).toBe(what);
+      expect(emails[0].subject).toBe(subject);
+      expect(emails[0].template).toContain('Los SMS salen primero por <b>Digits Cloud</b> y D7 es la reserva');
+      expect(emails[0].template).toContain('app.d7networks.com');
+      expect(emails[0].template).not.toMatch(/nadie puede iniciar|nadie podrá iniciar|recarga automática/);
+    });
+  }
+
+  // The review of 00879 (R1): a prefix can go another way.
+  it.each([
+    [0.03, 'D7 se quedó sin saldo ($0.03): sin SMS para los +535'],
+    [12, 'Saldo de D7 bajo ($12.00): sin SMS para los +535'],
+  ])('a prefix that only has D7, at %s: the email says who is left without SMS', async (usd, subject) => {
+    balance = usd;
+    db.config.set('sms_balance_status', 'ok');
+    db.config.set('sms_routes', { default: ['digits', 'd7'], '+535': ['d7'] });
+    await run();
+    expect(emails[0].subject).toBe(`[TriciGo] ${subject}`);
+    expect(emails[0].template).toContain('Sin su saldo, <b>los +535</b> no reciben <b>ningún SMS</b>');
+    expect(emails[0].template).toContain('Los demás siguen entrando por <b>Digits Cloud</b>');
+    expect(emails[0].template).not.toContain('la gente sigue entrando');
+  });
+
+  it('a prefix with both, or one written wrong: the same email as with the table of today', async () => {
+    const sent: unknown[] = [];
+    for (const routes of [
+      { default: ['digits', 'd7'], '+536': ['digits', 'd7'] },
+      { default: ['digits', 'd7'], '+535': ['digits', 'd7'] },
+      { default: ['digits', 'd7'], '535': ['d7'], '+5355512': ['d7'] },
+    ]) {
+      emails = [];
+      db.config.clear();
+      db.config.set('business_notification_email', 'ops@example.com');
+      db.config.set('sms_balance_status', 'ok');
+      db.config.set('sms_routes', routes);
+      balance = 0.03;
+      await run();
+      sent.push([emails[0].subject, emails[0].template]);
+    }
+    expect(String(sent[0])).toContain('sin su saldo la gente sigue entrando');
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[2]).toEqual(sent[0]);
+  });
+
+  it('D7 first with Digits behind: people still get in, and it is not called the reserve', async () => {
+    db.config.set('sms_balance_status', 'ok');
+    db.config.set('sms_routes', { default: ['d7', 'digits'] });
+    balance = 0.03;
+    await run();
+    expect(emails[0].subject).toBe('[TriciGo] D7 se quedó sin saldo ($0.03)');
+    expect(emails[0].template).toContain('D7 manda primero todos los SMS y <b>Digits Cloud</b> es la reserva: sin su saldo la gente sigue entrando');
+  });
+
+  it('D7 alone, or a table that cannot be read: the email of before', async () => {
+    for (const routes of [{ default: ['d7'] }, '{broken', undefined]) {
+      emails = [];
+      db.config.clear();
+      db.config.set('business_notification_email', 'ops@example.com');
+      db.config.set('sms_balance_status', 'ok');
+      if (routes) db.config.set('sms_routes', routes);
+      balance = 0.03;
+      await run();
+      expect(emails[0].subject).toBe('[TriciGo] D7 se quedó sin saldo ($0.03): los códigos de entrada no llegan');
+    }
+  });
+
   it('stays quiet while short again within 2 h of the last email', async () => {
     balance = 12;
     db.samples = [{ taken_at: at(60), balance_usd: 17 }];

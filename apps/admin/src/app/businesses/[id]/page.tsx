@@ -18,6 +18,7 @@ import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
 import { BusinessPlaces } from '@/components/BusinessPlaces';
 import { BusinessStaff } from '@/components/BusinessStaff';
+import { BusinessPending } from '@/components/parcels/BusinessPending';
 import { FleetReview } from '@/components/FleetReview';
 import { PageTitle } from '@/components/panel/PageTitle';
 import type {
@@ -419,6 +420,8 @@ function BusinessDetail({ id }: { id: string }) {
           <FleetReview corporateAccountId={account.id} canReview={can('fleets.review')} />
         </div>
       )}
+
+      <BusinessPending key={`pending:${adminUserId}`} accountId={id} />
 
       <BusinessPlaces key={`places:${adminUserId}`} accountId={id} />
 

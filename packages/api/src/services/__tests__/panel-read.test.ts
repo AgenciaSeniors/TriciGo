@@ -58,13 +58,17 @@ describe('panelReadService.getRides', () => {
     expect(rows).toEqual([{ id: 'r1' }]);
     expect(calls[0]!.table).toBe('panel_rides');
     expect(calls[0]!.ops).toEqual(expect.arrayContaining([
-      ['select', ['*']],
       ['range', [20, 39]],
       ['eq', ['status', 'canceled']],
       ['eq', ['ride_mode', 'cargo']],
       ['gte', ['id', 'f1a2b3c4-0000-0000-0000-000000000000']],
       ['lte', ['id', 'f1a2b3c4-ffff-ffff-ffff-ffffffffffff']],
     ]));
+    // The home reads this every 30 seconds and does not show the province: the base must not work it out.
+    const columns = (calls[0]!.ops.find(([op]) => op === 'select')![1][0] as string).split(',');
+    expect(columns).toContain('pickup_address');
+    expect(columns).toContain('customer_is_test');
+    expect(columns).not.toContain('pickup_province');
   });
 
   it('searches addresses when the text is not a ride code, escaping LIKE characters', async () => {
