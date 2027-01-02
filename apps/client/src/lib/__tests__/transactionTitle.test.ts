@@ -27,7 +27,7 @@ describe('movementTitle', () => {
   });
 
   it('has its own words for every kind, in the three languages', () => {
-    const kinds: WalletMovementKind[] = ['recharge', 'ride', 'commission', 'gift', 'gift_reversal', 'tip', 'penalty', 'bonus', 'refund', 'adjustment', 'fx', 'transfer', 'insurance', 'other'];
+    const kinds: WalletMovementKind[] = ['recharge', 'recharge_recovery', 'ride', 'commission', 'gift', 'gift_reversal', 'tip', 'penalty', 'bonus', 'refund', 'adjustment', 'fx', 'transfer', 'insurance', 'other'];
     for (const lng of ['es', 'en', 'pt']) {
       const titles = kinds.map((kind) => title(lng, kind, -100));
       expect(new Set(titles).size, lng).toBe(kinds.length);
