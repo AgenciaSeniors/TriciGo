@@ -10,7 +10,7 @@ import { Alert } from 'react-native';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import type { RiderAssistantAction, User } from '@tricigo/types';
-import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { asScreenText, getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 import { installFakeLayout, layoutView } from '@tricigo/screen-test/layout';
@@ -41,6 +41,7 @@ const place = ({ address, latitude, longitude }: { address: string; latitude: nu
 const TRIP = { pickup: place(HOME), dropoff: place(WORK), scheduledAt: null, serviceType: 'triciclo_basico', pickupChosen: true } as const;
 const startBooking = (changes: object = {}) => act(async () => useRideStore.getState().startBooking({ ...TRIP, ...changes }));
 const cuba = (at: number) => scheduleToField(new Date(at));
+const scheduled = (at: number) => asScreenText(tr('quote_when', { when: formatScheduledAt(new Date(at), 'es') }));
 const { setLocationPermission } = Location as unknown as { setLocationPermission(status: 'granted' | 'denied'): void };
 
 let backend: FakeSupabase;
@@ -209,7 +210,7 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
   it('with an hour it says the day and the hour instead, and never both', async () => {
     const at = Math.ceil((now + 2 * DAY) / 60_000) * 60_000;
     await quote({ when: cuba(at) });
-    await waitFor(() => expect(screenText()).toContain(tr('quote_when', { when: formatScheduledAt(new Date(at), 'es') })));
+    await waitFor(() => expect(screenText()).toContain(scheduled(at)));
     expect(screenText()).not.toContain(tr('quote_now'));
   });
   it('and while the hour is asked it does not say that it is for now', async () => {
@@ -468,7 +469,7 @@ describe('where nothing can be scheduled', () => {
     vi.useFakeTimers({ now: Date.now() + 2 * 3_600_000, toFake: ['Date'] });
     const at = Math.ceil((Date.now() + DAY) / 60_000) * 60_000;
     await quote({ when: cuba(at) });
-    await waitFor(() => expect(screenText()).toContain(tr('quote_when', { when: formatScheduledAt(new Date(at), 'es') })));
+    await waitFor(() => expect(screenText()).toContain(scheduled(at)));
     await waitFor(() => expect(screenText()).toContain(tr('quote_estimate')));
     expect(queryAllButtons(/CUP/)).toEqual([]);
     await press(getButton(tr('quote_for_now')));

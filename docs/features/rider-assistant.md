@@ -37,8 +37,9 @@ the hour) the last message that names it decides, and "no, mejor…" inside a me
 brings the old one, or leaves out what nobody changed, the card asks. For the places, `rider/ends.ts` does not look for
 the ways to correct one, which never end: it knows the ordinary words of a passenger ("quiero", "cuánto demora",
 "somos 4"), and what is left over in a later message is a place that has to be in what the model passes. It counts
-when it has a word of its role ("a", "desde", "estoy en"), or when the message says little else ("Guanabo entonces"). A
-word that is missing in those lists makes the card ask once more, and never gives a wrong price in silence.
+when it has a word of its role ("a", "desde", "estoy en"), when the message says little else ("Guanabo entonces"), or
+when it has a word of correction ("me equivoqué de lugar, era San Antonio de los Baños"). A word that is missing in those
+lists makes the card ask once more, and never gives a wrong price in silence.
 
 No rule reads everything, so the card always says in words, before the prices, what it understood: from where, to where,
 and "Para ahora" or the day and the hour, and each one can be changed there. That is what covers what the code cannot

@@ -263,6 +263,7 @@ describe('the name of a place is not a day', () => {
 describe('a trip that changes', () => {
   it.each([
     ['cuanto desde mi casa a regla / no, el destino es guanabo', 'casa', 'regla', '-', 'to'],
+    ['De casa al trabajo / Me equivoque de lugar, era San Antonio de los Banos', 'casa', 'trabajo', '-', 'to'],
     ['cuanto de mi casa a regla / a guanabo entonces', 'casa', 'regla', '-', 'to'],
     ['cuanto de mi casa a regla / no no a guanabo', 'casa', 'regla', '-', 'to'],
     ['cuanto de mi casa a regla / no no', 'casa', 'regla', '-', 'from to'],
@@ -350,6 +351,8 @@ describe('a trip that changes', () => {
       if (/^(?:regla|guanabacoa)$/i.test(label)) continue;
       for (const message of [`no, a ${label}`, `mejor ${label}`, `el destino es ${label}`]) check(`cuanto de Guanabacoa a Regla / ${message}`, 'Guanabacoa', 'Regla', '-', 'to');
       check(`cuanto de Guanabacoa a Regla / y desde ${label}`, 'Guanabacoa', 'Regla', '-', 'from');
+      // With a word of correction, a long name counts too: "San Antonio de los Baños", with its accents and without them.
+      for (const name of [label, label.normalize('NFD').replace(/\p{M}/gu, '')]) check(`cuanto de Guanabacoa a Regla / me equivoque de lugar, era ${name}`, 'Guanabacoa', 'Regla', '-', 'to');
     }
   });
 });

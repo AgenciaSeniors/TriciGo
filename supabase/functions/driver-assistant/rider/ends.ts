@@ -58,13 +58,13 @@ export const inWords = (message: string): string[] => sound(message.replace(/\b(
   .replace(/\bida [ye] (?:de )?(?:vuelta|volta|regreso)\b/g, 'ida').replace(new RegExp(`\\b\\d+ ${COUNTED}`, 'g'), ' ; ')
   .replace(/\b(\d\w{0,3}|[a-z]) (?:y|e|and|entre|between|esq\w*) (\d\w{0,3}|[a-z])\b/g, (all, one: string, other: string) => (/\d/.test(one + other) ? `${one}_${other}` : all))).split(/ +/).filter(Boolean);
 
-/** The words of a message that says little else than a place. */
+/** The words of a message that says little else than a place. One that `corrects` has no limit. */
 const SHORT = 3;
 /** `role`: "of" is from there only if "a" comes next, and empty is a word by itself. `again`: not the first time. */
 interface Said { piece: number; message: number; role?: End | 'at' | 'of' | 'none'; denied: boolean; again?: boolean; here?: boolean }
 
-/** The ends to ask for. `messages`: what they wrote, without its times. `given`: the places of the model. Both inWords. */
-export function inDoubt(messages: ReadonlyArray<readonly string[]>, given: Readonly<Record<End, readonly string[]>>): Set<End> {
+/** The ends to ask for. `messages`: what they wrote, without its times. `given`: the places of the model. */
+export function inDoubt(messages: ReadonlyArray<readonly string[]>, given: Readonly<Record<End, readonly string[]>>, corrects: readonly boolean[]): Set<End> {
   const words = messages.flatMap((each) => ['|', ...each]);
   const values = (['from', 'to'] as const).map((end) => ({ end, value: given[end] })).sort((a, b) => b.value.length - a.value.length);
   const last: Partial<Record<End, Said>> = {};
@@ -127,7 +127,7 @@ export function inDoubt(messages: ReadonlyArray<readonly string[]>, given: Reado
     if (!mine) { if (given[end].length) doubts.add(end); continue; }
     const isBack = backs.filter((each) => each > mine.message && !besides.has(each)).length % 2 > 0;
     // Nobody says which end "mejor Guanabo" is: it is where they go that changes the most.
-    const isSaid = (each: Said): boolean => (mine.denied && each.message === mine.message) || (!besides.has(each.message) && messages[each.message]!.filter((word) => !KEEPS.test(word) && !OF.test(word)).length <= SHORT);
+    const isSaid = (each: Said): boolean => (mine.denied && each.message === mine.message) || (!besides.has(each.message) && (corrects[each.message] || messages[each.message]!.filter((word) => !KEEPS.test(word) && !OF.test(word)).length <= SHORT));
     const others = rest.filter((each) => (each.role === 'at' || (!each.role && isSaid(each)) ? 'to' : each.role) === end);
     if ((isBack ? mine.role !== opposite : mine.role === opposite) || others.some((each) => each.piece > mine.piece || (mine.again && each.piece === mine.piece))
       || (mine.denied && (!others.length || others.some((each) => each.message === mine.message)))) doubts.add(end);

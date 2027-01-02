@@ -1,9 +1,9 @@
 // What a quote is filled in with. The model says from where, to where and when; only what the passenger
 // wrote themselves is kept: a wrong place is a false price. What they said and cannot be used is marked as
 // `unclear`, because empty means that they said nothing, and then the app takes where they are and now.
-// Nobody can write down every way to correct a trip, so it goes by what a message leaves said: a place that
-// the model does not give (ends.ts), and an hour or a day, also when the model gives none (hour.ts).
-// The price is worked out by the app (getLocalFareEstimate), which also decides if that hour is possible.
+// Nobody can write down every way to correct a trip, so it goes by what a message leaves said: a place that the
+// model does not give (ends.ts), and an hour or a day (hour.ts).
+// The app works out the price (getLocalFareEstimate), and decides if that hour is possible.
 import { cubaTimeZone } from '../../_shared/cuba-time.ts';
 import type { Action } from '../types.ts';
 import { BESIDES, HERE, inDoubt, inWords, ONLY_NO } from './ends.ts';
@@ -15,7 +15,7 @@ const plain = (value: string): string => value.normalize('NFD').replace(/\p{M}/g
 /** "Mi trabajo", "del trabajo" and "desde mi trabajo" are the same place. A and O are streets too: "A y 23", "O entre 17 y 19". */
 const BEFORE = /^(?:(?:a|al|de|del|desde|hasta|para|from|da|do|dos|das|el|la|los|las|the|to|o|os|as|ao|aos|mi|mis|my|meu|minha) )+(?!(?:y|e|entre|esq|esquina|and|between) )/;
 const MAX_PLACE = 80;
-/** The place as the model wrote it, with its signs ("Neptuno # 160"). */
+/** As the model wrote it, with its signs ("Neptuno # 160"). */
 function place(value: unknown): string {
   const words = typeof value === 'string' ? plain(value).replace(BEFORE, '') : '';
   if (!words) return '';
@@ -27,13 +27,13 @@ function place(value: unknown): string {
 const ENGLISH_MONTHS = ['january|jan', 'february|feb', 'march', 'april|apr', 'may', 'june|jun', 'july|jul', 'august|aug', 'september|sept|sep', 'october|oct', 'november|nov', 'december|dec'];
 const MONTHS = ['enero|janeiro', 'febrero|fevereiro', 'marzo|marco', 'abril', 'mayo|maio', 'junio|junho', 'julio|julho', 'agosto', 'septiembre|setiembre|setembro', 'octubre|outubro', 'noviembre|novembro', 'diciembre|dezembro']
   .map((names, index) => `${names}|${ENGLISH_MONTHS[index]}`.split('|'));
-/** The same words, with the colon of an hour kept. */
+/** With the colon of an hour kept. */
 const withHours = (message: string): string => message.split(/(\d{1,2}:\d{2})/).map((piece, index) => (index % 2 ? piece : plain(piece))).join(' ');
 
 /** The municipalities of packages/utils/src/cuba-geo.ts with a day or a month in their name (Deno does not import it, and
  *  conversation.test.ts goes through all). "El 10 de octubre" is a date. */
 const MUNICIPALITIES = /(?<!\b(?:el|dia|the) )\b(?:santo domingo|primero de enero|(?:diez|10) de octubre)\b/g;
-/** The same words, with those names in one piece: no day and no hour. */
+/** Those names in one piece: no day and no hour. */
 const withNames = (message: string): string => message.replace(MUNICIPALITIES, (name) => `_${name.replaceAll(' ', '_')}`);
 
 /** An hour of Cuba, "2026-12-29T05:00", that exists. */
@@ -92,7 +92,7 @@ function daysIn(message: string, later: string, when: string): boolean[] {
   return named;
 }
 
-/** What is left of a message without its days. */
+/** A message without its days. */
 const withoutDays = (message: string): string => [IN_DAYS, ...DATES, ...WEEKDAYS].reduce((rest, each) => rest.replace(each, ' ; '), message);
 
 /** Whether it is the day that they said. Without one it is the next time that it is that hour. */
@@ -114,18 +114,18 @@ const PAST = /\b(?:ayer|anoche|anteayer|yesterday|last night|ontem|cobraron|cobr
 
 /** `said`: what the passenger wrote in this conversation, the question of now last. */
 export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, said: readonly string[]): Quote {
-  const raw = said.flatMap((message) => message.split(CORRECTION));
-  const now = said.at(-1)!.split(CORRECTION);
-  const latest = raw.length - now.length;
+  const parts = said.map((message) => message.split(CORRECTION));
+  const raw = parts.flat();
+  const latest = raw.length - parts.at(-1)!.length;
   const messages = raw.map(plain);
   const figures = raw.map((message) => inFigures(withNames(withHours(message))));
   const ends = { from: place(desde), to: place(hasta) };
   const places = (message: string): string[] => inWords(inFigures(withNames(message)));
-  // Where they are is what the app takes when nothing is said.
+  // It is what the app takes when nothing is said.
   if (places(`desde ${plain(ends.from)}`).includes(HERE)) ends.from = '';
-  const doubts = inDoubt(figures.map((message) => inWords(withoutDays(withoutHours(message)))), { from: places(plain(ends.from)), to: places(plain(ends.to)) });
+  const doubts = inDoubt(figures.map((message) => inWords(withoutDays(withoutHours(message)))), { from: places(plain(ends.from)), to: places(plain(ends.to)) }, parts.flatMap((all) => all.map(() => all.length > 1)));
   // "No, no": all of it is in doubt.
-  const isDenied = (now.length > 1 || DENIES.test(messages.at(-1)!)) && messages.slice(latest).every((message) => ONLY_NO.test(message));
+  const isDenied = (raw.length > latest + 1 || DENIES.test(messages.at(-1)!)) && messages.slice(latest).every((message) => ONLY_NO.test(message));
   const unclear: Quote['unclear'] = (['from', 'to'] as const).filter((end) => doubts.has(end) || (ends[end] && (isDenied || ends[end].length > MAX_PLACE)));
 
   const names = (message: string): boolean => namesAnHour(message) || daysIn(message, '', '2000-01-01T00:00').length > 0;
