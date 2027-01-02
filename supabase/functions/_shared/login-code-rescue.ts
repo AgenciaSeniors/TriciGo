@@ -76,9 +76,10 @@ async function sendAgain(
     took.push([key, token.source]);
   }
 
+  // The text says the minutes that are left. asText: the template of Digits always says ten.
   const minutes = Math.floor((Date.parse(expires_at) - Date.now()) / 60_000);
   const result = await sendSms(
-    { phone, body: loginCodeText(code, minutes), code, codeRef: { id, expires_at }, eventType: 'otp' },
+    { phone, body: loginCodeText(code, minutes), code, asText: true, codeRef: { id, expires_at }, eventType: 'otp' },
     { db, chain: [provider] },
   );
   if (!result.ok) await giveBack();

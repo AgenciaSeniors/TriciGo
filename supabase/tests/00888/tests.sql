@@ -84,7 +84,7 @@ BEGIN
     v_got := public.claim_notice_rescue('b2-' || v_event);
     IF v_got ->> 'reason' IS DISTINCT FROM 'not_one_of_these' THEN PERFORM pg_temp.fail('B2 it does not go out again', v_event || ' ' || v_got::text); END IF;
   END LOOP;
-  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at) VALUES ('b3', '+5355510003', 'd7', 'un_delivered', now() - interval '11 seconds');
+  INSERT INTO public.sms_deliveries (request_id, recipient, provider, status, sent_at) VALUES ('b3', '+5355510003', 'd7', 'un_delivered', now());
   IF public.claim_notice_rescue('b3') ->> 'reason' IS DISTINCT FROM 'not_one_of_these' OR (public.claim_notice_rescue('nobody') ->> 'claimed')::boolean THEN
     PERFORM pg_temp.fail('B3 an SMS of a campaign, or one that is not there, does not go out again');
   END IF;
@@ -102,8 +102,9 @@ BEGIN
   FOR v_row IN SELECT * FROM public.sms_log WHERE twilio_sid IN ('b5', 'b6') ORDER BY twilio_sid LOOP
     DELETE FROM public.sms_log WHERE id = v_row.id;
     PERFORM public.apply_d7_sms_receipt(v_row.twilio_sid, 'un_delivered', '{"status": "un_delivered"}');
-    v_got := public.claim_notice_rescue(v_row.twilio_sid);
-    IF v_got ->> 'reason' IS DISTINCT FROM 'not_written_yet' THEN PERFORM pg_temp.fail('B5 its message is still to come', v_row.twilio_sid || ' ' || v_got::text); END IF;
+    -- The webhook asks both, in this order, and looks again when the first one says not_written_yet.
+    v_got := jsonb_build_array(public.claim_login_code_rescue(v_row.twilio_sid) -> 'reason', public.claim_notice_rescue(v_row.twilio_sid) -> 'reason');
+    IF v_got IS DISTINCT FROM '["not_written_yet", "not_one_of_these"]' THEN PERFORM pg_temp.fail('B5 its message is still to come', v_row.twilio_sid || ' ' || v_got::text); END IF;
     INSERT INTO public.sms_log (phone, message_body, event_type, twilio_sid, status) VALUES (v_row.phone, v_row.message_body, v_row.event_type, v_row.twilio_sid, 'sent');
     IF NOT (public.claim_notice_rescue(v_row.twilio_sid) ->> 'claimed')::boolean THEN PERFORM pg_temp.fail('B6 and then it goes out again', v_row.twilio_sid); END IF;
   END LOOP;

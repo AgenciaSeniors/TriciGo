@@ -91,6 +91,7 @@ beforeAll(async () => {
 beforeEach(() => {
   db.config = { sms_routes: { default: ['digits', 'd7'], '+536': ['digits', 'd7'] } };
   db.claim = { claimed: true, provider: 'digits', id: CODE_ID, phone: PHONE, code: '246802', expires_at: new Date(Date.now() + 580_000).toISOString() };
+  db.notice = { claimed: false, reason: 'not_one_of_these' };
   db.stored = 'advanced'; db.hangs.clear(); db.fails.clear(); db.calls = []; db.inserted = [];
   limiter.full = ''; limiter.took = []; limiter.back = []; background.length = 0; logs.length = 0;
   fetchSpy.mockReset().mockImplementation(async () => new Response(JSON.stringify({ request_id: 'd7-1' }), { status: 200 }));
@@ -196,9 +197,19 @@ describe('a login code that D7 could not deliver', () => {
     expect(await d7Receipt(status)).toBe(200);
     await settled();
     expect(calls('claim_login_code_rescue')).toEqual([{ p_request_id: ID }]);
-    expect(sentTo()).toEqual([expect.objectContaining({ url: 'https://api.totp.digits-cloud.com/api/Otp/Send', phone: PHONE, code: '246802' })]);
+    expect(sentTo()).toEqual([expect.objectContaining({ phone: PHONE, text: 'Tu código TriciGo es 246802. Vence en 9 min. No lo compartas.' })]);
     expect(recorded()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits' }]);
     expect(db.inserted).toEqual([expect.objectContaining({ request_id: 'digits-1', provider: 'digits', code_ref: expect.objectContaining({ id: CODE_ID }) })]);
+  });
+
+  // Digits writes the text of a code that goes to /api/Otp/Send, and says that it lasts ten minutes.
+  it('says the minutes that it has left, not those of the template of Digits', async () => {
+    db.claim = { ...(db.claim as object), expires_at: new Date(Date.now() + 330_000).toISOString() };
+    await d7Receipt('un_delivered'); await settled();
+    expect(sentTo()).toEqual([{
+      url: 'https://api.totp.digits-cloud.com/api/Message/Send', phone: PHONE, reference: expect.stringMatching(/^tg-/),
+      text: 'Tu código TriciGo es 246802. Vence en 5 min. No lo compartas.',
+    }]);
   });
 
   it('goes out through Digits also for a +536 number, which Digits does reach', async () => {
@@ -214,15 +225,14 @@ describe('a login code that D7 could not deliver', () => {
   });
 
   describe('and whose receipt came before the SMS was written down', () => {
-    const unknown = { claimed: false, reason: 'not_a_failed_code' };
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      db.stored = 'created'; db.notice = { claimed: false, reason: 'not_written_yet' };
-    });
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
     afterEach(() => { vi.useRealTimers(); });
+    const notYet = { claimed: false, reason: 'not_written_yet' };
 
-    it('goes out once, as soon as its row says which code it carried', async () => {
-      db.claim = [unknown, unknown, db.claim];
+    // What the receipt did with the row does not matter: one that said 'sent' may have made it before.
+    it.each(['created', 'advanced'])('goes out once, as soon as its row says which code it carried (%s)', async (stored) => {
+      db.stored = stored;
+      db.claim = [notYet, notYet, db.claim];
       expect(await d7Receipt('un_delivered')).toBe(200);
       await vi.advanceTimersByTimeAsync(7_000); await settled();
       expect(calls('claim_login_code_rescue')).toHaveLength(3);
@@ -230,21 +240,23 @@ describe('a login code that D7 could not deliver', () => {
       expect(recorded()).toEqual([{ p_request_id: ID, p_outcome: 'sent', p_provider: 'digits' }]);
     });
 
-    it('is not looked for again once the database has answered', async () => {
-      db.claim = [unknown, { claimed: false, reason: 'sent_again' }];
+    it('goes out once although its receipt comes twice', async () => {
+      db.claim = [notYet, notYet, db.claim, { claimed: false, reason: 'repeated' }];
+      expect(await Promise.all([d7Receipt('un_delivered'), d7Receipt('un_delivered')])).toEqual([200, 200]);
+      await vi.advanceTimersByTimeAsync(2_000); await settled();
+      expect(calls('claim_login_code_rescue')).toHaveLength(4);
+      expect(sentTo()).toHaveLength(1);
+    });
+
+    it.each([['the database has answered', 'sent_again', 2], ['a few tries', 'not_written_yet', 4]])('is not looked for again after %s', async (_what, reason, times) => {
+      db.claim = [notYet, ...Array(5).fill({ claimed: false, reason })];
       await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
-      expect(calls('claim_login_code_rescue')).toHaveLength(2);
+      expect(calls('claim_login_code_rescue')).toHaveLength(times);
       expect(sentTo()).toEqual([]);
     });
 
-    it('is given up after a few tries', async () => {
-      db.claim = unknown;
-      await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
-      expect(calls('claim_login_code_rescue')).toHaveLength(4);
-    });
-
-    it('an SMS that is neither a code nor one of the notices is looked for once', async () => {
-      db.claim = unknown; db.notice = { claimed: false, reason: 'not_one_of_these' };
+    it('any other SMS that fails is looked for once, and the log says nothing', async () => {
+      db.stored = 'created'; db.claim = { claimed: false, reason: 'not_a_failed_code' };
       await d7Receipt('un_delivered'); await vi.advanceTimersByTimeAsync(60_000); await settled();
       expect(calls('claim_login_code_rescue')).toHaveLength(1);
       expect(logs.join('\n')).not.toContain('rescue');
@@ -374,7 +386,8 @@ describe('a notice that its provider could not deliver', () => {
     try {
       db.config.sms_routes = { default: ['d7', 'digits'] };
       db.stored = stored;
-      db.notice = [{ claimed: false, reason: 'not_written_yet' }, { ...(db.notice as object), provider: 'd7' }];
+      db.claim = { claimed: false, reason: 'not_written_yet' };
+      db.notice = [{ claimed: false, reason: 'not_one_of_these' }, { ...(db.notice as object), provider: 'd7' }];
       fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ success: true, data: { id: 'digits-1' } }), { status: 200 }));
       expect(await d7Receipt('un_delivered')).toBe(200);
       // Up to the second look and no more: the time limit of the send runs on this clock too.

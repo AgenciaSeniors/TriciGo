@@ -12,9 +12,10 @@ import { rescueNotice } from './notice-rescue.ts';
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 /**
- * When to look again for a failure that came before its SMS was written down. Which SMS it is, the send adds
- * to the row of an early receipt (_shared/sms-delivery-row.ts); which notice, send-sms writes after that row:
- * it takes 0.1 s, and 4 s at most in the 414 notices of 120 days. D7 has said no after 1.5 s.
+ * When to look again for a failure that came before its SMS was written down (not_written_yet). The send writes
+ * the row as soon as the provider takes the SMS, or adds the code to the one that an early receipt made
+ * (_shared/sms-delivery-row.ts); send-sms writes which notice it was after that row: it takes 0.1 s, and 4 s
+ * at most in the 414 notices of 120 days. D7 has said no after 1.5 s.
  */
 const EARLY_WAITS_MS = [2_000, 5_000, 10_000];
 
@@ -32,11 +33,11 @@ async function rescueEither(db: SupabaseClient, requestId: string): Promise<stri
   const waits = [...EARLY_WAITS_MS];
   for (;;) {
     const code = await rescueLoginCode(db, requestId);
-    if (code !== 'not_a_failed_code') return `code: ${code}`;
+    if (code !== 'not_a_failed_code' && code !== 'not_written_yet') return `code: ${code}`;
     const notice = await rescueNotice(db, requestId);
-    if (notice === 'not_one_of_these') return null;
+    if (notice !== 'not_one_of_these') return `notice: ${notice}`;
     const wait = waits.shift();
-    if (notice !== 'not_written_yet' || !wait) return `notice: ${notice}`;
+    if (code !== 'not_written_yet' || !wait) return null;
     await new Promise((resolve) => setTimeout(resolve, wait));
   }
 }

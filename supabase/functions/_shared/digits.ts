@@ -17,7 +17,8 @@
 //    digits): the platform renders it in a template and never expires it, so
 //    the same code can go out through D7 and through Digits, and verify-otp
 //    keeps checking it in our database. DIGITS_OTP_TEMPLATE names the
-//    template; unset, the account's default template is used.
+//    template; unset, the account's default template is used. Ours says that the
+//    code lasts ten minutes: one with less left goes as free text (asText).
 //  - Any other text goes to POST /api/Message/Send. Free text is a permission
 //    Digits turns on per account; ours was enabled on 2026-12-06. If it is ever
 //    turned off, those sends are refused and _shared/sms.ts moves to the next
@@ -52,6 +53,8 @@ export interface DigitsMessage {
   body: string;
   /** Our login code. With it the message goes to /api/Otp/Send; without it, to /api/Message/Send. */
   code?: string;
+  /** The code goes inside `body`, to /api/Message/Send: it has less left than the template says. */
+  asText?: boolean;
   /** Which otp_codes row `code` is: sms_deliveries.code_ref (00887). */
   codeRef?: { id: string; expires_at: string };
   eventType?: string;
@@ -89,7 +92,7 @@ export async function sendSmsViaDigits(
   // `tgn-` says that this send leaves no sms_deliveries row (a guest ride): process-digits-dlr lets
   // its receipt go, and asks for the receipt of any other send again until the row is there.
   const reference = `${opts.tracker ? 'tg' : 'tgn'}-${crypto.randomUUID()}`;
-  const isCode = typeof message.code === 'string' && message.code.length > 0;
+  const isCode = !message.asText && typeof message.code === 'string' && message.code.length > 0;
   const template = Deno.env.get('DIGITS_OTP_TEMPLATE');
   const path = isCode ? '/api/Otp/Send' : '/api/Message/Send';
   const payload = isCode
