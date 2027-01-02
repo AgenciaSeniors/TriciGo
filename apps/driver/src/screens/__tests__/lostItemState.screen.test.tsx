@@ -232,6 +232,18 @@ describe('the answer to a report', () => {
   });
 });
 
+it('a return of «1,500» CUP is arranged for 1500, not for 1', async () => {
+  backend.onPath(path, req => restRowsResponse(req, [{ ...reportA, status: 'found', driver_found: true }]));
+  await renderScreen(DriverLostItemScreen);
+  await waitFor(() => getByText(reportA.description));
+  await typeInto(getField('0'), '1,500');
+  expect(getField('0').value).toBe('1500');
+  await press(getButton(label('arrange_return')));
+  const writes = () => backend.requests.filter(req => req.method === 'PATCH');
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]!.body).toMatchObject({ return_fee_cup: 1500 });
+});
+
 describe('a retained screen whose trip changes', () => {
   let refresh: () => void;
   function Host() {

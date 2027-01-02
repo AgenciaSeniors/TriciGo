@@ -93,6 +93,7 @@
     "name_placeholder": "First and last name",
     "error_amount_empty": "Enter the amount to top up.",
     "error_amount_invalid": "Enter a valid amount, for example 50 or 25.50.",
+    "error_recipient_unavailable": "We couldn't check that person's wallet, so nothing was charged. Try again in a few minutes.",
     "error_amount_too_low": "The minimum amount is {{min}} USD.",
     "error_amount_too_high": "The maximum amount is {{max}} USD per top-up.",
     "error_phone": "Enter the 8 digits of the number in Cuba.",
