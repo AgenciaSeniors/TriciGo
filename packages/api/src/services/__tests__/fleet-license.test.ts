@@ -114,6 +114,13 @@ describe('fleetService.uploadMemberLicense', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('a retry that finds the file of the first try is a success', async () => {
+    const context = new Response(JSON.stringify({ error: 'upload_failed', reason: 'The resource already exists' }), { status: 409 });
+    invoke.mockResolvedValueOnce({ data: null, error: Object.assign(new Error('non-2xx'), { name: 'FunctionsHttpError', context }) });
+    const { storage_path } = await upload();
+    expect(update).toHaveBeenCalledWith({ license_doc_path: storage_path });
+  });
+
   it('is an error when no row took the path, never a silent success', async () => {
     select.mockResolvedValueOnce({ data: [], error: null });
     await expect(upload()).rejects.toMatchObject({ code: 'FLEET_LICENSE_NOT_SAVED' });

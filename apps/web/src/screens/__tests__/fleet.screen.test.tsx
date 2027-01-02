@@ -256,6 +256,21 @@ describe('/profile/fleet, who sees what', () => {
     await waitFor(() => expect(field('fleet-request-phone')).not.toBeNull());
     expect(field('fleet-request-name').value).toBe('');
   });
+
+  it('what one account opened or did is not there for the next one', async () => {
+    memberships = { [ANA.id]: [membership(21), membership(22)], [BETO.id]: [membership(31)] };
+    await open('Flota 21');
+    await press(getButton(text('leave_fleet_for', { name: 'Flota 21' })));
+    await press(inDialog(text('leave_fleet')));
+    await waitFor(() => expect(screenText()).toContain(text('left_done')));
+    await press(getButton(text('start_own_fleet')));
+    await waitFor(() => expect(screenText()).toContain(text('request_intro')));
+
+    await act(() => backend.signIn(BETO));
+    await waitFor(() => expect(screenText()).toContain('Flota 31'));
+    await waitFor(() => expect(queryAllButtons(text('start_own_fleet'))).toHaveLength(1));
+    expect(screenText()).not.toContain(text('request_intro'));
+  });
 });
 
 describe('/profile/fleet, the request', () => {
@@ -353,6 +368,28 @@ describe('/profile/fleet, the request', () => {
 
     await typeInto(field('fleet-driver-0-phone'), '51234567');
     expect(document.getElementById('fleet-driver-0-phone-error')).toBeNull();
+  });
+
+  it('is not sent for an account that is not the signed-in one any more', async () => {
+    await open(text('request_intro'));
+    await fillRequest();
+    // Another tab signed in with another account, and this one has not heard of it yet.
+    vi.spyOn(backend.client.auth, 'getSession').mockResolvedValue({ data: { session: { user: { id: BETO.id } } }, error: null } as never);
+    await press(send());
+    await waitFor(() => expect(screenText()).toContain(text('error_action_failed')));
+    expect(requests('POST', 'register_corporate_account')).toHaveLength(0);
+  });
+
+  it('the error of a driver stays with that driver when another one is taken out', async () => {
+    await open(text('request_intro'));
+    await fillRequest();
+    await press(getButton(text('add_driver')));
+    await typeInto(field('fleet-driver-1-name'), 'Marta Ruiz');
+    await typeInto(field('fleet-driver-1-phone'), '12');
+    await press(send());
+    expect(document.getElementById('fleet-driver-1-phone-error')).not.toBeNull();
+    await press(getButton(`${text('request_remove_driver')} 1`));
+    expect(document.getElementById('fleet-driver-1-phone-error')!.textContent).toBe(text('add_driver_phone_invalid'));
   });
 
   it('takes several drivers, and one that is taken out leaves the others as they were', async () => {
@@ -495,12 +532,16 @@ describe('/profile/fleet, the drivers of its owner', () => {
     await open('Luis Gómez');
     await press(inRow('Luis Gómez', text('action.remove_for', { name: 'Luis Gómez' }))!);
     expect(screenText()).toContain(text('remove_confirm_body_active', { name: 'Luis Gómez' }));
-    expect(drivers).toHaveLength(2);
+    await press(inDialog(tr('cancel')));
+    expect(requests('DELETE', 'fleet_members')).toHaveLength(0);
+
+    await press(inRow('Luis Gómez', text('action.remove_for', { name: 'Luis Gómez' }))!);
     await press(inDialog(text('action.remove')));
     await waitFor(() => expect(screenText()).toContain(text('removed_done')));
     expect(row('Luis Gómez')).toBeUndefined();
     expect(drivers.map((d) => d.driver_name)).toEqual(['Marta Ruiz']);
-    expect(document.activeElement?.textContent).toContain(text('removed_done'));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement!.textContent).toContain(text('removed_done'));
   });
 
   it('a driver the server did not take out is said, never a silent success', async () => {
@@ -584,7 +625,10 @@ describe('/profile/fleet, who drives for somebody else', () => {
     expect(screenText()).not.toContain(text('request_intro'));
 
     await press(getButton(text('leave_fleet_for', { name: 'Flota 21' })));
+    await press(inDialog(tr('cancel')));
     expect(requests('POST', 'leave_fleet')).toHaveLength(0);
+
+    await press(getButton(text('leave_fleet_for', { name: 'Flota 21' })));
     await press(inDialog(text('leave_fleet')));
     await waitFor(() => expect(screenText()).toContain(text('left_done')));
     expect(requests('POST', 'leave_fleet')[0]!.body).toEqual({ p_member_id: uuid(21) });
