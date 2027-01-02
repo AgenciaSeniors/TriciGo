@@ -50,7 +50,7 @@ const RECHARGE_INTENT_TIMEOUT_MS = 30_000;
  */
 const RECHARGE_REFUSALS = {
   RECHARGE_TIMEOUT: 'La conexión tardó demasiado. Verifica tu red e intenta de nuevo.',
-  RECHARGE_LIMIT: 'Llegaste al límite de recargas. Inténtalo más tarde.',
+  RECHARGE_LIMIT: 'Pasaste el límite de recargas. Inténtalo más tarde.',
   RECHARGE_RATE_UNAVAILABLE: 'Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.',
   RECHARGE_NOT_STARTED: 'No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.',
 } as const;

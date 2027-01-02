@@ -95,7 +95,7 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
       case 'RECHARGE_TIMEOUT':
         return t ? t('common:errors.recharge_timeout') : 'La conexión tardó demasiado. Verifica tu red e intenta de nuevo.';
       case 'RECHARGE_LIMIT':
-        return t ? t('common:errors.recharge_limit') : 'Llegaste al límite de recargas. Inténtalo más tarde.';
+        return t ? t('common:errors.recharge_limit') : 'Pasaste el límite de recargas. Inténtalo más tarde.';
       case 'RECHARGE_RATE_UNAVAILABLE':
         return t ? t('common:errors.recharge_rate_unavailable') : 'Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.';
       case 'region_unsupported':

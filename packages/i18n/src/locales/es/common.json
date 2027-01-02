@@ -856,7 +856,7 @@
     "ride_too_far_stops": "Con las paradas, el viaje mide más de {{km}} km, el máximo que hacemos. Quita una parada o elige otra más cercana.",
     "stops_price_unavailable": "No pudimos calcular cuánto cuesta la parada. Inténtalo de nuevo.",
     "recharge_timeout": "La conexión tardó demasiado. Verifica tu red e intenta de nuevo.",
-    "recharge_limit": "Llegaste al límite de recargas. Inténtalo más tarde.",
+    "recharge_limit": "Pasaste el límite de recargas. Inténtalo más tarde.",
     "recharge_rate_unavailable": "Ahora no tenemos el cambio del dólar al día. Inténtalo más tarde.",
     "recharge_not_started": "No pudimos abrir el pago. Inténtalo de nuevo en unos minutos.",
     "card_region": "No se puede pagar con tarjeta desde tu país. Pídele a alguien fuera de Cuba que haga el pago.",
